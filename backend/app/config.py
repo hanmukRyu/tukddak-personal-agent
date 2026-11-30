@@ -23,7 +23,9 @@ class Settings:
     llm_model: str
     llm_small_model: str
     llm_effort: str
-    openai_api_key: str | None
+    openai_api_key: str | None   # LLM 게이트웨이 키(LLM_API_KEY). 예전 이름을 그대로 쓴다
+    llm_base_url: str | None
+    judge_model: str
     google_client_id: str | None
     google_client_secret: str | None
     google_calendar_id: str | None
@@ -34,16 +36,20 @@ class Settings:
 
 
 def load() -> Settings:
-    openai_key = os.getenv("OPENAI_API_KEY") or None
+    base_url = os.getenv("LLM_BASE_URL") or None
+    # 게이트웨이를 쓰면 LLM_API_KEY, OpenAI 를 직접 부르면 OPENAI_API_KEY.
+    openai_key = os.getenv("LLM_API_KEY") or (None if base_url else os.getenv("OPENAI_API_KEY")) or None
     provider = os.getenv("LLM_PROVIDER") or ("openai" if openai_key else "fake")
     return Settings(
         database_url=os.getenv("DATABASE_URL", "postgresql+psycopg://agent@localhost:55432/agent"),
         dbos_system_url=os.getenv("DBOS_SYSTEM_DATABASE_URL", "postgresql://agent@localhost:55432/agent_dbos_sys"),
         llm_provider=provider,
-        llm_model=os.getenv("LLM_MODEL", "gpt-6-luna"),
+        llm_model=os.getenv("LLM_MODEL", "gpt-6.1-terra"),
         llm_small_model=os.getenv("LLM_SMALL_MODEL", "gpt-5.4-mini"),
         llm_effort=os.getenv("LLM_REASONING_EFFORT", "low"),
         openai_api_key=openai_key,
+        llm_base_url=base_url,
+        judge_model=os.getenv("JUDGE_MODEL", "anthropic/claude-sonnet-5-5"),
         google_client_id=os.getenv("GOOGLE_CLIENT_ID") or None,
         google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET") or None,
         google_calendar_id=os.getenv("GOOGLE_DEMO_CALENDAR_ID") or None,
@@ -55,3 +61,18 @@ def load() -> Settings:
 
 
 settings = load()
+
+OPENGATEWAY = "https://apis.opengateway.ai/v1"
+
+
+def wire_model(model: str) -> str:
+    """OpenGateway 는 모델 이름에 제공사 접두어가 필요하다(예: openai/gpt-6.1-terra)."""
+    if (settings.llm_base_url or "").rstrip("/") == OPENGATEWAY and "/" not in model:
+        return f"openai/{model}"
+    return model
+
+
+def openai_client(**kw):
+    from openai import OpenAI
+
+    return OpenAI(api_key=settings.openai_api_key, base_url=settings.llm_base_url, **kw)

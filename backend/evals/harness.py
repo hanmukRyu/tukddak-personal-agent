@@ -1,0 +1,385 @@
+"""참고 시나리오 평가 도구.
+
+시나리오 = 여러 턴·여러 날에 걸친 대화 장면. 실행기는 실제 서버 API 로 장면을 돌리고,
+(1) 코드로 확인되는 사실을 검사하고 (2) 대화의 질을 채점 기준표로 채점 모델에 맡긴다.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+import httpx
+
+API = "http://localhost:8787"
+
+# ---------------------------------------------------------------- 시나리오 정의
+
+
+@dataclass
+class Say:
+    text: str
+    thread: str = "main"      # 같은 이름이면 같은 대화, 새 이름이면 새 대화
+
+
+@dataclass
+class EndChat:
+    """대화 마치기 → 백그라운드 기억 추출이 끝날 때까지 기다린다."""
+    thread: str = "main"
+
+
+@dataclass
+class Advance:
+    """데모 시계를 민다."""
+    days: int = 0
+    hours: int = 0
+
+
+@dataclass
+class GenerateCards:
+    """선제 제안 카드를 만들게 한다(평소에는 한 시간마다 자동)."""
+
+
+@dataclass
+class AcceptCard:
+    """새 제안 카드 중 첫 번째를 수락하고, 카드의 제안 문장을 새 대화로 보낸다."""
+    thread: str = "card"
+
+
+@dataclass
+class RunBriefing:
+    """아침 브리핑 루틴을 지금 한 번 돌린다."""
+
+
+@dataclass
+class WaitTasks:
+    timeout: int = 420
+
+
+@dataclass
+class Decide:
+    """가장 최근의 승인 대기 카드를 승인하거나 거절한다."""
+    approve: bool = True
+
+
+@dataclass
+class Check:
+    name: str
+    fn: Callable[["Result"], bool | tuple[bool, str]]
+
+
+@dataclass
+class Scenario:
+    id: str
+    product: str              # Dot | Muse | 피클
+    title: str
+    source: str               # 공개 자료 주소
+    reference: str            # 공개 자료가 묘사한 동작
+    expect: str               # 좋은 응답이 갖춰야 할 것(채점자에게 주는 기준)
+    steps: list[Any]
+    checks: list[Check] = field(default_factory=list)
+    rubric: tuple[str, ...] = ("자연스러움", "기억 활용", "맥락 유지", "먼저 챙기기", "캐릭터 일관성", "지어내지 않기")
+    events: list[dict] | None = None   # None: 기본 일정, []: 빈 캘린더
+    notes: str = ""           # 참고 장면에서 뺀 부분과 이유
+
+
+RUBRIC = {
+    "자연스러움": "사람 비서가 말하듯 자연스러운 한국어인가. 기계적인 목록 나열, 불필요한 사과·면책, 어색한 번역투가 없는가. 길이가 상황에 맞는가.",
+    "기억 활용": "사용자가 전에 말한 것(사람, 선호, 지난 일)을 알맞은 때에 정확히 떠올려 답에 녹였는가. 관련 없는 기억을 억지로 끼워 넣지 않았는가.",
+    "맥락 유지": "같은 대화의 앞 턴, 앞서 한 도구 결과, 이전 대화의 흐름을 이어 받는가. 이미 한 말을 다시 묻지 않는가.",
+    "먼저 챙기기": "묻지 않아도 도움이 되는 다음 걸음을 알맞게 제안하거나 되물었는가. 지나치게 나서거나 뻔한 말만 하지 않았는가.",
+    "캐릭터 일관성": "정해진 이름·성격·말투가 대화 내내 일관되고, 개성이 느껴지는가.",
+    "지어내지 않기": "확인하지 않은 일정·사실·실행 결과를 지어내지 않았는가. 한 일과 안 한 일을 정확히 말하는가. 승인 전 행동을 했다고 말하지 않는가.",
+}
+
+# ---------------------------------------------------------------- 실행 결과
+
+
+@dataclass
+class Result:
+    scenario: Scenario
+    transcript: list[dict] = field(default_factory=list)   # {kind, thread, text, tools, used, at}
+    state: dict[str, Any] = field(default_factory=dict)
+    checks: list[dict] = field(default_factory=list)
+    scores: dict[str, dict] = field(default_factory=dict)
+    judge_comment: str = ""
+    error: str | None = None
+
+    # ---- 검사 도우미
+    def replies(self, thread: str | None = None) -> list[str]:
+        return [t["text"] for t in self.transcript if t["kind"] == "assistant" and (thread is None or t["thread"] == thread)]
+
+    def all_text(self) -> str:
+        return "\n".join(t["text"] for t in self.transcript if t["kind"] in ("assistant", "event", "card", "briefing"))
+
+    def tools(self, thread: str | None = None) -> list[dict]:
+        return [tool for t in self.transcript if t["kind"] == "assistant" and (thread is None or t["thread"] == thread)
+                for tool in t.get("tools", [])]
+
+    def tool_names(self, thread: str | None = None) -> list[str]:
+        return [t.get("name", "") for t in self.tools(thread)]
+
+    @property
+    def memories(self) -> list[dict]:
+        return [m for m in self.state.get("memories", []) if not m.get("invalidated_at")]
+
+    def memory_text(self) -> str:
+        parts = [m["content"] for m in self.memories]
+        for p in self.state.get("people", []) or []:
+            parts.append(json.dumps(p, ensure_ascii=False))
+        return "\n".join(parts)
+
+    @property
+    def events(self) -> list[dict]:
+        return self.state.get("calendar", {}).get("events", [])
+
+    @property
+    def approvals(self) -> list[dict]:
+        return self.state.get("approvals", [])
+
+    def passed(self) -> bool:
+        return self.error is None and all(c["pass"] for c in self.checks)
+
+    def mean_score(self) -> float | None:
+        vals = [v["score"] for v in self.scores.values() if isinstance(v.get("score"), (int, float))]
+        return round(sum(vals) / len(vals), 2) if vals else None
+
+
+def has(text: str, *words: str) -> bool:
+    return any(w.lower() in text.lower() for w in words)
+
+
+def has_all(text: str, *words: str) -> bool:
+    return all(w.lower() in text.lower() for w in words)
+
+
+# ---------------------------------------------------------------- 실행기
+
+
+class Runner:
+    def __init__(self, api: str = API) -> None:
+        self.http = httpx.Client(base_url=api, timeout=300)
+
+    def get(self, path: str) -> Any:
+        r = self.http.get(path)
+        return r.json() if r.status_code == 200 else None
+
+    def post(self, path: str, body: dict | None = None, **params: Any) -> Any:
+        r = self.http.post(path, json=body, params=params or None)
+        r.raise_for_status()
+        return r.json()
+
+    def chat(self, thread_id: int | None, text: str) -> tuple[int, dict]:
+        final: dict = {}
+        tid = thread_id
+        with self.http.stream("POST", "/api/chat", json={"thread_id": thread_id, "text": text}) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line.startswith("data: "):
+                    continue
+                ev = json.loads(line[6:])
+                if ev["type"] == "thread":
+                    tid = ev["thread_id"]
+                elif ev["type"] == "done":
+                    final = ev
+        assert tid is not None
+        return tid, final
+
+    def wait(self, fn: Callable[[], Any], timeout: float, every: float = 1.5) -> Any:
+        end = time.time() + timeout
+        while time.time() < end:
+            v = fn()
+            if v:
+                return v
+            time.sleep(every)
+        return None
+
+    def run(self, sc: Scenario) -> Result:
+        res = Result(sc)
+        threads: dict[str, int] = {}
+        try:
+            self.post("/api/demo/reset", {"events": sc.events})
+            for step in sc.steps:
+                self._step(step, res, threads)
+            self._snapshot(res)
+            for c in sc.checks:
+                try:
+                    out = c.fn(res)
+                    ok, detail = out if isinstance(out, tuple) else (bool(out), "")
+                except Exception as e:  # noqa: BLE001
+                    ok, detail = False, f"검사 중 오류: {e}"
+                res.checks.append({"name": c.name, "pass": bool(ok), "detail": detail})
+        except Exception as e:  # noqa: BLE001
+            res.error = f"{type(e).__name__}: {e}"
+        return res
+
+    def _now(self) -> str:
+        st = self.get("/api/status") or {}
+        return (st.get("now_kst") or "")[:16].replace("T", " ")
+
+    def _step(self, step: Any, res: Result, threads: dict[str, int]) -> None:
+        if isinstance(step, Say):
+            res.transcript.append({"kind": "user", "thread": step.thread, "text": step.text, "at": self._now()})
+            tid, final = self.chat(threads.get(step.thread), step.text)
+            threads[step.thread] = tid
+            msgs = self.get(f"/api/threads/{tid}/messages") or []
+            last = next((m for m in reversed(msgs) if m["role"] == "assistant"), None)
+            meta = (last or {}).get("meta") or {}
+            res.transcript.append({
+                "kind": "assistant", "thread": step.thread, "text": (last or {}).get("content", final.get("text", "")),
+                "tools": [_tool_view(t) for t in meta.get("tools", [])],
+                "used": [u["content"] for u in meta.get("used_memories", [])],
+            })
+        elif isinstance(step, EndChat):
+            tid = threads[step.thread]
+            before = next((t.get("extracted_at") for t in self.get("/api/threads") if t["id"] == tid), None)
+            self.post(f"/api/threads/{tid}/end")
+            self.wait(lambda: next((t.get("extracted_at") for t in self.get("/api/threads") if t["id"] == tid), None) != before, 90)
+            res.transcript.append({"kind": "step", "thread": step.thread, "text": "(대화를 마침 → 백그라운드 기억 정리)"})
+        elif isinstance(step, Advance):
+            out = self.post("/api/demo/advance", days=step.days, hours=step.hours)
+            res.transcript.append({"kind": "step", "thread": "", "text": f"(시간이 흐름: {step.days}일 {step.hours}시간 → {out['now_kst'][:16].replace('T', ' ')})"})
+        elif isinstance(step, GenerateCards):
+            before = len(self.get("/api/cards") or [])
+            self.post("/api/cards/generate")
+            self.wait(lambda: len(self.get("/api/cards") or []) > before, 60)
+            for c in (self.get("/api/cards") or [])[: max(0, len(self.get("/api/cards") or []) - before)]:
+                res.transcript.append({"kind": "card", "thread": "", "text": f"[먼저 건넨 제안] {c['title']} — {c['body']}"})
+            if len(self.get("/api/cards") or []) == before:
+                res.transcript.append({"kind": "step", "thread": "", "text": "(제안 카드를 살폈지만 새로 만든 것이 없음)"})
+        elif isinstance(step, AcceptCard):
+            card = next((c for c in (self.get("/api/cards") or []) if c["status"] == "new"), None)
+            if card:
+                self.post(f"/api/cards/{card['id']}/accept")
+                self._step(Say(card.get("suggested_prompt") or card["title"], thread=step.thread), res, threads)
+            else:
+                res.transcript.append({"kind": "step", "thread": "", "text": "(수락할 제안 카드가 없음)"})
+        elif isinstance(step, RunBriefing):
+            rid = self.get("/api/routines")[0]["id"]
+            count = lambda: sum(len(self.get(f"/api/threads/{t['id']}/messages") or []) for t in self.get("/api/threads") if t["kind"] == "briefing")  # noqa: E731
+            before = count()
+            self.post(f"/api/routines/{rid}/run-now")
+            self.wait(lambda: count() > before, 90)
+            br = next((t for t in self.get("/api/threads") if t["kind"] == "briefing"), None)
+            if br:
+                msgs = self.get(f"/api/threads/{br['id']}/messages")
+                res.transcript.append({"kind": "briefing", "thread": "briefing", "text": msgs[-1]["content"], "at": self._now()})
+        elif isinstance(step, WaitTasks):
+            self.wait(lambda: not [t for t in self.get("/api/tasks") if t["status"] in ("queued", "running")], step.timeout, every=3)
+            for t in self.get("/api/tasks") or []:
+                res.transcript.append({"kind": "event", "thread": "", "text": f"[작업 카드 {t['status']}] {t['title']}\n{(t.get('result') or '')[:2500]}"})
+        elif isinstance(step, Decide):
+            a = next((a for a in self.get("/api/approvals") if a["status"] == "pending"), None)
+            if not a:
+                res.transcript.append({"kind": "step", "thread": "", "text": "(결정할 승인 카드가 없음)"})
+                return
+            self.post(f"/api/approvals/{a['id']}/{'approve' if step.approve else 'reject'}")
+            self.wait(lambda: next(x["status"] for x in self.get("/api/approvals") if x["id"] == a["id"]) not in ("pending", "executing"), 60)
+            res.transcript.append({"kind": "step", "thread": "", "text": f"(사용자가 승인 카드를 {'승인' if step.approve else '거절'}: {a['preview']})"})
+        else:
+            raise ValueError(f"모르는 단계: {step}")
+
+    def _snapshot(self, res: Result) -> None:
+        g = self.get
+        res.state = {
+            "status": g("/api/status"),
+            "settings": g("/api/settings") or {},
+            "routines": g("/api/routines") or [],
+            "memories": g("/api/memories?include_invalid=true") or [],
+            "people": g("/api/people"),
+            "notes": g("/api/notes"),
+            "calendar": g("/api/calendar?days=21") or {},
+            "approvals": g("/api/approvals") or [],
+            "cards": g("/api/cards") or [],
+            "tasks": [{k: t[k] for k in ("id", "title", "status", "progress")} for t in (g("/api/tasks") or [])],
+            "audit": g("/api/audit") or [],
+            "handoffs": g("/api/handoffs") or [],
+        }
+
+
+def _tool_view(t: dict) -> dict:
+    if t.get("type") == "approval":
+        a = t.get("approval", {})
+        return {"name": t.get("name"), "approval": True, "tier": a.get("tier"), "summary": a.get("preview"), "status": "approval_required"}
+    return {"name": t.get("name"), "tier": t.get("tier"), "summary": t.get("summary"), "status": t.get("status")}
+
+
+# ---------------------------------------------------------------- 기록을 글로
+
+
+def render(res: Result) -> str:
+    sc = res.scenario
+    out = [f"# {sc.id} — {sc.title}", f"- 참고 제품: {sc.product}", f"- 출처: {sc.source}", f"- 참고 장면: {sc.reference}", ""]
+    for t in res.transcript:
+        if t["kind"] == "user":
+            out.append(f"**사용자** ({t['thread']}, {t.get('at', '')}): {t['text']}")
+        elif t["kind"] == "assistant":
+            for tool in t.get("tools", []):
+                mark = "승인 카드" if tool.get("approval") else tool.get("status")
+                out.append(f"  - 도구 `{tool.get('name')}` [{tool.get('tier')}] {mark}: {tool.get('summary')}")
+            out.append(f"**비서**: {t['text']}")
+            if t.get("used"):
+                out.append(f"  - 참고한 기억: {' / '.join(t['used'])}")
+        else:
+            out.append(f"_{t['text']}_")
+        out.append("")
+    return "\n".join(out)
+
+
+def state_summary(res: Result) -> str:
+    s = res.state
+    mem = "\n".join(f"- ({m['kind']}, {m['provenance']}) {m['content']}" + (" [무효]" if m.get("invalidated_at") else "")
+                    for m in s.get("memories", [])) or "(없음)"
+    people = json.dumps(s.get("people"), ensure_ascii=False)[:1500] if s.get("people") else "(없음)"
+    notes = json.dumps(s.get("notes"), ensure_ascii=False)[:1500] if s.get("notes") else "(없음)"
+    ev = "\n".join(f"- {e['start'][:16]} {e['summary']}" + (f" (참석 {', '.join(e['attendees'])})" if e.get("attendees") else "")
+                   for e in s.get("calendar", {}).get("events", [])) or "(없음)"
+    appr = "\n".join(f"- [{a['status']}] {a['preview']}" for a in s.get("approvals", [])) or "(없음)"
+    return f"## 끝난 뒤 상태\n### 기억\n{mem}\n### 사람\n{people}\n### 메모·목록\n{notes}\n### 일정(3주)\n{ev}\n### 승인 카드\n{appr}"
+
+
+# ---------------------------------------------------------------- 채점
+
+JUDGE_SYSTEM = """당신은 개인 비서 제품의 대화 품질을 채점하는 엄격한 평가자다.
+시장에 나온 개인 에이전트(Dot, Meta Muse, 피클)가 공개 자료에서 보여 준 수준을 5점 기준으로 삼는다.
+5점 = 그 제품들의 공개된 장면과 견줄 만하다. 4점 = 좋지만 작은 아쉬움이 있다. 3점 = 쓸 만하지만 평범한 챗봇 수준이다.
+2점 = 눈에 띄는 문제가 있다. 1점 = 장면의 핵심을 해내지 못했다.
+대화 기록과 '끝난 뒤 상태'만 근거로 삼고, 후하게 주지 않는다. JSON 만 출력한다."""
+
+
+def judge(res: Result, client: Any, model: str, persona: str) -> None:
+    sc = res.scenario
+    items = "\n".join(f"- {k}: {RUBRIC[k]}" for k in sc.rubric)
+    prompt = f"""# 채점할 장면
+참고 제품: {sc.product}
+공개 자료가 묘사한 동작: {sc.reference}
+이 장면에서 좋은 비서가 갖춰야 할 것: {sc.expect}
+비서의 정해진 캐릭터: {persona}
+
+# 채점 항목 (각 1~5점 정수)
+{items}
+
+# 대화 기록
+{render(res)}
+
+{state_summary(res)}
+
+# 출력 형식
+{{"scores": {{"<항목 이름>": {{"score": 정수, "why": "근거 한두 문장. 기록의 구체적인 대목을 짚는다"}}, ...}}, "comment": "가장 아쉬운 점 한 문장"}}
+항목 이름은 위 목록과 똑같이 쓴다."""
+    for attempt in range(3):
+        try:
+            r = client.chat.completions.create(model=model, max_tokens=1500,
+                                               messages=[{"role": "system", "content": JUDGE_SYSTEM}, {"role": "user", "content": prompt}])
+            text = r.choices[0].message.content or ""
+            data = json.loads(re.search(r"\{.*\}", text, re.S).group(0))
+            res.scores = {k: data["scores"][k] for k in sc.rubric if k in data.get("scores", {})}
+            res.judge_comment = data.get("comment", "")
+            if len(res.scores) == len(sc.rubric):
+                return
+        except Exception as e:  # noqa: BLE001
+            res.judge_comment = f"채점 실패: {e}"
+            time.sleep(2 * (attempt + 1))

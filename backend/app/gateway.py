@@ -155,7 +155,7 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
     if spec.untrusted_output:
         mark_tainted(ctx.thread_id)
         ctx.tainted = True
-    audit(spec.name, spec.version, tier, args, "ok", ctx)
+    audit(spec.name, spec.version, tier, args, "ok", ctx, detail={"url": args["url"]} if "url" in args else None)
     ui = {"type": "tool", "name": name, "status": "ok", "tier": tier,
           "summary": res.get("ui_summary") or spec.preview(args), "undo": res.get("undo")}
     model_out = {k: v for k, v in res.items() if k not in ("ui_summary",)}
