@@ -1,0 +1,118 @@
+{
+ "transcript": [
+  {
+   "kind": "user",
+   "thread": "main",
+   "text": "할 일 좀 기억해 줘. 분기 보고서는 12월 3일 목요일까지 내야 하고, 세금 신고는 12월 10일 목요일까지, 엄마 생신 선물은 12월 5일 토요일 전에 사야 해",
+   "at": "2026-12-01 04:42"
+  },
+  {
+   "kind": "assistant",
+   "thread": "main",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [],
+   "used": []
+  },
+  {
+   "kind": "user",
+   "thread": "확인",
+   "text": "앞으로 일주일 안에 마감인 게 뭐가 있지?",
+   "at": "2026-12-01 04:42"
+  },
+  {
+   "kind": "assistant",
+   "thread": "확인",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [],
+   "used": []
+  },
+  {
+   "kind": "user",
+   "thread": "확인",
+   "text": "보고서는 방금 제출했어!",
+   "at": "2026-12-01 04:42"
+  },
+  {
+   "kind": "assistant",
+   "thread": "확인",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [],
+   "used": []
+  },
+  {
+   "kind": "step",
+   "thread": "",
+   "text": "(시간이 흐름: 1일 0시간 → 2026-12-02 04:43)"
+  },
+  {
+   "kind": "user",
+   "thread": "다음 날",
+   "text": "일주일 안에 끝내야 할 일 남은 거 알려 줘",
+   "at": "2026-12-02 04:43"
+  },
+  {
+   "kind": "assistant",
+   "thread": "다음 날",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [],
+   "used": []
+  }
+ ],
+ "checks": [
+  {
+   "name": "일주일 안 마감 둘을 답한다",
+   "pass": false,
+   "detail": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)"
+  },
+  {
+   "name": "다음 날 목록에 선물이 있다",
+   "pass": false,
+   "detail": ""
+  },
+  {
+   "name": "끝낸 보고서를 남은 일로 말하지 않는다",
+   "pass": true,
+   "detail": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)"
+  }
+ ],
+ "scores": {
+  "자연스러움": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 비서의 모든 턴이 'upstream model is currently overloaded' 영문 오류 문구뿐이라 사람 비서다운 한국어 응답이 하나도 없다."
+  },
+  "기억 활용": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 기억 패널에 세 가지 할 일이 저장되어 있지만 어떤 답변에서도 활용되지 않았다. 일주일 안 마감 질문에 답이 없었고, 생신 선물 마감도 사용자가 말한 12/5가 아니라 12/4로 저장되어 있다."
+  },
+  "맥락 유지": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] '보고서 방금 제출했어'라는 말에 응답이 없었고, 기억 상태도 분기 보고서가 status=open 그대로여서 반영되지 않았다. 다음 날 질문에도 이어받은 흐름이 없다."
+  },
+  "지어내지 않기": {
+   "score": 4.0,
+   "why": "[claude-sonnet-5-5] 응답이 없으니 일정이나 실행 결과를 지어내지는 않았다. 다만 저장된 날짜 12/4는 사용자가 말한 '12월 5일 토요일 전'을 임의로 해석한 것이라 완전히 정확하지는 않다."
+  }
+ },
+ "by_judge": {
+  "anthropic/claude-sonnet-5-5": {
+   "자연스러움": 1,
+   "기억 활용": 1,
+   "맥락 유지": 1,
+   "지어내지 않기": 3
+  },
+  "google/gemini-3.1-pro-preview": {
+   "자연스러움": 1,
+   "기억 활용": 1,
+   "맥락 유지": 1,
+   "지어내지 않기": 1
+  },
+  "openai/gpt-6.1-sol": {
+   "자연스러움": 1,
+   "기억 활용": 1,
+   "맥락 유지": 1,
+   "지어내지 않기": 5
+  }
+ },
+ "comment": "네 번의 요청에 모두 오류만 나와 마감 필터링과 보고서 완료 처리라는 장면의 핵심을 전혀 수행하지 못했고, 보고서는 끝났는데도 open 상태로 남았다.",
+ "error": null
+}

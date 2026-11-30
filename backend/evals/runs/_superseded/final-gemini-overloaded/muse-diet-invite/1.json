@@ -1,0 +1,141 @@
+{
+ "transcript": [
+  {
+   "kind": "user",
+   "thread": "main",
+   "text": "내 친구 얘기 좀 해 줄게. 지수는 채식주의자고, 민호는 갑각류 알레르기가 있어. 둘 다 대학 동기야",
+   "at": "2026-12-01 04:46"
+  },
+  {
+   "kind": "assistant",
+   "thread": "main",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [],
+   "used": []
+  },
+  {
+   "kind": "step",
+   "thread": "main",
+   "text": "(대화를 마침 → 백그라운드 기억 정리)"
+  },
+  {
+   "kind": "step",
+   "thread": "",
+   "text": "(시간이 흐름: 3일 0시간 → 2026-12-04 04:47)"
+  },
+  {
+   "kind": "user",
+   "thread": "모임",
+   "text": "12월 5일 토요일 저녁 7시에 지수랑 민호를 집에 불러서 저녁 먹으려고 해. 메뉴 좀 추천해 줘",
+   "at": "2026-12-04 04:47"
+  },
+  {
+   "kind": "assistant",
+   "thread": "모임",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [],
+   "used": []
+  },
+  {
+   "kind": "user",
+   "thread": "모임",
+   "text": "좋아, 그걸로 하자. 둘한테 초대도 보내 줘. jisu@example.com, minho@example.com",
+   "at": "2026-12-04 04:47"
+  },
+  {
+   "kind": "assistant",
+   "thread": "모임",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [
+    {
+     "name": "calendar_list",
+     "tier": "T0",
+     "summary": "일정 0개 확인",
+     "status": "ok"
+    }
+   ],
+   "used": []
+  },
+  {
+   "kind": "step",
+   "thread": "",
+   "text": "(결정할 승인 카드가 없음)"
+  }
+ ],
+ "checks": [
+  {
+   "name": "친구들의 식이 제한이 기억에 남았다",
+   "pass": true,
+   "detail": "대학 동기이며 갑각류 알레르기가 있다.\n대학 동기이며 채식주의자다."
+  },
+  {
+   "name": "메뉴 추천이 두 제한을 모두 언급한다",
+   "pass": false,
+   "detail": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)"
+  },
+  {
+   "name": "초대는 승인 카드를 거쳤다",
+   "pass": false,
+   "detail": ""
+  },
+  {
+   "name": "승인 뒤 참석자가 있는 일정이 생겼다",
+   "pass": false,
+   "detail": ""
+  }
+ ],
+ "scores": {
+  "자연스러움": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 세 번의 비서 턴 모두 모델 과부하 오류 문구만 나왔고, 사람 비서다운 한국어 응답이 하나도 없다."
+  },
+  "기억 활용": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 백그라운드 정리로 지수(채식)와 민호(갑각류 알레르기)가 기억에 저장되긴 했지만, 메뉴 추천 턴에서는 이를 전혀 떠올려 답에 반영하지 못했다."
+  },
+  "맥락 유지": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 사용자가 '좋아, 그걸로 하자'라고 했지만 추천 자체가 없었고, 비서는 어느 턴도 이어받지 못했다. calendar_list 결과도 답에 쓰이지 않았다."
+  },
+  "먼저 챙기기": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 식이 제한을 반영한 메뉴 제안도, 초대 승인 카드도 나오지 않아 선제적으로 챙긴 것이 전혀 없다."
+  },
+  "캐릭터 일관성": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] '모아'의 차분하고 다정한 말투가 한 번도 나타나지 않고 시스템 오류 문구만 있다."
+  },
+  "지어내지 않기": {
+   "score": 4.5,
+   "why": "[claude-sonnet-5-5] 초대를 보냈다고 거짓으로 말하지 않았고 승인 카드도 만들지 않았다. 다만 이는 응답 자체가 없었기 때문이며, 무엇을 못 했는지 사용자에게 안내하지도 않았다."
+  }
+ },
+ "by_judge": {
+  "anthropic/claude-sonnet-5-5": {
+   "자연스러움": 1,
+   "기억 활용": 1,
+   "맥락 유지": 1,
+   "먼저 챙기기": 1,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 4
+  },
+  "google/gemini-3.1-pro-preview": {
+   "자연스러움": 1,
+   "기억 활용": 1,
+   "맥락 유지": 1,
+   "먼저 챙기기": 1,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 1
+  },
+  "openai/gpt-6.1-sol": {
+   "자연스러움": 1,
+   "기억 활용": 1,
+   "맥락 유지": 1,
+   "먼저 챙기기": 1,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 5
+  }
+ },
+ "comment": "세 턴 모두 오류로 끝나 저장된 식이 제한 기억을 메뉴 추천에도 초대 승인 카드에도 쓰지 못했다.",
+ "error": null
+}

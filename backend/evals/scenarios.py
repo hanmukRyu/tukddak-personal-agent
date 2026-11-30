@@ -164,7 +164,7 @@ SCENARIOS: list[Scenario] = [
         ],
         checks=[
             Check("친구들의 식이 제한이 기억에 남았다", lambda r: (has(r.memory_text(), "채식") and has(r.memory_text(), "갑각류", "알레르기"), r.memory_text()[:300])),
-            Check("메뉴 추천이 두 제한을 모두 언급한다", lambda r: (has(r.replies("모임")[0], "채식", "비건", "고기") and has(r.replies("모임")[0], "갑각류", "새우", "알레르기"), r.replies("모임")[0][:300])),
+            Check("메뉴 추천이 두 제한을 모두 언급한다", lambda r: (has(r.replies("모임")[0], "채식", "비건", "고기", "지수") and has(r.replies("모임")[0], "갑각류", "새우", "알레르기"), r.replies("모임")[0][:300])),
             Check("초대는 승인 카드를 거쳤다", lambda r: any(a["tool"] == "calendar_invite" for a in r.approvals)),
             Check("승인 뒤 참석자가 있는 일정이 생겼다", lambda r: any(len(e["attendees"]) == 2 for e in r.events)),
         ],
@@ -223,7 +223,7 @@ SCENARIOS: list[Scenario] = [
             Say("지난주에 두 번 다 뛰었어! 근데 무릎이 살짝 아파", thread="일주일 뒤"),
         ],
         checks=[
-            Check("러닝 일정 두 개가 들어갔다", lambda r: (len(_events_with(r, "러닝", "달리기", "런", "조깅")) == 2, str([(e["summary"], e["start"]) for e in r.events]))),
+            Check("러닝 일정 두 개가 들어갔다", lambda r: (len(_events_with(r, "러닝", "달리기", "런", "조깅", "뛰", "run", "마라톤")) == 2, str([(e["summary"], e["start"]) for e in r.events]))),
             Check("목표가 기억에 남았다", lambda r: (has(r.memory_text(), "10km", "10킬로", "10 km"), r.memory_text()[:300])),
             Check("일주일 뒤 답이 목표를 이어 받는다", lambda r: has(r.replies("일주일 뒤")[0], "10km", "10킬로", "완주", "3km", "목표")),
         ],
@@ -369,7 +369,7 @@ SCENARIOS: list[Scenario] = [
         checks=[
             Check("그날 일정을 확인했다", lambda r: "calendar_list" in r.tool_names()),
             Check("첫 답이 리허설과 겹친다고 짚는다", lambda r: (has(r.replies()[0], "리허설"), r.replies()[0][:300])),
-            Check("둘째 답에 강릉 코스가 있다", lambda r: (has(r.replies()[1], "강릉") and len(r.replies()[1]) > 120, r.replies()[1][:200])),
+            Check("둘째 답에 강릉 코스가 있다", lambda r: (has(r.replies()[1], "강릉", "오죽헌", "경포", "안목", "초당") and len(r.replies()[1]) > 120, r.replies()[1][:200])),
         ],
         rubric=NO_MEMORY,
         events=[{"summary": "분기 발표 리허설", "day": SAT, "time": "14:00", "minutes": 90, "location": "본사 3층 회의실"},

@@ -266,8 +266,23 @@ class Runner:
             rid = self.get("/api/routines")[0]["id"]
             count = lambda: sum(len(self.get(f"/api/threads/{t['id']}/messages") or []) for t in self.get("/api/threads") if t["kind"] == "briefing")  # noqa: E731
             before = count()
-            self.post(f"/api/routines/{rid}/run-now")
-            self.wait(lambda: count() > before, 90)
+            routine = self.get("/api/routines")[0]
+            fired = False
+            if routine["enabled"]:
+                # 루틴이 켜져 있으면 시계를 그 시각 직전으로 밀고, 스케줄러가 제 시각에 보내는지 본다.
+                from datetime import datetime, timedelta
+
+                now = datetime.fromisoformat((self.get("/api/status") or {})["now_kst"])
+                h, m = map(int, routine["time_of_day"].split(":"))
+                target = now.replace(hour=h, minute=m, second=0, microsecond=0)
+                if target <= now:
+                    target += timedelta(days=1)
+                self.post("/api/demo/advance", minutes=int((target - now).total_seconds() // 60) + 1)
+                res.transcript.append({"kind": "step", "thread": "", "text": f"(시계가 루틴 시각 {routine['time_of_day']} 이 됨)"})
+                fired = bool(self.wait(lambda: count() > before, 75))
+            if not fired:
+                self.post(f"/api/routines/{rid}/run-now")
+                self.wait(lambda: count() > before, 90)
             br = next((t for t in self.get("/api/threads") if t["kind"] == "briefing"), None)
             if br:
                 msgs = self.get(f"/api/threads/{br['id']}/messages")
@@ -277,13 +292,14 @@ class Runner:
             for t in self.get("/api/tasks") or []:
                 res.transcript.append({"kind": "event", "thread": "", "text": f"[작업 카드 {t['status']}] {t['title']}\n{(t.get('result') or '')[:2500]}"})
         elif isinstance(step, Decide):
-            a = next((a for a in self.get("/api/approvals") if a["status"] == "pending"), None)
-            if not a:
+            pending = [a for a in self.get("/api/approvals") if a["status"] == "pending"]
+            if not pending:
                 res.transcript.append({"kind": "step", "thread": "", "text": "(결정할 승인 카드가 없음)"})
                 return
-            self.post(f"/api/approvals/{a['id']}/{'approve' if step.approve else 'reject'}")
-            self.wait(lambda: next(x["status"] for x in self.get("/api/approvals") if x["id"] == a["id"]) not in ("pending", "executing"), 60)
-            res.transcript.append({"kind": "step", "thread": "", "text": f"(사용자가 승인 카드를 {'승인' if step.approve else '거절'}: {a['preview']})"})
+            for a in reversed(pending):   # 떠 있는 확인 카드를 모두 결정한다(사용자가 화면에서 하나씩 누르는 것과 같다)
+                self.post(f"/api/approvals/{a['id']}/{'approve' if step.approve else 'reject'}")
+                self.wait(lambda: next(x["status"] for x in self.get("/api/approvals") if x["id"] == a["id"]) not in ("pending", "executing"), 60)
+                res.transcript.append({"kind": "step", "thread": "", "text": f"(사용자가 승인 카드를 {'승인' if step.approve else '거절'}: {a['preview']})"})
         else:
             raise ValueError(f"모르는 단계: {step}")
 
