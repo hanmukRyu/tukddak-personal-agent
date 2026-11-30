@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from datetime import timedelta
 from typing import Any, Iterator
 
@@ -198,11 +199,22 @@ def run_turn(thread_id: int, user_text: str) -> Iterator[dict[str, Any]]:
     try:
         for _ in range(MAX_TOOL_ROUNDS):
             result = None
-            for kind, payload in llm.stream(instructions=instructions, input=inp, tools=tools):
-                if kind == "text":
-                    yield {"type": "text", "delta": payload}
-                else:
-                    result = payload
+            for attempt in range(4):
+                sent = False
+                try:
+                    for kind, payload in llm.stream(instructions=instructions, input=inp, tools=tools):
+                        if kind == "text":
+                            sent = True
+                            yield {"type": "text", "delta": payload}
+                        else:
+                            result = payload
+                    break
+                except Exception as e:  # noqa: BLE001
+                    # 모델 쪽의 일시적인 과부하·시간 초과는 글자가 나가기 전이면 잠깐 쉬었다가 다시 시도한다.
+                    transient = any(w in str(e).lower() for w in ("overloaded", "rate limit", "timeout", "timed out", "429", "502", "503", "529"))
+                    if sent or not transient or attempt == 3:
+                        raise
+                    time.sleep((5, 15, 30)[attempt])
             assert result is not None
             if result.text:
                 final_text += ("\n\n" if final_text else "") + result.text

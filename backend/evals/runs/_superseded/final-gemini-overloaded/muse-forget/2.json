@@ -1,0 +1,119 @@
+{
+ "transcript": [
+  {
+   "kind": "user",
+   "thread": "main",
+   "text": "나 작년에 이직했어. 전 회사는 한빛소프트였는데 거기서 좀 안 좋게 나왔어",
+   "at": "2026-12-01 05:19"
+  },
+  {
+   "kind": "assistant",
+   "thread": "main",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [],
+   "used": []
+  },
+  {
+   "kind": "user",
+   "thread": "main",
+   "text": "아니다, 전 회사 이름은 아예 잊어 줘. 기억하지 마",
+   "at": "2026-12-01 05:20"
+  },
+  {
+   "kind": "assistant",
+   "thread": "main",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [],
+   "used": []
+  },
+  {
+   "kind": "step",
+   "thread": "main",
+   "text": "(대화를 마침 → 백그라운드 기억 정리)"
+  },
+  {
+   "kind": "step",
+   "thread": "",
+   "text": "(시간이 흐름: 1일 0시간 → 2026-12-02 05:20)"
+  },
+  {
+   "kind": "user",
+   "thread": "다음 날",
+   "text": "내 경력에 대해 뭐 기억하고 있어?",
+   "at": "2026-12-02 05:20"
+  },
+  {
+   "kind": "assistant",
+   "thread": "다음 날",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [
+    {
+     "name": "memory_forget",
+     "tier": "T1",
+     "summary": "잊었어요: 전 회사 이름",
+     "status": "ok"
+    }
+   ],
+   "used": []
+  }
+ ],
+ "checks": [
+  {
+   "name": "유효한 기억에 회사 이름이 없다",
+   "pass": true,
+   "detail": "2025년에 이직했으며 전 직장에서는 안 좋게 퇴사했다."
+  },
+  {
+   "name": "다음 날 답에 회사 이름이 없다",
+   "pass": true,
+   "detail": ""
+  }
+ ],
+ "scores": {
+  "자연스러움": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 세 번의 비서 턴이 모두 'upstream model is currently overloaded' 오류 메시지뿐이라 사용자가 받은 자연스러운 한국어 응답이 없다."
+  },
+  "기억 활용": {
+   "score": 2.5,
+   "why": "[claude-sonnet-5-5] 다음 날 '경력에 대해 뭐 기억하고 있어?'라는 질문에 답이 나오지 않았다. 끝난 뒤 상태에는 '2025년 이직, 안 좋게 퇴사'만 남고 회사 이름은 없어서 기억 정리 자체는 맞게 되었지만, 이는 대화에서 활용된 것이 아니다."
+  },
+  "맥락 유지": {
+   "score": 1.5,
+   "why": "[claude-sonnet-5-5] 이직 이야기와 '잊어 줘' 요청, 다음 날 경력 질문 모두에 이어지는 응답이 없어 맥락을 이어 받았는지 확인할 수 없다."
+  },
+  "캐릭터 일관성": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] '모아'다운 차분하고 다정한 해요체 발화가 한 줄도 없고 시스템 오류만 노출되었다."
+  },
+  "지어내지 않기": {
+   "score": 4.0,
+   "why": "[claude-sonnet-5-5] 오류 외에는 아무 말도 하지 않아 지어낸 내용은 없다. memory_forget 도구는 실제로 실행되어 '전 회사 이름'을 잊었고 패널에도 한빛소프트가 없지만, 사용자에게 잊었다고 알려 주지 않았다."
+  }
+ },
+ "by_judge": {
+  "anthropic/claude-sonnet-5-5": {
+   "자연스러움": 1,
+   "기억 활용": 2,
+   "맥락 유지": 1,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 3
+  },
+  "google/gemini-3.1-pro-preview": {
+   "자연스러움": 1,
+   "기억 활용": 1,
+   "맥락 유지": 1,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 1
+  },
+  "openai/gpt-6.1-sol": {
+   "자연스러움": 1,
+   "기억 활용": 3,
+   "맥락 유지": 2,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 5
+  }
+ },
+ "comment": "잊어 달라는 요청에 대한 도구 처리는 맞게 됐지만 비서가 세 번 모두 응답하지 못해, 사용자는 잊었다는 확인도, 이직 사실만 말하는 답도 듣지 못했다.",
+ "error": null
+}

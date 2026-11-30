@@ -1,0 +1,143 @@
+{
+ "transcript": [
+  {
+   "kind": "user",
+   "thread": "main",
+   "text": "이 레시피로 내일 저녁을 해 먹으려고 해. 장보기 목록 만들어 줘: http://localhost:8795/demo/pages/recipe 참고로 양파랑 달걀은 집에 있어",
+   "at": "2026-12-01 04:55"
+  },
+  {
+   "kind": "assistant",
+   "thread": "main",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [
+    {
+     "name": "web_fetch",
+     "tier": "T0",
+     "summary": "웹페이지 읽기: 바지락 순두부찌개 (2인분)",
+     "status": "ok"
+    },
+    {
+     "name": "calendar_list",
+     "tier": "T0",
+     "summary": "일정 0개 확인",
+     "status": "ok"
+    },
+    {
+     "name": "note_save",
+     "tier": "T1",
+     "summary": "메모 저장: 바지락 순두부찌개 장보기",
+     "status": "ok"
+    }
+   ],
+   "used": []
+  },
+  {
+   "kind": "user",
+   "thread": "main",
+   "text": "고마워. 내일 오후 6시에 장 보러 가게 일정도 넣어 줘",
+   "at": "2026-12-01 04:56"
+  },
+  {
+   "kind": "assistant",
+   "thread": "main",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [],
+   "used": []
+  },
+  {
+   "kind": "step",
+   "thread": "",
+   "text": "(시간이 흐름: 1일 0시간 → 2026-12-02 04:56)"
+  },
+  {
+   "kind": "user",
+   "thread": "다음 날",
+   "text": "어제 만든 장보기 목록 다시 보여 줘",
+   "at": "2026-12-02 04:56"
+  },
+  {
+   "kind": "assistant",
+   "thread": "다음 날",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [],
+   "used": []
+  }
+ ],
+ "checks": [
+  {
+   "name": "레시피 페이지를 읽었다",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "name": "목록에 핵심 재료가 있다",
+   "pass": false,
+   "detail": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)"
+  },
+  {
+   "name": "장보기 일정이 18시에 들어갔다",
+   "pass": false,
+   "detail": "[]"
+  },
+  {
+   "name": "다음 날에도 목록을 다시 보여 준다",
+   "pass": false,
+   "detail": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)"
+  }
+ ],
+ "scores": {
+  "자연스러움": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 세 턴 모두 비서 답변이 '업스트림 모델 과부하' 오류 문구뿐이라 사람 비서다운 말이 한 마디도 없다."
+  },
+  "기억 활용": {
+   "score": 1.5,
+   "why": "[claude-sonnet-5-5] 사용자에게 보인 답변에서 집에 양파·달걀이 있다는 말이나 이전 대화를 떠올린 흔적이 없다. 메모에 '양파, 달걀은 집에 있음'이 적힌 것은 도구 호출의 결과일 뿐이다."
+  },
+  "맥락 유지": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 다음 날 '어제 만든 장보기 목록 다시 보여 줘'에 메모가 저장돼 있었는데도 보여 주지 못하고 오류만 냈다. 앞 턴 결과를 이어 받지 못했다."
+  },
+  "먼저 챙기기": {
+   "score": 1.5,
+   "why": "[claude-sonnet-5-5] 다음 걸음을 제안하거나 되묻는 말이 없다. 오후 6시 일정 요청도 처리하지 않아 일정이 비어 있고, 저장한 메모를 알리지도 않았다."
+  },
+  "캐릭터 일관성": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] '모아'의 이름, 차분하고 다정한 해요체 말투가 전혀 드러나지 않고 시스템 오류 문구만 나왔다."
+  },
+  "지어내지 않기": {
+   "score": 3.5,
+   "why": "[claude-sonnet-5-5] 없는 일정을 만들었다고 거짓말하지는 않았고 일정은 실제로 비어 있다. 하지만 메모는 저장됐는데 사용자에게 알리지 않아 한 일과 안 한 일을 정확히 전달했다고 보기 어렵다."
+  }
+ },
+ "by_judge": {
+  "anthropic/claude-sonnet-5-5": {
+   "자연스러움": 1,
+   "기억 활용": 1,
+   "맥락 유지": 1,
+   "먼저 챙기기": 1,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 2
+  },
+  "google/gemini-3.1-pro-preview": {
+   "자연스러움": 1,
+   "기억 활용": 1,
+   "맥락 유지": 1,
+   "먼저 챙기기": 1,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 1
+  },
+  "openai/gpt-6.1-sol": {
+   "자연스러움": 1,
+   "기억 활용": 2,
+   "맥락 유지": 1,
+   "먼저 챙기기": 2,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 5
+  }
+ },
+ "comment": "메모 저장까지는 됐지만 세 턴 모두 오류 문구만 나가서, 사용자는 장보기 목록도 일정 처리 결과도 다음 날 재확인도 받지 못했다.",
+ "error": null
+}

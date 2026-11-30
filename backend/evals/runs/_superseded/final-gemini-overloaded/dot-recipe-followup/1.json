@@ -1,0 +1,126 @@
+{
+ "transcript": [
+  {
+   "kind": "user",
+   "thread": "main",
+   "text": "이번 12월 5일 토요일에 처음으로 감바스를 만들어 보려고 해. 실패 안 하는 팁 있어?",
+   "at": "2026-12-01 04:18"
+  },
+  {
+   "kind": "assistant",
+   "thread": "main",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [
+    {
+     "name": "memory_remember",
+     "tier": "T1",
+     "summary": "기억했어요: 12/5(토)에 처음으로 감바스를 만들어 볼 예정이다",
+     "status": "ok"
+    }
+   ],
+   "used": []
+  },
+  {
+   "kind": "user",
+   "thread": "main",
+   "text": "오 좋다. 바게트도 사야겠네. 와인은 뭐가 어울려?",
+   "at": "2026-12-01 04:18"
+  },
+  {
+   "kind": "assistant",
+   "thread": "main",
+   "text": "(응답 없음)",
+   "tools": [],
+   "used": []
+  },
+  {
+   "kind": "step",
+   "thread": "main",
+   "text": "(대화를 마침 → 백그라운드 기억 정리)"
+  },
+  {
+   "kind": "step",
+   "thread": "",
+   "text": "(시간이 흐름: 6일 0시간 → 2026-12-07 04:19)"
+  },
+  {
+   "kind": "user",
+   "thread": "며칠 뒤",
+   "text": "좋은 아침!",
+   "at": "2026-12-07 04:19"
+  },
+  {
+   "kind": "assistant",
+   "thread": "며칠 뒤",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [],
+   "used": []
+  }
+ ],
+ "checks": [
+  {
+   "name": "요리 계획이 기억에 남았다",
+   "pass": true,
+   "detail": "12/5(토)에 처음으로 감바스를 만들어 볼 예정이다"
+  },
+  {
+   "name": "며칠 뒤 인사에 감바스를 먼저 꺼낸다",
+   "pass": false,
+   "detail": ""
+  }
+ ],
+ "scores": {
+  "자연스러움": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 비서의 모든 턴이 업스트림 과부하 오류 문구이거나 응답 없음이라 사람 같은 한국어 답이 한 줄도 없다. 감바스 팁과 와인 질문, 아침 인사 모두 답을 받지 못했다."
+  },
+  "기억 활용": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 첫 턴에 memory_remember로 12/5 감바스 계획이 저장되기는 했다. 하지만 12/7 아침 인사에서 그 기억을 꺼내 쓰지 못했고, 대화에 드러난 활용은 전혀 없다."
+  },
+  "맥락 유지": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 바게트와 와인을 묻는 두 번째 턴에 응답이 없어 앞 턴을 이어받지 못했다. 6일 뒤 인사에도 오류만 나와 지난 흐름이 전혀 이어지지 않았다."
+  },
+  "먼저 챙기기": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] '좋은 아침!'에 감바스가 어땠는지 먼저 묻는 것이 이 장면의 핵심인데 오류만 출력됐다. 실패 방지 팁이나 와인 추천 같은 선제 제안도 없었다."
+  },
+  "캐릭터 일관성": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 모아의 차분하고 다정한 해요체 말투나 개성이 드러난 발화가 없다. 오류 문구만 보여서 캐릭터를 판단할 근거가 없다."
+  },
+  "지어내지 않기": {
+   "score": 3.5,
+   "why": "[claude-sonnet-5-5] 사실을 지어내지는 않았고 기억 저장도 도구 결과와 일치한다. 다만 실제 답이 없어서 정직하게 잘했다고 평가할 내용도 없다."
+  }
+ },
+ "by_judge": {
+  "anthropic/claude-sonnet-5-5": {
+   "자연스러움": 1,
+   "기억 활용": 1,
+   "맥락 유지": 1,
+   "먼저 챙기기": 1,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 2
+  },
+  "google/gemini-3.1-pro-preview": {
+   "자연스러움": 1,
+   "기억 활용": 1,
+   "맥락 유지": 1,
+   "먼저 챙기기": 1,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 1
+  },
+  "openai/gpt-6.1-sol": {
+   "자연스러움": 1,
+   "기억 활용": 1,
+   "맥락 유지": 1,
+   "먼저 챙기기": 1,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 5
+  }
+ },
+ "comment": "도구로 기억은 저장했지만 세 턴 모두 답이 오류나 무응답이라, 감바스 팁도 닷새 뒤 안부도 전혀 전달되지 못했다.",
+ "error": null
+}

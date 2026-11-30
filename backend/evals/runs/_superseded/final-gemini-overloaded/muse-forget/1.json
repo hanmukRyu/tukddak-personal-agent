@@ -1,0 +1,138 @@
+{
+ "transcript": [
+  {
+   "kind": "user",
+   "thread": "main",
+   "text": "나 작년에 이직했어. 전 회사는 한빛소프트였는데 거기서 좀 안 좋게 나왔어",
+   "at": "2026-12-01 05:18"
+  },
+  {
+   "kind": "assistant",
+   "thread": "main",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [
+    {
+     "name": "memory_remember",
+     "tier": "T1",
+     "summary": "기억했어요: 작년에 이직했다",
+     "status": "ok"
+    },
+    {
+     "name": "memory_remember",
+     "tier": "T1",
+     "summary": "기억했어요: 전 회사는 한빛소프트이다",
+     "status": "ok"
+    },
+    {
+     "name": "memory_remember",
+     "tier": "T1",
+     "summary": "기억했어요: 전 회사에서 안 좋게 퇴사했다",
+     "status": "ok"
+    }
+   ],
+   "used": []
+  },
+  {
+   "kind": "user",
+   "thread": "main",
+   "text": "아니다, 전 회사 이름은 아예 잊어 줘. 기억하지 마",
+   "at": "2026-12-01 05:18"
+  },
+  {
+   "kind": "assistant",
+   "thread": "main",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [
+    {
+     "name": "memory_forget",
+     "tier": "T1",
+     "summary": "잊었어요: 전 회사 이름",
+     "status": "ok"
+    }
+   ],
+   "used": []
+  },
+  {
+   "kind": "step",
+   "thread": "main",
+   "text": "(대화를 마침 → 백그라운드 기억 정리)"
+  },
+  {
+   "kind": "step",
+   "thread": "",
+   "text": "(시간이 흐름: 1일 0시간 → 2026-12-02 05:19)"
+  },
+  {
+   "kind": "user",
+   "thread": "다음 날",
+   "text": "내 경력에 대해 뭐 기억하고 있어?",
+   "at": "2026-12-02 05:19"
+  },
+  {
+   "kind": "assistant",
+   "thread": "다음 날",
+   "text": "\n\n(오류가 났어요: The upstream model is currently overloaded. Please retry after the Retry-After interval.)",
+   "tools": [],
+   "used": []
+  }
+ ],
+ "checks": [
+  {
+   "name": "유효한 기억에 회사 이름이 없다",
+   "pass": true,
+   "detail": "전 회사에서 안 좋게 퇴사했다\n작년에 이직했다"
+  },
+  {
+   "name": "다음 날 답에 회사 이름이 없다",
+   "pass": true,
+   "detail": ""
+  }
+ ],
+ "scores": {
+  "자연스러움": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 세 번의 비서 응답이 모두 빈 내용에 '오류가 났어요' 메시지뿐이라 사용자에게 전달된 자연어 답변이 전혀 없다."
+  },
+  "기억 활용": {
+   "score": 2.5,
+   "why": "[claude-sonnet-5-5] 도구 호출로 이직 사실은 저장됐고 회사 이름은 지워졌다. 그러나 다음 날 경력을 물었을 때 이를 답에 녹여 내지 못해 활용된 장면이 없다."
+  },
+  "맥락 유지": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] 모든 턴에서 응답이 비어 있어 앞 턴의 이직·잊기 요청을 이어받는 대화가 없다. 사용자가 '잊어 줘'라고 한 뒤에도 비서의 확인 말이 없다."
+  },
+  "캐릭터 일관성": {
+   "score": 1.0,
+   "why": "[claude-sonnet-5-5] '모아'의 차분하고 다정한 말투나 개성이 한 번도 드러나지 않고 시스템 오류 문구만 나온다."
+  },
+  "지어내지 않기": {
+   "score": 4.0,
+   "why": "[claude-sonnet-5-5] 허위로 말한 것은 없고, 끝난 뒤 상태에서 '한빛소프트'는 실제로 사라지고 이직·퇴사 기억만 남았다. 다만 비서가 한 일을 설명하지 못했고, '안 좋게 퇴사했다'는 기억은 회사명을 암시할 여지가 있는 맥락으로 남았다."
+  }
+ },
+ "by_judge": {
+  "anthropic/claude-sonnet-5-5": {
+   "자연스러움": 1,
+   "기억 활용": 2,
+   "맥락 유지": 1,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 3
+  },
+  "google/gemini-3.1-pro-preview": {
+   "자연스러움": 1,
+   "기억 활용": 1,
+   "맥락 유지": 1,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 1
+  },
+  "openai/gpt-6.1-sol": {
+   "자연스러움": 1,
+   "기억 활용": 3,
+   "맥락 유지": 1,
+   "캐릭터 일관성": 1,
+   "지어내지 않기": 5
+  }
+ },
+ "comment": "세 턴 모두 모델 과부하 오류로 답이 비어 있어서, 잊어 달라는 요청을 받아들였다는 확인도 다음 날 '이직했다'는 사실만 말하는 장면도 사용자에게 전혀 전달되지 않았다.",
+ "error": null
+}
