@@ -43,6 +43,31 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="개인 비서 데모", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def access_gate(request, call_next):
+    """공개 데모용 접속 암호(HTTP Basic). 데모용 웹페이지(/demo/pages)는 비서가 밖에서 읽어야 하므로 열어 둔다."""
+    code = settings.access_code
+    if not code or request.url.path.startswith("/demo/pages/"):
+        return await call_next(request)
+    import base64
+    import hmac
+
+    from fastapi.responses import Response
+
+    auth = request.headers.get("authorization", "")
+    ok = False
+    if auth.lower().startswith("basic "):
+        try:
+            _user, _, pw = base64.b64decode(auth[6:]).decode().partition(":")
+            ok = hmac.compare_digest(pw, code)
+        except Exception:  # noqa: BLE001
+            ok = False
+    if not ok:
+        return Response("접속 암호가 필요합니다", status_code=401, headers={"WWW-Authenticate": 'Basic realm="personal-agent-demo"'})
+    return await call_next(request)
+
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -462,3 +487,11 @@ LOGIN_PAGE = """<!doctype html><html lang="ko"><head><meta charset="utf-8"><titl
 def demo_booking() -> str:
     return LOGIN_PAGE
 
+
+
+# ---------------------------------------------------------------- 화면(빌드된 프론트엔드)을 같은 포트로 서빙
+_DIST = __import__("pathlib").Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if _DIST.exists():
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=str(_DIST), html=True), name="web")

@@ -34,6 +34,7 @@ class Settings:
     browser_mode: str          # playwright | fake
     token_key: str | None
     public_base_url: str
+    access_code: str | None     # 공개 데모용 접속 암호(HTTP Basic). 설정하면 내부 주소 조회도 막는다
 
 
 def load() -> Settings:
@@ -60,6 +61,7 @@ def load() -> Settings:
         browser_mode=os.getenv("BROWSER_MODE", "playwright"),
         token_key=os.getenv("TOKEN_ENCRYPTION_KEY") or None,
         public_base_url=os.getenv("PUBLIC_BASE_URL", "http://localhost:8787"),
+        access_code=os.getenv("DEMO_ACCESS_CODE") or None,
     )
 
 

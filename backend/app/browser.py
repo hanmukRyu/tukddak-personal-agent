@@ -24,6 +24,26 @@ class Page:
     needs_human: str | None = None   # 로그인·결제 등 사람이 해야 하는 이유
 
 
+def assert_public_url(url: str) -> None:
+    """공개 데모에서는 비서의 웹 조회가 이 컴퓨터나 내부망을 들여다보지 못하게 막는다."""
+    if not settings.access_code:
+        return
+    import ipaddress
+    import socket
+
+    u = urlparse(url)
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError("http(s) 주소만 열 수 있어요")
+    try:
+        infos = socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80))
+    except socket.gaierror as e:
+        raise ValueError(f"주소를 찾지 못했어요: {u.hostname}") from e
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            raise ValueError("내부 주소는 열 수 없어요")
+
+
 class PlaywrightBrowser:
     name = "로컬 Playwright(Chromium) + OpenAI 웹 검색"
     is_fake = False
@@ -46,7 +66,9 @@ class PlaywrightBrowser:
                 b.close()
 
     def fetch(self, url: str, max_chars: int = 6000) -> Page:
+        assert_public_url(url)
         final_url, title, text, has_pw = self._open(url)
+        assert_public_url(final_url)   # 리디렉트로 내부 주소에 닿은 경우 내용을 돌려주지 않는다
         text = re.sub(r"\s+", " ", text).strip()
         reason = None
         if has_pw:
