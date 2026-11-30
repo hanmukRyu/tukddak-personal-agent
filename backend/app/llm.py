@@ -31,7 +31,7 @@ class LLM(Protocol):
     def stream(self, *, instructions: str, input: list[dict], tools: list[dict]) -> Iterator[tuple[str, Any]]:
         """("text", delta) 를 여러 번, 마지막에 ("done", LLMResult) 를 낸다."""
 
-    def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True) -> dict: ...
+    def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None) -> dict: ...
 
 
 def _is_openai_model(model: str) -> bool:
@@ -137,8 +137,8 @@ class OpenAILLM:
         yield ("done", LLMResult(text, calls, raw))
 
     # ---- 구조화 출력
-    def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True) -> dict:
-        model = settings.llm_small_model if small else settings.llm_model
+    def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None) -> dict:
+        model = model or (settings.llm_small_model if small else settings.llm_model)
         if _is_openai_model(model):
             resp = self.client.responses.create(
                 model=wire_model(model), instructions=instructions, input=input,
@@ -210,7 +210,7 @@ class FakeLLM:
         yield from _emit(text)
         yield ("done", LLMResult(text))
 
-    def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True) -> dict:
+    def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None) -> dict:
         if self.json_responses:
             return self.json_responses.pop(0)
         props = schema.get("properties", {})

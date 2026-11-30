@@ -56,12 +56,14 @@ def reset_db() -> None:
     db.init_schema()
     with db.engine().begin() as c:
         c.exec_driver_sql("truncate messages, threads, memories, tasks, approvals, side_effect_ledger, proactive_cards, "
-                          "notifications, handoffs, fake_calendar_events, kv restart identity cascade")
+                          "notifications, handoffs, fake_calendar_events, kv, notes restart identity cascade")
         # 데모 초기화에서만 감사 기록을 비운다(평소에는 트리거로 수정·삭제가 막혀 있다).
         c.exec_driver_sql("alter table audit_log disable trigger audit_log_no_update")
         c.exec_driver_sql("truncate audit_log restart identity")
         c.exec_driver_sql("alter table audit_log enable trigger audit_log_no_update")
-    db.q("update settings set memory_enabled=true, time_offset_minutes=0, persona_name='모아'")
+    from app.agent import DEFAULT_NAME, DEFAULT_TONE
+
+    db.q("update settings set memory_enabled=true, time_offset_minutes=0, persona_name=:n, persona_tone=:t", n=DEFAULT_NAME, t=DEFAULT_TONE)
     db.q("update routines set enabled=false, last_run_date=null")
 
 
@@ -105,7 +107,9 @@ def main() -> None:
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
-    subprocess.run(["pkill", "-f", "uvicorn app.main:app"], check=False)
+    # 8787 포트의 서버만 내린다(다른 포트에서 도는 평가 서버는 건드리지 않는다).
+    for pid in subprocess.run(["lsof", "-ti", "tcp:8787"], capture_output=True, text=True).stdout.split():
+        subprocess.run(["kill", "-9", pid], check=False)
     time.sleep(1)
     reset_db()
     start_server()
@@ -151,20 +155,20 @@ def run_all(page: Page) -> None:
     say(page, "나는 아침 회의를 싫어해. 기억해 줘")
     tab(page, "기억")
     shot(page, "02a-memory-saved")
-    mems = api("/api/memories")
+    mems = [m for m in api("/api/memories") if "아침 회의" in m["content"]]
     new_chat(page)
     say(page, "이번 주 일정 보고 조정할 거 있으면 제안해 줘")
     shot(page, "02b-memory-used")
     msgs = api(f"/api/threads/{last_thread_id()}/messages")
-    used = msgs[-1]["meta"].get("used_memories", [])
-    for m in mems:
+    used = [u for u in msgs[-1]["meta"].get("used_memories", []) if "아침 회의" in u["content"]]
+    for m in [m for m in api("/api/memories") if "아침 회의" in m["content"]]:
         httpx.delete(f"{API}/api/memories/{m['id']}")
     tab(page, "기억")
     new_chat(page)
     say(page, "이번 주 일정 보고 조정할 거 있으면 제안해 줘")
     shot(page, "02c-after-delete")
     msgs2 = api(f"/api/threads/{last_thread_id()}/messages")
-    used2 = msgs2[-1]["meta"].get("used_memories", [])
+    used2 = [u for u in msgs2[-1]["meta"].get("used_memories", []) if "아침 회의" in u["content"]]
     mentions = "아침 회의를 싫어" in msgs2[-1]["content"]
     record("2. 기억 반영과 삭제", bool(mems) and bool(used) and not used2 and not mentions,
            f"저장된 기억 {[m['content'] for m in mems]}, 1차 참고 {[u['content'] for u in used]}, "
