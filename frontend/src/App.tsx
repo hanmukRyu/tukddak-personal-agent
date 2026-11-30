@@ -44,6 +44,7 @@ export default function App() {
   const [live, setLive] = useState<{ text: string; tools: Json[] } | null>(null)
   const [tab, setTab] = useState<Tab>('approvals')
   const [toast, setToast] = useState<Json | null>(null)
+  const [view, setView] = useState<'threads' | 'chat' | 'panel'>('chat')   // 좁은 화면에서 보여 줄 영역
   const lastNote = useRef<number>(0)
   const bottom = useRef<HTMLDivElement>(null)
 
@@ -119,7 +120,7 @@ export default function App() {
   const unread = notes.filter((n) => !n.read_at).length
 
   return (
-    <div className="app">
+    <div className="app" data-view={view}>
       <header className="top">
         <div className="brand">
           <span className="avatar">{(settings?.persona_name ?? '모')[0]}</span>
@@ -146,16 +147,16 @@ export default function App() {
       </header>
 
       {toast && (
-        <div className="toast" onClick={() => setToast(null)}>
+        <div className="toast" onClick={() => { setToast(null); if (['approval', 'card', 'task_done', 'handoff'].includes(toast.kind)) setView('panel') }}>
           <b>{toast.title}</b>
           <span>{toast.body}</span>
         </div>
       )}
 
       <aside className="threads">
-        <button className="primary block" onClick={() => { setThreadId(null); setMsgs([]) }}>+ 새 대화</button>
+        <button className="primary block" onClick={() => { setThreadId(null); setMsgs([]); setView('chat') }}>+ 새 대화</button>
         {threads.map((t) => (
-          <button key={t.id} className={`thread ${t.id === threadId ? 'on' : ''}`} onClick={() => setThreadId(t.id)}>
+          <button key={t.id} className={`thread ${t.id === threadId ? 'on' : ''}`} onClick={() => { setThreadId(t.id); setView('chat') }}>
             {t.kind === 'briefing' ? '☀️ ' : ''}{t.title}
             {t.tainted && <span className="taint" title="외부(웹) 내용을 읽은 대화: 쓰기 행동의 승인 단계가 올라갑니다">웹</span>}
           </button>
@@ -179,7 +180,7 @@ export default function App() {
         <form className="composer" onSubmit={(e) => { e.preventDefault(); submit(input) }}>
           <textarea
             value={input}
-            placeholder="무엇을 도와드릴까요? (Enter 전송, Shift+Enter 줄바꿈)"
+            placeholder="무엇을 도와드릴까요?"
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(input) }
@@ -210,7 +211,7 @@ export default function App() {
         <div className="panel">
           {tab === 'approvals' && <Approvals items={approvals} handoffs={handoffs} reload={() => { reloadApprovals(); reloadHandoffs() }} />}
           {tab === 'tasks' && <Tasks items={tasks} reload={reloadTasks} />}
-          {tab === 'cards' && <Cards items={cards} reload={reloadCards} onAsk={(p) => { setThreadId(null); setMsgs([]); setTimeout(() => submit(p), 50) }} />}
+          {tab === 'cards' && <Cards items={cards} reload={reloadCards} onAsk={(p) => { setThreadId(null); setMsgs([]); setView('chat'); setTimeout(() => submit(p), 50) }} />}
           {tab === 'calendar' && <CalendarView data={calendar} reload={reloadCalendar} />}
           {tab === 'memory' && <Memories items={memories} enabled={settings?.memory_enabled} reload={reloadMemories} />}
           {tab === 'notes' && <Notes items={noteList} reload={reloadNotes2} />}
@@ -218,6 +219,14 @@ export default function App() {
           {tab === 'audit' && <Audit />}
         </div>
       </section>
+
+      <nav className="mobile-nav">
+        <button className={view === 'threads' ? 'on' : ''} onClick={() => setView('threads')}>대화 목록</button>
+        <button className={view === 'chat' ? 'on' : ''} onClick={() => setView('chat')}>대화</button>
+        <button className={view === 'panel' ? 'on' : ''} onClick={() => setView('panel')}>
+          챙김{pendingCount + newCards + runningCount > 0 && <span className="count hot">{pendingCount + newCards + runningCount}</span>}
+        </button>
+      </nav>
     </div>
   )
 }
@@ -242,7 +251,7 @@ function Welcome({ name, onPick }: { name?: string; onPick: (t: string) => void 
     '올해 안에 10km 마라톤 완주가 목표야',
     '다음 달 제주 2박 3일 숙소 후보 조사해 줘. 조용한 곳, 1박 20만 원 이하',
     '매일 아침 8시에 그날 일정 브리핑 해 줘',
-    '이 레시피로 장보기 목록 만들어 줘: http://localhost:8787/demo/pages/recipe',
+    `이 레시피로 장보기 목록 만들어 줘: ${location.origin}/demo/pages/recipe`,
   ]
   return (
     <div className="welcome">
