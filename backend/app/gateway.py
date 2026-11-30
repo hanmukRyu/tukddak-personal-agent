@@ -1,0 +1,225 @@
+"""도구 게이트웨이. 모든 도구 호출이 여기를 지난다.
+
+- 등록부: 이름, 버전, 위험 등급(T0~T3), 정의 해시
+- 정책: 신뢰할 수 없는 내용을 읽은 대화에서는 부작용 도구의 등급을 한 단계 올린다
+- 승인: T2·T3 는 승인 카드를 만들고 멈춘다. 실행은 승인 버튼으로만 한다
+- 감사: 모든 호출을 지울 수 없는 기록에 남긴다
+- 부작용 원장: 같은 키의 부작용은 한 번만 일어난다
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import traceback
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any, Callable
+
+from . import db
+from .config import USER_ID
+
+TIERS = ["T0", "T1", "T2", "T3"]
+TIER_LABEL = {
+    "T0": "읽기",
+    "T1": "되돌릴 수 있는 내 쓰기",
+    "T2": "남에게 닿는 행동",
+    "T3": "돈·되돌릴 수 없는 행동",
+}
+APPROVAL_TTL = timedelta(minutes=30)
+
+
+@dataclass
+class Ctx:
+    thread_id: int | None
+    tainted: bool = False
+    call_id: str = ""
+
+
+@dataclass
+class ToolSpec:
+    name: str
+    version: str
+    description: str
+    parameters: dict[str, Any]
+    tier: str
+    handler: Callable[[Ctx, dict[str, Any]], dict[str, Any]]
+    side_effect: bool = False
+    untrusted_output: bool = False
+    preview: Callable[[dict[str, Any]], str] = field(default=lambda a: json.dumps(a, ensure_ascii=False))
+
+    def definition_hash(self) -> str:
+        blob = json.dumps([self.name, self.version, self.description, self.parameters], ensure_ascii=False, sort_keys=True)
+        return hashlib.sha256(blob.encode()).hexdigest()[:12]
+
+    def openai_tool(self) -> dict[str, Any]:
+        return {"type": "function", "name": self.name, "description": self.description,
+                "parameters": self.parameters, "strict": False}
+
+
+REGISTRY: dict[str, ToolSpec] = {}
+
+
+def register(spec: ToolSpec) -> ToolSpec:
+    REGISTRY[spec.name] = spec
+    return spec
+
+
+def effective_tier(spec: ToolSpec, tainted: bool) -> str:
+    if tainted and spec.side_effect and spec.tier in ("T1", "T2"):
+        return TIERS[TIERS.index(spec.tier) + 1]
+    return spec.tier
+
+
+def _hash_args(args: dict) -> str:
+    return hashlib.sha256(json.dumps(args, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def audit(spec_name: str, version: str, tier: str, args: dict, outcome: str, ctx: Ctx,
+          approval_id: int | None = None, detail: dict | None = None) -> None:
+    db.q(
+        """insert into audit_log (user_id, thread_id, tool, tool_version, tier, args_hash, outcome, approval_id, tainted, detail)
+           values (:u,:t,:tool,:v,:tier,:h,:o,:a,:tn,cast(:d as jsonb))""",
+        u=USER_ID, t=ctx.thread_id, tool=spec_name, v=version, tier=tier, h=_hash_args(args),
+        o=outcome, a=approval_id, tn=ctx.tainted, d=detail or {},
+    )
+
+
+def run_once(step_key: str, tool: str, fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """부작용을 한 번만 실행한다. 이미 끝났으면 저장된 결과를 돌려준다.
+    시작은 했는데 결과를 모르면 다시 하지 않고 '확인 필요'를 돌려준다."""
+    row = db.one(
+        """insert into side_effect_ledger (step_key, tool, status) values (:k,:t,'started')
+           on conflict (step_key) do nothing returning id""",
+        k=step_key, t=tool,
+    )
+    if row is None:
+        ex = db.one("select status, result from side_effect_ledger where step_key=:k", k=step_key)
+        if ex and ex["status"] == "done":
+            return {**(ex["result"] or {}), "deduplicated": True}
+        if ex and ex["status"] == "failed":
+            db.q("update side_effect_ledger set status='started', updated_at=now() where step_key=:k", k=step_key)
+        else:
+            return {"status": "uncertain",
+                    "message": "이 작업은 이미 시작됐지만 결과를 확인하지 못했어요. 중복을 막으려고 다시 실행하지 않았어요."}
+    try:
+        res = fn()
+    except Exception as e:  # noqa: BLE001
+        db.q("update side_effect_ledger set status='failed', result=cast(:r as jsonb), updated_at=now() where step_key=:k",
+             k=step_key, r={"error": str(e)})
+        raise
+    db.q("update side_effect_ledger set status='done', result=cast(:r as jsonb), updated_at=now() where step_key=:k",
+         k=step_key, r=res)
+    return res
+
+
+def mark_tainted(thread_id: int | None) -> None:
+    if thread_id:
+        db.q("update threads set tainted=true where id=:i", i=thread_id)
+
+
+def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """모델이 부른 도구를 실행한다. (모델에게 줄 결과, 화면 이벤트) 를 돌려준다."""
+    spec = REGISTRY.get(name)
+    if spec is None:
+        out = {"status": "error", "message": f"'{name}' 라는 도구는 없어요. 도구 목록에 있는 이름만 쓰세요."}
+        return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
+    missing = [k for k in spec.parameters.get("required", []) if k not in args]
+    if missing:
+        out = {"status": "error", "message": f"필수 인자가 빠졌어요: {', '.join(missing)}. 다시 호출하세요."}
+        audit(spec.name, spec.version, spec.tier, args, "invalid_args", ctx)
+        return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
+
+    tier = effective_tier(spec, ctx.tainted)
+    if tier in ("T2", "T3"):
+        appr = create_approval(ctx, spec, args, tier)
+        audit(spec.name, spec.version, tier, args, "approval_required", ctx, approval_id=appr["id"])
+        msg = ("승인 카드를 만들었어요. 사용자가 화면에서 승인해야 실행됩니다. "
+               "아직 실행되지 않았으니 실행했다고 말하지 마세요.")
+        if ctx.tainted and tier != spec.tier:
+            msg += " 이 대화는 외부(웹) 내용을 읽었기 때문에 승인 단계가 하나 올라갔어요."
+        out = {"status": "approval_required", "approval_id": appr["id"], "message": msg}
+        return out, {"type": "approval", "name": name, "approval": appr}
+
+    try:
+        if spec.side_effect:
+            res = run_once(f"thread:{ctx.thread_id}:call:{ctx.call_id}", spec.name, lambda: spec.handler(ctx, args))
+        else:
+            res = spec.handler(ctx, args)
+    except Exception as e:  # noqa: BLE001
+        audit(spec.name, spec.version, tier, args, "error", ctx, detail={"error": str(e)})
+        traceback.print_exc()
+        out = {"status": "error", "message": f"도구 실행 중 오류: {e}"}
+        return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
+
+    if spec.untrusted_output:
+        mark_tainted(ctx.thread_id)
+        ctx.tainted = True
+    audit(spec.name, spec.version, tier, args, "ok", ctx)
+    ui = {"type": "tool", "name": name, "status": "ok", "tier": tier,
+          "summary": res.get("ui_summary") or spec.preview(args), "undo": res.get("undo")}
+    model_out = {k: v for k, v in res.items() if k not in ("ui_summary",)}
+    return model_out, ui
+
+
+# ---------------------------------------------------------------------------
+# 승인
+# ---------------------------------------------------------------------------
+
+def create_approval(ctx: Ctx, spec: ToolSpec, args: dict, tier: str) -> dict[str, Any]:
+    row = db.one(
+        """insert into approvals (user_id, thread_id, tool, tool_version, args, tier, preview, tainted, expires_at)
+           values (:u,:t,:tool,:v,cast(:a as jsonb),:tier,:p,:tn,:exp) returning *""",
+        u=USER_ID, t=ctx.thread_id, tool=spec.name, v=spec.version, a=args, tier=tier,
+        p=spec.preview(args), tn=ctx.tainted, exp=db.now() + APPROVAL_TTL,
+    )
+    db.notify("approval", "승인이 필요해요", row["preview"], {"approval_id": row["id"]})
+    return approval_view(row)
+
+
+def approval_view(row: dict) -> dict[str, Any]:
+    return {
+        "id": row["id"], "tool": row["tool"], "tier": row["tier"], "tier_label": TIER_LABEL[row["tier"]],
+        "preview": row["preview"], "tainted": row["tainted"], "status": row["status"],
+        "expires_at": row["expires_at"].isoformat(), "thread_id": row["thread_id"],
+        "result": row.get("result"),
+    }
+
+
+def expire_approvals() -> int:
+    rows = db.q("update approvals set status='expired', decided_at=now() where status='pending' and expires_at < :n returning id",
+                n=db.now())
+    return len(rows)
+
+
+def claim_approval(approval_id: int) -> dict | None:
+    """pending 이고 만료되지 않은 승인만 executing 으로 바꾼다. 한 번만 성공한다."""
+    return db.one(
+        """update approvals set status='executing', decided_at=now()
+           where id=:i and status='pending' and expires_at >= :n returning *""",
+        i=approval_id, n=db.now(),
+    )
+
+
+def execute_approved(row: dict) -> dict[str, Any]:
+    spec = REGISTRY[row["tool"]]
+    ctx = Ctx(thread_id=row["thread_id"], tainted=row["tainted"], call_id=f"approval-{row['id']}")
+    try:
+        res = run_once(f"approval:{row['id']}", spec.name, lambda: spec.handler(ctx, row["args"]))
+        status = "done" if res.get("status") != "uncertain" else "failed"
+    except Exception as e:  # noqa: BLE001
+        res, status = {"status": "error", "message": str(e)}, "failed"
+    db.q("update approvals set status=:s, result=cast(:r as jsonb) where id=:i", s=status, r=res, i=row["id"])
+    audit(spec.name, spec.version, row["tier"], row["args"], f"approved_{status}", ctx, approval_id=row["id"])
+    return res
+
+
+def reject_approval(approval_id: int) -> bool:
+    rows = db.q("update approvals set status='rejected', decided_at=now() where id=:i and status='pending' returning id",
+                i=approval_id)
+    if rows:
+        row = db.one("select * from approvals where id=:i", i=approval_id)
+        spec = REGISTRY.get(row["tool"])
+        audit(row["tool"], spec.version if spec else "?", row["tier"], row["args"], "rejected",
+              Ctx(thread_id=row["thread_id"], tainted=row["tainted"]), approval_id=approval_id)
+    return bool(rows)

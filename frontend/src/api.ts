@@ -1,0 +1,50 @@
+export type Json = any // eslint-disable-line @typescript-eslint/no-explicit-any
+
+export async function get<T = Json>(path: string): Promise<T> {
+  const r = await fetch(path)
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`)
+  return r.json()
+}
+
+export async function send<T = Json>(path: string, method = 'POST', body?: unknown): Promise<T> {
+  const r = await fetch(path, {
+    method,
+    headers: body ? { 'content-type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`)
+  return r.json()
+}
+
+/** /api/chat 의 SSE 를 읽어 이벤트마다 콜백을 부른다. */
+export async function streamChat(threadId: number | null, text: string, onEvent: (ev: Json) => void) {
+  const r = await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ thread_id: threadId, text }),
+  })
+  if (!r.ok || !r.body) throw new Error(`${r.status}`)
+  const reader = r.body.getReader()
+  const dec = new TextDecoder()
+  let buf = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buf += dec.decode(value, { stream: true })
+    let i
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const chunk = buf.slice(0, i)
+      buf = buf.slice(i + 2)
+      const line = chunk.split('\n').find((l) => l.startsWith('data: '))
+      if (line) onEvent(JSON.parse(line.slice(6)))
+    }
+  }
+}
+
+export const stripMem = (t: string) => t.replace(/\[\[mem:[\d,\s]*\]\]/g, '').replace(/\[\[mem:[\d,\s]*$/, '')
+
+export function fmtTime(iso: string) {
+  const d = new Date(iso)
+  const wd = '일월화수목금토'[d.getDay()]
+  return `${d.getMonth() + 1}/${d.getDate()}(${wd}) ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}

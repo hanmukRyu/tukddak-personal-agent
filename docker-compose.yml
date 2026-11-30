@@ -1,0 +1,15 @@
+# scripts/db.sh 대신 Docker 로 Postgres 를 띄울 때.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: agent
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: agent
+    ports:
+      - "55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql
+volumes:
+  pgdata:
