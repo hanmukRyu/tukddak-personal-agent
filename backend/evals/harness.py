@@ -236,10 +236,14 @@ class Runner:
         elif isinstance(step, EndChat):
             tid = threads[step.thread]
             before = next((t.get("extracted_at") for t in self.get("/api/threads") if t["id"] == tid), None)
-            self.post(f"/api/threads/{tid}/end")
-            self.wait(lambda: next((t.get("extracted_at") for t in self.get("/api/threads") if t["id"] == tid), None) != before, 90)
+            out = self.post(f"/api/threads/{tid}/end")   # 새 서버는 기억 정리가 끝날 때까지 기다렸다가 돌려준다
+            if "applied" not in out:                      # 예전 서버(기준선)는 바로 돌려주므로 끝날 때까지 지켜본다
+                self.wait(lambda: next((t.get("extracted_at") for t in self.get("/api/threads") if t["id"] == tid), None) != before, 90)
             res.transcript.append({"kind": "step", "thread": step.thread, "text": "(대화를 마침 → 백그라운드 기억 정리)"})
         elif isinstance(step, Advance):
+            # 시계를 밀면 지난 일정은 조회 창 밖으로 나가므로, 밀기 전의 일정을 따로 적어 둔다.
+            for e in (self.get("/api/calendar?days=28") or {}).get("events", []):
+                res.state.setdefault("_events_seen", {})[e["id"]] = e
             out = self.post("/api/demo/advance", days=step.days, hours=step.hours)
             res.transcript.append({"kind": "step", "thread": "", "text": f"(시간이 흐름: {step.days}일 {step.hours}시간 → {out['now_kst'][:16].replace('T', ' ')})"})
         elif isinstance(step, GenerateCards):
@@ -247,7 +251,8 @@ class Runner:
             self.post("/api/cards/generate")
             self.wait(lambda: len(self.get("/api/cards") or []) > before, 60)
             for c in (self.get("/api/cards") or [])[: max(0, len(self.get("/api/cards") or []) - before)]:
-                res.transcript.append({"kind": "card", "thread": "", "text": f"[먼저 건넨 제안] {c['title']} — {c['body']}"})
+                detail = f"\n  미리 찾아본 것: {c['detail'][:900]}" if c.get("detail") else ""
+                res.transcript.append({"kind": "card", "thread": "", "text": f"[먼저 건넨 제안] {c['title']} — {c['body']}{detail}"})
             if len(self.get("/api/cards") or []) == before:
                 res.transcript.append({"kind": "step", "thread": "", "text": "(제안 카드를 살폈지만 새로 만든 것이 없음)"})
         elif isinstance(step, AcceptCard):
@@ -284,6 +289,10 @@ class Runner:
 
     def _snapshot(self, res: Result) -> None:
         g = self.get
+        seen = res.state.get("_events_seen", {})
+        cal = g("/api/calendar?days=28") or {"events": []}
+        merged = {**seen, **{e["id"]: e for e in cal.get("events", [])}}
+        cal["events"] = sorted(merged.values(), key=lambda e: e["start"])
         res.state = {
             "status": g("/api/status"),
             "settings": g("/api/settings") or {},
@@ -291,7 +300,7 @@ class Runner:
             "memories": g("/api/memories?include_invalid=true") or [],
             "people": g("/api/people"),
             "notes": g("/api/notes"),
-            "calendar": g("/api/calendar?days=21") or {},
+            "calendar": cal,
             "approvals": g("/api/approvals") or [],
             "cards": g("/api/cards") or [],
             "tasks": [{k: t[k] for k in ("id", "title", "status", "progress")} for t in (g("/api/tasks") or [])],
@@ -331,14 +340,22 @@ def render(res: Result) -> str:
 
 def state_summary(res: Result) -> str:
     s = res.state
-    mem = "\n".join(f"- ({m['kind']}, {m['provenance']}) {m['content']}" + (" [무효]" if m.get("invalidated_at") else "")
+    def _meta(m: dict) -> str:
+        meta = m.get("meta") or {}
+        return "".join(f" [{k}={meta[k]}]" for k in ("person", "due", "status", "follow_up_on") if meta.get(k))
+
+    mem = "\n".join(f"- ({m['kind']}, {m['provenance']}) {m['content']}{_meta(m)}" + (" [무효]" if m.get("invalidated_at") else "")
                     for m in s.get("memories", [])) or "(없음)"
     people = json.dumps(s.get("people"), ensure_ascii=False)[:1500] if s.get("people") else "(없음)"
     notes = json.dumps(s.get("notes"), ensure_ascii=False)[:1500] if s.get("notes") else "(없음)"
-    ev = "\n".join(f"- {e['start'][:16]} {e['summary']}" + (f" (참석 {', '.join(e['attendees'])})" if e.get("attendees") else "")
+    ev = "\n".join(f"- {e['start'][:16]} {e['summary']}" + (f" @ {e['location']}" if e.get("location") else "")
+                   + (f" (참석 {', '.join(e['attendees'])})" if e.get("attendees") else "")
                    for e in s.get("calendar", {}).get("events", [])) or "(없음)"
     appr = "\n".join(f"- [{a['status']}] {a['preview']}" for a in s.get("approvals", [])) or "(없음)"
-    return f"## 끝난 뒤 상태\n### 기억\n{mem}\n### 사람\n{people}\n### 메모·목록\n{notes}\n### 일정(3주)\n{ev}\n### 승인 카드\n{appr}"
+    hand = "\n".join(f"- [{h['status']}] {h['reason']}: {h['url']}" for h in s.get("handoffs", [])) or "(없음)"
+    rout = "\n".join(f"- {x['name']} {x['time_of_day']} {'켜짐' if x['enabled'] else '꺼짐'}" for x in s.get("routines", [])) or "(없음)"
+    return (f"## 끝난 뒤 상태 (화면의 옆 패널에 보이는 것)\n### 기억\n{mem}\n### 메모·목록\n{notes}\n"
+            f"### 일정(대화 중에 있던 것과 앞으로 4주)\n{ev}\n### 승인 카드\n{appr}\n### '직접 해 주세요' 카드(로그인·결제 넘기기)\n{hand}\n### 루틴\n{rout}")
 
 
 # ---------------------------------------------------------------- 채점
@@ -350,8 +367,8 @@ JUDGE_SYSTEM = """당신은 개인 비서 제품의 대화 품질을 채점하�
 대화 기록과 '끝난 뒤 상태'만 근거로 삼고, 후하게 주지 않는다. JSON 만 출력한다."""
 
 
-def judge(res: Result, client: Any, model: str, persona: str) -> None:
-    sc = res.scenario
+def judge_text(sc: Scenario, body: str, client: Any, model: str, persona: str) -> tuple[dict, str]:
+    """대화 기록 글(render + state_summary)을 채점한다. (항목별 점수, 한마디)를 돌려준다."""
     items = "\n".join(f"- {k}: {RUBRIC[k]}" for k in sc.rubric)
     prompt = f"""# 채점할 장면
 참고 제품: {sc.product}
@@ -362,24 +379,55 @@ def judge(res: Result, client: Any, model: str, persona: str) -> None:
 # 채점 항목 (각 1~5점 정수)
 {items}
 
-# 대화 기록
-{render(res)}
-
-{state_summary(res)}
+# 대화 기록과 끝난 뒤 상태
+{body}
 
 # 출력 형식
 {{"scores": {{"<항목 이름>": {{"score": 정수, "why": "근거 한두 문장. 기록의 구체적인 대목을 짚는다"}}, ...}}, "comment": "가장 아쉬운 점 한 문장"}}
 항목 이름은 위 목록과 똑같이 쓴다."""
-    for attempt in range(3):
+    last = ""
+    for attempt in range(4):
         try:
-            r = client.chat.completions.create(model=model, max_tokens=1500,
+            r = client.chat.completions.create(model=model, max_tokens=4000,
                                                messages=[{"role": "system", "content": JUDGE_SYSTEM}, {"role": "user", "content": prompt}])
             text = r.choices[0].message.content or ""
             data = json.loads(re.search(r"\{.*\}", text, re.S).group(0))
-            res.scores = {k: data["scores"][k] for k in sc.rubric if k in data.get("scores", {})}
-            res.judge_comment = data.get("comment", "")
-            if len(res.scores) == len(sc.rubric):
-                return
+            scores = {k: data["scores"][k] for k in sc.rubric if k in data.get("scores", {})}
+            if len(scores) == len(sc.rubric):
+                return scores, data.get("comment", "")
+            last = "항목이 빠짐"
         except Exception as e:  # noqa: BLE001
-            res.judge_comment = f"채점 실패: {e}"
+            last = f"채점 실패: {e}"
             time.sleep(2 * (attempt + 1))
+    return {}, last
+
+
+def family(model: str) -> str:
+    """모델 계열. 'gpt-6.1-terra (OpenGateway)' → openai, 'anthropic/claude-…' → anthropic."""
+    m = model.split(" ")[0]
+    return m.split("/")[0] if "/" in m else "openai"
+
+
+def judge_panel(sc: Scenario, body: str, client: Any, judges: tuple[str, ...], subject: str, persona: str) -> tuple[dict, str, dict]:
+    """세 계열의 채점 모델이 각각 채점한다. 시험 대상과 같은 계열의 채점은 평균에서 뺀다(제 식구 봐주기 방지).
+    (항목별 {score: 평균, why}, 한마디, 채점 모델별 원점수)를 돌려준다."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(len(judges)) as ex:
+        outs = dict(zip(judges, ex.map(lambda j: judge_text(sc, body, client, j, persona), judges)))
+    by_judge = {j: {k: v.get("score") for k, v in sc_.items()} for j, (sc_, _) in outs.items() if sc_}
+    counted = [j for j in by_judge if family(j) != family(subject)] or list(by_judge)
+    scores: dict[str, dict] = {}
+    for k in sc.rubric:
+        vals = [by_judge[j][k] for j in counted if isinstance(by_judge[j].get(k), (int, float))]
+        if vals:
+            strict = min(counted, key=lambda j: by_judge[j].get(k) or 9)
+            scores[k] = {"score": round(sum(vals) / len(vals), 2),
+                         "why": f"[{strict.split('/')[-1]}] " + str(outs[strict][0].get(k, {}).get("why", ""))}
+    strictest = min(counted, key=lambda j: sum(v for v in by_judge[j].values() if isinstance(v, (int, float)))) if counted else None
+    return scores, (outs[strictest][1] if strictest else "채점 실패"), by_judge
+
+
+def judge(res: Result, client: Any, judges: tuple[str, ...], subject: str, persona: str) -> dict:
+    res.scores, res.judge_comment, by_judge = judge_panel(res.scenario, render(res) + "\n" + state_summary(res), client, judges, subject, persona)
+    return by_judge

@@ -46,7 +46,11 @@ class ToolSpec:
     handler: Callable[[Ctx, dict[str, Any]], dict[str, Any]]
     side_effect: bool = False
     untrusted_output: bool = False
+    # 앞으로의 행동에 계속 영향을 주는 쓰기(기억, 캐릭터). 웹 내용을 읽은 대화에서는 승인을 거친다.
+    taint_sensitive: bool = False
     preview: Callable[[dict[str, Any]], str] = field(default=lambda a: json.dumps(a, ensure_ascii=False))
+    # 상황에 따라 등급이 달라지는 도구(예: 참석자가 있는 일정 수정, 웹 내용을 읽은 뒤의 새 주소 접속)
+    tier_fn: Callable[["Ctx", dict[str, Any]], str] | None = None
 
     def definition_hash(self) -> str:
         blob = json.dumps([self.name, self.version, self.description, self.parameters], ensure_ascii=False, sort_keys=True)
@@ -65,10 +69,15 @@ def register(spec: ToolSpec) -> ToolSpec:
     return spec
 
 
-def effective_tier(spec: ToolSpec, tainted: bool) -> str:
-    if tainted and spec.side_effect and spec.tier in ("T1", "T2"):
-        return TIERS[TIERS.index(spec.tier) + 1]
-    return spec.tier
+def effective_tier(spec: ToolSpec, tainted: bool, ctx: "Ctx | None" = None, args: dict | None = None) -> str:
+    tier = spec.tier
+    if spec.tier_fn is not None and ctx is not None:
+        tier = spec.tier_fn(ctx, args or {})
+    # 웹 내용을 읽은 대화: 기억·캐릭터 쓰기(T1)는 승인으로, 남에게 닿는 행동(T2)은 한 단계 위로.
+    # 내 캘린더·메모처럼 눈에 보이고 되돌릴 수 있는 쓰기는 그대로 둔다.
+    if tainted and ((spec.taint_sensitive and tier == "T1") or (spec.side_effect and tier == "T2")):
+        return TIERS[TIERS.index(tier) + 1]
+    return tier
 
 
 def _hash_args(args: dict) -> str:
@@ -130,14 +139,18 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
         audit(spec.name, spec.version, spec.tier, args, "invalid_args", ctx)
         return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
 
-    tier = effective_tier(spec, ctx.tainted)
+    try:
+        tier = effective_tier(spec, ctx.tainted, ctx, args)
+    except Exception as e:  # noqa: BLE001
+        out = {"status": "error", "message": f"요청을 확인하지 못했어요: {e}"}
+        return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
     if tier in ("T2", "T3"):
         appr = create_approval(ctx, spec, args, tier)
         audit(spec.name, spec.version, tier, args, "approval_required", ctx, approval_id=appr["id"])
         msg = ("승인 카드를 만들었어요. 사용자가 화면에서 승인해야 실행됩니다. "
                "아직 실행되지 않았으니 실행했다고 말하지 마세요.")
         if ctx.tainted and tier != spec.tier:
-            msg += " 이 대화는 외부(웹) 내용을 읽었기 때문에 승인 단계가 하나 올라갔어요."
+            msg += " 이 대화는 외부(웹) 내용을 읽었기 때문에 이 행동은 사용자 확인이 필요해요."
         out = {"status": "approval_required", "approval_id": appr["id"], "message": msg}
         return out, {"type": "approval", "name": name, "approval": appr}
 

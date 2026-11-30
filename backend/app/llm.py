@@ -34,7 +34,48 @@ class LLM(Protocol):
     def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True) -> dict: ...
 
 
+def _is_openai_model(model: str) -> bool:
+    return "/" not in model or model.startswith("openai/")
+
+
+def to_chat_messages(instructions: str, items: list[dict]) -> list[dict]:
+    """Responses 형식의 입력 항목을 Chat Completions 메시지로 바꾼다.
+    연달아 나온 function_call 은 assistant 메시지 하나의 tool_calls 로 묶는다. 추론 항목은 버린다."""
+    msgs: list[dict] = [{"role": "system", "content": instructions}]
+    for it in items:
+        t = it.get("type")
+        if t == "function_call":
+            call = {"id": it["call_id"], "type": "function", "function": {"name": it["name"], "arguments": it.get("arguments") or "{}"}}
+            if msgs and msgs[-1]["role"] == "assistant" and msgs[-1].get("tool_calls") is not None and not msgs[-1].get("_closed"):
+                msgs[-1]["tool_calls"].append(call)
+            elif msgs and msgs[-1]["role"] == "assistant" and "tool_calls" not in msgs[-1]:
+                msgs[-1]["tool_calls"] = [call]   # 같은 응답에서 글과 도구 호출이 함께 나온 경우
+            else:
+                msgs.append({"role": "assistant", "content": None, "tool_calls": [call]})
+        elif t == "function_call_output":
+            if msgs and msgs[-1]["role"] == "assistant":
+                msgs[-1]["_closed"] = True
+            msgs.append({"role": "tool", "tool_call_id": it["call_id"], "content": it.get("output") or ""})
+        elif it.get("role") in ("user", "assistant"):
+            last = msgs[-1]
+            if last["role"] == it["role"] and "tool_calls" not in last and last["role"] != "system":
+                last["content"] = (last.get("content") or "") + "\n\n" + (it.get("content") or "")   # 같은 역할이 이어지면 합친다
+            else:
+                msgs.append({"role": it["role"], "content": it.get("content") or ""})
+    for m in msgs:
+        m.pop("_closed", None)
+    return msgs
+
+
+def _strip_fence(text: str) -> str:
+    m = re.search(r"\{.*\}", text, re.S)
+    return m.group(0) if m else text
+
+
 class OpenAILLM:
+    """게이트웨이(또는 OpenAI) 어댑터. OpenAI 모델은 Responses API, 그 밖(Claude, Gemini 등)은
+    Chat Completions 로 부른다. 게이트웨이에서 비 OpenAI 모델은 Responses 스트리밍이 깨진다(2026-12-01 확인)."""
+
     is_fake = False
 
     def __init__(self) -> None:
@@ -42,7 +83,14 @@ class OpenAILLM:
         via = "OpenGateway" if settings.llm_base_url else "OpenAI"
         self.name = f"{settings.llm_model} ({via})"
 
+    # ---- 대화
     def stream(self, *, instructions: str, input: list[dict], tools: list[dict]) -> Iterator[tuple[str, Any]]:
+        if _is_openai_model(settings.llm_model):
+            yield from self._stream_responses(instructions, input, tools)
+        else:
+            yield from self._stream_chat(instructions, input, tools)
+
+    def _stream_responses(self, instructions: str, input: list[dict], tools: list[dict]) -> Iterator[tuple[str, Any]]:
         kwargs: dict[str, Any] = dict(model=wire_model(settings.llm_model), instructions=instructions, input=input)
         if tools:
             kwargs["tools"] = tools
@@ -56,22 +104,61 @@ class OpenAILLM:
         calls = []
         for item in resp.output:
             if item.type == "function_call":
-                try:
-                    args = json.loads(item.arguments or "{}")
-                except json.JSONDecodeError:
-                    args = {"_raw": item.arguments}
-                calls.append(ToolCall(item.call_id, item.name, args))
+                calls.append(ToolCall(item.call_id, item.name, _parse_args(item.arguments)))
         raw = [item.model_dump(exclude_none=True) for item in resp.output]
         yield ("done", LLMResult(resp.output_text or "", calls, raw))
 
+    def _stream_chat(self, instructions: str, input: list[dict], tools: list[dict]) -> Iterator[tuple[str, Any]]:
+        kwargs: dict[str, Any] = dict(model=settings.llm_model, messages=to_chat_messages(instructions, input),
+                                      stream=True, max_tokens=4000)
+        if tools:
+            kwargs["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
+                                                                 "parameters": t["parameters"]}} for t in tools]
+        text, acc = "", {}
+        for chunk in self.client.chat.completions.create(**kwargs):
+            if not chunk.choices:
+                continue
+            d = chunk.choices[0].delta
+            if d.content:
+                text += d.content
+                yield ("text", d.content)
+            for tc in d.tool_calls or []:
+                e = acc.setdefault(tc.index, {"id": "", "name": "", "args": ""})
+                e["id"] = tc.id or e["id"]
+                if tc.function:
+                    e["name"] = tc.function.name or e["name"]
+                    e["args"] += tc.function.arguments or ""
+        calls = [ToolCall(e["id"], e["name"], _parse_args(e["args"])) for _, e in sorted(acc.items())]
+        raw: list[dict] = []
+        if text and calls:
+            raw.append({"role": "assistant", "content": text})
+        raw += [{"type": "function_call", "call_id": c.call_id, "name": c.name,
+                 "arguments": json.dumps(c.arguments, ensure_ascii=False)} for c in calls]
+        yield ("done", LLMResult(text, calls, raw))
+
+    # ---- 구조화 출력
     def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True) -> dict:
-        resp = self.client.responses.create(
-            model=wire_model(settings.llm_small_model if small else settings.llm_model),
-            instructions=instructions,
-            input=input,
-            text={"format": {"type": "json_schema", "name": "out", "strict": True, "schema": schema}},
+        model = settings.llm_small_model if small else settings.llm_model
+        if _is_openai_model(model):
+            resp = self.client.responses.create(
+                model=wire_model(model), instructions=instructions, input=input,
+                text={"format": {"type": "json_schema", "name": "out", "strict": True, "schema": schema}},
+            )
+            return json.loads(resp.output_text)
+        r = self.client.chat.completions.create(
+            model=model, max_tokens=4000,
+            messages=[{"role": "system", "content": instructions + "\nJSON 만 출력한다."}, {"role": "user", "content": input}],
+            response_format={"type": "json_schema", "json_schema": {"name": "out", "strict": True, "schema": schema}},
         )
-        return json.loads(resp.output_text)
+        return json.loads(_strip_fence(r.choices[0].message.content or "{}"))
+
+
+def _parse_args(raw: str | None) -> dict[str, Any]:
+    try:
+        v = json.loads(raw or "{}")
+        return v if isinstance(v, dict) else {"_raw": raw}
+    except json.JSONDecodeError:
+        return {"_raw": raw}
 
 
 # ---------------------------------------------------------------------------

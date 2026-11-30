@@ -106,7 +106,8 @@ def openai_search_with_summary(query: str, limit: int = 5) -> dict:
 
     r = openai_client(timeout=120).responses.create(
         model=wire_model(settings.llm_small_model), tools=[{"type": "web_search"}],
-        input=(f"다음을 웹에서 찾아 관련 페이지 {limit}개를 출처로 달아 짧게 답해. 한국어 페이지와 국내 판매·리뷰 페이지를 우선한다: {query}"),
+        input=(f"다음을 웹에서 찾아 관련 페이지 {limit}개를 출처로 달아 한국어로 짧게(여섯 문장 이내) 답해. "
+               f"외국어 자료를 봤더라도 답은 한국어로 쓴다. 한국어 페이지와 국내 판매·리뷰 페이지를 우선한다: {query}"),
     )
     out, seen = [], set()
     for o in r.output:

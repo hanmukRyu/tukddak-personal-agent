@@ -23,26 +23,40 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from evals.harness import Runner, judge, render, state_summary  # noqa: E402
-from evals.scenarios import SCENARIOS  # noqa: E402
+
+PG = "agent@localhost:55432"
 
 
-def start_server(model: str, effort: str | None) -> subprocess.Popen:
-    subprocess.run(["pkill", "-f", "uvicorn app.main:app"], check=False)
+def start_server(model: str, effort: str | None, port: int) -> subprocess.Popen:
+    """평가용 서버를 띄운다. 8787 은 데모 DB(agent)를, 다른 포트는 포트별 DB 를 써서 여러 평가를 동시에 돌릴 수 있다."""
+    pids = subprocess.run(["lsof", "-ti", f"tcp:{port}"], capture_output=True, text=True).stdout.split()
+    for pid in pids:
+        subprocess.run(["kill", "-9", pid], check=False)
     time.sleep(1)
-    env = {**os.environ, "LLM_MODEL": model, "TASK_STEP_DELAY_SEC": "0", "EXTRACT_IDLE_MIN": "100000000"}
+    env = {**os.environ, "LLM_MODEL": model, "TASK_STEP_DELAY_SEC": "0", "EXTRACT_IDLE_MIN": "100000000",
+           "PUBLIC_BASE_URL": f"http://localhost:{port}"}
+    if port != 8787:
+        name = f"agent_eval_{port}"
+        from sqlalchemy import create_engine, text
+
+        with create_engine(f"postgresql+psycopg://{PG}/postgres", isolation_level="AUTOCOMMIT").connect() as c:
+            if not c.execute(text("select 1 from pg_database where datname=:n"), {"n": name}).first():
+                c.execute(text(f'create database "{name}"'))
+        env["DATABASE_URL"] = f"postgresql+psycopg://{PG}/{name}"
+        env["DBOS_SYSTEM_DATABASE_URL"] = f"postgresql://{PG}/{name}_dbos"
     if effort:
         env["LLM_REASONING_EFFORT"] = effort
-    log = open("/tmp/pa-eval-server.log", "a")
-    p = subprocess.Popen([str(ROOT / ".venv/bin/uvicorn"), "app.main:app", "--port", "8787"], cwd=ROOT, env=env,
+    log = open(f"/tmp/pa-eval-server-{port}.log", "a")
+    p = subprocess.Popen([str(ROOT / ".venv/bin/uvicorn"), "app.main:app", "--port", str(port)], cwd=ROOT, env=env,
                          stdout=log, stderr=log, start_new_session=True)
     for _ in range(80):
         try:
-            if httpx.get("http://localhost:8787/api/status", timeout=2).status_code == 200:
+            if httpx.get(f"http://localhost:{port}/api/status", timeout=2).status_code == 200:
                 return p
         except Exception:  # noqa: BLE001
             pass
         time.sleep(0.5)
-    raise RuntimeError("서버가 뜨지 않았어요 (/tmp/pa-eval-server.log)")
+    raise RuntimeError(f"서버가 뜨지 않았어요 (/tmp/pa-eval-server-{port}.log)")
 
 
 def main() -> None:
@@ -53,40 +67,50 @@ def main() -> None:
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--no-judge", action="store_true")
+    ap.add_argument("--port", type=int, default=8787)
     args = ap.parse_args()
+    os.environ["EVAL_PORT"] = str(args.port)   # 시나리오 속 데모 페이지 주소가 이 서버를 가리키게
+    from evals.scenarios import SCENARIOS
 
     from app.config import openai_client, settings
+
+    # 옛 코드(기준선)를 새 평가 도구로 돌릴 때는 설정에 채점단 항목이 없으므로 기본값을 쓴다.
+    JUDGES = getattr(settings, "judge_models", ("anthropic/claude-sonnet-5-5", "google/gemini-3.1-pro-preview", "openai/gpt-6.1-sol"))
 
     out = ROOT / "evals" / "runs" / args.label
     out.mkdir(parents=True, exist_ok=True)
     scenarios = [s for s in SCENARIOS if not args.only or s.id in args.only]
-    server = start_server(args.model, args.effort)
-    runner = Runner()
+    server = start_server(args.model, args.effort, args.port)
+    runner = Runner(api=f"http://localhost:{args.port}")
     client = openai_client(timeout=180)
     st = runner.get("/api/status")
     s = runner.get("/api/settings")
     persona = f"이름 '{s['persona_name']}'. {s['persona_tone']}"
     summary = {"label": args.label, "model": st["llm"]["name"], "small_model": st["llm"]["small_model"],
-               "judge": settings.judge_model, "runs": args.runs, "scenarios": []}
+               "judge": ", ".join(JUDGES) + " (시험 대상과 같은 계열 제외 평균)", "runs": args.runs, "scenarios": []}
     try:
         for sc in scenarios:
             rows = []
             for n in range(1, args.runs + 1):
                 t0 = time.time()
                 res = runner.run(sc)
+                by_judge: dict = {}
                 if not args.no_judge and res.error is None:
                     persona_now = runner.get("/api/settings")
-                    judge(res, client, settings.judge_model, f"이름 '{persona_now['persona_name']}'. {persona_now['persona_tone']}" if persona_now else persona)
+                    by_judge = judge(res, client, JUDGES, st["llm"]["name"],
+                                     f"이름 '{persona_now['persona_name']}'. {persona_now['persona_tone']}" if persona_now else persona)
                 d = out / sc.id
                 d.mkdir(exist_ok=True)
                 body = render(res) + "\n" + state_summary(res) + "\n\n## 코드 검사\n" + "\n".join(
                     f"- {'통과' if c['pass'] else '실패'}: {c['name']} {c['detail']}" for c in res.checks)
                 body += "\n\n## 채점\n" + "\n".join(f"- {k}: {v.get('score')} — {v.get('why')}" for k, v in res.scores.items())
-                body += f"\n- 한마디: {res.judge_comment}\n" + (f"\n## 오류\n{res.error}\n" if res.error else "")
+                body += f"\n- 한마디: {res.judge_comment}\n- 채점 모델별: {json.dumps(by_judge, ensure_ascii=False)}\n" + (f"\n## 오류\n{res.error}\n" if res.error else "")
                 (d / f"{n}.md").write_text(body)
+                (d / f"{n}.json").write_text(json.dumps({"transcript": res.transcript, "checks": res.checks, "scores": res.scores, "by_judge": by_judge,
+                                                         "comment": res.judge_comment, "error": res.error}, ensure_ascii=False, indent=1, default=str))
                 row = {"run": n, "pass": res.passed(), "score": res.mean_score(), "error": res.error,
                        "failed_checks": [c["name"] for c in res.checks if not c["pass"]],
-                       "scores": {k: v.get("score") for k, v in res.scores.items()}, "comment": res.judge_comment,
+                       "scores": {k: v.get("score") for k, v in res.scores.items()}, "by_judge": by_judge, "comment": res.judge_comment,
                        "seconds": round(time.time() - t0)}
                 rows.append(row)
                 print(f"{sc.id} #{n}: {'PASS' if row['pass'] else 'FAIL'} 점수 {row['score']} ({row['seconds']}s) "

@@ -89,9 +89,14 @@ def thread_messages(tid: int) -> list[dict]:
 @app.post("/api/threads/{tid}/end")
 def end_thread(tid: int) -> dict:
     """대화 마치기: 바로 기억 추출을 시작한다(평소에는 10분 동안 조용하면 시작)."""
-    db.q("update threads set ended_at=now() where id=:t", t=tid)
-    workflows.start_extract(tid, f"end-{secrets.token_hex(4)}")
-    return {"ok": True}
+    db.q("update threads set ended_at=:n where id=:t", t=tid, n=db.now())
+    workflows.wait_for_extractions(timeout=30)
+    h = workflows.start_extract(tid, f"end-{secrets.token_hex(4)}")
+    try:
+        applied = h.get_result()
+    except Exception:  # noqa: BLE001
+        applied = []
+    return {"ok": True, "applied": applied}
 
 
 @app.post("/api/chat")
@@ -113,6 +118,8 @@ def chat(body: ChatIn) -> StreamingResponse:
 class MemIn(BaseModel):
     content: str
     kind: str = "preference"
+    person: str | None = None
+    due: str | None = None
 
 
 @app.get("/api/memories")
@@ -123,7 +130,7 @@ def memories(include_invalid: bool = False) -> list[dict]:
 
 @app.post("/api/memories")
 def add_memory(body: MemIn) -> dict:
-    return memory.remember(body.content, body.kind, "user_said", None)
+    return memory.remember(body.content, body.kind, "user_said", None, person=body.person, due=body.due)
 
 
 @app.patch("/api/memories/{mid}")
@@ -230,10 +237,8 @@ def demo_reset(body: ResetIn) -> dict:
         c.exec_driver_sql("alter table audit_log enable trigger audit_log_no_update")
     db.q("update settings set memory_enabled=true, time_offset_minutes=0, proactive_daily_cap=3 where user_id=:u", u=USER_ID)
     db.q("update routines set enabled=false, last_run_date=null, time_of_day='08:00' where user_id=:u", u=USER_ID)
-    if body.persona_name:
-        db.q("update settings set persona_name=:n where user_id=:u", n=body.persona_name, u=USER_ID)
-    if body.persona_tone:
-        db.q("update settings set persona_tone=:t where user_id=:u", t=body.persona_tone, u=USER_ID)
+    db.q("update settings set persona_name=:n, persona_tone=:t where user_id=:u",
+         n=body.persona_name or agent.DEFAULT_NAME, t=body.persona_tone or agent.DEFAULT_TONE, u=USER_ID)
     db.kv_set("proactive_last", __import__("time").time())  # 초기화 직후 자동 제안이 끼어들지 않게
     if body.events is None:
         cal.seed_fake_calendar()
@@ -306,8 +311,9 @@ def reject(aid: int) -> dict:
 # ---------------------------------------------------------------- 일정
 
 @app.get("/api/calendar")
-def calendar_events(days: int = 7) -> dict:
-    start = db.now_kst().replace(hour=0, minute=0, second=0, microsecond=0)
+def calendar_events(days: int = 7, back: int = 0) -> dict:
+    start = db.now_kst().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=back)
+    days += back
     c = cal.get_calendar()
     try:
         evs = c.list(start, start + timedelta(days=days))
@@ -322,6 +328,21 @@ def undo_event(event_id: str) -> dict:
     gateway.audit("calendar_add_event", "v1", "T1", {"event_id": event_id}, "undone" if ok else "undo_failed",
                   gateway.Ctx(thread_id=None))
     return {"ok": ok}
+
+
+@app.get("/api/notes")
+def notes() -> list[dict]:
+    return [_iso(r) for r in db.q("select * from notes where user_id=:u order by updated_at desc limit 50", u=USER_ID)]
+
+
+@app.delete("/api/notes/{nid}")
+def delete_note(nid: int) -> dict:
+    return {"ok": bool(db.q("delete from notes where id=:i and user_id=:u returning id", i=nid, u=USER_ID))}
+
+
+@app.post("/api/notes/{nid}/undo")
+def undo_note(nid: int) -> dict:
+    return delete_note(nid)
 
 
 @app.post("/api/memories/{mid}/undo")

@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -171,6 +172,7 @@ def _finish(task_id: int, thread_id: int | None, title: str, answer: str, notes:
     sources = "\n".join(f"[{i + 1}] {n['title'] or n['url']} — {n['url']}" for i, n in enumerate(notes))
     result = f"{answer}\n\n**출처**\n{sources}"
     _task_update(task_id, status="done", progress=100, step="완료", result=result)
+    gateway.mark_tainted(thread_id)   # 결과에 웹에서 모은 내용이 들어 있다
     add_event_message(thread_id, f"작업 카드 완료: {title}\n\n{result}", {"task_id": task_id})
     db.notify("task_done", "작업 카드가 끝났어요", title, {"task_id": task_id})
 
@@ -252,9 +254,33 @@ def _notify_extract(applied: list[dict]) -> None:
         db.notify("memory", "새로 기억한 것", " / ".join(adds), {})
 
 
-def start_extract(thread_id: int, key: str) -> None:
+_extract_handles: dict[int, Any] = {}
+
+
+def start_extract(thread_id: int, key: str) -> Any:
     with SetWorkflowID(f"{db.install_id()}-extract-{thread_id}-{key}"):
-        DBOS.start_workflow(extract_wf, thread_id)
+        h = DBOS.start_workflow(extract_wf, thread_id)
+    _extract_handles[thread_id] = h
+    return h
+
+
+def _running(h: Any) -> bool:
+    try:
+        return h.get_status().status in ("PENDING", "ENQUEUED")
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def wait_for_extractions(exclude_thread: int | None = None, timeout: float = 15.0) -> None:
+    """돌고 있는 기억 정리가 끝나기를 잠깐 기다린다. 새 대화가 직전 대화의 말을 기억하게 하려는 것이다."""
+    end = time.time() + timeout
+    for tid, h in list(_extract_handles.items()):
+        if tid == exclude_thread:
+            continue
+        while _running(h) and time.time() < end:
+            time.sleep(0.2)
+        if not _running(h):
+            _extract_handles.pop(tid, None)
 
 
 # ---------------------------------------------------------------- 브리핑
@@ -262,9 +288,11 @@ def start_extract(thread_id: int, key: str) -> None:
 def briefing_content() -> dict[str, Any]:
     today = db.now_kst().replace(hour=0, minute=0, second=0, microsecond=0)
     events = get_calendar().list(today, today + timedelta(days=2))
+    week = get_calendar().list(today + timedelta(days=2), today + timedelta(days=7))
     tasks = db.q("select title, status, progress from tasks where user_id=:u and status in ('queued','running') order by id desc limit 5", u=USER_ID)
     pending = db.q("select preview from approvals where user_id=:u and status='pending' order by id desc limit 5", u=USER_ID)
-    return {"now": db.fmt(db.now_kst(), "%Y-%m-%d %H:%M ({wd}요일)"), "events": events, "running_tasks": tasks,
+    return {"now": db.fmt(db.now_kst(), "%Y-%m-%d %H:%M ({wd}요일)"), "events_today_tomorrow": events,
+            "events_rest_of_week": week, "running_tasks": tasks,
             "pending_approvals": [p["preview"] for p in pending]}
 
 
@@ -280,11 +308,18 @@ def _gather_briefing() -> dict:
 @DBOS.step(retries_allowed=True, max_attempts=3)
 def _write_briefing(data: dict) -> str:
     out = get_llm().complete_json(
-        instructions=(f"당신은 개인 비서 '{data['persona']['persona_name']}'다. 말투: {data['persona']['persona_tone']}. "
-                      "아침 브리핑을 한국어로 짧게 쓴다: 오늘·내일 일정, 진행 중인 작업, 승인 대기, 기억에 비춰 챙길 점 1~2개. "
-                      "목록 위주, 6~10줄. 없는 일정은 지어내지 않는다."),
-        input=str(data),
+        instructions=(f"당신은 개인 비서 '{data['persona']['persona_name']}'다. 성격과 말투: {data['persona']['persona_tone']}\n"
+                      "사용자에게 보내는 아침 브리핑을 쓴다. 사람 비서가 아침에 건네는 말처럼 쓴다.\n"
+                      "- 첫 줄은 그날을 한 문장으로 요약하는 인사.\n"
+                      "- 오늘 일정을 시간순으로(없으면 없다고). 내일 일정은 미리 알면 좋은 것만.\n"
+                      "- 기억과 일정을 엮어 챙길 점을 한두 개 짚는다. 어느 일정인지 날짜와 시각까지 구체적으로 말한다. "
+                      "예: 사용자가 싫어한다고 한 시간대에 잡힌 이번 주 일정, 마감이 임박한 할 일, 준비가 필요한 약속, 세워 둔 목표, 되물어 볼 일. "
+                      "엮을 것이 없으면 억지로 만들지 않는다.\n"
+                      "- 진행 중인 작업과 확인 대기 카드가 있으면 한 줄로.\n"
+                      "- 8줄 안팎. 없는 일정이나 사실은 지어내지 않는다. 마크다운 목록을 써도 된다."),
+        input=json.dumps(data, ensure_ascii=False, default=str),
         schema={"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": False},
+        small=False,
     )
     return out["text"]
 
@@ -316,59 +351,93 @@ def start_briefing(key: str) -> None:
 
 # ---------------------------------------------------------------- 선제 제안 카드
 
+CARD_CATEGORIES = ["follow_up", "preparation", "schedule_conflict", "deadline", "goal", "idea"]
 CARD_SCHEMA = {
     "type": "object",
     "properties": {"cards": {"type": "array", "items": {
         "type": "object",
         "properties": {
-            "category": {"type": "string", "enum": ["schedule_conflict", "preparation", "reminder", "wellbeing"]},
+            "category": {"type": "string", "enum": CARD_CATEGORIES},
             "title": {"type": "string"}, "body": {"type": "string"}, "suggested_prompt": {"type": "string"},
-            "dedupe_key": {"type": "string"}, "score": {"type": "number"}},
-        "required": ["category", "title", "body", "suggested_prompt", "dedupe_key", "score"],
+            "dedupe_key": {"type": "string"}, "score": {"type": "number"},
+            "search_query": {"type": ["string", "null"]}},
+        "required": ["category", "title", "body", "suggested_prompt", "dedupe_key", "score", "search_query"],
         "additionalProperties": False}}},
     "required": ["cards"], "additionalProperties": False,
 }
+
+CARD_INSTRUCTIONS = """당신은 개인 비서다. 사용자가 묻지 않았지만 지금 먼저 건네면 고마워할 제안을 고른다.
+사람 비서라면 "이건 말해 줘야겠다" 싶은 것만 고른다. 방해할 만한 가치가 없으면 만들지 않는다(빈 목록이 정상이다).
+
+좋은 제안은 사용자에 대한 기억과 일정·날짜를 엮는다.
+- follow_up: 하기로 했던 일이 어땠는지 안부. (되물어 볼 일)
+- preparation: 다가오는 일에 필요한 준비. 기억 속 사정과 엮일 때만. 예: 채식인 친구가 오는 저녁 모임의 메뉴, 여행 전 알아볼 것.
+- schedule_conflict: 겹치는 일정, 또는 사용자가 싫어한다고 한 시간대의 일정.
+- deadline: 마감이 가까운 할 일.
+- goal: 세워 둔 목표의 다음 걸음.
+- idea: 사용자의 관심사·계획에 맞춰 미리 찾아봐 줄 만한 것. 예: 교토 건축 여행을 앞둔 사람에게 '안도 다다오 건물 동선을 정리해 둘까요?'
+
+피할 것: "이동 시간을 확인하세요", "준비를 미리 하세요" 같은 누구에게나 할 수 있는 말. 기억이나 일정에 근거가 없는 추측. 같은 일을 두 번.
+
+각 카드:
+- title: 20자 안팎. body: 왜 지금 이 제안인지 사용자의 사정을 짚어 한두 문장. 비서의 말투로.
+- suggested_prompt: 사용자가 수락하면 비서에게 보낼 한 문장(사용자의 말투로, 예: "교토 안도 다다오 건물 동선 정리해 줘").
+- dedupe_key: '종류:대상:날짜'. recent_keys 에 있는 것은 다시 만들지 않는다. stopped_categories 의 종류는 만들지 않는다.
+- score: 0~1. 지금 건넬 가치(긴급함 × 확신). 0.5 미만이면 아예 넣지 않는다.
+- search_query: 미리 찾아봐 두면 사용자가 바로 쓸 수 있는 제안(idea, preparation)이면 웹 검색어를 적는다. 사용자의 이름·연락처 같은 개인 정보는 넣지 않는다.
+  찾아볼 것이 없으면 null. 검색 결과는 카드에 '미리 찾아본 것'으로 붙는다. 그러니 body 에서는 사용자가 한 말을 되풀이하지 말고, 왜 지금 이걸 찾아봤는지만 말한다.
+최대 3개."""
 
 
 @DBOS.step()
 def _gather_proactive() -> dict:
     now = db.now_kst()
-    events = get_calendar().list(now, now + timedelta(days=3))
+    events = get_calendar().list(now, now + timedelta(days=7))
     mem, _ = memory.context_block()
     stopped = [r["category"] for r in db.q("select distinct category from proactive_cards where user_id=:u and status='stopped'", u=USER_ID)]
     recent = [r["dedupe_key"] for r in db.q("select dedupe_key from proactive_cards where user_id=:u order by id desc limit 30", u=USER_ID)]
-    return {"now": db.fmt(now, "%Y-%m-%d %H:%M ({wd}요일)"), "events": events, "memories": mem, "stopped_categories": stopped,
-            "recent_keys": recent}
+    s = db.one("select persona_name, persona_tone from settings where user_id=:u", u=USER_ID)
+    return {"now": db.fmt(now, "%Y-%m-%d %H:%M ({wd}요일)"), "persona": dict(s), "memories": mem,
+            "events_next_7_days": events, "stopped_categories": stopped, "recent_keys": recent}
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3)
 def _make_cards(data: dict) -> list[dict]:
-    out = get_llm().complete_json(
-        instructions=("개인 비서가 사용자에게 먼저 건넬 제안 카드를 만든다. 일정과 기억을 대조해 정말 도움이 되는 것만 0~3개. "
-                      "예: 기억된 선호와 충돌하는 일정, 준비가 필요한 일정(선물, 장소 예약), 빠듯한 이동. "
-                      "약한 제안은 만들지 않는다. stopped_categories 의 종류는 만들지 않는다. recent_keys 와 같은 dedupe_key 는 쓰지 않는다. "
-                      "dedupe_key 는 '종류:일정제목:날짜' 형식. suggested_prompt 는 사용자가 누르면 비서에게 보낼 한 문장. "
-                      "score 는 0~1 (긴급도×확신도). 한국어로 쓴다."),
-        input=str(data),
-        schema=CARD_SCHEMA,
-    )
+    out = get_llm().complete_json(instructions=CARD_INSTRUCTIONS, input=json.dumps(data, ensure_ascii=False, default=str),
+                                  schema=CARD_SCHEMA, small=False)
     return out["cards"]
+
+
+@DBOS.step()
+def _enrich_cards(cards: list[dict]) -> list[dict]:
+    """찾아볼 것이 있는 카드는 미리 찾아서 내용을 붙인다(먼저 건네는 '선물'이 빈말이 되지 않게)."""
+    for c in sorted(cards, key=lambda c: -c["score"])[:2]:
+        if c.get("search_query") and c["score"] >= 0.5:
+            try:
+                res = get_browser().search_with_summary(c["search_query"], limit=4)
+                links = "\n".join(f"- [{r['title'] or r['url']}]({r['url']})" for r in res.get("results", [])[:4])
+                if res.get("summary"):
+                    c["detail"] = f"{res['summary'][:1500]}\n\n{links}"
+            except Exception:  # noqa: BLE001
+                pass
+    return cards
 
 
 @DBOS.step()
 def _store_cards(cards: list[dict]) -> int:
     cap = db.one("select proactive_daily_cap from settings where user_id=:u", u=USER_ID)["proactive_daily_cap"]
     start = db.now_kst().replace(hour=0, minute=0, second=0, microsecond=0)
-    today = db.one("select count(*) as n from proactive_cards where user_id=:u and created_at >= :s", u=USER_ID, s=start)["n"]
+    today = db.one("select count(*) as n from proactive_cards where user_id=:u and created_at >= :s and status <> 'stopped'", u=USER_ID, s=start)["n"]
     stopped = {r["category"] for r in db.q("select distinct category from proactive_cards where user_id=:u and status='stopped'", u=USER_ID)}
     n = 0
     for c in sorted(cards, key=lambda c: -c["score"]):
-        if today + n >= cap or c["category"] in stopped or c["score"] < 0.4:
+        if today + n >= cap or c["category"] in stopped or c["score"] < 0.5:
             continue
         row = db.one(
-            """insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, dedupe_key)
-               values (:u,:c,:t,:b,:p,:s,:k) on conflict (dedupe_key) do nothing returning id""",
+            """insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, dedupe_key, detail, created_at)
+               values (:u,:c,:t,:b,:p,:s,:k,:d,:n) on conflict (dedupe_key) do nothing returning id""",
             u=USER_ID, c=c["category"], t=c["title"], b=c["body"], p=c["suggested_prompt"], s=c["score"], k=c["dedupe_key"],
+            d=c.get("detail"), n=db.now(),
         )
         if row:
             n += 1
@@ -379,7 +448,7 @@ def _store_cards(cards: list[dict]) -> int:
 @DBOS.workflow()
 def proactive_wf() -> int:
     data = _gather_proactive()
-    cards = _make_cards(data)
+    cards = _enrich_cards(_make_cards(data))
     return _store_cards(cards)
 
 

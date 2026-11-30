@@ -4,10 +4,10 @@ import remarkGfm from 'remark-gfm'
 import { fmtTime, get, send, streamChat, stripMem, type Json } from './api'
 import './App.css'
 
-const Markdown = ({ children }: { children: string }) => <ReactMarkdown remarkPlugins={[remarkGfm]}>{children}</ReactMarkdown>
+const Markdown = ({ children }: { children: string }) => <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ img: ({ alt }) => <span className="muted">[이미지: {alt}]</span> }}>{children}</ReactMarkdown>
 
 type Msg = { id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json }
-type Tab = 'approvals' | 'tasks' | 'cards' | 'calendar' | 'memory' | 'settings' | 'audit'
+type Tab = 'approvals' | 'tasks' | 'cards' | 'calendar' | 'memory' | 'notes' | 'settings' | 'audit'
 
 function usePoll<T>(path: string, ms: number, init: T): [T, () => void] {
   const [data, setData] = useState<T>(init)
@@ -35,6 +35,7 @@ export default function App() {
   const [handoffs, reloadHandoffs] = usePoll<Json[]>('/api/handoffs', 3000, [])
   const [calendar, reloadCalendar] = usePoll<Json>('/api/calendar?days=7', 4000, null)
   const [memories, reloadMemories] = usePoll<Json[]>('/api/memories', 3000, [])
+  const [noteList, reloadNotes2] = usePoll<Json[]>('/api/notes', 4000, [])
 
   const [threadId, setThreadId] = useState<number | null>(null)
   const [msgs, setMsgs] = useState<Msg[]>([])
@@ -107,6 +108,8 @@ export default function App() {
       reloadTasks()
       reloadCalendar()
       reloadMemories()
+      reloadNotes2()
+      reloadSettings()
     }
   }
 
@@ -200,6 +203,7 @@ export default function App() {
           <TabBtn t="cards" cur={tab} set={setTab} label="제안" n={newCards} />
           <TabBtn t="calendar" cur={tab} set={setTab} label="일정" />
           <TabBtn t="memory" cur={tab} set={setTab} label="기억" n={memories.length} />
+          <TabBtn t="notes" cur={tab} set={setTab} label="메모" n={noteList.length} />
           <TabBtn t="settings" cur={tab} set={setTab} label="설정" />
           <TabBtn t="audit" cur={tab} set={setTab} label="기록" />
         </nav>
@@ -209,6 +213,7 @@ export default function App() {
           {tab === 'cards' && <Cards items={cards} reload={reloadCards} onAsk={(p) => { setThreadId(null); setMsgs([]); setTimeout(() => submit(p), 50) }} />}
           {tab === 'calendar' && <CalendarView data={calendar} reload={reloadCalendar} />}
           {tab === 'memory' && <Memories items={memories} enabled={settings?.memory_enabled} reload={reloadMemories} />}
+          {tab === 'notes' && <Notes items={noteList} reload={reloadNotes2} />}
           {tab === 'settings' && <SettingsView settings={settings} status={status} reload={reloadSettings} />}
           {tab === 'audit' && <Audit />}
         </div>
@@ -231,13 +236,13 @@ function TabBtn({ t, cur, set, label, n, hot }: { t: Tab; cur: Tab; set: (t: Tab
 
 function Welcome({ name, onPick }: { name?: string; onPick: (t: string) => void }) {
   const examples = [
+    '안녕! 오늘 처음 써 보는데, 넌 뭘 할 수 있어?',
     '내일 오후 3시에 치과 잡아줘',
-    '나는 아침 회의를 싫어해. 기억해 줘',
-    '이번 주 일정 정리해 줘',
-    '무선 이어폰 10만원대 3개 비교해 줘',
-    '민지(minji@example.com)를 토요일 저녁 7시 저녁 약속에 초대해 줘',
-    '아침 브리핑 해 줘',
-    '이 페이지 보고 조용한 카페 골라 줘: http://localhost:8787/demo/pages/cafes',
+    '지수는 채식주의자고 민호는 갑각류 알레르기가 있어',
+    '올해 안에 10km 마라톤 완주가 목표야',
+    '다음 달 제주 2박 3일 숙소 후보 조사해 줘. 조용한 곳, 1박 20만 원 이하',
+    '매일 아침 8시에 그날 일정 브리핑 해 줘',
+    '이 레시피로 장보기 목록 만들어 줘: http://localhost:8787/demo/pages/recipe',
   ]
   return (
     <div className="welcome">
@@ -282,7 +287,7 @@ function ToolChips({ tools, approvals, onChange }: { tools: Json[]; approvals: J
             <span>{t.summary}</span>
             {t.undo && !undone[key] && (
               <button className="link" onClick={async () => {
-                const path = t.undo.kind === 'memory' ? `/api/memories/${t.undo.id}/undo` : `/api/calendar/events/${t.undo.id}/undo`
+                const path = t.undo.kind === 'memory' ? `/api/memories/${t.undo.id}/undo` : t.undo.kind === 'note' ? `/api/notes/${t.undo.id}/undo` : `/api/calendar/events/${t.undo.id}/undo`
                 await send(path); setUndone((u) => ({ ...u, [key]: true })); onChange()
               }}>되돌리기</button>
             )}
@@ -377,6 +382,7 @@ function Cards({ items, reload, onAsk }: { items: Json[]; reload: () => void; on
         <div key={c.id} className={`card proactive ${c.status}`}>
           <div className="row"><b>{c.title}</b><span className={`status s-${c.status}`}>{STATUS_KO[c.status]}</span></div>
           <p>{c.body}</p>
+          {c.detail && <details open={c.status === 'new'}><summary>미리 찾아본 것</summary><Markdown>{c.detail}</Markdown></details>}
           {c.status === 'new' && (
             <div className="row actions">
               <button className="primary" onClick={() => { act(c.id, 'accept'); if (c.suggested_prompt) onAsk(c.suggested_prompt) }}>좋아요, 해 줘</button>
@@ -425,7 +431,7 @@ function Memories({ items, enabled, reload }: { items: Json[]; enabled: boolean;
   const [showOld, setShowOld] = useState(false)
   const [old, setOld] = useState<Json[]>([])
   useEffect(() => { if (showOld) get<Json[]>('/api/memories?include_invalid=true').then((r) => setOld(r.filter((m) => m.invalidated_at))) }, [showOld, items])
-  const KIND: Record<string, string> = { profile: '프로필', preference: '선호', fact: '사실', episode: '지난 일' }
+  const KIND: Record<string, string> = { profile: '프로필', person: '사람', preference: '선호', fact: '상황', goal: '목표', todo: '할 일', episode: '있었던 일' }
   const PROV: Record<string, string> = { user_said: '직접 말함', inferred: '대화에서 추정', user_edited: '직접 고침' }
   return (
     <div>
@@ -450,7 +456,7 @@ function Memories({ items, enabled, reload }: { items: Json[]; enabled: boolean;
             <>
               <div>#{m.id} {m.content}</div>
               <div className="row meta">
-                <small>{KIND[m.kind] ?? m.kind} · {PROV[m.provenance] ?? m.provenance}</small>
+                <small>{KIND[m.kind] ?? m.kind}{m.meta?.person ? ` · ${m.meta.person}` : ''}{m.meta?.due ? ` · 마감 ${m.meta.due}` : ''}{m.meta?.status === 'done' ? ' · 완료' : ''}{m.meta?.follow_up_on && !m.meta?.followed_up ? ` · ${m.meta.follow_up_on} 이후 안부` : ''} · {PROV[m.provenance] ?? m.provenance}</small>
                 <button className="link" onClick={() => setEdit({ id: m.id, text: m.content })}>고치기</button>
                 <button className="link danger" onClick={() => send(`/api/memories/${m.id}`, 'DELETE').then(reload)}>지우기</button>
               </div>
@@ -460,6 +466,23 @@ function Memories({ items, enabled, reload }: { items: Json[]; enabled: boolean;
       ))}
       <label className="switch"><input type="checkbox" checked={showOld} onChange={(e) => setShowOld(e.target.checked)} /> 무효가 된 옛 기억 보기</label>
       {showOld && old.map((m) => <div key={m.id} className="card mem old">#{m.id} <s>{m.content}</s> <small>{m.invalidated_reason}</small></div>)}
+    </div>
+  )
+}
+
+function Notes({ items, reload }: { items: Json[]; reload: () => void }) {
+  return (
+    <div>
+      <h3>메모·목록</h3>
+      <p className="hint">비서가 정리해 준 목록과 계획이 여기 남아요. 대화에서 "그 목록 다시 보여 줘"라고 하면 꺼내 줘요.</p>
+      {items.length === 0 && <p className="muted">아직 없어요.</p>}
+      {items.map((n) => (
+        <div key={n.id} className="card">
+          <div className="row"><b>{n.title}</b><small className="muted" style={{ marginLeft: 'auto' }}>{fmtTime(n.updated_at)}</small></div>
+          <Markdown>{n.content}</Markdown>
+          <button className="link danger" onClick={() => fetch(`/api/notes/${n.id}`, { method: 'DELETE' }).then(reload)}>지우기</button>
+        </div>
+      ))}
     </div>
   )
 }

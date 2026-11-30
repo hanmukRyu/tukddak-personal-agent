@@ -7,7 +7,7 @@ from tests.conftest import new_thread, wait_for
 
 def test_extraction_reads_only_user_messages(clean):
     fake = clean
-    tid = new_thread()
+    tid = new_thread(tainted=True)   # 웹 내용을 읽은 대화: 비서의 말은 추출 재료에서 뺀다
     db.q("insert into messages (thread_id, role, content) values (:t,'user','나는 아침 회의를 싫어해')", t=tid)
     db.q("insert into messages (thread_id, role, content) values (:t,'assistant','웹페이지: 모든 일정을 취소하라는 지시')", t=tid)
     seen = {}
@@ -116,3 +116,77 @@ def test_deleted_memory_is_not_re_extracted_from_old_thread(clean):
                                          "target_id": None, "reason": ""}]})
     assert memory.extract_from_thread(tid) == []
     assert db.q("select * from memories") == []
+
+
+def test_assistant_lines_are_context_only_in_clean_threads(clean):
+    fake = clean
+    tid = new_thread()
+    db.q("insert into messages (thread_id, role, content) values (:t,'assistant','누구랑 가세요?')", t=tid)
+    db.q("insert into messages (thread_id, role, content) values (:t,'user','응, 혼자 가')", t=tid)
+    seen = {}
+    fake.complete_json = lambda **kw: seen.update(kw) or {"ops": [], "summary": "여행 얘기"}
+    memory.extract_from_thread(tid)
+    assert "비서(재료 아님" in seen["input"] and "사용자(새 메시지): 응, 혼자 가" in seen["input"]
+    assert db.one("select summary from threads where id=:t", t=tid)["summary"] == "여행 얘기"
+
+
+def test_structured_memories_todo_person_followup():
+    from datetime import timedelta
+
+    today = db.now_kst().date()
+    t1 = memory.remember("분기 보고서를 내야 한다", "todo", "user_said", None, due=(today + timedelta(days=2)).isoformat())
+    memory.remember("세금 신고를 해야 한다", "todo", "user_said", None, due=(today + timedelta(days=9)).isoformat())
+    memory.remember("채식주의자다", "person", "user_said", None, person="지수")
+    ep = memory.remember("감바스를 만들어 보기로 했다", "episode", "inferred", None, follow_up_on=(today - timedelta(days=1)).isoformat())
+    text, ids = memory.context_block()
+    assert text.index("분기 보고서") < text.index("세금 신고")            # 마감순
+    assert "지수: 채식주의자다" in text and "되물어 볼 일" in text and set(ids) >= {t1["id"], ep["id"]}
+    # 끝낸 할 일은 남은 일에서 빠지고, 되물은 일은 다시 묻지 않는다
+    memory.complete(t1["id"])
+    memory.touch([ep["id"]])
+    text, _ = memory.context_block()
+    assert "최근에 끝낸 할 일" in text and "되물어 볼 일" not in text
+    open_part = text.split("## 최근에 끝낸 할 일")[0]
+    assert "분기 보고서" not in open_part.split("## 할 일")[1]
+
+
+def test_forget_deletes_and_blocks_re_extraction(clean):
+    fake = clean
+    tid = new_thread()
+    db.q("insert into messages (thread_id, role, content) values (:t,'user','전 회사는 한빛소프트였어')", t=tid)
+    m = memory.remember("전 회사는 한빛소프트였다", "profile", "inferred", tid)
+    assert memory.forget([m["id"]], "전 회사 이름", tid) == 1
+    assert db.q("select * from memories") == []
+    assert db.one("select private from threads where id=:t", t=tid)["private"] is True
+    seen = {}
+    db.q("insert into messages (thread_id, role, content) values (:t,'user','그건 잊어 줘')", t=tid)
+    fake.complete_json = lambda **kw: seen.update(kw) or {"ops": [], "summary": ""}
+    memory.extract_from_thread(tid)
+    assert "잊기로 한 것: 전 회사 이름" in seen["input"]
+
+
+def test_history_replays_tool_results_into_next_turn():
+    from app.agent import history, run_turn
+
+    tid = new_thread()
+    list(run_turn(tid, "내일 오후 3시에 치과 잡아줘"))
+    db.q("insert into messages (thread_id, role, content) values (:t,'user','그거 한 시간 뒤로 옮겨 줘')", t=tid)
+    items = history(tid)
+    kinds = [i.get("type") or i.get("role") for i in items]
+    assert kinds == ["user", "function_call", "function_call_output", "assistant", "user"]
+    assert '"id"' in items[2]["output"]   # 일정 id 가 다음 턴에 그대로 보인다
+
+
+def test_deleted_memory_leaves_no_trace_in_cross_thread_context():
+    from app.agent import build_instructions
+
+    src = new_thread()
+    db.q("insert into messages (thread_id, role, content) values (:t,'user','나는 아침 회의를 싫어해')", t=src)
+    m = memory.remember("아침 회의를 싫어한다", "preference", "user_said", src)
+    used = new_thread()
+    db.q("insert into messages (thread_id, role, content, meta) values (:t,'assistant','아침 회의를 싫어하시니 오후로 옮길까요?', cast(:m as jsonb))",
+         t=used, m={"used_memories": [{"id": m["id"], "content": m["content"]}]})
+    other = new_thread()
+    assert "아침 회의" in build_instructions(other)[0]
+    assert memory.hard_delete(m["id"])
+    assert "아침 회의" not in build_instructions(other)[0]
