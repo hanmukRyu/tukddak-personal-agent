@@ -23,7 +23,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from . import db
-from .config import USER_ID
+from .config import USER_ID, settings
 from .llm import get_llm
 
 KINDS = ("profile", "person", "preference", "fact", "goal", "todo", "episode")
@@ -258,6 +258,7 @@ EXTRACT_INSTRUCTIONS = """당신은 개인 비서의 기억 정리 담당이다.
 
 # 고르지 않을 것
 - 비서에게 시킨 일 자체("일정 넣어 줘", "비교해 줘", "브리핑 해 줘")와 그 결과. 캘린더·작업 카드·메모에 이미 남는다.
+  다만 그 말 속에 사용자의 삶에서 의미 있는 일(여행, 진료, 경조사)이 들어 있으면 그 일은 episode 로 적는다. 시킨 일이 아니라 그 일을 적는 것이다.
 - 비서의 이름이나 말투를 바꾸라는 요청. 설정에 따로 저장된다.
 - 사용자가 붙여 넣거나 인용한 글, 웹페이지 내용, 비서가 한 말. 재료는 사용자가 자기 일에 대해 직접 한 말뿐이다.
   비서가 추천한 것(메뉴, 와인, 장소)은 사용자가 "그게 좋다"고 했더라도 사용자의 선호로 적지 않는다. 그 자리의 선택일 뿐이다.
@@ -313,7 +314,14 @@ def extract_from_thread(thread_id: int) -> list[dict]:
                f"잊기로 한 것: {'; '.join(forget_reqs) if forget_reqs else '(없음)'}\n\n"
                "대화('새 메시지'에서만 뽑는다):\n" + "\n".join(lines)),
         schema=EXTRACT_SCHEMA,
+        model=settings.llm_memory_model,
     )
+    # 이번에 처리하는 메시지와 같은 때에 사용자가 직접 저장한 기억은 추출이 무효로 만들 수 없다.
+    # (방금 "기억해 줘"로 저장한 것을 추출이 '중복'으로 보고 지워 버린 일이 있었다.)
+    window_start = min(m["created_at"] for m in new_user)
+    protected = {r["id"] for r in db.q(
+        """select id from memories where user_id=:u and provenance in ('user_said','user_edited') and created_at >= :s""",
+        u=USER_ID, s=window_start)}
     applied = []
     for op in out.get("ops", []):
         if op["op"] == "add" and op["content"].strip():
@@ -322,7 +330,7 @@ def extract_from_thread(thread_id: int) -> list[dict]:
                            due=op.get("due"), follow_up_on=op.get("follow_up_on"))
             if new["id"] > before:
                 applied.append({"op": "add", "id": new["id"], "content": new["content"]})
-        elif op["op"] == "invalidate" and op.get("target_id"):
+        elif op["op"] == "invalidate" and op.get("target_id") and int(op["target_id"]) not in protected:
             if invalidate(int(op["target_id"]), op.get("reason") or "새 대화와 모순"):
                 applied.append({"op": "invalidate", "id": op["target_id"], "reason": op.get("reason")})
         elif op["op"] == "complete" and op.get("target_id"):

@@ -190,3 +190,13 @@ def test_deleted_memory_leaves_no_trace_in_cross_thread_context():
     assert "아침 회의" in build_instructions(other)[0]
     assert memory.hard_delete(m["id"])
     assert "아침 회의" not in build_instructions(other)[0]
+
+
+def test_extraction_cannot_invalidate_a_memory_the_user_just_saved(clean):
+    fake = clean
+    tid = new_thread()
+    db.q("insert into messages (thread_id, role, content, created_at) values (:t,'user','나는 아침 회의를 싫어해. 기억해 줘', :n)", t=tid, n=db.now())
+    m = memory.remember("아침 회의를 싫어한다", "preference", "user_said", tid)
+    fake.json_responses.append({"ops": [{"op": "invalidate", "kind": "preference", "content": "", "target_id": m["id"], "reason": "중복"}], "summary": ""})
+    memory.extract_from_thread(tid)
+    assert db.one("select invalidated_at from memories where id=:i", i=m["id"])["invalidated_at"] is None

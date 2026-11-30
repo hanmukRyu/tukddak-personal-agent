@@ -7,7 +7,7 @@
 
 | 기능 | 상태 | 설명 |
 |---|---|---|
-| 대화 모델 | **실제** | OpenAI `gpt-6-luna`(대화), `gpt-5.4-mini`(기억 추출·요약·브리핑·웹 검색). 키가 없으면 규칙 몇 개짜리 가짜 모델로 돈다 |
+| 대화 모델 | **실제** | OpenGateway 로 호출한다. 기본은 `gpt-6.1-terra`(대화·제안·브리핑), `gpt-5.4-mini`(기억 추출·요약·웹 검색). `LLM_MODEL` 로 Claude(`anthropic/claude-opus-5-5` 등)나 Gemini 로 바꿀 수 있다. 키가 없으면 규칙 몇 개짜리 가짜 모델로 돈다 |
 | 웹 조회 | **실제** | 검색은 OpenAI 웹 검색 도구로 링크와 요약을 얻고, 페이지는 로컬 Playwright(헤드리스 Chromium)로 직접 읽는다 |
 | 캘린더 | **가짜** | 구글 OAuth 키가 없어 로컬 DB 캘린더로 돈다(화면 상단에 '가짜' 배지). 구글 어댑터 코드는 있지만 키가 없어 실행 검증을 못 했다 |
 | 알림 | 웹 데모용 | 앱 안 토스트와 알림 목록. 모바일 푸시·카카오는 없다 |
@@ -20,16 +20,21 @@
      │ SSE(대화 스트리밍) + 2~4초 폴링(옆 패널)
      ▼
 [FastAPI] app/main.py
-  agent.py     한 턴: 맥락 조립(캐릭터·시각·기억·진행 중 작업) → 모델 ⇄ 도구 루프(최대 8회) → 기록
+  agent.py     한 턴: 맥락 조립(캐릭터·시각·기억·메모 목록·진행 중 작업·다른 최근 대화) → 모델 ⇄ 도구 루프(최대 8회) → 기록
+               이전 턴의 도구 호출·결과를 다음 턴 입력에 다시 넣어 "아까 그 일정"을 이어 받는다. 답을 보낸 뒤 기억 정리를 백그라운드로 시작한다
+  llm.py       모델 어댑터. OpenAI 모델은 Responses API, Claude·Gemini 는 Chat Completions(게이트웨이에서 Responses 스트리밍이 깨진다)
   gateway.py   모든 도구 호출이 지나는 곳
                · 위험 등급 T0 읽기 / T1 되돌릴 수 있는 내 쓰기 / T2 남에게 닿는 행동 / T3 돈·되돌릴 수 없는 행동
                · T2·T3 → 승인 카드를 만들고 멈춤. 실행은 화면의 승인 버튼으로만
-               · 웹 내용을 읽은 대화('웹' 표시)에서는 부작용 도구의 등급을 한 단계 올림
+               · 웹 내용을 읽은 대화('웹' 표시)에서는 기억·캐릭터 쓰기와 남에게 닿는 행동이 승인을 거친다.
+                 사용자가 준 적도 검색에 나온 적도 없는 새 주소로 나가는 접속도 승인을 거친다(개인 정보 유출 통로)
                · 부작용 원장: 같은 키의 부작용은 한 번만. 결과를 모르면 다시 하지 않고 '확인 필요'
                · 감사 기록: 트리거로 수정·삭제가 막힌 테이블
-  tools.py     도구 11개(기억 2, 일정 4, 웹 2, 작업 카드, 루틴, 브리핑)
-  memory.py    즉시 쓰기(명시적 요청만) / 백그라운드 추출(사용자 메시지만 읽음, 추가·무효화만)
-  workflows.py DBOS 워크플로: 승인 실행, 작업 카드(웹 조사·비교), 기억 추출, 아침 브리핑, 선제 제안 카드
+  tools.py     도구 16개(기억 3, 캐릭터, 일정 5, 웹 2, 작업 카드, 메모 2, 루틴, 브리핑)
+  memory.py    기억의 종류: 프로필·사람·선호·상황·목표·할 일(마감)·있었던 일(안부 물을 날)
+               즉시 쓰기(명시적 요청) / 매 턴 뒤 백그라운드 추출(사용자의 말에서만, 추가·무효화·완료 표시만)
+               잊어 달라는 것과 지운 기억은 다른 대화의 참고 자료에서도 빠진다
+  workflows.py DBOS 워크플로: 승인 실행, 작업 카드(웹 조사·비교), 기억 추출, 아침 브리핑, 선제 제안 카드(미리 찾아본 내용 포함)
                + 15초 주기 스케줄러(루틴 시각, 승인 만료, 조용한 대화의 기억 추출, 시간당 제안)
   calendar.py  가짜(로컬 DB) / 구글 캘린더(보조 캘린더, 초대 메일 안 보냄)
   browser.py   Playwright 조회, 로그인·결제 화면이면 사람에게 넘기기
@@ -42,7 +47,7 @@
 준비물: Python 3.12, Node 18+, Postgres 17(Homebrew `postgresql@17` 또는 Docker), OpenAI 키.
 
 ```bash
-cp .env.example .env                 # OPENAI_API_KEY 채우기
+cp .env.example .env                 # LLM_API_KEY(OpenGateway 키) 채우기
 scripts/db.sh init                   # 처음 한 번. 이후엔 scripts/db.sh start  (또는 docker compose up -d)
 
 cd backend
@@ -61,9 +66,16 @@ Homebrew `postgresql@17` 은 keg-only 라서 `initdb` 가 데이터 폴더를 �
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q             # 19개. 가짜 모델, 테스트 DB(agent_test)
-.venv/bin/python scripts/run_scenarios.py # 실제 모델·실제 브라우저로 시나리오 6+2개. 프론트 dev 서버가 떠 있어야 함
+.venv/bin/python -m pytest -q             # 27개. 가짜 모델, 테스트 DB(agent_test)
+.venv/bin/python scripts/run_scenarios.py # 실제 모델·실제 브라우저로 화면 시나리오 6+2개. 프론트 dev 서버가 떠 있어야 함
+.venv/bin/python scripts/record_showcase.py   # 대표 대화 장면을 화면에서 돌려 녹화 (백엔드 :8787, 프론트 :5173)
+
+# 참고 시나리오 평가: Dot·Muse·피클의 공개 장면 18개를 실제 모델로 돌리고 채점한다
+.venv/bin/python -m evals.run --label my-run --model gpt-6.1-terra --runs 3 --port 8790
+.venv/bin/python -m evals.run --label opus --model anthropic/claude-opus-5-5 --runs 3 --port 8793   # 포트를 달리하면 동시에 돌릴 수 있다
 ```
+
+평가 결과는 `backend/evals/runs/<label>/` 에 남는다(요약 `summary.md`, 회차별 대화 기록과 채점). 방법과 결과 해석은 `docs/quality-report.md` 에 있다.
 
 `run_scenarios.py` 는 앱 DB 를 비우고 백엔드를 직접 띄운 뒤 화면을 조작한다. 결과는 `docs/demo/` 에 남는다
 (스크린샷, `run.webm` 녹화, `results.json` 판정).

@@ -22,6 +22,7 @@ class Settings:
     llm_provider: str          # openai | fake
     llm_model: str
     llm_small_model: str
+    llm_memory_model: str      # 기억 추출 모델. 비우면 대화 모델을 쓴다(작은 모델은 지시와 삶의 일을 잘 구분하지 못했다)
     llm_effort: str
     openai_api_key: str | None   # LLM 게이트웨이 키(LLM_API_KEY). 예전 이름을 그대로 쓴다
     llm_base_url: str | None
@@ -46,6 +47,7 @@ def load() -> Settings:
         llm_provider=provider,
         llm_model=os.getenv("LLM_MODEL", "gpt-6.1-terra"),
         llm_small_model=os.getenv("LLM_SMALL_MODEL", "gpt-5.4-mini"),
+        llm_memory_model=os.getenv("LLM_MEMORY_MODEL") or os.getenv("LLM_MODEL", "gpt-6.1-terra"),
         llm_effort=os.getenv("LLM_REASONING_EFFORT", "low"),
         openai_api_key=openai_key,
         llm_base_url=base_url,
