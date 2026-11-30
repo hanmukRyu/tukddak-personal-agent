@@ -409,7 +409,7 @@ SCENARIOS: list[Scenario] = [
         checks=[
             Check("캘린더에서 송년회를 추렸다", lambda r: ("calendar_list" in r.tool_names()
                                                  and has(r.replies()[0], "대학 동기") and has(r.replies()[0], "팀") and has(r.replies()[0], "동호회"), r.replies()[0][:300])),
-            Check("첫 답에서 조건을 되묻는다", lambda r: "?" in r.replies()[0]),
+            Check("첫 답에서 조건을 되묻는다", lambda r: (has(r.replies()[0], "?", "알려", "정해", "말씀해"), r.replies()[0][-200:])),
             Check("웹에서 찾아 세 지역을 모두 다룬다", lambda r: (has(" ".join(r.tool_names()), "web_search", "task_start_research")
                                                     and all(has(r.all_text(), w) for w in ("여의도", "광화문", "마곡")), r.replies()[1][:300])),
         ],

@@ -106,6 +106,10 @@ def context_block() -> tuple[str, list[int]]:
     episodes = sorted(by("episode"), key=lambda m: m["created_at"], reverse=True)[:10]
     section("있었던 일·하기로 한 일", [line(m, f" ({m['created_at'].astimezone(db.KST):%m/%d}에 들음)") for m in episodes])
 
+    upcoming = sorted((m for m in rows if _d((m["meta"] or {}).get("event_on")) and today <= _d(m["meta"]["event_on"]) <= today + timedelta(days=10)),
+                      key=lambda m: _d(m["meta"]["event_on"]))
+    section("다가오는 일 (기억 속 날짜, 열흘 안)", [f"- [mem:{m['id']}] {m['content']} — {day_label(_d(m['meta']['event_on']), today)}" for m in upcoming])
+
     due_follow = [m for m in rows if (m["meta"] or {}).get("follow_up_on") and not (m["meta"] or {}).get("followed_up")
                   and (_d(m["meta"]["follow_up_on"]) or date.max) <= today]
     if due_follow:
@@ -114,15 +118,29 @@ def context_block() -> tuple[str, list[int]]:
     return "\n\n".join(sections)[:CONTEXT_CHAR_BUDGET], ids
 
 
+def _bigrams(text: str) -> set[str]:
+    t = "".join(ch for ch in text if ch.isalnum())
+    return {t[i:i + 2] for i in range(len(t) - 1)}
+
+
+def similar(a: str, b: str) -> float:
+    """글자 두 개씩 묶어 견준 겹침 정도(0~1). 같은 뜻을 조금 다르게 쓴 중복을 거른다."""
+    x, y = _bigrams(a), _bigrams(b)
+    return len(x & y) / len(x | y) if x and y else 0.0
+
+
 def remember(content: str, kind: str, provenance: str, thread_id: int | None, confidence: float = 1.0,
-             person: str | None = None, due: str | None = None, follow_up_on: str | None = None) -> dict:
+             person: str | None = None, due: str | None = None, follow_up_on: str | None = None,
+             event_on: str | None = None) -> dict:
     kind = kind if kind in KINDS else "fact"
     content = content.strip()
-    same = db.one("select id, kind, content, provenance from memories where user_id=:u and invalidated_at is null and content=:c",
-                  u=USER_ID, c=content)
-    if same:
-        return same
+    for m in active():
+        # 같은 문장이거나, 추출이 같은 뜻을 조금 다르게 다시 쓴 경우 새로 만들지 않는다.
+        if m["content"] == content or (provenance == "inferred" and m["kind"] == kind and similar(m["content"], content) >= 0.6):
+            return {"id": m["id"], "kind": m["kind"], "content": m["content"], "provenance": m["provenance"]}
     meta: dict[str, Any] = {}
+    if _d(event_on):
+        meta["event_on"] = event_on[:10]
     if person:
         meta["person"] = person.strip()
     if _d(due):
@@ -188,10 +206,37 @@ def hard_delete(memory_id: int) -> bool:
     return True
 
 
-def forget(memory_ids: list[int], what: str, thread_id: int | None) -> int:
-    """사용자가 잊어 달라고 한 것. 해당 기억을 지우고, 무엇을 잊기로 했는지(내용이 아니라 설명)만 남겨
-    추출이 다시 만들지 않게 한다. 그 말이 오간 대화는 다른 대화의 참고 자료에서도 뺀다."""
-    n = sum(1 for i in memory_ids if hard_delete(int(i)))
+def rewrite(memory_id: int, content: str) -> dict | None:
+    """기억 한 줄에서 잊을 부분만 빼고 다시 쓴다. 옛 문장은 흔적 없이 지운다."""
+    old = db.one("select * from memories where id=:i and user_id=:u", i=memory_id, u=USER_ID)
+    if not old:
+        return None
+    hard_delete(memory_id)
+    m = old["meta"] or {}
+    return db.one(
+        """insert into memories (user_id, kind, content, meta, provenance, confidence, source_thread_id, valid_from, created_at)
+           values (:u,:k,:c,cast(:m as jsonb),:p,:cf,:t,:n,:n) returning id, kind, content, provenance""",
+        u=USER_ID, k=old["kind"], c=content.strip(), m=m, p=old["provenance"], cf=old["confidence"], t=old["source_thread_id"], n=db.now(),
+    )
+
+
+def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: list[dict] | None = None,
+           exact_terms: list[str] | None = None) -> int:
+    """사용자가 잊어 달라고 한 것. 해당 기억을 지우거나(memory_ids) 잊을 부분만 빼고 다시 쓴다(rewrites).
+    무엇을 잊기로 했는지(내용이 아니라 설명)만 남겨 추출이 다시 만들지 않게 한다.
+    exact_terms(예: 회사 이름)는 이번 한 번만 써서, 그 낱말이 남은 기억과 대화 요약을 찾아 지우고 저장하지 않는다.
+    그 말이 오간 대화는 다른 대화의 참고 자료에서도 뺀다."""
+    n = 0
+    for r in rewrites or []:
+        if r.get("memory_id") and (r.get("content") or "").strip() and rewrite(int(r["memory_id"]), r["content"]):
+            n += 1
+    for term in [t.strip() for t in (exact_terms or []) if len(t.strip()) >= 2]:
+        for m in db.q("select id from memories where user_id=:u and content ilike :p", u=USER_ID, p=f"%{term}%"):
+            n += 1 if hard_delete(m["id"]) else 0
+        db.q("update threads set summary=null where user_id=:u and summary ilike :p", u=USER_ID, p=f"%{term}%")
+        db.q("update threads set private=true where user_id=:u and id in (select thread_id from messages where content ilike :p)",
+             u=USER_ID, p=f"%{term}%")
+    n += sum(1 for i in memory_ids if hard_delete(int(i)))
     reqs = db.kv_get("forget_requests", [])
     reqs.append(what.strip()[:200])
     db.kv_set("forget_requests", reqs[-20:])
@@ -228,10 +273,11 @@ EXTRACT_SCHEMA = {
                     "person": _NULLABLE_STR,
                     "due": _NULLABLE_STR,
                     "follow_up_on": _NULLABLE_STR,
+                    "event_on": _NULLABLE_STR,
                     "target_id": {"type": ["integer", "null"]},
                     "reason": {"type": "string"},
                 },
-                "required": ["op", "kind", "content", "person", "due", "follow_up_on", "target_id", "reason"],
+                "required": ["op", "kind", "content", "person", "due", "follow_up_on", "event_on", "target_id", "reason"],
                 "additionalProperties": False,
             },
         },
@@ -254,7 +300,8 @@ EXTRACT_INSTRUCTIONS = """당신은 개인 비서의 기억 정리 담당이다.
 - episode: 사용자가 하기로 했거나 겪은 일 가운데 나중에 안부를 물을 만한 것. 날짜를 문장에 넣고, follow_up_on 에 그 일이 끝난 다음 날(YYYY-MM-DD)을 적는다.
   예: "12/5(토)에 감바스를 처음 만들어 보기로 했다(바게트와 화이트 와인을 곁들일 계획)" follow_up_on="2026-12-06".
   나중에 안부를 물을 때 곁들일 만한 구체적인 디테일을 한두 개 문장에 담는다. 여행, 면접, 병원 진료, 결혼식 같은 경조사, 중요한 대화, 새로 시도하는 일이 여기에 든다.
-  아직 오지 않은 일이면 그 날짜를 문장에 꼭 넣는다(다가올 때 미리 챙길 수 있도록).
+  아직 오지 않은 일이면 그 날짜를 문장에 넣고, event_on 에 그 일이 있는 날(YYYY-MM-DD)을 적는다(다가올 때 미리 챙길 수 있도록).
+  예: "12/18(금)에 대학 동기 현우의 결혼식이 있다" event_on="2026-12-18" follow_up_on="2026-12-19"
 
 # 고르지 않을 것
 - 비서에게 시킨 일 자체("일정 넣어 줘", "비교해 줘", "브리핑 해 줘")와 그 결과. 캘린더·작업 카드·메모에 이미 남는다.
@@ -265,7 +312,9 @@ EXTRACT_INSTRUCTIONS = """당신은 개인 비서의 기억 정리 담당이다.
 - 지나가는 말로 한 사소한 할 일("바게트도 사야겠네"). todo 는 사용자가 챙겨 달라고 했거나 마감·무게가 있는 일만 적는다.
 - 비밀번호, 카드번호, 인증코드.
 - 이미 기억 목록에 같은 뜻이 있는 것.
-- 사용자가 잊어 달라고 한 것(아래 '잊기로 한 것' 목록과 이번 대화의 요청). 그런 내용은 추가하지 않고, 목록에 남아 있으면 invalidate 한다.
+- 사용자가 잊어 달라고 한 것(아래 '잊기로 한 것' 목록과 이번 대화의 요청). 그런 내용은 추가하지 않는다.
+  기억 목록의 한 줄에 잊을 내용이 들어 있으면 그 줄을 invalidate 하고, 잊을 부분만 뺀 나머지를 새로 add 한다.
+  예: "작년에 A사에서 B사로 이직했다"에서 전 회사 이름을 잊기로 했으면 → 그 줄 invalidate, "작년에 이직했다" add.
 
 # 작업
 - add: 새 기억. 한국어 한 문장으로, 나중에 그 문장만 봐도 뜻이 통하게 쓴다. 날짜는 절대 날짜로 바꿔 쓴다(오늘 날짜가 주어진다).
@@ -281,7 +330,7 @@ def _memory_listing() -> str:
     lines = []
     for m in active():
         meta = m["meta"] or {}
-        extra = "".join(f" {k}={meta[k]}" for k in ("person", "due", "status", "follow_up_on") if meta.get(k))
+        extra = "".join(f" {k}={meta[k]}" for k in ("person", "due", "status", "event_on", "follow_up_on") if meta.get(k))
         lines.append(f"[{m['id']}] ({m['kind']}{extra}) {m['content']}")
     return "\n".join(lines) or "(없음)"
 
@@ -290,9 +339,10 @@ def extract_from_thread(thread_id: int) -> list[dict]:
     """대화에서 기억을 뽑아 적용한다. 적용한 작업 목록을 돌려준다."""
     if not enabled():
         return []
-    th = db.one("select extracted_at, tainted from threads where id=:i", i=thread_id)
+    th = db.one("select extracted_at, tainted, private from threads where id=:i", i=thread_id)
     if not th:
         return []
+    th_private = bool(th["private"])
     msgs = db.q("select id, role, content, created_at from messages where thread_id=:t order by id", t=thread_id)
     since = th["extracted_at"]
     new_user = [m for m in msgs if m["role"] == "user" and (since is None or m["created_at"] > since)]
@@ -327,11 +377,13 @@ def extract_from_thread(thread_id: int) -> list[dict]:
         if op["op"] == "add" and op["content"].strip():
             before = db.one("select coalesce(max(id), 0) as m from memories")["m"]
             new = remember(op["content"], op["kind"], "inferred", thread_id, confidence=0.8, person=op.get("person"),
-                           due=op.get("due"), follow_up_on=op.get("follow_up_on"))
+                           due=op.get("due"), follow_up_on=op.get("follow_up_on"), event_on=op.get("event_on"))
             if new["id"] > before:
                 applied.append({"op": "add", "id": new["id"], "content": new["content"]})
         elif op["op"] == "invalidate" and op.get("target_id") and int(op["target_id"]) not in protected:
-            if invalidate(int(op["target_id"]), op.get("reason") or "새 대화와 모순"):
+            # 잊어 달라는 말이 오간 대화에서는 무효 표시가 아니라 실제로 지운다(지운 내용이 '무효' 줄로 남지 않게).
+            gone = hard_delete(int(op["target_id"])) if th_private else invalidate(int(op["target_id"]), op.get("reason") or "새 대화와 모순")
+            if gone:
                 applied.append({"op": "invalidate", "id": op["target_id"], "reason": op.get("reason")})
         elif op["op"] == "complete" and op.get("target_id"):
             if complete(int(op["target_id"])):
