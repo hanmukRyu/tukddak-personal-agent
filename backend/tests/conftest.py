@@ -1,0 +1,55 @@
+import os
+import time
+
+os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL", "postgresql+psycopg://agent@localhost:55432/agent_test")
+os.environ["DBOS_SYSTEM_DATABASE_URL"] = os.getenv("TEST_DBOS_URL", "postgresql://agent@localhost:55432/agent_test_dbos")
+os.environ["LLM_PROVIDER"] = "fake"
+os.environ["BROWSER_MODE"] = "fake"
+os.environ["TASK_STEP_DELAY_SEC"] = "0"
+
+import pytest  # noqa: E402
+from dbos import DBOS  # noqa: E402
+
+from app import db, llm  # noqa: E402
+from app import tools  # noqa: E402,F401  (도구 등록)
+from app import workflows  # noqa: E402,F401  (워크플로 등록)
+from app.main import init_dbos  # noqa: E402
+
+TABLES = ["messages", "threads", "memories", "tasks", "approvals", "side_effect_ledger", "proactive_cards",
+          "notifications", "handoffs", "fake_calendar_events", "kv"]
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _dbos():
+    db.init_schema()
+    init_dbos()
+    DBOS.launch()
+    yield
+    DBOS.destroy()
+
+
+@pytest.fixture(autouse=True)
+def clean():
+    with db.engine().begin() as c:
+        c.exec_driver_sql("truncate " + ", ".join(TABLES) + " restart identity cascade")
+        c.exec_driver_sql("alter table audit_log disable trigger audit_log_no_update")
+        c.exec_driver_sql("truncate audit_log restart identity")
+        c.exec_driver_sql("alter table audit_log enable trigger audit_log_no_update")
+    db.q("update settings set memory_enabled=true, time_offset_minutes=0, proactive_daily_cap=3")
+    fake = llm.FakeLLM()
+    llm.set_llm(fake)
+    yield fake
+
+
+def new_thread(tainted: bool = False) -> int:
+    return db.one("insert into threads (user_id, title, tainted) values ('demo','t',:t) returning id", t=tainted)["id"]
+
+
+def wait_for(fn, timeout: float = 10.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        v = fn()
+        if v:
+            return v
+        time.sleep(0.1)
+    raise AssertionError("시간 안에 조건이 만족되지 않았어요")

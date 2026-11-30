@@ -1,0 +1,57 @@
+"""환경 설정. 값은 .env 또는 환경변수에서 읽는다."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parents[2]
+load_dotenv(ROOT / ".env")
+
+USER_ID = "demo"
+TZ = "Asia/Seoul"
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str
+    dbos_system_url: str
+    llm_provider: str          # openai | fake
+    llm_model: str
+    llm_small_model: str
+    llm_effort: str
+    openai_api_key: str | None
+    google_client_id: str | None
+    google_client_secret: str | None
+    google_calendar_id: str | None
+    google_redirect_uri: str
+    browser_mode: str          # playwright | fake
+    token_key: str | None
+    public_base_url: str
+
+
+def load() -> Settings:
+    openai_key = os.getenv("OPENAI_API_KEY") or None
+    provider = os.getenv("LLM_PROVIDER") or ("openai" if openai_key else "fake")
+    return Settings(
+        database_url=os.getenv("DATABASE_URL", "postgresql+psycopg://agent@localhost:55432/agent"),
+        dbos_system_url=os.getenv("DBOS_SYSTEM_DATABASE_URL", "postgresql://agent@localhost:55432/agent_dbos_sys"),
+        llm_provider=provider,
+        llm_model=os.getenv("LLM_MODEL", "gpt-6-luna"),
+        llm_small_model=os.getenv("LLM_SMALL_MODEL", "gpt-5.4-mini"),
+        llm_effort=os.getenv("LLM_REASONING_EFFORT", "low"),
+        openai_api_key=openai_key,
+        google_client_id=os.getenv("GOOGLE_CLIENT_ID") or None,
+        google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET") or None,
+        google_calendar_id=os.getenv("GOOGLE_DEMO_CALENDAR_ID") or None,
+        google_redirect_uri=os.getenv("GOOGLE_REDIRECT_URI", "http://localhost:8787/api/google/callback"),
+        browser_mode=os.getenv("BROWSER_MODE", "playwright"),
+        token_key=os.getenv("TOKEN_ENCRYPTION_KEY") or None,
+        public_base_url=os.getenv("PUBLIC_BASE_URL", "http://localhost:8787"),
+    )
+
+
+settings = load()
