@@ -25,7 +25,7 @@ class Settings:
     llm_effort: str
     openai_api_key: str | None   # LLM 게이트웨이 키(LLM_API_KEY). 예전 이름을 그대로 쓴다
     llm_base_url: str | None
-    judge_model: str
+    judge_models: tuple[str, ...]   # 채점단. 시험 대상과 같은 계열의 채점은 평균에서 뺀다
     google_client_id: str | None
     google_client_secret: str | None
     google_calendar_id: str | None
@@ -49,7 +49,8 @@ def load() -> Settings:
         llm_effort=os.getenv("LLM_REASONING_EFFORT", "low"),
         openai_api_key=openai_key,
         llm_base_url=base_url,
-        judge_model=os.getenv("JUDGE_MODEL", "anthropic/claude-sonnet-5-5"),
+        judge_models=tuple(m.strip() for m in os.getenv(
+            "JUDGE_MODELS", "anthropic/claude-sonnet-5-5,google/gemini-3.1-pro-preview,openai/gpt-6.1-sol").split(",") if m.strip()),
         google_client_id=os.getenv("GOOGLE_CLIENT_ID") or None,
         google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET") or None,
         google_calendar_id=os.getenv("GOOGLE_DEMO_CALENDAR_ID") or None,

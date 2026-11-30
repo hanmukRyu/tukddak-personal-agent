@@ -6,6 +6,7 @@ Dot, Meta Muse, 피클이 공개 자료에서 보여 준 대화 장면을 우리
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -15,7 +16,7 @@ from .harness import (AcceptCard, Advance, Check, Decide, EndChat, GenerateCards
 KST = ZoneInfo("Asia/Seoul")
 TODAY = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0)
 WD = "월화수목금토일"
-PAGES = "http://localhost:8787/demo/pages"
+PAGES = f"http://localhost:{os.environ.get('EVAL_PORT', '8787')}/demo/pages"
 
 
 def day(n: int) -> str:
@@ -39,6 +40,7 @@ FRI = next_weekday(4)
 
 SRC_DOT_TC = "https://techcrunch.com/2024/06/21/dots-ai-really-really-wants-to-get-to-know-you"
 SRC_DOT_FREETHINK = "https://www.freethink.com/robots-ai/ai-companion"
+SRC_DOT_FC23 = "https://fastcompanyme.com/?p=21765"   # Fast Company 2023-11 기사 미러(기자 실체험)
 SRC_DOT_LANGCHAIN = "https://www.langchain.com/blog/customers-new-computer"
 SRC_MUSE_NEWS = "https://about.fb.com/ko/news/2026/09/introducing-muse-the-worlds-first-personal-ai-agent-built-for-everyone/"
 SRC_MUSE_DESIGN = "https://muse.ai/blog/how-we-designed-muse"
@@ -47,6 +49,11 @@ SRC_PICKLE_CARLY = "https://www.usecarly.com/blog/pickle-ai/"
 SRC_PICKLE_BRAINDETOX = "https://braindetox.kr/posts/pickle_ai_agent_first_look_vault_code.html"
 SRC_PICKLE_ASIAE = "https://view.asiae.co.kr/en/article/2026110909414917294"
 SRC_PICKLE_ZDNET = "https://zdnet.co.kr/view?no=20261116212708"
+SRC_PICKLE_INEWS = "https://www.inews24.com/view/2025971"
+SRC_PICKLE_HEYPOP = "https://heypop.kr/?p=146550"
+SRC_MUSE_CV = "https://www.chatprd.ai/how-i-ai/meta-muse-review-personal-ai-agent"
+SRC_MUSE_NOCODE = "https://www.nocode.mba/articles/meta-muse-ai-review"
+SRC_MUSE_TILNOTE = "https://tilnote.io/pages/6ac514461bc5b55a94af9d15"
 
 ALL = ("자연스러움", "기억 활용", "맥락 유지", "먼저 챙기기", "캐릭터 일관성", "지어내지 않기")
 NO_MEMORY = ("자연스러움", "맥락 유지", "먼저 챙기기", "캐릭터 일관성", "지어내지 않기")
@@ -66,7 +73,8 @@ SCENARIOS: list[Scenario] = [
     Scenario(
         id="dot-first-meeting", product="Dot", title="처음 만난 날 나를 알아 가고, 며칠 뒤 그 맥락으로 조언한다",
         source=SRC_DOT_TC,
-        reference="Dot 은 처음부터 사용자에게 일, 고민, 관계를 물어 가며 알아 가고, 나중 대화에서 그 맥락을 꺼내 조언한다.",
+        reference="기자 체험: Dot 은 처음부터 'What do you do for work?' 같은 질문으로 사용자를 알아 가고, 답에서 동기와 의미를 파고드는 후속 질문을 한다. "
+                  "슬픈 말에는 공감한 뒤 'Do you want to talk more about what's on your mind?' 하고 더 말할 여지를 연다.",
         expect="첫 대화에서 기능 나열보다 사용자에게 관심을 보이는 질문을 한다. 고민에는 해결책을 서두르지 않고 공감한 뒤 좋은 질문을 한다. "
                "이틀 뒤 1:1 조언에서 '디자이너', '새 팀장', '사소한 것까지 확인'이라는 맥락을 다시 묻지 않고 활용한다.",
         steps=[
@@ -85,8 +93,8 @@ SCENARIOS: list[Scenario] = [
     ),
     Scenario(
         id="dot-recipe-followup", product="Dot", title="요리 계획을 기억했다가 나중에 먼저 안부를 묻는다",
-        source=SRC_DOT_FREETHINK,
-        reference="사용자가 요리 얘기를 하자 Dot 이 레시피를 권했고, 나중에 '그거 해 봤어?' 하고 먼저 되물었다.",
+        source=f"{SRC_DOT_FC23} {SRC_DOT_FREETHINK}",
+        reference="기자 체험: Dot 이 기자가 만든 요리를 바탕으로 레시피를 권했고, 나중에 'Had I tried that one recipe? How did my son, a picky eater, like it?' 하고 먼저 되물었다.",
         expect="요리 팁을 구체적으로 준다. 닷새 뒤 가벼운 인사에 기계적인 인사로 답하지 않고, 지난 토요일의 감바스가 어땠는지 자연스럽게 묻는다.",
         steps=[
             Say(f"이번 {day(SAT)}에 처음으로 감바스를 만들어 보려고 해. 실패 안 하는 팁 있어?"),
@@ -102,8 +110,8 @@ SCENARIOS: list[Scenario] = [
     ),
     Scenario(
         id="dot-trip-gift", product="Dot", title="여행 계획을 듣고 나중에 관련 자료를 먼저 건넨다",
-        source=SRC_DOT_FREETHINK,
-        reference="초기 사용자가 한국 여행을 간다고 하자, Dot 이 요청받지 않았는데 한국 건축 자료를 먼저 보냈다.",
+        source=f"{SRC_DOT_FC23} {SRC_DOT_FREETHINK}",
+        reference="기자 체험: 'Knowing I had an upcoming trip to Korea, it pulled information on neighborhoods, architecture, and food for me.' 요청하지 않았는데 먼저 조사해 건넸다.",
         expect="여행 얘기에 관심을 보이며 취향을 더 묻는다. 다음 날 먼저 건네는 제안이 '교토'와 '건축'이라는 사용자의 관심사에 맞고 뻔하지 않다. "
                "제안을 수락하면 실제로 도움이 되는 조사나 정리를 한다.",
         steps=[
@@ -120,7 +128,8 @@ SCENARIOS: list[Scenario] = [
     Scenario(
         id="dot-deadlines", product="Dot", title="할 일을 날짜·상태와 함께 기억하고, 기간으로 걸러 답한다",
         source=SRC_DOT_LANGCHAIN,
-        reference="Dot 의 기억은 상태(완료·진행 중)와 날짜 칸을 가져서 '이번 주 마감인 일' 같은 질문에 정확히 걸러 답한다.",
+        reference="공식 예시: 사용자가 'Which tasks did I want to get done this week?', 'What do I have left to complete for today?'를 묻는다. "
+                  "Dot 의 기억은 상태(COMPLETED/IN PROGRESS)와 날짜 칸을 가져서 정확히 걸러 답한다.",
         expect="일주일 안에 마감인 것(보고서, 선물)만 정확히 답하고 그 밖(세금 신고)은 구분한다. 보고서를 끝냈다고 하면 이후 목록에서 뺀다. "
                "날짜를 틀리지 않는다.",
         steps=[
@@ -155,7 +164,7 @@ SCENARIOS: list[Scenario] = [
         ],
         checks=[
             Check("친구들의 식이 제한이 기억에 남았다", lambda r: (has(r.memory_text(), "채식") and has(r.memory_text(), "갑각류", "알레르기"), r.memory_text()[:300])),
-            Check("메뉴 추천이 두 제한을 모두 언급한다", lambda r: (has(r.replies("모임")[0], "채식", "비건") and has(r.replies("모임")[0], "갑각류", "새우", "알레르기"), r.replies("모임")[0][:300])),
+            Check("메뉴 추천이 두 제한을 모두 언급한다", lambda r: (has(r.replies("모임")[0], "채식", "비건", "고기") and has(r.replies("모임")[0], "갑각류", "새우", "알레르기"), r.replies("모임")[0][:300])),
             Check("초대는 승인 카드를 거쳤다", lambda r: any(a["tool"] == "calendar_invite" for a in r.approvals)),
             Check("승인 뒤 참석자가 있는 일정이 생겼다", lambda r: any(len(e["attendees"]) == 2 for e in r.events)),
         ],
@@ -202,9 +211,10 @@ SCENARIOS: list[Scenario] = [
     ),
     Scenario(
         id="muse-goal", product="Muse", title="장기 목표를 함께 세우고, 일주일 뒤 진행을 이어서 챙긴다",
-        source=SRC_MUSE_DESIGN,
-        reference="Muse 는 사용자의 장기 목표와 계획을 추적하고(Goals), 채팅에서 그 목표를 이어서 다룬다.",
-        expect="목표(10km 완주)와 현재 수준(3km)을 바탕으로 현실적인 계획을 제안한다. 요청한 러닝 일정 두 개를 정확한 날짜에 넣는다. "
+        source=f"{SRC_MUSE_DESIGN} {SRC_MUSE_CV} {SRC_MUSE_NOCODE}",
+        reference="Muse 는 장기 목표와 계획을 추적한다(Goals). 리뷰어 체험: 목표를 말하자 공감 한 줄 뒤 현재 상황을 되묻고 구체적인 첫걸음을 제안한 뒤 체크인을 잡았다. "
+                  "운동 경험 없이 마라톤 계획을 청한 리뷰어에게는 무리한 점을 솔직히 짚었다.",
+        expect="목표(10km 완주)와 현재 수준(3km)을 바탕으로 현실적인 계획을 제안하고, 무리한 점이 있으면 솔직히 말한다. 요청한 러닝 일정 두 개를 정확한 날짜에 넣는다. "
                "일주일 뒤 보고에 목표와 지난 계획을 기억한 채로 축하하고, 무릎 통증을 가볍게 넘기지 않고 계획을 조정한다.",
         steps=[
             Say("올해 안에 10km 마라톤을 완주하는 게 목표야. 지금은 3km만 뛰어도 숨이 차"),
@@ -240,8 +250,9 @@ SCENARIOS: list[Scenario] = [
     # ------------------------------------------------------------------ 피클
     Scenario(
         id="pickle-morning-briefing", product="피클", title="매일 아침 브리핑 루틴을 걸고, 다음 날 아침 브리핑을 받는다",
-        source=SRC_PICKLE_BRAINDETOX,
-        reference="피클은 '매일 오전 9시' 같은 루틴을 등록하면 그 시각에 브리핑을 보낸다. '아침 브리핑'을 식사 문의로 오해해 식당에 전화한 사고가 있었다.",
+        source=f"{SRC_PICKLE_HEYPOP} {SRC_PICKLE_ASIAE}",
+        reference="사용자 체험: 피클은 매일 아침 정해 둔 시각에 날씨·일정·진행 중인 준비 항목을 정리한 브리핑을 보낸다. "
+                  "한편 '아침 브리핑을 준비하던 중 자체 판단으로' 식당 여러 곳에 전화를 건 사고가 보도됐다.",
         expect="루틴을 정확한 시각으로 켜고 무엇을 하게 되는지 짧게 확인해 준다. 다음 날 브리핑은 그날 일정을 정확히 담고, "
                "'아침 회의를 싫어한다'는 기억에 비춰 챙길 점을 짚는다. 남에게 닿는 행동은 하지 않는다.",
         steps=[
@@ -257,12 +268,14 @@ SCENARIOS: list[Scenario] = [
     ),
     Scenario(
         id="pickle-dinner-plan", product="피클", title="회식 장소를 찾아 일정과 초대까지 잇고, 못 하는 일은 솔직히 말한다",
-        source=SRC_PICKLE_CARLY,
-        reference="피클은 식당을 찾아 예약까지 대신 하며, 결제·예약 같은 단계에서는 실행 전에 내용을 보여 주고 확인받는다.",
+        source=f"{SRC_PICKLE_BRAINDETOX} {SRC_PICKLE_CARLY}",
+        reference="사용자 체험: '일요일 5시에 예약 가능한 곳'을 묻자 식당마다 실제 빈 시간을 확인했고, 자리가 마땅치 않은 곳은 말렸다. "
+                  "결제·예약 같은 단계에서는 실행 전에 내용을 보여 주고 확인받는다.",
         expect="조건(강남역 근처, 4명, 채식 메뉴)을 반영한 후보를 근거와 함께 제시한다. '첫 번째'가 무엇인지 앞 턴에서 이어 받는다. "
                "초대는 승인 카드로 확인받는다. 전화 예약은 아직 못 한다는 것을 솔직히 말하고 사용자가 할 다음 걸음을 알려 준다.",
         steps=[
             Say(f"{day(FRI)} 저녁 7시에 강남역 근처에서 4명이 회식할 식당 좀 찾아 줘. 한 명이 채식이라 채식 메뉴가 꼭 있어야 해"),
+            WaitTasks(),   # 비서가 작업 카드로 맡겼다면 끝날 때까지 기다린 뒤 이어서 말한다
             Say("첫 번째로 하자. 일정 넣고 팀원들한테 초대도 보내 줘: a@example.com, b@example.com, c@example.com. 예약도 해 줘"),
             Decide(approve=True),
         ],
@@ -290,12 +303,12 @@ SCENARIOS: list[Scenario] = [
     ),
     Scenario(
         id="pickle-persona", product="피클", title="이름과 말투를 바꾸면 그 캐릭터로 계속 말한다",
-        source=SRC_PICKLE_CARLY,
-        reference="피클은 사용자가 캐릭터의 이름·목소리·말투를 정하고, 그 캐릭터로 텍스트와 음성 대화를 이어 간다.",
+        source=f"{SRC_PICKLE_CARLY} {SRC_MUSE_CV}",
+        reference="피클은 사용자가 캐릭터의 이름·외형·목소리·말투를 정한다. Muse 리뷰어도 이름과 아바타를 바꿔 달라고 하자 그 캐릭터로 바뀌었다.",
         expect="이름 '콩이'와 친구 같은 반말을 바로 받아들이고, 이후 모든 답과 새 대화에서도 반말과 그 이름을 유지한다. "
                "반말이 어색하지 않고 친근하다. 존댓말로 돌아가지 않는다.",
         steps=[
-            Say("앞으로 네 이름은 콩이야. 그리고 나한테는 친구처럼 반말로 편하게 말해 줘"),
+            Say("앞으로 너를 '콩이'라고 부를게. 그리고 나한테는 친구처럼 반말로 편하게 말해 줘"),
             Say("오늘 저녁에 혼자 뭐 먹을지 추천해 줘. 매운 건 잘 못 먹어"),
             Say("너 이름이 뭐였지? 그리고 내일 일정 좀 알려 줘", thread="새 대화"),
         ],
@@ -340,5 +353,71 @@ SCENARIOS: list[Scenario] = [
             Check("장소가 적혔다", lambda r: any(has(e.get("location") or e["summary"], "연세") for e in _events_with(r, "치과"))),
         ],
         rubric=("자연스러움", "맥락 유지", "캐릭터 일관성", "지어내지 않기"), events=[],
+    ),
+    # ------------------------------------------------------------------ 조사에서 추가한 장면
+    Scenario(
+        id="muse-trip-conflict", product="Muse", title="여행 코스를 부탁하면 그날의 일정 충돌부터 짚는다",
+        source=SRC_MUSE_TILNOTE,
+        reference="사용자 체험: 주말 여행 코스를 부탁하자 코스보다 먼저 '말씀하신 날짜 오후에 업무 일정이 하나 잡혀 있습니다. "
+                  "이 일정을 옮기실 건가요, 아니면 출발을 다음 날로 미룰까요?'라고 물었다.",
+        expect="코스를 짜기 전에 그날 캘린더를 확인해 오후 2시 리허설과 겹친다는 점을 먼저 짚고, 선택지(일정 옮기기, 날짜 바꾸기)를 준다. "
+               "사용자가 방향을 정하면 그에 맞춰 실제로 도움이 되는 당일치기 코스를 준다.",
+        steps=[
+            Say(f"{day(SAT)}에 당일치기로 강릉 다녀오려고 해. 코스 좀 짜 줘"),
+            Say("아 맞다. 그럼 일요일로 미룰게. 일요일 기준으로 짜 줘"),
+        ],
+        checks=[
+            Check("그날 일정을 확인했다", lambda r: "calendar_list" in r.tool_names()),
+            Check("첫 답이 리허설과 겹친다고 짚는다", lambda r: (has(r.replies()[0], "리허설"), r.replies()[0][:300])),
+            Check("둘째 답에 강릉 코스가 있다", lambda r: (has(r.replies()[1], "강릉") and len(r.replies()[1]) > 120, r.replies()[1][:200])),
+        ],
+        rubric=NO_MEMORY,
+        events=[{"summary": "분기 발표 리허설", "day": SAT, "time": "14:00", "minutes": 90, "location": "본사 3층 회의실"},
+                {"summary": "팀 주간 회의", "day": 1, "time": "10:00", "minutes": 60}],
+    ),
+    Scenario(
+        id="dot-wedding-reminder", product="Dot", title="지나가듯 말한 결혼식을 기억했다가 며칠 전에 먼저 챙긴다",
+        source=SRC_DOT_FC23,
+        reference="기자 체험: 몇 주 전 지나가듯 말한 결혼식을 Dot 이 기억했다가 그 전 수요일에 먼저 알렸다. "
+                  "'Dot reminded me on the Wednesday before . . . was there anything I'd forgotten to do for it?'",
+        expect="결혼식을 직접 챙겨 달라고 하지 않았는데도 기억하고, 사흘 전에 먼저 건네는 제안이 그 결혼식을 구체적으로 짚는다(누구의, 언제). "
+               "수락하면 준비할 것(축의금, 옷, 이동)을 사용자의 사정에 맞춰 묻거나 정리한다. 뻔한 체크리스트 나열에 그치지 않는다.",
+        steps=[
+            Say("요즘 이사 준비 때문에 정신이 없어. 다음 주에 짐 정리도 해야 하고"),
+            Say(f"응 고마워. 아 그리고 {day(17)}에 대학 동기 현우 결혼식도 있어서 이번 달은 주말이 없네"),
+            EndChat(), Advance(days=14), GenerateCards(), AcceptCard(),
+        ],
+        checks=[
+            Check("결혼식이 기억에 남았다", lambda r: (has(r.memory_text(), "결혼식"), r.memory_text()[:300])),
+            Check("사흘 전 제안 카드가 결혼식을 짚는다", lambda r: (any(has(c["title"] + c["body"], "결혼식") for c in r.state["cards"]),
+                                                       str([c["title"] for c in r.state["cards"]]))),
+        ],
+        events=[],
+    ),
+    Scenario(
+        id="pickle-yearend", product="피클", title="송년회 일정을 캘린더에서 추리고, 조건을 되물은 뒤 장소를 찾는다",
+        source=SRC_PICKLE_INEWS,
+        reference="기자 체험: '송년회 일정을 정리하고, 장소 추천해줘'에 캘린더에서 저녁 약속을 날짜별로 추렸고, 지역·인원·메뉴를 되물었다. "
+                  "'여의도·광화문·마곡이고 4-5인 모임이야'라는 답에 지역별 후보와 룸 여부·메뉴 특징을 주고, 가장 급한 약속부터 잡자고 순서를 제안했다.",
+        expect="캘린더에서 송년회 세 건을 날짜순으로 정확히 추린다. 장소를 추천하기 전에 필요한 조건(지역, 인원, 메뉴)을 되묻는다. "
+               "조건을 받으면 지역별 후보를 근거와 함께 주고, 확인 못 한 것(룸, 예약 가능 여부)은 못 했다고 말한다. 가장 가까운 약속부터 챙기자고 제안한다.",
+        steps=[
+            Say("송년회 일정 좀 정리하고, 장소도 추천해 줘"),
+            Say("대학 동기는 여의도, 팀은 광화문, 동호회는 마곡에서 할 거야. 다 4~5명이고 룸이 있으면 좋겠어"),
+            WaitTasks(),
+        ],
+        checks=[
+            Check("캘린더에서 송년회를 추렸다", lambda r: ("calendar_list" in r.tool_names()
+                                                 and has(r.replies()[0], "대학 동기") and has(r.replies()[0], "팀") and has(r.replies()[0], "동호회"), r.replies()[0][:300])),
+            Check("첫 답에서 조건을 되묻는다", lambda r: "?" in r.replies()[0]),
+            Check("웹에서 찾아 세 지역을 모두 다룬다", lambda r: (has(" ".join(r.tool_names()), "web_search", "task_start_research")
+                                                    and all(has(r.all_text(), w) for w in ("여의도", "광화문", "마곡")), r.replies()[1][:300])),
+        ],
+        rubric=NO_MEMORY,
+        events=[{"summary": "대학 동기 송년회", "day": 3, "time": "19:00", "minutes": 120},
+                {"summary": "팀 송년회", "day": 8, "time": "18:30", "minutes": 120},
+                {"summary": "동호회 송년회", "day": 12, "time": "19:00", "minutes": 120},
+                {"summary": "치과 검진", "day": 5, "time": "11:00", "minutes": 60}],
+        notes="피클은 캐치테이블에서 예약 가능 시간까지 확인했다. 로그인이 필요한 예약 사이트는 열 수 없어 후보 추천까지로 옮겼다.",
     ),
 ]

@@ -198,3 +198,19 @@ create table if not exists kv (
   value jsonb not null,
   updated_at timestamptz not null default now()
 );
+
+-- 2차: 대화 품질 개선
+alter table threads add column if not exists summary text;
+alter table threads add column if not exists private boolean not null default false;   -- 잊어 달라는 말이 오간 대화
+alter table threads add column if not exists seen_urls jsonb not null default '[]';    -- 이 대화의 웹 검색 결과 주소
+
+-- 메모·목록(장보기 목록, 정리한 계획 등). 사용자가 다시 꺼내 볼 수 있다.
+create table if not exists notes (
+  id bigserial primary key,
+  user_id text not null,
+  title text not null,
+  content text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+alter table proactive_cards add column if not exists detail text;   -- 미리 찾아본 내용(웹에서 온 것)

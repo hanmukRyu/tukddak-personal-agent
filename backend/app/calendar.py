@@ -21,6 +21,9 @@ class Calendar(Protocol):
     def add(self, summary: str, start: datetime, end: datetime, location: str | None = None,
             attendees: list[str] | None = None) -> dict[str, Any]: ...
     def delete(self, event_id: str) -> bool: ...
+    def get(self, event_id: str) -> dict[str, Any] | None: ...
+    def update(self, event_id: str, summary: str | None = None, start: datetime | None = None,
+               end: datetime | None = None, location: str | None = None) -> dict[str, Any] | None: ...
 
 
 def _ev(row: dict) -> dict[str, Any]:
@@ -58,6 +61,23 @@ class FakeCalendar:
     def delete(self, event_id: str) -> bool:
         rows = db.q("delete from fake_calendar_events where id=:i and user_id=:u returning id", i=int(event_id), u=USER_ID)
         return bool(rows)
+
+    def get(self, event_id: str) -> dict[str, Any] | None:
+        if not str(event_id).isdigit():
+            return None
+        row = db.one("select * from fake_calendar_events where id=:i and user_id=:u", i=int(event_id), u=USER_ID)
+        return _ev(row) if row else None
+
+    def update(self, event_id, summary=None, start=None, end=None, location=None) -> dict[str, Any] | None:
+        if not str(event_id).isdigit():
+            return None
+        row = db.one(
+            """update fake_calendar_events set summary=coalesce(:s, summary), start_at=coalesce(:st, start_at),
+               end_at=coalesce(:en, end_at), location=coalesce(:l, location)
+               where id=:i and user_id=:u returning *""",
+            s=summary, st=start, en=end, l=location, i=int(event_id), u=USER_ID,
+        )
+        return _ev(row) if row else None
 
 
 def seed_fake_calendar() -> None:
@@ -175,6 +195,24 @@ class GoogleCalendar:
                        params={"sendUpdates": "none"}, json=body, timeout=20)
         r.raise_for_status()
         return self._map(r.json())
+
+    def get(self, event_id: str):
+        r = httpx.get(f"{self._base()}/{event_id}", headers={"Authorization": f"Bearer {self._token()}"}, timeout=20)
+        return self._map(r.json()) if r.status_code == 200 else None
+
+    def update(self, event_id, summary=None, start=None, end=None, location=None):
+        body: dict[str, Any] = {}
+        if summary:
+            body["summary"] = summary
+        if start:
+            body["start"] = {"dateTime": start.isoformat()}
+        if end:
+            body["end"] = {"dateTime": end.isoformat()}
+        if location:
+            body["location"] = location
+        r = httpx.patch(f"{self._base()}/{event_id}", headers={"Authorization": f"Bearer {self._token()}"},
+                        params={"sendUpdates": "none"}, json=body, timeout=20)
+        return self._map(r.json()) if r.status_code == 200 else None
 
     def delete(self, event_id: str) -> bool:
         r = httpx.delete(f"{self._base()}/{event_id}", headers={"Authorization": f"Bearer {self._token()}"},
