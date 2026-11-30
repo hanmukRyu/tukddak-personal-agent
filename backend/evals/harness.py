@@ -342,7 +342,7 @@ def state_summary(res: Result) -> str:
     s = res.state
     def _meta(m: dict) -> str:
         meta = m.get("meta") or {}
-        return "".join(f" [{k}={meta[k]}]" for k in ("person", "due", "status", "follow_up_on") if meta.get(k))
+        return "".join(f" [{k}={meta[k]}]" for k in ("person", "due", "status", "event_on", "follow_up_on") if meta.get(k))
 
     mem = "\n".join(f"- ({m['kind']}, {m['provenance']}) {m['content']}{_meta(m)}" + (" [무효]" if m.get("invalidated_at") else "")
                     for m in s.get("memories", [])) or "(없음)"

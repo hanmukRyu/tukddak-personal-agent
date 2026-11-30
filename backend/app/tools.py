@@ -64,7 +64,7 @@ def _remember(ctx: Ctx, a: dict) -> dict:
     if not memory.enabled():
         return {"status": "error", "message": "사용자가 기억 기능을 꺼 두었어요."}
     m = memory.remember(a["content"], a.get("kind", "preference"), "user_said", ctx.thread_id,
-                        person=a.get("person"), due=a.get("due"), follow_up_on=a.get("follow_up_on"))
+                        person=a.get("person"), due=a.get("due"), follow_up_on=a.get("follow_up_on"), event_on=a.get("event_on"))
     return {"status": "ok", "memory_id": m["id"], "ui_summary": f"기억했어요: {m['content']}",
             "undo": {"kind": "memory", "id": m["id"]}}
 
@@ -80,7 +80,8 @@ register(ToolSpec(
                  "description": "profile 사용자 자신 / person 주변 사람 / preference 선호 / fact 상황 / goal 목표 / todo 할 일 / episode 있었던 일"},
         "person": {"type": "string", "description": "kind=person 일 때 그 사람 이름"},
         "due": {"type": "string", "description": "kind=todo 의 마감일 YYYY-MM-DD"},
-        "follow_up_on": {"type": "string", "description": "나중에 안부를 물을 날 YYYY-MM-DD (kind=episode)"}},
+        "follow_up_on": {"type": "string", "description": "나중에 안부를 물을 날 YYYY-MM-DD (kind=episode)"},
+        "event_on": {"type": "string", "description": "그 일이 있는 날 YYYY-MM-DD (kind=episode, 아직 오지 않은 일)"}},
         "required": ["content", "kind"]},
     handler=_remember,
     preview=lambda a: f"기억 저장: {a.get('content')}",
@@ -117,7 +118,7 @@ register(ToolSpec(
 
 def _forget(ctx: Ctx, a: dict) -> dict:
     ids = [int(i) for i in (a.get("memory_ids") or [])]
-    n = memory.forget(ids, a["what"], ctx.thread_id)
+    n = memory.forget(ids, a["what"], ctx.thread_id, rewrites=a.get("rewrites"), exact_terms=a.get("exact_terms"))
     return {"status": "ok", "deleted": n, "ui_summary": f"잊었어요: {a['what']}",
             "message": "기억에서 지웠다. 앞으로 이 내용을 말하거나 암시하지 않는다."}
 
@@ -125,9 +126,15 @@ def _forget(ctx: Ctx, a: dict) -> dict:
 register(ToolSpec(
     name="memory_forget", version="v2", tier="T1", side_effect=True, taint_sensitive=True,
     description="사용자가 무언가를 잊어 달라고 하면 쓴다. 관련 기억을 실제로 지우고 다시 기억하지 않게 한다. "
-                "memory_ids 는 맥락의 [mem:ID] 가운데 해당하는 것(없으면 빈 목록), what 은 무엇을 잊는지 설명(내용 자체가 아니라 '전 회사 이름'처럼).",
+                "잊으라는 것만 잊고 나머지는 남긴다. 기억 한 줄이 통째로 잊을 내용이면 memory_ids 에 넣고, "
+                "한 줄에 잊을 내용과 남길 내용이 섞여 있으면 rewrites 에 잊을 부분만 뺀 문장을 준다"
+                "(예: '작년에 A사에서 이직했다' → '작년에 이직했다'). what 은 무엇을 잊는지 설명(내용 자체가 아니라 '전 회사 이름'처럼). "
+                "exact_terms 에는 잊을 고유한 낱말(회사 이름, 사람 이름)을 넣는다. 그 낱말이 남은 곳을 찾아 지우는 데 한 번만 쓰고 저장하지 않는다.",
     parameters={"type": "object", "properties": {
-        "memory_ids": {"type": "array", "items": {"type": "integer"}}, "what": {"type": "string"}},
+        "memory_ids": {"type": "array", "items": {"type": "integer"}}, "what": {"type": "string"},
+        "rewrites": {"type": "array", "items": {"type": "object", "properties": {
+            "memory_id": {"type": "integer"}, "content": {"type": "string"}}, "required": ["memory_id", "content"]}},
+        "exact_terms": {"type": "array", "items": {"type": "string"}}},
         "required": ["what"]},
     handler=_forget,
     preview=lambda a: f"잊기: {a.get('what')}",

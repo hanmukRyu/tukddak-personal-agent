@@ -200,3 +200,29 @@ def test_extraction_cannot_invalidate_a_memory_the_user_just_saved(clean):
     fake.json_responses.append({"ops": [{"op": "invalidate", "kind": "preference", "content": "", "target_id": m["id"], "reason": "중복"}], "summary": ""})
     memory.extract_from_thread(tid)
     assert db.one("select invalidated_at from memories where id=:i", i=m["id"])["invalidated_at"] is None
+
+
+def test_forget_rewrites_only_the_forgotten_part_and_scrubs_exact_terms():
+    tid = new_thread()
+    db.q("insert into messages (thread_id, role, content) values (:t,'user','전 회사는 한빛소프트였어')", t=tid)
+    mixed = memory.remember("작년에 한빛소프트에서 나와 이직했다", "fact", "inferred", tid)
+    stray = memory.remember("한빛소프트 시절 상사와 사이가 나빴다", "fact", "inferred", tid)
+    db.q("update threads set summary='한빛소프트 퇴사 이야기' where id=:t", t=tid)
+    memory.forget([], "전 회사 이름", tid, rewrites=[{"memory_id": mixed["id"], "content": "작년에 이직했다"}], exact_terms=["한빛소프트"])
+    rows = db.q("select content, invalidated_at from memories")     # 무효 줄을 포함해 어디에도 이름이 남지 않는다
+    assert [r["content"] for r in rows] == ["작년에 이직했다"] and stray["id"]
+    th = db.one("select summary, private from threads where id=:t", t=tid)
+    assert th["summary"] is None and th["private"] is True
+    assert "한빛소프트" not in str(db.kv_get("forget_requests"))
+
+
+def test_similar_inferred_memory_is_not_duplicated_and_upcoming_events_surface():
+    from datetime import timedelta
+
+    a = memory.remember("이사 준비로 바쁘며 12월 둘째 주에 짐을 정리해야 한다", "fact", "inferred", None)
+    b = memory.remember("이사 준비로 정신이 없으며 12월 둘째 주에 짐을 정리해야 한다", "fact", "inferred", None)
+    assert a["id"] == b["id"]
+    soon = (db.now_kst().date() + timedelta(days=3)).isoformat()
+    memory.remember("대학 동기 현우의 결혼식이 있다", "episode", "inferred", None, event_on=soon)
+    text, _ = memory.context_block()
+    assert "다가오는 일" in text and "3일 뒤" in text
