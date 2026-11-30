@@ -32,9 +32,9 @@ STEP_DELAY = float(os.getenv("TASK_STEP_DELAY_SEC", "3"))  # 데모에서 진행
 
 def add_event_message(thread_id: int | None, content: str, meta: dict | None = None) -> None:
     if thread_id:
-        db.q("insert into messages (thread_id, role, content, meta) values (:t,'event',:c,cast(:m as jsonb))",
-             t=thread_id, c=content, m=meta or {})
-        db.q("update threads set updated_at=now() where id=:t", t=thread_id)
+        db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'event',:c,cast(:m as jsonb),:n)",
+             t=thread_id, c=content, m=meta or {}, n=db.now())
+        db.q("update threads set updated_at=:n where id=:t", t=thread_id, n=db.now())
 
 
 # ---------------------------------------------------------------- 승인된 행동
@@ -293,10 +293,11 @@ def _write_briefing(data: dict) -> str:
 def _post_briefing(text: str, date_str: str) -> None:
     th = db.one("select id from threads where user_id=:u and kind='briefing' order by id desc limit 1", u=USER_ID)
     if not th:
-        th = db.one("insert into threads (user_id, title, kind) values (:u, '아침 브리핑', 'briefing') returning id", u=USER_ID)
-    db.q("insert into messages (thread_id, role, content, meta) values (:t,'assistant',:c,cast(:m as jsonb))",
-         t=th["id"], c=text, m={"briefing_date": date_str})
-    db.q("update threads set updated_at=now() where id=:t", t=th["id"])
+        th = db.one("insert into threads (user_id, title, kind, created_at, updated_at) values (:u, '아침 브리핑', 'briefing', :n, :n) returning id",
+                    u=USER_ID, n=db.now())
+    db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)",
+         t=th["id"], c=text, m={"briefing_date": date_str}, n=db.now())
+    db.q("update threads set updated_at=:n where id=:t", t=th["id"], n=db.now())
     db.notify("briefing", f"아침 브리핑 ({date_str})", text[:120], {"thread_id": th["id"]})
 
 

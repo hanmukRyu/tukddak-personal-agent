@@ -52,17 +52,17 @@ def context_block() -> tuple[str, list[int]]:
 def remember(content: str, kind: str, provenance: str, thread_id: int | None, confidence: float = 1.0) -> dict:
     kind = kind if kind in KINDS else "fact"
     return db.one(
-        """insert into memories (user_id, kind, content, provenance, confidence, source_thread_id)
-           values (:u,:k,:c,:p,:cf,:t) returning id, kind, content, provenance""",
-        u=USER_ID, k=kind, c=content.strip(), p=provenance, cf=confidence, t=thread_id,
+        """insert into memories (user_id, kind, content, provenance, confidence, source_thread_id, valid_from, created_at)
+           values (:u,:k,:c,:p,:cf,:t,:n,:n) returning id, kind, content, provenance""",
+        u=USER_ID, k=kind, c=content.strip(), p=provenance, cf=confidence, t=thread_id, n=db.now(),
     )
 
 
 def invalidate(memory_id: int, reason: str, superseded_by: int | None = None) -> bool:
     rows = db.q(
-        """update memories set invalidated_at=now(), invalidated_reason=:r, superseded_by=:s
+        """update memories set invalidated_at=:n, invalidated_reason=:r, superseded_by=:s
            where id=:i and user_id=:u and invalidated_at is null returning id""",
-        i=memory_id, u=USER_ID, r=reason, s=superseded_by,
+        i=memory_id, u=USER_ID, r=reason, s=superseded_by, n=db.now(),
     )
     return bool(rows)
 
@@ -83,13 +83,13 @@ def hard_delete(memory_id: int) -> bool:
     if not row:
         return False
     if row["source_thread_id"]:
-        db.q("update threads set extracted_at=now() where id=:t", t=row["source_thread_id"])
+        db.q("update threads set extracted_at=:n where id=:t", t=row["source_thread_id"], n=db.now())
     return True
 
 
 def touch(ids: list[int]) -> None:
     if ids:
-        db.q("update memories set last_used_at=now() where id = any(:ids) and user_id=:u", ids=ids, u=USER_ID)
+        db.q("update memories set last_used_at=:n where id = any(:ids) and user_id=:u", ids=ids, u=USER_ID, n=db.now())
 
 
 EXTRACT_SCHEMA = {
@@ -157,5 +157,5 @@ def extract_from_thread(thread_id: int) -> list[dict]:
         elif op["op"] == "invalidate" and op.get("target_id"):
             if invalidate(int(op["target_id"]), op.get("reason") or "새 대화와 모순"):
                 applied.append({"op": "invalidate", "id": op["target_id"], "reason": op.get("reason")})
-    db.q("update threads set extracted_at=now() where id=:i", i=thread_id)
+    db.q("update threads set extracted_at=:n where id=:i", i=thread_id, n=db.now())
     return applied

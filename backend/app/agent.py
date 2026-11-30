@@ -87,13 +87,14 @@ def ensure_thread(thread_id: int | None, first_text: str) -> int:
     if thread_id:
         return thread_id
     title = first_text.strip().replace("\n", " ")[:30] or "새 대화"
-    return db.one("insert into threads (user_id, title) values (:u,:t) returning id", u=USER_ID, t=title)["id"]
+    return db.one("insert into threads (user_id, title, created_at, updated_at) values (:u,:t,:n,:n) returning id",
+                  u=USER_ID, t=title, n=db.now())["id"]
 
 
 def run_turn(thread_id: int, user_text: str) -> Iterator[dict[str, Any]]:
     """한 턴을 실행하며 화면 이벤트를 낸다: text / tool / approval / done / error."""
-    db.q("insert into messages (thread_id, role, content) values (:t,'user',:c)", t=thread_id, c=user_text)
-    db.q("update threads set updated_at=now(), ended_at=null where id=:t", t=thread_id)
+    db.q("insert into messages (thread_id, role, content, created_at) values (:t,'user',:c,:n)", t=thread_id, c=user_text, n=db.now())
+    db.q("update threads set updated_at=:n, ended_at=null where id=:t", t=thread_id, n=db.now())
 
     instructions, injected_ids = build_instructions()
     th = db.one("select tainted from threads where id=:t", t=thread_id)
@@ -136,8 +137,8 @@ def run_turn(thread_id: int, user_text: str) -> Iterator[dict[str, Any]]:
     memory.touch(used_ids)
     used = db.q("select id, content from memories where id = any(:ids)", ids=used_ids) if used_ids else []
     msg = db.one(
-        "insert into messages (thread_id, role, content, meta) values (:t,'assistant',:c,cast(:m as jsonb)) returning id",
-        t=thread_id, c=clean or "(응답 없음)", m={"tools": ui_events, "used_memories": used},
+        "insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n) returning id",
+        t=thread_id, c=clean or "(응답 없음)", m={"tools": ui_events, "used_memories": used}, n=db.now(),
     )
-    db.q("update threads set updated_at=now() where id=:t", t=thread_id)
+    db.q("update threads set updated_at=:n where id=:t", t=thread_id, n=db.now())
     yield {"type": "done", "message_id": msg["id"], "text": clean, "used_memories": used, "tainted": ctx.tainted}

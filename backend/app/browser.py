@@ -102,10 +102,10 @@ def _openai_search(query: str, limit: int) -> list[dict[str, str]]:
 
 def openai_search_with_summary(query: str, limit: int = 5) -> dict:
     """OpenAI 웹 검색: 출처가 달린 요약문과 출처 링크 목록을 함께 돌려준다."""
-    from openai import OpenAI
+    from .config import openai_client, wire_model
 
-    r = OpenAI(api_key=settings.openai_api_key).responses.create(
-        model=settings.llm_small_model, tools=[{"type": "web_search"}],
+    r = openai_client(timeout=120).responses.create(
+        model=wire_model(settings.llm_small_model), tools=[{"type": "web_search"}],
         input=(f"다음을 웹에서 찾아 관련 페이지 {limit}개를 출처로 달아 짧게 답해. 한국어 페이지와 국내 판매·리뷰 페이지를 우선한다: {query}"),
     )
     out, seen = [], set()

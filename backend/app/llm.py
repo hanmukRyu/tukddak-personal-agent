@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Protocol
 
-from .config import settings
+from .config import openai_client, settings, wire_model
 
 
 @dataclass
@@ -38,13 +38,12 @@ class OpenAILLM:
     is_fake = False
 
     def __init__(self) -> None:
-        from openai import OpenAI
-
-        self.client = OpenAI(api_key=settings.openai_api_key)
-        self.name = f"openai:{settings.llm_model}"
+        self.client = openai_client(timeout=180)
+        via = "OpenGateway" if settings.llm_base_url else "OpenAI"
+        self.name = f"{settings.llm_model} ({via})"
 
     def stream(self, *, instructions: str, input: list[dict], tools: list[dict]) -> Iterator[tuple[str, Any]]:
-        kwargs: dict[str, Any] = dict(model=settings.llm_model, instructions=instructions, input=input)
+        kwargs: dict[str, Any] = dict(model=wire_model(settings.llm_model), instructions=instructions, input=input)
         if tools:
             kwargs["tools"] = tools
         if settings.llm_effort:
@@ -67,7 +66,7 @@ class OpenAILLM:
 
     def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True) -> dict:
         resp = self.client.responses.create(
-            model=settings.llm_small_model if small else settings.llm_model,
+            model=wire_model(settings.llm_small_model if small else settings.llm_model),
             instructions=instructions,
             input=input,
             text={"format": {"type": "json_schema", "name": "out", "strict": True, "schema": schema}},
