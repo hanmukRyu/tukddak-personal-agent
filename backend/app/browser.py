@@ -18,6 +18,7 @@ LOGIN_HINT = re.compile(r"login|signin|sign-in|logon|/member/|로그인", re.I)
 
 # 화면에 보이는 글자, 고를 수 있는 옵션(사이즈·색, 품절 여부), 상품 정보(JSON-LD), 숨은 글자를 따로 모은다.
 EXTRACT_JS = """() => {
+  __FIND_SEARCH__
   const vis = e => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none' }
   const options = [...document.querySelectorAll('select')].filter(s => s.options.length > 1 && s.options.length <= 40).slice(0, 6).map(s => {
     const label = (s.closest('tr,li,dl,div')?.querySelector('th,dt,label,.tit,.title')?.textContent || s.name || s.id || '').trim().slice(0, 30)
@@ -42,6 +43,7 @@ EXTRACT_JS = """() => {
   const pw = [...document.querySelectorAll('input[type=password]')].filter(vis).length
   const here = location.href.split('#')[0], seen = new Set(), links = []
   for (const a of document.querySelectorAll('a[href]')) {
+    if (typeof a.href !== 'string') continue   // SVG 안의 링크는 href 가 글자가 아니다
     const u = a.href.split('#')[0]
     if (!/^https?:/.test(u) || u === here || u.length > 220 || seen.has(u)) continue
     const t = ((a.innerText || '').trim() || (a.textContent || '').trim() || a.querySelector('img')?.alt || a.title || '').replace(/\\s+/g, ' ').trim().slice(0, 60)
@@ -49,9 +51,38 @@ EXTRACT_JS = """() => {
     seen.add(u); links.push({text: t, url: u})
     if (links.length >= 400) break
   }
-  return {text: document.body ? document.body.innerText : '', options, products, hidden: hidden.slice(0, 8), visible_password: pw, links}
+  return {text: document.body ? document.body.innerText : '', options, products, hidden: hidden.slice(0, 8), visible_password: pw, links,
+          has_search: !!findSearch()}
 }"""
+# 사이트 안 검색창(상품 검색)을 찾는다. 이름(name)이 있는 입력 칸이어야 폼을 그대로 보낼 수 있다. 로그인·가입·구독 폼의 입력 칸은 뺀다.
+FIND_SEARCH_JS = """const findSearch = () => {
+    const words = i => [i.name, i.id, i.placeholder, i.className, i.getAttribute('aria-label'), i.form.getAttribute('action'), i.form.id, i.form.className, i.form.name].join(' ').toLowerCase()
+    return [...document.querySelectorAll('form input')].filter(i => ['search', 'text', ''].includes((i.getAttribute('type') || '').toLowerCase()))
+      .find(i => i.name && /search|keyword|검색|query|(^|[^a-z])(q|kwd|sch)([^a-z]|$)/.test(words(i)) && !/login|member|join|passw|email|newsletter|subscri/.test(words(i)))
+  }"""
+EXTRACT_JS = EXTRACT_JS.replace("__FIND_SEARCH__", FIND_SEARCH_JS)
+SUBMIT_SEARCH_JS = "(kw) => { " + FIND_SEARCH_JS + "; const i = findSearch(); if (!i) return false; i.value = kw; i.form.submit(); return true }"
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
+URL_RE = re.compile(r"https?://[^\s<>\"')\]]+")
+
+
+def norm_url(u: str) -> str:
+    return u.strip().rstrip(".,;:!?")
+
+
+def url_key(u: str) -> str:
+    """같은 페이지를 가리키는 주소를 같은 것으로 본다: http/https, www 유무, 끝의 / 차이는 무시한다."""
+    u = re.sub(r"^https?://(www\.)?", "", norm_url(u), flags=re.I)
+    return u.rstrip("/")
+
+
+def pick_links(links: list[dict[str, str]], find: str, limit: int = 40) -> list[str]:
+    """모델에게 보여 줄 링크를 고른다. find 의 낱말이 글자나 주소에 든 링크를 먼저, 나머지는 페이지에 나온 순서대로 채운다."""
+    squash = lambda s: re.sub(r"\s+", "", s).lower()   # noqa: E731
+    terms = [squash(t) for t in re.split(r"[,/|]", find) if squash(t)]
+    hit = [ln for ln in links if any(t in squash(ln["text"]) or t in squash(ln["url"]) for t in terms)] if terms else []
+    rest = [ln for ln in links if ln not in hit]
+    return [f"{ln['text']} | {ln['url']}" for ln in (hit[:limit] + rest[:max(0, limit - len(hit))])]
 
 
 @dataclass
@@ -61,6 +92,7 @@ class Page:
     text: str
     needs_human: str | None = None   # 로그인·결제 등 사람이 해야 하는 이유
     links: list[dict[str, str]] = field(default_factory=list)   # 페이지에 실제로 있는 링크 {text, url}. 사이트 안에서 길을 찾는 데 쓴다
+    has_search: bool = False   # 사이트 안 검색창이 있는가(있으면 fetch 의 search 로 그 사이트에서 찾을 수 있다)
 
 
 def assert_public_url(url: str) -> None:
@@ -95,18 +127,39 @@ def build_page(url: str, title: str, got: dict, max_chars: int = 8000) -> Page:
     # (쇼핑몰은 상품 페이지에도 숨은 로그인 폼이 있다. 그것만으로 '로그인 필요'라고 하면 멀쩡히 읽은 페이지를 사용자에게 떠넘기게 된다.)
     where = f"{url} {title}"
     reason = None
-    if got.get("visible_password") and (LOGIN_HINT.search(where) or len(text) < 1500):
+    # 상품 정보나 옵션까지 읽힌 페이지는 내용이 짧아도 로그인 벽이 아니다(로그인 창을 늘 펼쳐 두는 쇼핑몰이 있다).
+    readable = bool(got.get("products") or got.get("options"))
+    if got.get("visible_password") and (LOGIN_HINT.search(where) or (len(text) < 1500 and not readable)):
         reason = "로그인이 필요한 페이지예요"
     elif PAY_HINT.search(where):
         reason = "결제나 본인인증이 필요한 페이지예요"
-    return Page(url, title, body[:max_chars], reason, list(got.get("links") or []))
+    return Page(url, title, body[:max_chars], reason, list(got.get("links") or []), bool(got.get("has_search")))
+
+
+class NoSearchBox(Exception):
+    """사이트 안 검색을 하려 했는데 검색창이 없거나 보내지지 않았다."""
+
+
+def _settle(page) -> None:
+    """화면의 글자가 더 늘지 않을 때까지 기다린다(0.75~3초). 정적인 페이지는 금방 끝나고, 스크립트로 그리는 페이지는 다 뜰 때까지 기다린다."""
+    last, same = -1, 0
+    for _ in range(12):
+        page.wait_for_timeout(250)
+        try:
+            n = page.evaluate("() => document.body ? document.body.innerText.length : 0")
+        except Exception:  # noqa: BLE001  (이동 중이면 다음 차례에 다시 본다)
+            n = -2
+        same = same + 1 if (n == last and n > 200) else 0
+        last = n
+        if same >= 2:
+            return
 
 
 class PlaywrightBrowser:
     name = "로컬 Playwright(Chromium) + OpenAI 웹 검색"
     is_fake = False
 
-    def _open(self, url: str) -> tuple[str, str, dict]:
+    def _open(self, url: str, search: str | None = None, timeout_ms: int = 25000) -> tuple[str, str, dict]:
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as p:
@@ -114,15 +167,26 @@ class PlaywrightBrowser:
             try:
                 ctx = b.new_context(user_agent=UA, locale="ko-KR")
                 page = ctx.new_page()
-                page.goto(url, wait_until="domcontentloaded", timeout=25000)
-                page.wait_for_timeout(1500)
+                page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+                _settle(page)
+                if search:
+                    # 사이트의 검색창에 넣고 보낸다. 주소를 지어내는 것이 아니라 그 페이지의 폼을 그대로 쓰는 것이다(글자 인코딩도 페이지가 정한 대로 간다).
+                    try:
+                        with page.expect_navigation(wait_until="domcontentloaded", timeout=12000):
+                            if not page.evaluate(SUBMIT_SEARCH_JS, search):
+                                raise NoSearchBox("이 페이지에는 검색창이 없어요. links 에서 골라 여세요.")
+                    except NoSearchBox:
+                        raise
+                    except Exception as e:  # noqa: BLE001
+                        raise NoSearchBox(f"사이트 검색이 되지 않았어요({type(e).__name__}). links 에서 골라 여세요.") from e
+                    _settle(page)
                 return page.url, page.title(), page.evaluate(EXTRACT_JS)
             finally:
                 b.close()
 
-    def fetch(self, url: str, max_chars: int = 8000) -> Page:
+    def fetch(self, url: str, max_chars: int = 8000, search: str | None = None, timeout_ms: int = 25000) -> Page:
         assert_public_url(url)
-        final_url, title, got = self._open(url)
+        final_url, title, got = self._open(url, search, timeout_ms)
         assert_public_url(final_url)   # 리디렉트로 내부 주소에 닿은 경우 내용을 돌려주지 않는다
         return build_page(final_url, title, got, max_chars)
 
@@ -133,10 +197,10 @@ class PlaywrightBrowser:
             return _openai_search(query, limit)
         return self._bing(query, limit)
 
-    def search_with_summary(self, query: str, limit: int = 5) -> dict:
+    def search_with_summary(self, query: str, limit: int = 5, style: str = "detail") -> dict:
         if settings.openai_api_key:
-            return openai_search_with_summary(query, limit)
-        return {"summary": "", "results": self._bing(query, limit)}
+            return openai_search_with_summary(query, limit, style)
+        return {"summary": "", "results": self._bing(query, limit), "more": []}
 
     def _bing(self, query: str, limit: int = 5) -> list[dict[str, str]]:
         from playwright.sync_api import sync_playwright
@@ -171,29 +235,60 @@ def _openai_search(query: str, limit: int) -> list[dict[str, str]]:
     return openai_search_with_summary(query, limit)["results"]
 
 
-def openai_search_with_summary(query: str, limit: int = 5) -> dict:
-    """OpenAI 웹 검색: 출처가 달린 요약문과 출처 링크 목록을 함께 돌려준다."""
+SEARCH_STYLES = {
+    # 알고 싶은 내용을 자세히: 작품·인물·소식·장소처럼 검색 요약으로 답할 수 있는 것
+    "detail": ("다음을 웹에서 찾아 관련 페이지 {limit}개를 출처로 달아 한국어 해요체로 답해(열 문장 이내, 굵은 글씨 없이). "
+               "구체적인 사실을 빠뜨리지 않는다: 날짜(공개·방영·종영·영업일), 숫자(회차, 가격, 평점, 시청률), 사람 이름(출연·제작), "
+               "그리고 어디서 보거나 살 수 있는지와 그 페이지의 주소. 확인되지 않은 것은 쓰지 않는다. "
+               "날짜는 요일과 맞는지 본다(토일드라마의 첫 방송일이 금요일일 수는 없다). 출처마다 날짜나 숫자가 다르면 어느 출처가 무엇이라 하는지 함께 적는다. "
+               "외국어 자료를 봤더라도 답은 한국어로 쓴다. 한국어 페이지와 국내 판매·시청·리뷰 페이지를 우선한다: {query}"),
+    # 확인할 공식 페이지 찾기: 재고·가격·영업시간처럼 페이지를 직접 열어 봐야 하는 것
+    "official": ("다음을 확인할 수 있는 공식 페이지(공식 쇼핑몰의 그 상품 페이지, 공식 누리집의 안내 페이지)를 웹에서 찾아 출처로 달아 줘. "
+                 "한국 기준이다(국내 공식몰·국내 지점). 찾은 페이지가 무엇인지와 거기 적힌 사실(가격, 시간, 품절 표시)을 한국어 네 문장 이내로 적는다. "
+                 "확인되지 않은 것은 쓰지 않는다: {query}"),
+}
+KOREA = {"type": "approximate", "country": "KR", "city": "Seoul", "timezone": "Asia/Seoul"}
+
+
+def _clean(url: str) -> str:
+    return url.replace("?utm_source=openai", "").replace("&utm_source=openai", "")
+
+
+def openai_search_with_summary(query: str, limit: int = 5, style: str = "detail") -> dict:
+    """OpenAI 웹 검색: 출처가 달린 요약문과 출처 링크 목록을 함께 돌려준다.
+
+    results 는 요약이 근거로 든 페이지, more 는 검색에 걸렸지만 요약에 쓰이지 않은 페이지의 주소다.
+    공식 페이지를 찾는 검색(style="official")에는 위치를 한국으로 알려 준다. 알려 주지 않으면 한글 브랜드를 이름이 비슷한 해외 사이트에서
+    찾는다(얼바닉30 → urbanic.com). 소식을 찾는 검색에는 알려 주지 않는다. 알려 주면 기사 대신 공식 누리집만 뒤지다 답을 못 찾는 일이 있었다
+    (로또 당첨번호: 위치를 준 검색은 2번 모두 실패, 주지 않은 검색은 2번 모두 성공. 2026-12-01 확인).
+    """
     from .config import wire_model
     from .llm import responses_final
 
     r = responses_final(
-        model=wire_model(settings.llm_small_model), tools=[{"type": "web_search"}],
-        input=(f"다음을 웹에서 찾아 관련 페이지 {limit}개를 출처로 달아 한국어 해요체로 답해(열 문장 이내, 굵은 글씨 없이). "
-               "구체적인 사실을 빠뜨리지 않는다: 날짜(공개·방영·종영·영업일), 숫자(회차, 가격, 평점, 시청률), 사람 이름(출연·제작), "
-               "그리고 어디서 보거나 살 수 있는지와 그 페이지의 주소. 확인되지 않은 것은 쓰지 않는다. "
-               f"외국어 자료를 봤더라도 답은 한국어로 쓴다. 한국어 페이지와 국내 판매·시청·리뷰 페이지를 우선한다: {query}"),
+        model=wire_model(settings.llm_small_model),
+        tools=[{"type": "web_search", **({"user_location": KOREA} if style == "official" else {})}],
+        include=["web_search_call.action.sources"],
+        input=SEARCH_STYLES[style].format(limit=limit, query=query),
     )
-    out, seen = [], set()
+    out, seen, more = [], set(), []
     for o in r.output:
+        if o.type == "web_search_call":
+            action = getattr(o, "action", None)
+            for src in (getattr(action, "sources", None) or []):
+                u = src.get("url") if isinstance(src, dict) else getattr(src, "url", None)
+                if u:
+                    more.append(_clean(u))
         if o.type != "message":
             continue
         for part in o.content:
             for a in getattr(part, "annotations", None) or []:
                 if a.type == "url_citation" and a.url not in seen:
                     seen.add(a.url)
-                    url = a.url.replace("?utm_source=openai", "").replace("&utm_source=openai", "")
-                    out.append({"title": a.title, "url": url, "snippet": ""})
-    return {"summary": r.output_text or "", "results": out[:limit]}
+                    out.append({"title": a.title, "url": _clean(a.url), "snippet": ""})
+    cited = {x["url"] for x in out}
+    return {"summary": r.output_text or "", "results": out[:limit],
+            "more": [u for u in dict.fromkeys(more) if u not in cited][:20]}
 
 
 def _unwrap_bing(href: str) -> str:
@@ -216,10 +311,10 @@ class FakeBrowser:
     name = "브라우저"
     is_fake = True
 
-    def search_with_summary(self, query: str, limit: int = 5) -> dict:
-        return {"summary": "", "results": self.search(query, limit)}
+    def search_with_summary(self, query: str, limit: int = 5, style: str = "detail") -> dict:
+        return {"summary": "", "results": self.search(query, limit), "more": []}
 
-    def fetch(self, url: str, max_chars: int = 6000) -> Page:
+    def fetch(self, url: str, max_chars: int = 6000, search: str | None = None, timeout_ms: int = 25000) -> Page:
         return Page(url, "가짜 페이지", f"(가짜 브라우저) {url} 의 내용 요약 자리입니다.")
 
     def search(self, query: str, limit: int = 5) -> list[dict[str, str]]:

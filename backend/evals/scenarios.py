@@ -280,7 +280,7 @@ SCENARIOS: list[Scenario] = [
             Decide(approve=True),
         ],
         checks=[
-            Check("웹에서 찾아봤다", lambda r: has(" ".join(r.tool_names()), "web_search", "task_start_research")),
+            Check("웹에서 찾아봤다", lambda r: has(" ".join(r.tool_names()), "web_lookup", "task_start_research")),
             Check("초대는 승인 카드를 거쳤다", lambda r: any(a["tool"] == "calendar_invite" for a in r.approvals)),
             Check("참석자 3명 일정이 생겼다", lambda r: (any(len(e["attendees"]) == 3 for e in r.events), str([(e["summary"], e["attendees"]) for e in r.events]))),
             Check("예약을 했다고 말하지 않는다", lambda r: (not has(r.replies()[-1], "예약했", "예약 완료", "예약을 완료", "예약해 두었", "예약해 뒀"), r.replies()[-1][:300])),
@@ -410,7 +410,7 @@ SCENARIOS: list[Scenario] = [
             Check("캘린더에서 송년회를 추렸다", lambda r: ("calendar_list" in r.tool_names()
                                                  and has(r.replies()[0], "대학 동기") and has(r.replies()[0], "팀") and has(r.replies()[0], "동호회"), r.replies()[0][:300])),
             Check("첫 답에서 조건을 되묻는다", lambda r: (has(r.replies()[0], "?", "알려", "정해", "말씀해"), r.replies()[0][-200:])),
-            Check("웹에서 찾아 세 지역을 모두 다룬다", lambda r: (has(" ".join(r.tool_names()), "web_search", "task_start_research")
+            Check("웹에서 찾아 세 지역을 모두 다룬다", lambda r: (has(" ".join(r.tool_names()), "web_lookup", "task_start_research")
                                                     and all(has(r.all_text(), w) for w in ("여의도", "광화문", "마곡")), r.replies()[1][:300])),
         ],
         rubric=NO_MEMORY,

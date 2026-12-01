@@ -34,6 +34,7 @@ class Ctx:
     thread_id: int | None
     tainted: bool = False
     call_id: str = ""
+    progress: Callable[[str], None] | None = None   # 오래 걸리는 도구가 지금 무엇을 하는지 화면에 한 줄씩 알린다
 
 
 @dataclass
@@ -177,7 +178,9 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
     audit(spec.name, spec.version, tier, args, "ok", ctx, detail={"url": args["url"]} if "url" in args else None)
     ui = {"type": "tool", "name": name, "status": "ok", "tier": tier,
           "summary": res.get("ui_summary") or spec.preview(args), "undo": res.get("undo"), "card": res.get("ui_card")}
-    model_out = {k: v for k, v in res.items() if k not in ("ui_summary", "ui_card")}
+    if res.get("ui_steps"):
+        ui["steps"] = res["ui_steps"]
+    model_out = {k: v for k, v in res.items() if k not in ("ui_summary", "ui_card", "ui_steps")}
     return model_out, ui
 
 

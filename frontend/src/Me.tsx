@@ -294,7 +294,7 @@ const OUTCOME_KO: Record<string, string> = {
 }
 const TOOL_KO: Record<string, string> = {
   memory_remember: '기억하기', memory_update: '기억 고치기', memory_forget: '기억 지우기', persona_update: '캐릭터 바꾸기', calendar_list: '일정 보기',
-  calendar_add_event: '일정 넣기', calendar_update_event: '일정 바꾸기', calendar_invite: '초대 보내기', calendar_cancel_event: '일정 지우기', web_search: '웹 검색',
+  calendar_add_event: '일정 넣기', calendar_update_event: '일정 바꾸기', calendar_invite: '초대 보내기', calendar_cancel_event: '일정 지우기', web_search: '웹 검색', web_lookup: '웹에서 찾아보기', lookup_search: '검색(찾아보기 중)', lookup_open: '페이지 열기(찾아보기 중)',
   web_fetch: '웹페이지 읽기', task_start_research: '조사 맡기', note_save: '메모 저장', note_get: '메모 꺼내기', routine_morning_briefing: '아침 브리핑 설정', briefing_today: '오늘 일정 모으기', link_preview: '링크 미리보기 받기',
 }
 

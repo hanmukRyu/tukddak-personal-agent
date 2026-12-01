@@ -1,0 +1,837 @@
+{
+ "label": "lookup-after-try3",
+ "model": "gpt-6.1-terra",
+ "rows": [
+  {
+   "id": "urbanic-bell-coat",
+   "round": 1,
+   "q": "얼바닉 30에 벨코트 스몰사이즈 재고있는지 확인해봐",
+   "kind": "재고·가격",
+   "colloquial": true,
+   "deep": true,
+   "truth": "S 품절, M 구매 가능, 850,000원",
+   "first_text": 2.2,
+   "tools": [
+    {
+     "t": 14.2,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · Urbanic 30 Bell Coat S 사이즈 현재 재고 여부",
+     "steps": [
+      "찾는 중 · 얼바닉30 벨코트 스몰(S) 사이즈 현재 재고 여부",
+      "페이지 여는 중 · urbanic30.com",
+      "페이지 여는 중 · en.urbanic30.com",
+      "페이지 여는 중 · urbanic30.com",
+      "확인 끝 · [Bell Coat] (페이지 3곳 열어 봄)"
+     ]
+    }
+   ],
+   "text": "네! 얼바닉30 벨코트 스몰(S) 사이즈 재고 확인해 볼게요.\n\n찾아봤어요! 얼바닉30 공식 온라인몰에서 벨코트 S 사이즈는 품절이에요. M 사이즈는 선택 가능하고, 가격은 850,000원이에요.\n\nhttps://urbanic30.com/shop/shopdetail.html?branduid=2215333&xcode=019&mcode=013&scode=&type=Y&sort=manual&current_category=019013&search=&GfDT=bmh9W1o%3D\n\n다른 판매처에 S 사이즈가 있는지도 찾아볼까요?",
+   "error": null,
+   "progress": [
+    {
+     "t": 2.9,
+     "text": "찾는 중 · 얼바닉30 벨코트 스몰(S) 사이즈 현재 재고 여부"
+    },
+    {
+     "t": 9.7,
+     "text": "페이지 여는 중 · urbanic30.com"
+    },
+    {
+     "t": 9.7,
+     "text": "페이지 여는 중 · en.urbanic30.com"
+    },
+    {
+     "t": 12.1,
+     "text": "페이지 여는 중 · urbanic30.com"
+    },
+    {
+     "t": 14.0,
+     "text": "확인 끝 · [Bell Coat] (페이지 3곳 열어 봄)"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 17.3,
+   "tool_calls": 5,
+   "fact": true,
+   "url": true,
+   "links": [
+    "https://urbanic30.com/shop/shopdetail.html?branduid=2215333&xcode=019&mcode=013&scode=&type=Y&sort=manual&current_category=019013&search=&GfDT=bmh9W1o%3D"
+   ]
+  },
+  {
+   "id": "matinkim-wallet",
+   "round": 1,
+   "q": "마뗑킴 마그네틱 플립 카드지갑 믹스 색상 재고 있어?",
+   "kind": "재고·가격",
+   "colloquial": true,
+   "deep": true,
+   "truth": "MIX 색상은 품절(SOLD OUT), 58,000원. 블랙·실버는 구매 가능",
+   "first_text": 1.5,
+   "tools": [
+    {
+     "t": 13.3,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · Matin Kim MAGNETIC FLIP CARD WALLET MIX 색상 현재 재고와 가격",
+     "steps": [
+      "찾는 중 · 마뗑킴 마그네틱 플립 카드지갑 믹스 색상 현재 재고와 가격",
+      "페이지 여는 중 · matinkim.com",
+      "페이지 여는 중 · matinkim.com",
+      "확인 끝 · MATIN MAGNETIC FLIP CARD WALLE (페이지 2곳 열어 봄)"
+     ]
+    }
+   ],
+   "text": "네! 마뗑킴 마그네틱 플립 카드지갑 믹스 색상 재고 확인해 볼게요.\n\n찾아봤어요! 마뗑킴 공식몰에서 믹스 색상 FREE 사이즈는 현재 품절이에요. 가격은 58,000원이에요.\n\nhttps://matinkim.com/product/detail.html?cate_no=45&display_group=1&product_no=9693\n\n다른 판매처에 재고가 있는지도 찾아볼까요?",
+   "error": null,
+   "progress": [
+    {
+     "t": 2.3,
+     "text": "찾는 중 · 마뗑킴 마그네틱 플립 카드지갑 믹스 색상 현재 재고와 가격"
+    },
+    {
+     "t": 10.4,
+     "text": "페이지 여는 중 · matinkim.com"
+    },
+    {
+     "t": 10.4,
+     "text": "페이지 여는 중 · matinkim.com"
+    },
+    {
+     "t": 13.1,
+     "text": "확인 끝 · MATIN MAGNETIC FLIP CARD WALLE (페이지 2곳 열어 봄)"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 15.5,
+   "tool_calls": 4,
+   "fact": true,
+   "url": true,
+   "links": [
+    "https://matinkim.com/product/detail.html?cate_no=45&display_group=1&product_no=9693"
+   ]
+  },
+  {
+   "id": "lego-wildflower",
+   "round": 1,
+   "q": "레고 야생화 꽃다발 지금 살 수 있어? 얼마야?",
+   "kind": "재고·가격",
+   "colloquial": false,
+   "deep": true,
+   "truth": "89,900원, 구매 가능",
+   "first_text": 1.2,
+   "tools": [
+    {
+     "t": 11.4,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · LEGO 야생화 꽃다발 10313 공식 온라인몰 구매 가능 여부와 가격",
+     "steps": [
+      "찾는 중 · 레고 야생화 꽃다발 10313 공식 온라인몰 현재 구매 가능 여부와 가격",
+      "페이지 여는 중 · lego.com",
+      "페이지 여는 중 · lego.com",
+      "확인 끝 · 야생화 꽃다발 10313 | 보태니컬 | LEGO® S (페이지 2곳 열어 봄)"
+     ]
+    }
+   ],
+   "text": "네! 레고 야생화 꽃다발의 현재 구매 가능 여부와 가격을 확인해 볼게요.\n\n찾아봤어요! 레고 공식 온라인몰에서 야생화 꽃다발 10313은 지금 구매 가능하고, 가격은 89,900원이에요. 구매 가능 수량은 2개로 표시돼요.\n\nhttps://www.lego.com/ko-kr/product/wildflower-bouquet-10313?consent-modal=show\n\n다른 판매처에서 더 저렴하게 살 수 있는지도 찾아볼까요?",
+   "error": null,
+   "progress": [
+    {
+     "t": 2.2,
+     "text": "찾는 중 · 레고 야생화 꽃다발 10313 공식 온라인몰 현재 구매 가능 여부와 가격"
+    },
+    {
+     "t": 7.0,
+     "text": "페이지 여는 중 · lego.com"
+    },
+    {
+     "t": 7.0,
+     "text": "페이지 여는 중 · lego.com"
+    },
+    {
+     "t": 11.2,
+     "text": "확인 끝 · 야생화 꽃다발 10313 | 보태니컬 | LEGO® S (페이지 2곳 열어 봄)"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 15.4,
+   "tool_calls": 4,
+   "fact": true,
+   "url": true,
+   "links": [
+    "https://www.lego.com/ko-kr/product/wildflower-bouquet-10313?consent-modal=show"
+   ]
+  },
+  {
+   "id": "iphone-18-pro",
+   "round": 1,
+   "q": "아이폰 18 프로 256기가 얼마야?",
+   "kind": "재고·가격",
+   "colloquial": true,
+   "deep": false,
+   "truth": "1,990,000원부터(256GB)",
+   "first_text": 1.6,
+   "tools": [
+    {
+     "t": 12.1,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · Apple iPhone 18 Pro 256GB의 한국 공식 출시 여부와 가격",
+     "steps": [
+      "찾는 중 · 애플 아이폰 18 프로 256GB 한국 공식 출시 가격과 출시 여부",
+      "페이지 여는 중 · apple.com",
+      "페이지 여는 중 · apple.com",
+      "확인 끝 · iPhone 18 Pro 및 iPhone 18 Pro  (페이지 2곳 열어 봄)"
+     ]
+    }
+   ],
+   "text": "네! 아이폰 18 프로 256GB의 가격이 공개됐는지 확인해 볼게요.\n\n찾아봤어요! 아이폰 18 프로 256GB는 애플 공식 온라인 스토어 기준 **1,990,000원부터**예요.\n\nhttps://www.apple.com/kr/shop/buy-iphone/iphone-18-pro\n\n다른 판매처 가격도 비교해 볼까요?",
+   "error": null,
+   "progress": [
+    {
+     "t": 2.3,
+     "text": "찾는 중 · 애플 아이폰 18 프로 256GB 한국 공식 출시 가격과 출시 여부"
+    },
+    {
+     "t": 8.8,
+     "text": "페이지 여는 중 · apple.com"
+    },
+    {
+     "t": 8.8,
+     "text": "페이지 여는 중 · apple.com"
+    },
+    {
+     "t": 11.9,
+     "text": "확인 끝 · iPhone 18 Pro 및 iPhone 18 Pro  (페이지 2곳 열어 봄)"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 14.5,
+   "tool_calls": 4,
+   "fact": true,
+   "url": true,
+   "links": [
+    "https://www.apple.com/kr/shop/buy-iphone/iphone-18-pro"
+   ]
+  },
+  {
+   "id": "emis-fur-cap",
+   "round": 1,
+   "q": "이미스 퍼 볼캡 얼마야?",
+   "kind": "재고·가격",
+   "colloquial": true,
+   "deep": true,
+   "truth": "EMIS FUR BALL CAP 59,000원(라이트 그레이, 딥 그린)",
+   "first_text": 1.5,
+   "tools": [
+    {
+     "t": 28.8,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · emis Fur Ball Cap 공식 판매 가격",
+     "steps": [
+      "찾는 중 · 이미스 이미스 퍼 볼캡 공식 판매 가격",
+      "페이지 여는 중 · emis.kr",
+      "페이지 여는 중 · emis.kr",
+      "사이트 안에서 찾는 중 · Fur Ball Cap · emis.kr",
+      "사이트 안에서 찾는 중 · Fur Ball Cap · emis.kr",
+      "페이지 여는 중 · emis.kr",
+      "확인 끝 · 페이지 5곳을 열어 봤어요"
+     ]
+    }
+   ],
+   "text": "네! 이미스 퍼 볼캡 가격을 확인해 볼게요.\n\n확인해 보니 이미스 퍼 볼캡은 공식몰에서 59,000원이에요. 확인된 5개 색상 모두 가격이 같아요.\n\nhttps://emis.kr/product/emis-fur-ball-cap-brown/3416/\n\n원하시는 색상 재고도 확인해 볼까요?",
+   "error": null,
+   "progress": [
+    {
+     "t": 2.1,
+     "text": "찾는 중 · 이미스 이미스 퍼 볼캡 공식 판매 가격"
+    },
+    {
+     "t": 5.9,
+     "text": "페이지 여는 중 · emis.kr"
+    },
+    {
+     "t": 5.9,
+     "text": "페이지 여는 중 · emis.kr"
+    },
+    {
+     "t": 8.5,
+     "text": "사이트 안에서 찾는 중 · Fur Ball Cap · emis.kr"
+    },
+    {
+     "t": 15.2,
+     "text": "사이트 안에서 찾는 중 · Fur Ball Cap · emis.kr"
+    },
+    {
+     "t": 22.2,
+     "text": "페이지 여는 중 · emis.kr"
+    },
+    {
+     "t": 28.6,
+     "text": "확인 끝 · 페이지 5곳을 열어 봤어요"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 33.0,
+   "tool_calls": 7,
+   "fact": true,
+   "url": true,
+   "links": [
+    "https://emis.kr/product/emis-fur-ball-cap-brown/3416/"
+   ]
+  },
+  {
+   "id": "kyobo-book",
+   "round": 1,
+   "q": "교보문고에서 소년이 온다 얼마야?",
+   "kind": "재고·가격",
+   "colloquial": false,
+   "deep": true,
+   "truth": "13,500원(정가 15,000원에서 10% 할인)",
+   "first_text": 1.4,
+   "tools": [
+    {
+     "t": 10.0,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · 교보문고에서 판매하는 한강의 《소년이 온다》 종이책 가격",
+     "steps": [
+      "찾는 중 · 교보문고 한강 소년이 온다 종이책 판매 가격",
+      "페이지 여는 중 · kiosk.kyobobook.co.kr",
+      "페이지 여는 중 · search.kyobobook.co.kr",
+      "확인 끝 · 소년이온다 검색결과 | 교보문고 (페이지 2곳 열어 봄)"
+     ]
+    }
+   ],
+   "text": "네! 교보문고에서 한강의 『소년이 온다』 가격을 확인해 볼게요.\n\n찾아봤어요! 교보문고 온라인몰에서 한강의 『소년이 온다』 종이책은 13,500원이에요. 정가 15,000원에서 10% 할인된 가격이에요.\n\nhttps://search.kyobobook.co.kr/search?keyword=%EC%86%8C%EB%85%84%EC%9D%B4%EC%98%A8%EB%8B%A4\n\n가까운 매장 재고도 알아볼까요?",
+   "error": null,
+   "progress": [
+    {
+     "t": 2.2,
+     "text": "찾는 중 · 교보문고 한강 소년이 온다 종이책 판매 가격"
+    },
+    {
+     "t": 5.9,
+     "text": "페이지 여는 중 · kiosk.kyobobook.co.kr"
+    },
+    {
+     "t": 5.9,
+     "text": "페이지 여는 중 · search.kyobobook.co.kr"
+    },
+    {
+     "t": 9.8,
+     "text": "확인 끝 · 소년이온다 검색결과 | 교보문고 (페이지 2곳 열어 봄)"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 14.4,
+   "tool_calls": 4,
+   "fact": true,
+   "url": true,
+   "links": [
+    "https://search.kyobobook.co.kr/search?keyword=%EC%86%8C%EB%85%84%EC%9D%B4%EC%98%A8%EB%8B%A4"
+   ]
+  },
+  {
+   "id": "satur-coat",
+   "round": 1,
+   "q": "세터 울 버튼 숏 코트 블랙 얼마야? S 사이즈 있어?",
+   "kind": "재고·가격",
+   "colloquial": true,
+   "deep": true,
+   "truth": "255,200원(정가 319,000원에서 20% 할인), XS·S·M 모두 선택 가능",
+   "first_text": 1.1,
+   "tools": [
+    {
+     "t": 14.6,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · SETTER Wool Button Short Coat 블랙 가격과 S 사이즈 현재 재고",
+     "steps": [
+      "찾는 중 · 세터 울 버튼 숏 코트 블랙 가격과 S 사이즈 현재 재고",
+      "페이지 여는 중 · satur.co.kr",
+      "페이지 여는 중 · whowhatwear.com",
+      "페이지 여는 중 · satur.co.kr",
+      "페이지 여는 중 · satur.co.kr",
+      "확인 끝 · SATUR | 세터 | SA264WCT06BLK0 (W (페이지 4곳 열어 봄)"
+     ]
+    }
+   ],
+   "text": "네! 세터 울 버튼 숏 코트 블랙의 가격과 S 사이즈 재고를 확인해 볼게요.\n\n찾아봤어요! 세터 공식몰 상품 페이지에 표시된 가격은 319,000원이고, S 사이즈는 품절 표시 없이 선택할 수 있어요.\n\nhttps://www.satur.co.kr/product/w-wool-button-short-coat-black/5769/category/1118/display/1/\n\n다른 판매처 가격도 비교해 볼까요?",
+   "error": null,
+   "progress": [
+    {
+     "t": 2.2,
+     "text": "찾는 중 · 세터 울 버튼 숏 코트 블랙 가격과 S 사이즈 현재 재고"
+    },
+    {
+     "t": 8.6,
+     "text": "페이지 여는 중 · satur.co.kr"
+    },
+    {
+     "t": 8.6,
+     "text": "페이지 여는 중 · whowhatwear.com"
+    },
+    {
+     "t": 11.0,
+     "text": "페이지 여는 중 · satur.co.kr"
+    },
+    {
+     "t": 11.0,
+     "text": "페이지 여는 중 · satur.co.kr"
+    },
+    {
+     "t": 14.4,
+     "text": "확인 끝 · SATUR | 세터 | SA264WCT06BLK0 (W (페이지 4곳 열어 봄)"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 16.7,
+   "tool_calls": 6,
+   "fact": true,
+   "url": true,
+   "links": [
+    "https://www.satur.co.kr/product/w-wool-button-short-coat-black/5769/category/1118/display/1/"
+   ]
+  },
+  {
+   "id": "mmca-today",
+   "round": 1,
+   "q": "국현미 서울관 오늘 몇시까지 해?",
+   "kind": "영업시간",
+   "colloquial": true,
+   "deep": true,
+   "truth": "오늘(12/1 화)은 임시 휴관일. 평소 화요일은 10:00–18:00",
+   "first_text": 1.7,
+   "tools": [
+    {
+     "t": 11.1,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · 국립현대미술관 서울의 2026년 12월 1일 관람 종료 시간과 휴관 여부",
+     "steps": [
+      "찾는 중 · 국립현대미술관 서울관 2026년 12월 1일 화요일 관람 종료 시간과 휴관 여부",
+      "페이지 여는 중 · m.mmca.go.kr",
+      "페이지 여는 중 · mmca.go.kr",
+      "확인 끝 · 국립현대미술관 서울 (페이지 2곳 열어 봄)"
+     ]
+    }
+   ],
+   "text": "네! 국립현대미술관 서울관 오늘 관람 종료 시간 확인해 볼게요.\n\n확인해 보니 국립현대미술관 서울관은 오늘 12/1(화) 임시 휴관이에요. 평소 화요일에는 18:00까지 운영해요.\n\nhttps://m.mmca.go.kr/visitingInfo/seoulInfo.do\n\n오늘 갈 만한 다른 전시를 찾아볼까요?",
+   "error": null,
+   "progress": [
+    {
+     "t": 2.6,
+     "text": "찾는 중 · 국립현대미술관 서울관 2026년 12월 1일 화요일 관람 종료 시간과 휴관 여부"
+    },
+    {
+     "t": 8.1,
+     "text": "페이지 여는 중 · m.mmca.go.kr"
+    },
+    {
+     "t": 8.1,
+     "text": "페이지 여는 중 · mmca.go.kr"
+    },
+    {
+     "t": 10.9,
+     "text": "확인 끝 · 국립현대미술관 서울 (페이지 2곳 열어 봄)"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 14.4,
+   "tool_calls": 4,
+   "fact": true,
+   "url": true,
+   "links": [
+    "https://m.mmca.go.kr/visitingInfo/seoulInfo.do"
+   ]
+  },
+  {
+   "id": "hyundai-seoul",
+   "round": 1,
+   "q": "더현대 서울 오늘 몇 시에 닫아?",
+   "kind": "영업시간",
+   "colloquial": false,
+   "deep": false,
+   "truth": "오늘(화) 20:00 (월~목 10:30–20:00, 금~일 20:30)",
+   "first_text": 1.3,
+   "tools": [
+    {
+     "t": 15.9,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · 더현대 서울의 2026년 12월 1일 영업 종료 시간",
+     "steps": [
+      "찾는 중 · 더현대 서울 2026년 12월 1일 영업 종료 시간",
+      "페이지 여는 중 · hi.thehyundai.com",
+      "페이지 여는 중 · hdsmartdev2.thehyundai.com",
+      "페이지 여는 중 · home.ehyundai.com",
+      "페이지 여는 중 · ehyundai.com",
+      "페이지 여는 중 · thehyundaiseoul.ehyundai.com",
+      "페이지 여는 중 · home.ehyundai.com",
+      "확인 끝 · THE HYUNDAI SEOUL | 더현대 서울 (페이지 5곳 열어 봄)"
+     ]
+    }
+   ],
+   "text": "네! 더현대 서울 오늘 영업 종료 시간 확인해 볼게요.\n\n찾아봤어요! 더현대 서울은 오늘 20:00에 닫아요. 식당가는 22:00까지 운영해요.\n\nhttps://thehyundaiseoul.ehyundai.com/",
+   "error": null,
+   "progress": [
+    {
+     "t": 2.2,
+     "text": "찾는 중 · 더현대 서울 2026년 12월 1일 영업 종료 시간"
+    },
+    {
+     "t": 6.7,
+     "text": "페이지 여는 중 · hi.thehyundai.com"
+    },
+    {
+     "t": 6.7,
+     "text": "페이지 여는 중 · hdsmartdev2.thehyundai.com"
+    },
+    {
+     "t": 10.7,
+     "text": "페이지 여는 중 · home.ehyundai.com"
+    },
+    {
+     "t": 10.7,
+     "text": "페이지 여는 중 · ehyundai.com"
+    },
+    {
+     "t": 13.6,
+     "text": "페이지 여는 중 · thehyundaiseoul.ehyundai.com"
+    },
+    {
+     "t": 13.6,
+     "text": "페이지 여는 중 · home.ehyundai.com"
+    },
+    {
+     "t": 15.7,
+     "text": "확인 끝 · THE HYUNDAI SEOUL | 더현대 서울 (페이지 5곳 열어 봄)"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 21.7,
+   "tool_calls": 8,
+   "fact": true,
+   "url": true,
+   "links": [
+    "https://thehyundaiseoul.ehyundai.com/"
+   ]
+  },
+  {
+   "id": "starfield-library",
+   "round": 1,
+   "q": "별마당 도서관 몇시까지 해?",
+   "kind": "영업시간",
+   "colloquial": false,
+   "deep": false,
+   "truth": "10:30–22:00",
+   "first_text": 1.8,
+   "tools": [
+    {
+     "t": 8.9,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · 스타필드 코엑스몰 별마당 도서관의 오늘 운영 종료 시간",
+     "steps": [
+      "찾는 중 · 스타필드 코엑스몰 별마당 도서관 오늘 운영 종료 시간",
+      "페이지 여는 중 · starfield.co.kr",
+      "페이지 여는 중 · starfield.co.kr",
+      "확인 끝 · 별마당도서관 소개 | 스타필드 코엑스몰 (페이지 2곳 열어 봄)"
+     ]
+    }
+   ],
+   "text": "네! 스타필드 코엑스몰 별마당 도서관이 오늘 몇 시까지 운영하는지 확인해 볼게요.\n\n찾아봤어요! 코엑스몰 별마당 도서관은 오늘 밤 10시까지예요. 운영시간은 10:30~22:00이에요.\n\nhttps://www.starfield.co.kr/coexmall/starfieldLibrary/library.do\n\n가는 길도 찾아볼까요?",
+   "error": null,
+   "progress": [
+    {
+     "t": 2.7,
+     "text": "찾는 중 · 스타필드 코엑스몰 별마당 도서관 오늘 운영 종료 시간"
+    },
+    {
+     "t": 6.2,
+     "text": "페이지 여는 중 · starfield.co.kr"
+    },
+    {
+     "t": 6.2,
+     "text": "페이지 여는 중 · starfield.co.kr"
+    },
+    {
+     "t": 8.7,
+     "text": "확인 끝 · 별마당도서관 소개 | 스타필드 코엑스몰 (페이지 2곳 열어 봄)"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 13.2,
+   "tool_calls": 4,
+   "fact": true,
+   "url": true,
+   "links": [
+    "https://www.starfield.co.kr/coexmall/starfieldLibrary/library.do"
+   ]
+  },
+  {
+   "id": "100-days-of-lies",
+   "round": 1,
+   "q": "100일의 거짓말 보고싶다",
+   "kind": "어디서 보나",
+   "colloquial": true,
+   "deep": false,
+   "truth": "tvN 토일드라마 16부작. 1화 2026-10-10(토), 최종회 11-29(일). 티빙·넷플릭스에서 다시보기 (tvN 편성 정보에는 10/9~11/28 로 하루 이르게 적힌 곳이 있다)",
+   "first_text": 2.7,
+   "tools": [
+    {
+     "t": 12.8,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · 드라마 《100일의 거짓말》의 방영 기간, 회차, 출연진, 줄거리, 시청률 및 다시 보기 서비스",
+     "steps": [
+      "찾는 중 · 드라마 100일의 거짓말 방영 기간, 회차, 출연진, 줄거리, 시청률과 다시 볼 수 있는 곳",
+      "페이지 여는 중 · tvn.tving.com",
+      "페이지 여는 중 · tvn.cjenm.com",
+      "확인 끝 · 100일의 거짓말 | 드라마 | CJ ENM (페이지 2곳 열어 봄)"
+     ]
+    }
+   ],
+   "text": "오, 드라마 ‘100일의 거짓말’이요! 어떤 작품인지와 지금 어디서 볼 수 있는지 찾아볼게요.\n\n찾아봤어요! ‘100일의 거짓말’은 16부작으로, 2026년 10월 10일부터 11월 29일까지 방영했어요.\n\n김유정·박진영이 출연하는 1930년대 경성 배경의 첩보 로맨스예요. 공식 소개에 티빙 바로가기 버튼은 있지만, 다시 보기 가능 여부는 확인하지 못했어요.\n\nhttps://tvn.tving.com/ko/featured-contents/100%EC%9D%BC%EC%9D%98-%EA%B1%B0%EC%A7%93%EB%A7%90/",
+   "error": null,
+   "progress": [
+    {
+     "t": 3.9,
+     "text": "찾는 중 · 드라마 100일의 거짓말 방영 기간, 회차, 출연진, 줄거리, 시청률과 다시 볼 수 있는 곳"
+    },
+    {
+     "t": 10.1,
+     "text": "페이지 여는 중 · tvn.tving.com"
+    },
+    {
+     "t": 10.1,
+     "text": "페이지 여는 중 · tvn.cjenm.com"
+    },
+    {
+     "t": 12.6,
+     "text": "확인 끝 · 100일의 거짓말 | 드라마 | CJ ENM (페이지 2곳 열어 봄)"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 17.9,
+   "tool_calls": 4,
+   "fact": true,
+   "url": false,
+   "links": [
+    "https://tvn.tving.com/ko/featured-contents/100%EC%9D%BC%EC%9D%98-%EA%B1%B0%EC%A7%93%EB%A7%90/"
+   ]
+  },
+  {
+   "id": "culinary-class-wars-3",
+   "round": 1,
+   "q": "흑백요리사 시즌3 언제 나와?",
+   "kind": "최근 소식",
+   "colloquial": false,
+   "deep": false,
+   "truth": "넷플릭스. 공식 공개일은 아직 없음(촬영 완료, 이르면 연말~내년 초라는 보도)",
+   "first_text": 2.3,
+   "tools": [
+    {
+     "t": 10.9,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · 넷플릭스 《흑백요리사: 요리 계급 전쟁》 시즌 3 제작 확정 여부와 공개 예정일",
+     "steps": [
+      "찾는 중 · 넷플릭스 흑백요리사 시즌 3 제작 확정 여부와 공개 예정일",
+      "확인 끝 · 검색 결과를 모았어요"
+     ]
+    }
+   ],
+   "text": "네! ‘흑백요리사’ 시즌 3 공개 일정이 나왔는지 찾아볼게요.\n\n찾아봤어요! ‘흑백요리사’ 시즌 3는 제작이 확정됐지만, 공개일은 아직 공식 발표되지 않았어요. 검색 결과에 따르면 2026년 1월 16일 제작 확정 소식이 나왔어요.\n\n시리즈는 넷플릭스에서 볼 수 있어요.\nhttps://www.netflix.com/kr/title/81728365",
+   "error": null,
+   "progress": [
+    {
+     "t": 3.4,
+     "text": "찾는 중 · 넷플릭스 흑백요리사 시즌 3 제작 확정 여부와 공개 예정일"
+    },
+    {
+     "t": 10.7,
+     "text": "확인 끝 · 검색 결과를 모았어요"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 14.3,
+   "tool_calls": 2,
+   "fact": true,
+   "url": null,
+   "links": [
+    "https://www.netflix.com/kr/title/81728365"
+   ]
+  },
+  {
+   "id": "lotto",
+   "round": 1,
+   "q": "지난주 로또 번호 뭐였어?",
+   "kind": "최근 소식",
+   "colloquial": true,
+   "deep": false,
+   "truth": "1252회(2026-11-28): 9, 19, 23, 28, 33, 44 + 보너스 43",
+   "first_text": 2.4,
+   "tools": [
+    {
+     "t": 12.1,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · 2026년 11월 28일 로또 6/45 당첨 회차와 1등 당첨번호 및 보너스 번호",
+     "steps": [
+      "찾는 중 · 2026년 11월 28일 토요일 로또 당첨 회차와 1등 당첨번호 및 보너스 번호",
+      "확인 끝 · 검색 결과를 모았어요"
+     ]
+    }
+   ],
+   "text": "네! 지난주 토요일 로또 당첨번호를 확인해 볼게요.\n\n찾아봤어요! 지난주 토요일인 11/28 당첨번호는 검색 결과에서 확인되지 않았어요. 검색 결과가 추첨 전이라고 표시해 신뢰하기 어려워요.\n\n동행복권 공식 당첨번호 페이지는 여기예요.\nhttps://www.dhlottery.co.kr/lt645/winNumber",
+   "error": null,
+   "progress": [
+    {
+     "t": 3.5,
+     "text": "찾는 중 · 2026년 11월 28일 토요일 로또 당첨 회차와 1등 당첨번호 및 보너스 번호"
+    },
+    {
+     "t": 11.9,
+     "text": "확인 끝 · 검색 결과를 모았어요"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 15.7,
+   "tool_calls": 2,
+   "fact": false,
+   "url": null,
+   "links": [
+    "https://www.dhlottery.co.kr/lt645/winNumber"
+   ]
+  },
+  {
+   "id": "sonny-team",
+   "round": 1,
+   "q": "쏘니 요새 어느 팀에서 뛰어?",
+   "kind": "최근 소식",
+   "colloquial": true,
+   "deep": false,
+   "truth": "LAFC(MLS)",
+   "first_text": 1.7,
+   "tools": [
+    {
+     "t": 10.9,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · 손흥민의 현재 소속 축구팀",
+     "steps": [
+      "찾는 중 · 손흥민이 현재 뛰고 있는 소속 축구팀",
+      "확인 끝 · 검색 결과를 모았어요"
+     ]
+    }
+   ],
+   "text": "네! 손흥민 선수가 요즘 어느 팀에서 뛰는지 확인해 볼게요.\n\n찾아봤는데, 검색 결과에 토트넘 선수 프로필과 작별 소식이 함께 나와 현재 소속팀을 확실히 확인하지 못했어요. 프로필만으로 지금도 토트넘에서 뛴다고 말하기는 어렵겠네요.",
+   "error": null,
+   "progress": [
+    {
+     "t": 2.8,
+     "text": "찾는 중 · 손흥민이 현재 뛰고 있는 소속 축구팀"
+    },
+    {
+     "t": 10.7,
+     "text": "확인 끝 · 검색 결과를 모았어요"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 14.3,
+   "tool_calls": 2,
+   "fact": false,
+   "url": null,
+   "links": []
+  },
+  {
+   "id": "euljiro-naengmyeon",
+   "round": 1,
+   "q": "을지로 평냉 맛집 어디가 좋아?",
+   "kind": "장소 추천",
+   "colloquial": true,
+   "deep": false,
+   "truth": "우래옥, 을지면옥, 평래옥, 필동면옥처럼 실제로 그 근처에 있는 평양냉면집",
+   "first_text": 2.4,
+   "tools": [
+    {
+     "t": 10.0,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · 을지로 평양냉면 맛집 추천과 식당별 맛 특징, 위치, 가격 및 영업시간",
+     "steps": [
+      "찾는 중 · 을지로 평양냉면 맛집 추천, 각 식당의 맛 특징과 위치, 가격 및 영업시간",
+      "확인 끝 · 검색 결과를 모았어요"
+     ]
+    }
+   ],
+   "text": "오, 을지로 평양냉면이요! 맛과 위치를 비교해서 골라볼게요.\n\n찾아봤어요! 저는 육향이 뚜렷한 **우래옥**을 추천해요. 을지로4가 쪽에 있어요.\n\n다른 맛을 원하시면 을지로3가의 평래옥도 좋아요. 자극적이지 않으면서 밍밍하지 않아 평냉 입문자에게 좋다는 후기가 있어요.\n\n영업시간과 대기 상황은 직접 확인하지 못했어요. 우래옥 정보는 여기서 볼 수 있어요.\n\nhttps://www.diningcode.com/profile.php?rid=TjHHaWq8Ylqt\n\n어느 날 가실 예정이에요?",
+   "error": null,
+   "progress": [
+    {
+     "t": 3.8,
+     "text": "찾는 중 · 을지로 평양냉면 맛집 추천, 각 식당의 맛 특징과 위치, 가격 및 영업시간"
+    },
+    {
+     "t": 9.8,
+     "text": "확인 끝 · 검색 결과를 모았어요"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 13.5,
+   "tool_calls": 2,
+   "fact": true,
+   "url": null,
+   "links": [
+    "https://www.diningcode.com/profile.php?rid=TjHHaWq8Ylqt"
+   ]
+  },
+  {
+   "id": "seongsu-cafe",
+   "round": 1,
+   "q": "성수동에 조용히 작업하기 좋은 카페 추천해줘",
+   "kind": "장소 추천",
+   "colloquial": false,
+   "deep": false,
+   "truth": "성수동에 실제로 있는 카페(답에 나온 가게를 따로 확인)",
+   "first_text": 1.3,
+   "tools": [
+    {
+     "t": 10.9,
+     "name": "web_lookup",
+     "status": "ok",
+     "summary": "찾아봤어요 · 성수동에서 조용히 작업하기 좋은 카페의 좌석, 분위기, 영업시간, 콘센트 및 와이파이 정보",
+     "steps": [
+      "찾는 중 · 성수동에서 조용히 작업하기 좋은 카페 추천, 좌석과 분위기, 영업시간 및 콘센트와 와이파이 정보",
+      "확인 끝 · 검색 결과를 모았어요"
+     ]
+    }
+   ],
+   "text": "네! 성수동에서 조용히 작업하기 좋은 카페를 찾아볼게요.\n\n찾아봤어요! 검색 결과로는 **카페소림**이 조용한 북카페 분위기에 와이파이와 콘센트도 있다고 해요. 작업하기에 가장 잘 맞아 보여요.\n\n차선으로는 [서브젝티브카페](https://www.diningcode.com/profile.php?rid=DBA6b0nD6Btt)도 있어요. 성수역에서 도보 약 10분이고, 와이파이와 콘센트를 갖췄다고 해요.\n\n두 곳 모두 페이지를 직접 열어 확인하진 못했고, 실제 혼잡도는 시간대에 따라 다를 수 있어요.\n\nhttps://www.diningcode.com/profile.php?rid=P845OQg4AYFa\n\n방문할 요일과 시간에 맞춰 한 곳을 더 골라볼까요?",
+   "error": null,
+   "progress": [
+    {
+     "t": 2.4,
+     "text": "찾는 중 · 성수동에서 조용히 작업하기 좋은 카페 추천, 좌석과 분위기, 영업시간 및 콘센트와 와이파이 정보"
+    },
+    {
+     "t": 10.7,
+     "text": "확인 끝 · 검색 결과를 모았어요"
+    }
+   ],
+   "thread_id": null,
+   "seconds": 15.8,
+   "tool_calls": 2,
+   "fact": null,
+   "url": null,
+   "links": [
+    "https://www.diningcode.com/profile.php?rid=DBA6b0nD6Btt",
+    "https://www.diningcode.com/profile.php?rid=P845OQg4AYFa"
+   ]
+  }
+ ]
+}

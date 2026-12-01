@@ -31,10 +31,11 @@ class LLM(Protocol):
     name: str
     is_fake: bool
 
-    def stream(self, *, instructions: str, input: list[dict], tools: list[dict]) -> Iterator[tuple[str, Any]]:
-        """("text", delta) 를 여러 번, 마지막에 ("done", LLMResult) 를 낸다."""
+    def stream(self, *, instructions: str, input: list[dict], tools: list[dict], model: str | None = None) -> Iterator[tuple[str, Any]]:
+        """("text", delta) 를 여러 번, 마지막에 ("done", LLMResult) 를 낸다. model 을 비우면 대화 모델."""
 
-    def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None) -> dict: ...
+    def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None,
+                      effort: str | None = None, on_text: Callable[[str], None] | None = None) -> dict: ...
 
 
 def _is_openai_model(model: str) -> bool:
@@ -129,7 +130,7 @@ def watched(open_stream: Callable[[], Any], finish: Callable[[Any], Any] | None 
 _stream_client = None
 
 
-def responses_final(gap: float = 90, attempts: int = 3, **kwargs: Any) -> Any:
+def responses_final(gap: float = 90, attempts: int = 3, on_event: Callable[[Any], None] | None = None, **kwargs: Any) -> Any:
     """Responses API 를 스트리밍으로 부르고 끝난 응답을 돌려준다. 멈춘 응답은 끊고 다시 시도한다.
     (기억 정리·제안·브리핑·웹 검색처럼 글자를 흘려보낼 필요는 없지만 몇 분씩 걸려 있으면 안 되는 호출에 쓴다.)"""
     global _stream_client
@@ -142,7 +143,9 @@ def responses_final(gap: float = 90, attempts: int = 3, **kwargs: Any) -> Any:
                          gap=gap, first=STREAM_FIRST_SEC)
         try:
             while True:
-                next(events)
+                ev = next(events)
+                if on_event is not None:
+                    on_event(ev)
         except StopIteration as done:
             return done.value
         except TimeoutError:
@@ -167,14 +170,15 @@ class OpenAILLM:
         self.name = f"{settings.llm_model} ({via})"
 
     # ---- 대화
-    def stream(self, *, instructions: str, input: list[dict], tools: list[dict]) -> Iterator[tuple[str, Any]]:
-        if _is_openai_model(settings.llm_model):
-            yield from self._stream_responses(instructions, input, tools)
+    def stream(self, *, instructions: str, input: list[dict], tools: list[dict], model: str | None = None) -> Iterator[tuple[str, Any]]:
+        model = model or settings.llm_model
+        if _is_openai_model(model):
+            yield from self._stream_responses(instructions, input, tools, model)
         else:
-            yield from self._stream_chat(instructions, input, tools)
+            yield from self._stream_chat(instructions, input, tools, model)
 
-    def _stream_responses(self, instructions: str, input: list[dict], tools: list[dict]) -> Iterator[tuple[str, Any]]:
-        kwargs: dict[str, Any] = dict(model=wire_model(settings.llm_model), instructions=instructions, input=input)
+    def _stream_responses(self, instructions: str, input: list[dict], tools: list[dict], model: str) -> Iterator[tuple[str, Any]]:
+        kwargs: dict[str, Any] = dict(model=wire_model(model), instructions=instructions, input=input)
         if tools:
             kwargs["tools"] = tools
         if settings.llm_effort:
@@ -196,8 +200,8 @@ class OpenAILLM:
         raw = [item.model_dump(exclude_none=True) for item in resp.output]
         yield ("done", LLMResult(resp.output_text or "", calls, raw))
 
-    def _stream_chat(self, instructions: str, input: list[dict], tools: list[dict]) -> Iterator[tuple[str, Any]]:
-        kwargs: dict[str, Any] = dict(model=settings.llm_model, messages=to_chat_messages(instructions, input),
+    def _stream_chat(self, instructions: str, input: list[dict], tools: list[dict], model: str) -> Iterator[tuple[str, Any]]:
+        kwargs: dict[str, Any] = dict(model=model, messages=to_chat_messages(instructions, input),
                                       stream=True, max_tokens=4000)
         if tools:
             kwargs["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
@@ -225,10 +229,24 @@ class OpenAILLM:
         yield ("done", LLMResult(text, calls, raw))
 
     # ---- 구조화 출력
-    def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None) -> dict:
+    def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None,
+                      effort: str | None = None, on_text: Callable[[str], None] | None = None) -> dict:
+        """on_text 를 주면 답이 써지는 동안 지금까지의 글자를 넘겨준다(앞쪽 칸이 채워지는 대로 다음 일을 먼저 시작할 때 쓴다)."""
         model = model or (settings.llm_small_model if small else settings.llm_model)
         if _is_openai_model(model):
-            resp = responses_final(model=wire_model(model), instructions=instructions, input=input,
+            extra: dict[str, Any] = {"reasoning": {"effort": effort}} if effort else {}
+            if on_text is not None:
+                acc: list[str] = []
+
+                def on_event(ev: Any) -> None:
+                    if ev.type == "response.created":
+                        acc.clear()   # 멈춘 응답을 끊고 다시 시작한 경우
+                    elif ev.type == "response.output_text.delta":
+                        acc.append(ev.delta)
+                        on_text("".join(acc))
+
+                extra["on_event"] = on_event
+            resp = responses_final(model=wire_model(model), instructions=instructions, input=input, **extra,
                                    text={"format": {"type": "json_schema", "name": "out", "strict": True, "schema": schema}})
             return json.loads(resp.output_text)
         r = self.client.chat.completions.create(
@@ -260,6 +278,10 @@ class FakeLLM:
 
     def __init__(self) -> None:
         self.json_responses: list[dict] = []   # 테스트가 채워 넣는다
+        self.script: list[LLMResult] = []       # 테스트가 채워 넣는다: stream 이 불릴 때마다 앞에서부터 하나씩 답한다
+        self.seen_inputs: list[list[dict]] = []   # 대본으로 답한 호출이 받은 입력
+        self.seen_tools: list[list[str]] = []     # 그때 쓸 수 있던 도구 이름
+        self.seen_json_inputs: list[str] = []
         self.rules: list[Rule] = [_rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
         self._n = 0
 
@@ -267,7 +289,23 @@ class FakeLLM:
         self._n += 1
         return f"fake_call_{self._n}"
 
-    def stream(self, *, instructions: str, input: list[dict], tools: list[dict]) -> Iterator[tuple[str, Any]]:
+    def stream(self, *, instructions: str, input: list[dict], tools: list[dict], model: str | None = None) -> Iterator[tuple[str, Any]]:
+        if self.script:
+            self.seen_inputs.append(list(input))
+            self.seen_tools.append([t.get("name") for t in tools])
+            res = self.script.pop(0)
+            for tc in res.tool_calls:
+                tc.call_id = tc.call_id or self._next_id()
+            res.raw_items = [{"type": "function_call", "call_id": tc.call_id, "name": tc.name,
+                              "arguments": json.dumps(tc.arguments, ensure_ascii=False)} for tc in res.tool_calls]
+            yield from _emit(res.text)
+            yield ("done", res)
+            return
+        if any(t.get("name") == "finish" for t in tools):   # 찾아보기 에이전트: 대본이 없으면 확인하지 못했다고 보고한다
+            res = LLMResult("", [ToolCall(self._next_id(), "finish", {"verified": [], "unverified": ["(가짜 모델) 확인하지 못했어요."], "page_url": ""})])
+            res.raw_items = [{"type": "function_call", "call_id": res.tool_calls[0].call_id, "name": "finish", "arguments": "{}"}]
+            yield ("done", res)
+            return
         last = input[-1] if input else {}
         if last.get("type") == "function_call_output":
             out = json.loads(last.get("output") or "{}")
@@ -296,7 +334,9 @@ class FakeLLM:
         yield from _emit(text)
         yield ("done", LLMResult(text))
 
-    def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None) -> dict:
+    def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None,
+                      effort: str | None = None, on_text: Callable[[str], None] | None = None) -> dict:
+        self.seen_json_inputs.append(input)
         if self.json_responses:
             return self.json_responses.pop(0)
         props = schema.get("properties", {})
