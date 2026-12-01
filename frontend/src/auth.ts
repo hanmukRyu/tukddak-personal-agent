@@ -1,6 +1,7 @@
 /** 뚝딱 계정 로그인. 뚝딱의 Supabase 에서 로그인해 받은 토큰을 서버에 건네 세션 쿠키로 바꾼다.
  *  토큰(접근·갱신)은 서버가 암호화해 보관하고, 비서가 선생님을 대신해 뚝딱에서 자료를 만들 때 쓴다.
- *  이 브라우저에서는 건넨 뒤 바로 지운다(토큰을 저장소에 남겨 두지 않으려고). 뚝딱 쪽 로그인은 끊지 않는다. */
+ *  이 브라우저에서는 건넨 뒤 바로 지운다(토큰을 저장소에 남겨 두지 않으려고). 뚝딱 쪽 로그인은 끊지 않는다.
+ *  (supabase-js 의 signOut 은 scope 가 'local' 이어도 서버에 로그아웃을 보내 그 세션과 갱신 토큰을 끊는다. 그러면 서버가 방금 보관한 토큰이 죽으므로 쓰지 않는다.) */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type AuthUser = { email: string }
@@ -18,6 +19,14 @@ function supabase(cfg: AuthConfig): Promise<SupabaseClient> {
   return client
 }
 
+/** 이 브라우저에 남은 뚝딱 세션을 지운다. 서버에는 아무것도 보내지 않는다(그 세션은 이제 우리 서버가 쓴다). */
+function forgetLocally() {
+  try {
+    for (const k of Object.keys(localStorage)) if (/^sb-.*-auth-token/.test(k)) localStorage.removeItem(k)
+  } catch { /* 저장소를 못 쓰는 브라우저면 남은 것도 없다 */ }
+  client = null      // 메모리에 든 세션도 버린다. 다음 로그인은 새 클라이언트로 한다
+}
+
 export async function loadConfig(): Promise<AuthConfig> {
   const r = await fetch('/api/auth/config')
   if (!r.ok) throw new Error(`${r.status}`)
@@ -28,11 +37,10 @@ export async function loadConfig(): Promise<AuthConfig> {
 export const warmUp = (cfg: AuthConfig) => { supabase(cfg).catch(() => {}) }
 
 /** 뚝딱에서 받은 토큰을 서버의 세션 쿠키로 바꾼다. */
-async function exchange(cfg: AuthConfig, session: { access_token: string; refresh_token?: string | null }): Promise<AuthUser> {
+async function exchange(session: { access_token: string; refresh_token?: string | null }): Promise<AuthUser> {
   const r = await fetch('/api/auth/session', { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ access_token: session.access_token, refresh_token: session.refresh_token ?? null }) })
-  const sb = await supabase(cfg)
-  await sb.auth.signOut({ scope: 'local' }).catch(() => {})
+  forgetLocally()
   if (r.status === 403) throw new Error('이 계정으로는 아직 들어올 수 없어요. 다른 계정으로 로그인해 주세요.')
   if (!r.ok) throw new Error('로그인을 확인하지 못했어요. 다시 로그인해 주세요.')
   return (await r.json()).user
@@ -50,7 +58,7 @@ export async function finishRedirect(cfg: AuthConfig): Promise<AuthUser | null> 
     const sb = await supabase(cfg)
     const { data, error } = await sb.auth.getSession()   // 주소에 실려 온 코드를 클라이언트가 세션으로 바꿔 둔다
     if (error || !data.session) throw new Error('로그인이 끝나지 않았어요. 다시 시도해 주세요.')
-    return await exchange(cfg, data.session)
+    return await exchange(data.session)
   } finally {
     window.history.replaceState(null, '', url.origin + url.pathname)   // 코드가 주소창과 기록에 남지 않게
   }
@@ -68,7 +76,7 @@ export async function signInWithEmail(cfg: AuthConfig, email: string, password: 
   const sb = await supabase(cfg)
   const { data, error } = await sb.auth.signInWithPassword({ email, password })
   if (error || !data.session) throw new Error('이메일이나 비밀번호가 맞지 않아요.')
-  return exchange(cfg, data.session)
+  return exchange(data.session)
 }
 
 export async function signOut(): Promise<void> {

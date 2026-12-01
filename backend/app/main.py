@@ -130,10 +130,13 @@ def auth_session(body: SessionIn, request: Request, response: Response) -> dict:
     except auth.NotAllowed:
         log.info("login refused: %s", auth.mask(user.email))
         raise HTTPException(403, "이 계정으로는 아직 들어올 수 없어요.") from None
+    import dataclasses
+
+    user = dataclasses.replace(user, sid=secrets.token_urlsafe(9))
     db.ensure_user(user.id)
     _known_users.add(user.id)
     try:
-        vault.save(user.id, body.access_token, body.refresh_token)
+        vault.save(user.id, body.access_token, body.refresh_token, user.sid)
     except Exception:  # noqa: BLE001  (보관에 실패해도 로그인은 된다. 뚝딱에 닿는 기능만 다시 로그인을 청한다)
         log.warning("tukddak token not stored for %s", auth.mask_id(user.id))
     response.set_cookie(auth.COOKIE, auth.make_cookie(user), max_age=auth.SESSION_DAYS * 86400, httponly=True,
@@ -147,7 +150,7 @@ def auth_logout(request: Request, response: Response) -> dict:
     user = auth.read_cookie(request.cookies.get(auth.COOKIE)) if auth.cfg.required else None
     if user:
         try:
-            vault.forget(user.id)
+            vault.forget(user.id, sid=user.sid)      # 다른 기기에서 다시 로그인해 맡긴 토큰은 건드리지 않는다
         except Exception:  # noqa: BLE001
             log.warning("tukddak token not removed for %s", auth.mask_id(user.id))
     response.delete_cookie(auth.COOKIE, path="/")
@@ -359,6 +362,7 @@ def demo_reset(body: ResetIn) -> dict:
     for t in RESET_TABLES:
         db.q(f"delete from {t} where user_id=:u", u=user_id)   # 표 이름은 위 목록의 것만
     db.q("delete from kv where key like :p", p=f"u:{user_id}:%")
+    db.bump_epoch()      # 초기화 전에 끝난 예약 워크플로(같은 날의 아침 브리핑)와 번호가 겹치지 않게
     if not auth.cfg.required:
         with db.engine().begin() as c:
             c.exec_driver_sql("truncate side_effect_ledger, link_previews")
@@ -371,7 +375,8 @@ def demo_reset(body: ResetIn) -> dict:
          n=body.persona_name or agent.DEFAULT_NAME, t=body.persona_tone or agent.DEFAULT_TONE, c=agent.DEFAULT_COLOR, u=db.uid())
     db.ukv_set("proactive_last", __import__("time").time())  # 초기화 직후 자동 제안이 끼어들지 않게
     if body.events is None:
-        cal.seed_fake_calendar()
+        if not auth.cfg.required:      # 로그인한 선생님의 캘린더에는 데모용 일정을 심지 않는다
+            cal.seed_fake_calendar()
     else:
         base = db.now_kst().replace(hour=0, minute=0, second=0, microsecond=0)
         for e in body.events:

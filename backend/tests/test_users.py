@@ -143,10 +143,36 @@ def test_reset_clears_only_my_data(two):
                    call("note_save", title="이 선생님 메모", content="- 둘"), LLMResult("메모해 뒀어요.")]
     say(a, "메모해 줘")
     say(b, "메모해 줘")
-    assert a.post("/api/demo/reset", json={"events": []}).json()["ok"]
+    with db.acting_as(A.id):
+        before = db.epoch()
+    assert a.post("/api/demo/reset", json={}).json()["ok"]             # 화면의 '모두 지우고 처음부터'가 보내는 그대로
     assert a.get("/api/notes").json() == [] and a.get("/api/threads").json() == []
+    assert a.get("/api/calendar?days=30").json()["events"] == [], "로그인한 선생님의 캘린더에는 초기화 때도 데모용 일정을 심지 않는다"
+    with db.acting_as(A.id):
+        assert db.epoch() == before + 1      # 초기화 전에 끝난 오늘의 아침 브리핑과 워크플로 번호가 겹치지 않는다
+    with db.acting_as(B.id):
+        assert db.epoch() == 0
     assert [n["title"] for n in b.get("/api/notes").json()] == ["이 선생님 메모"] and len(b.get("/api/threads").json()) == 1
     assert b.get("/api/audit").json(), "다른 사람의 감사 기록은 남는다"
+
+
+def test_background_work_skips_the_old_shared_user_when_login_is_on(two, monkeypatch):
+    """로그인이 켜진 서버에는 예전에 모두가 함께 쓰던 'demo' 한 벌이 남아 있다. 아무도 볼 수 없으니 뒤에서 도는 일도 돌리지 않는다."""
+    assert db.one("select 1 as x from settings where user_id='demo'")
+    assert sorted(db.user_ids()) == sorted([A.id, B.id]) and sorted(db.user_ids(7)) == sorted([A.id, B.id])
+    monkeypatch.setattr(auth.cfg, "required", False)        # 로그인을 끈 서버는 그 한 사용자뿐이고, 오래 켜 두어도 제안이 멈추지 않는다
+    db.q("update settings set last_seen_at = now() - interval '30 days' where user_id='demo'")
+    assert db.user_ids() == ["demo"] and db.user_ids(7) == ["demo"]
+
+
+def test_lookup_keeps_its_audit_trail_per_teacher(two):
+    """찾아보기는 여러 스레드로 찾는다. 그 스레드에서 남기는 감사 기록(밖으로 나간 접속)도 찾아보라고 한 선생님 것으로 남는다."""
+    a, b, fake = two
+    fake.script = [call("web_lookup", question="조용한 카페 추천"), LLMResult("찾아봤어요.")]
+    say(a, "조용한 카페 찾아 줘")
+    mine = [x["tool"] for x in a.get("/api/audit").json()]
+    assert "lookup_search" in mine and "web_lookup" in mine, mine
+    assert b.get("/api/audit").json() == []
 
 
 def test_data_access_without_a_user_stops_instead_of_leaking(two):
