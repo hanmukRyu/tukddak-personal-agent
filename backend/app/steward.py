@@ -320,6 +320,11 @@ def context_note() -> str:
     if not p or p["state"] == "history":
         return ""
     if p["state"] == "no_folder":
+        here = db.one("select count(*) as n from tasks where user_id=:u and kind='generation' and status='done'", u=db.uid())["n"]
+        if here:      # 학교·학년을 정하지 않은 채 여기서 자료를 만들어 온 선생님
+            return (f"이 선생님은 학교·학년 폴더 없이 여기서 자료를 {here}번 만들었다(자료는 뚝딱의 임시 자리 '뚝딱 비서에서 만든 자료'에 있다). 처음 온 사람처럼 대하지 않는다. "
+                    "자료를 부탁받으면 지금처럼 바로 만든다. 학교와 학년을 말하면 tukddak_set_school 로 폴더를 등록해 임시 자리의 자료를 그 폴더에 넣어 드린다. "
+                    "사용 습관은 아직 정리된 것이 없으니 지어내지 않는다.")
         return ("뚝딱에 처음 오신 선생님이다(마지막으로 살펴봤을 때 학교·학년 폴더도, 만든 자료도 없었다. 그 뒤에 생겼을 수 있으니 tukddak_overview 의 folders 를 믿는다). 첫 고객을 맞는 조교처럼 반갑고 친근하게 대한다. "
                 "학교나 학년을 먼저 묻지 않고, 등록부터 하라고 하지도 않는다. 자료를 부탁받으면 범위만 듣고 바로 확인 카드를 띄운다(폴더 없이도 만들 수 있다). "
                 "'만들기'를 누르면 만드는 동안 서버가 대화에서 학교와 학년을 여쭤본다. 선생님이 학교와 학년을 말하면 tukddak_set_school 로 폴더를 등록해 드린다"
@@ -492,8 +497,8 @@ def run(reason: str = "login", force: bool = False) -> dict:
     db.q("""insert into usage_profiles (user_id, state, data, fingerprint, issued, analyzed_at, announced)
             values (:u,:s,cast(:d as jsonb),:f,cast(:i as jsonb),:n,cast(:a as jsonb))
             on conflict (user_id) do update set state=excluded.state, data=excluded.data, fingerprint=excluded.fingerprint, issued=excluded.issued,
-              analyzed_at=excluded.analyzed_at, announced=excluded.announced""",
-         u=db.uid(), s=data["state"], d=data, f=fp, i=issued, n=db.now(), a=dict((old or {}).get("announced") or {}))
+              analyzed_at=excluded.analyzed_at""",      # 알렸다는 표시(announced)는 _announce_once 만 고친다. 여기서 덮어쓰면 겹쳐 돈 정리가 서로의 표시를 지운다
+         u=db.uid(), s=data["state"], d=data, f=fp, i=issued, n=db.now(), a={})
     out = {"ran": True, "state": data["state"], "facts": len(data["facts"]), "announced": False, "reason": reason}
     if not quiet:      # 처음 정리했을 때(또는 기록이 쌓여 처음으로 습관을 말할 수 있게 됐을 때) 한 번만 알린다
         out["announced"] = _announce_once(group, data)
@@ -502,7 +507,7 @@ def run(reason: str = "login", force: bool = False) -> dict:
 
 def _announce_once(group: str, data: dict) -> bool:
     """이 묶음(history: 정리한 습관, start: 첫인사)을 아직 알리지 않았으면 알린다. 정리가 겹쳐 돌아도 한 번만 알리고,
-    알리다 실패하면(뚝딱을 읽지 못했다, 서버가 꺼졌다) 표시를 거둬 다음 기회에 다시 알린다."""
+    알리다 실패하면(뚝딱을 읽지 못했다, 모델이 답하지 않았다) 표시를 거둬 다음 기회에 다시 알린다."""
     claimed = db.one("""update usage_profiles set announced = announced || cast(:a as jsonb)
                         where user_id=:u and not (announced ? :g) returning user_id""", a={group: time.time()}, u=db.uid(), g=group)
     if not claimed:
@@ -526,10 +531,10 @@ def _announce(data: dict) -> None:
     # kind='usage': 뚝딱 담당이 남긴 대화다. 화면은 첫 화면에서 이 대화로 가는 길을 보여 준다(로그인 직후에 끝나서 알림만으로는 놓치기 쉽다).
     th = db.one("insert into threads (user_id, title, kind, created_at, updated_at) values (:u,:t,'usage',:n,:n) returning id", u=db.uid(), t=title, n=db.now())["id"]
     meta: dict = {"kind": "usage_summary", "state": data["state"]}
-    if plan:      # 첫 자료의 확인 카드를 인사에 붙인다. '만들기'를 눌러야 시작되고, 누르면 이 대화에서 이어진다. 하루 동안 누를 수 있다
+    if plan:      # 첫 자료의 확인 카드를 인사에 붙인다. '만들기'를 눌러야 시작되고, 누르면 이 대화에서 이어진다(누를 때 잔액과 재료를 다시 확인한다)
         spec = gateway.REGISTRY["tukddak_generate"]
         ctx = gateway.Ctx(thread_id=th, call_id=f"hello-{th}")
-        appr = gateway.create_approval(ctx, spec, plan, "T3", ttl=timedelta(days=1))
+        appr = gateway.create_approval(ctx, spec, plan, "T3", ttl=timedelta(days=7))      # 첫 화면이 이 인사로 가는 길을 보여 주는 동안은 누를 수 있다
         gateway.audit(spec.name, spec.version, "T3", plan, "approval_required", ctx, approval_id=appr["id"], detail={"from": "steward"})
         meta |= {"tools": [{"type": "approval", "name": spec.name, "approval": appr}], "parts": [{"text": workflows.tidy_lines(text)}, {"tool": 0}]}
     db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)", t=th,

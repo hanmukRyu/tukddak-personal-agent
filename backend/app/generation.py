@@ -16,6 +16,7 @@ import json
 import os
 import random
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -636,7 +637,7 @@ def rows_of(a: dict) -> list[list[str]]:
 def brief_of(a: dict) -> str:
     """확인 카드를 띄운 뒤 모델에게 알려 주는 것: 서버가 무엇을 어떤 근거로 채웠는지. 모델은 이것으로 '무엇으로 짐작했는지'를 한 문장으로 말한다."""
     parts = ["넣을 곳은 아직 정하지 않았다(학교·학년 폴더가 없는 선생님이다. 지금 학교나 학년을 묻지 않는다. '만들기'를 누르면 바로 만들기 시작하고, "
-             "만드는 동안 서버가 대화에서 학교와 학년을 여쭤본다)" if a["folder"].get("pending") else f"넣을 곳은 {a['folder']['label']}"]
+             "만드는 동안 앱이 대화에서 학교와 학년을 여쭤본다. 며칠 안에 이미 여쭤봤으면 다시 묻지 않으니, 앱이 물어볼 거라고 약속하지 않는다)" if a["folder"].get("pending") else f"넣을 곳은 {a['folder']['label']}"]
     if a.get("types_guessed"):
         parts.append(f"유형은 {a['types_guessed']}")
     if a.get("count_guessed"):
@@ -735,6 +736,9 @@ def submit(ctx: gateway.Ctx, a: dict) -> dict:
             return {"status": "error", "message": "확인 카드를 띄운 뒤에 뚝딱의 재료가 바뀌었다. 아무것도 만들지 않았고 차감된 것도 없다. 같은 부탁을 다시 받아 새 확인 카드를 띄운다.",
                     "user_message": "확인 카드를 띄운 뒤에 뚝딱의 지문이 바뀌어서 시작하지 못했어요. 차감된 크레딧은 없어요. 한 번 더 말씀해 주시면 다시 준비할게요."}
         bal = tukddak.balance()
+        if a.get("exempt") and not bal["exempt"]:      # 카드에는 크레딧 없이 만든다고 적혀 있는데, 그 사이 차감되는 계정이 됐다. 카드와 다른 값으로 차감하지 않는다
+            return {"status": "error", "message": "확인 카드를 띄운 뒤에 크레딧 조건이 바뀌었다(이제 크레딧이 차감된다). 아무것도 만들지 않았고 차감된 것도 없다. 같은 부탁을 다시 받아 새 확인 카드를 띄운다.",
+                    "user_message": "확인 카드를 띄운 뒤에 크레딧 조건이 바뀌어서 시작하지 못했어요. 차감된 크레딧은 없어요. 한 번 더 말씀해 주시면 다시 준비할게요."}
         if not bal["exempt"] and bal["balance"] < a["credits"]:
             return {"status": "error", "message": f"확인 카드를 띄운 뒤에 잔액이 줄어 크레딧이 모자라다(필요 {a['credits']}, 잔액 {bal['balance']}). 아무것도 만들지 않았고 차감된 것도 없다.",
                     "user_message": f"확인 카드를 띄운 뒤에 잔액이 줄어서 시작하지 못했어요. 필요한 크레딧은 {a['credits']:,}, 지금 잔액은 {bal['balance']:,}이에요. 차감된 크레딧은 없어요."}
@@ -744,8 +748,9 @@ def submit(ctx: gateway.Ctx, a: dict) -> dict:
             if fs:                                  # 확인 카드를 띄운 뒤에 폴더가 생겼다. 그 폴더에 넣는다
                 a["folder"] = {k: fs[0][k] for k in ("key", "label", "project_id")}
             else:
-                temp = temp_projects()
-                a["folder"]["project_id"] = (temp[0] if temp else tukddak.create_project(TEMP_TITLE))["id"]
+                with _temp_lock():
+                    temp = temp_projects()
+                    a["folder"]["project_id"] = (temp[0] if temp else tukddak.create_project(TEMP_TITLE))["id"]
                 asked_now = True
         name = _task_name(a["folder"]["project_id"], kind)
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 5))
@@ -782,19 +787,54 @@ ASK_SCHOOL = ("만드는 동안 하나만 여쭤볼게요. 어느 학교 몇 학
               "다음부터는 그 학교에 맞춰 먼저 준비해 드릴 수 있어요. 지금 정하기 어려우시면 나중에 말씀해 주셔도 돼요.")
 
 
+ASK_AGAIN_SEC = 3 * 86400      # 답을 듣지 못했으면 이만큼 지나 다음에 만들 때 한 번 더 여쭤본다
+
+
+def school_question_due() -> bool:
+    """지금 학교와 학년을 여쭤봐도 되는가: 아직 한 번도 안 여쭤봤거나, 답을 못 들은 채 며칠이 지났다."""
+    v = db.ukv_get("tukddak:school_asked")
+    if not v:
+        return True
+    if not isinstance(v, dict):      # (예전 값: 여쭤본 시각만 적혀 있다)
+        return False
+    return not v.get("done") and time.time() - float(v.get("at") or 0) > ASK_AGAIN_SEC
+
+
+_temp_locks: dict[str, threading.Lock] = {}
+_temp_guard = threading.Lock()
+
+
+def _temp_lock() -> threading.Lock:
+    """임시 자리를 찾고 만드는 일은 선생님마다 한 번에 하나씩(거의 동시에 누른 두 승인이 임시 자리를 둘 만들지 않게)."""
+    with _temp_guard:
+        return _temp_locks.setdefault(db.uid(), threading.Lock())
+
+
 def ask_school(thread_id: int | None) -> bool:
     """만들기 시작한 뒤, 기다리는 동안 학교와 학년을 한 번만 여쭤본다(왜 묻는지와 함께). 여쭤봤으면 True."""
-    if not thread_id or db.ukv_get("tukddak:school_asked"):
+    if not thread_id or not school_question_due():
         return False
-    db.ukv_set("tukddak:school_asked", db.now().isoformat())
+    if db.one("select 1 as x from messages where thread_id=:t and role='assistant' and meta->>'kind'='ask_school' limit 1", t=thread_id):
+        return False      # 이 대화에서는 이미 여쭤봤다(단계가 다시 돌아도 두 번 적지 않는다)
     db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)", t=thread_id, c=ASK_SCHOOL,
          m={"kind": "ask_school"}, n=db.now())
     db.q("update threads set updated_at=:n where id=:t", n=db.now(), t=thread_id)
+    db.ukv_set("tukddak:school_asked", {"at": time.time(), "done": False})      # 글을 적은 뒤에 표시한다(표시만 남고 글이 없는 일이 없게)
     return True
 
 
-def set_school(a: dict) -> dict:
-    """선생님이 알려 준 학교와 학년으로 폴더를 등록한다. 임시 자리에 만들어 둔 자료가 있으면 그 폴더에 넣는다."""
+def _full_school_name(name: str) -> str:
+    """'한빛고', '한빛여고' 처럼 줄여 말한 이름을 정식 이름으로 편다. 이미 '학교'로 끝나면 그대로 둔다."""
+    if name.endswith("학교"):
+        return name
+    for short, full in (("여고", "여자고등학교"), ("외고", "외국어고등학교"), ("과고", "과학고등학교"), ("고", "고등학교")):
+        if name.endswith(short):
+            return name[: -len(short)] + full
+    return name
+
+
+def resolve_school(a: dict) -> dict:
+    """선생님이 말한 학교와 학년을 뚝딱의 학교 목록에서 찾는다(읽기만). status: ok(school, school_id, grade) | choose(candidates) | not_found | error."""
     name = re.sub(r"\s+", " ", str(a.get("school") or "")).strip()
     try:
         grade = int(str(a.get("grade") or "").strip().lstrip("고").rstrip("학년") or 0)
@@ -802,35 +842,60 @@ def set_school(a: dict) -> dict:
         grade = 0
     if not name or grade not in (1, 2, 3):
         return {"status": "error", "message": "학교 이름과 학년(1, 2, 3)이 모두 있어야 한다. 빠진 것만 사용자에게 한 번 여쭤본다."}
+    full = _full_school_name(name)
     try:
+        exact = tukddak.schools(full, exact=True)      # 정식 이름이 목록에 그대로 있으면 그 학교다(이름이 비슷한 학교가 많아도)
+        if exact:
+            return {"status": "ok", "school": exact[0]["name"], "school_id": exact[0]["id"], "grade": grade}
+        if a.get("as_typed"):                          # 목록에 없어도 선생님이 말한 이름 그대로 등록하기로 했다
+            return {"status": "ok", "school": full, "school_id": None, "grade": grade}
         found = tukddak.schools(name)
-        exact = [s for s in found if s["name"] == name]
-        pick = exact[0] if exact else found[0] if len(found) == 1 else None
-        if not pick and found:
-            return {"status": "choose", "candidates": [s["name"] for s in found],
-                    "message": "그 이름에 맞는 학교가 여럿이다. 아직 아무것도 등록하지 않았다. 후보를 보여 주고 어느 학교인지 한 번 여쭤본 뒤, 고른 이름으로 다시 부른다."}
-        if not pick and not a.get("as_typed"):
-            return {"status": "not_found", "message": "뚝딱의 학교 목록에서 찾지 못했다. 아직 아무것도 등록하지 않았다. 학교의 정식 이름을 한 번 여쭤본다(예: ○○고등학교). "
-                                                      "그래도 목록에 없다고 하시면 as_typed=true 로 말씀하신 이름 그대로 등록한다."}
-        school, school_id = (pick["name"], pick["id"]) if pick else (name, None)
-        label, title = f"{school} {grade}학년", f"{school} {grade}학년 대비"
-        temp = temp_projects()
-        for p in temp:
-            tukddak.place_project(p["id"], title, school, school_id, str(grade))
-        existed = any(f["key"] == f"{school}_{grade}" for f in folders()) if not temp else False
-        if not temp and not existed:
-            tukddak.create_project(title, school, school_id, str(grade))
+    except (NotConnected, LoginExpired, TukddakError) as e:
+        return {"status": "error", "message": explain(e), "user_message": tell(e)}
+    if len(found) == 1 and not name.endswith("학교"):      # 줄여 말한 이름에 맞는 학교가 하나뿐이면 그 학교다. 정식 이름을 말했는데 없으면 비슷한 학교로 넘겨짚지 않는다
+        return {"status": "ok", "school": found[0]["name"], "school_id": found[0]["id"], "grade": grade}
+    if found:
+        return {"status": "choose", "candidates": [s["name"] for s in found[:8]],
+                "message": "그 이름 그대로인 학교는 뚝딱의 학교 목록에 없고, 비슷한 학교가 있다. 아직 아무것도 등록하지 않았다. 후보를 보여 주고 어느 학교인지 한 번 여쭤본 뒤, "
+                           "고른 정식 이름으로 다시 부른다. 후보에 없다고 하시면 as_typed=true 로 말씀하신 이름 그대로 등록한다."}
+    return {"status": "not_found", "message": "뚝딱의 학교 목록에서 찾지 못했다. 아직 아무것도 등록하지 않았다. 학교의 정식 이름을 한 번 여쭤본다(예: ○○고등학교). "
+                                              "그래도 목록에 없다고 하시면 as_typed=true 로 말씀하신 이름 그대로 등록한다."}
+
+
+def set_school(a: dict) -> dict:
+    """선생님이 알려 준 학교와 학년으로 폴더를 등록한다. 임시 자리에 만들어 둔 자료가 있으면 그 폴더에 넣는다.
+    a 에 school_id 가 있으면 이미 찾은 학교다(도구가 부르기 전에 resolve_school 로 찾아 둔다)."""
+    if "school_id" not in a:
+        r = resolve_school(a)
+        if r["status"] != "ok":
+            return r
+        a = r
+    school, school_id, grade = a["school"], a["school_id"], int(a["grade"])
+    label, title = f"{school} {grade}학년", f"{school} {grade}학년 대비"
+    placed: list[str] = []
+    try:
+        with _temp_lock():
+            temp = temp_projects()
+            sheets = tukddak.rows("worksheet_sheets", select="id", project_id=f"in.({','.join(p['id'] for p in temp)})", deleted_at="is.null") if temp else []
+            for p in temp:
+                tukddak.place_project(p["id"], title, school, school_id, str(grade))
+                placed.append(p["id"])
+                # 이미 만들었거나 만들고 있는 자료의 카드에도 넣은 곳이 보이게 한다(자리 하나를 옮길 때마다 바로 적는다)
+                db.q("""update tasks set input = jsonb_set(input, '{folder}', to_jsonb(cast(:l as text))),
+                          outcome = case when outcome is null then null else jsonb_set(outcome, '{folder}', to_jsonb(cast(:l as text))) end
+                        where user_id=:u and kind='generation' and input->>'project_id' = :pid""", l=label, u=db.uid(), pid=p["id"])
+            existed = any(f["key"] == f"{school}_{grade}" for f in folders()) if not temp else False
+            if not temp and not existed:
+                tukddak.create_project(title, school, school_id, str(grade))
     except (NotConnected, LoginExpired, TukddakError) as e:      # 폴더만 등록하지 못했다. 만들고 있는 자료와 크레딧에는 영향이 없다
         return {"status": "error", "message": f"폴더를 등록하지 못했다({type(e).__name__}: {e}). 만들고 있거나 만들어 둔 자료는 그대로이고 크레딧과도 무관하다. "
                                               "사용자에게 폴더 등록만 잠시 뒤에 다시 해 보겠다고 말한다. 자료를 못 만들었다고 말하지 않는다."}
-    ids = [p["id"] for p in temp]
-    if ids:      # 이미 만들었거나 만들고 있는 자료의 카드에도 넣은 곳이 보이게 한다
-        db.q("""update tasks set input = jsonb_set(input, '{folder}', to_jsonb(cast(:l as text))),
-                  outcome = case when outcome is null then null else jsonb_set(outcome, '{folder}', to_jsonb(cast(:l as text))) end
-                where user_id=:u and kind='generation' and input->>'project_id' = any(:ids)""", l=label, u=db.uid(), ids=ids)
-    db.ukv_set("tukddak:school_asked", db.now().isoformat())
-    return {"status": "ok", "folder": label, "moved_sheets_of": len(ids), "already_existed": existed,
-            "message": (f"{label} 폴더를 뚝딱에 등록했고, 임시 자리에 만들어 둔 자료를 그 폴더에 넣었다." if ids else
+    making = db.one("select count(*) as n from tasks where user_id=:u and kind='generation' and status in ('queued','running') and input->>'project_id' = any(:ids)",
+                    u=db.uid(), ids=placed)["n"] if placed else 0
+    moved = len(sheets) + making      # 그 자리에 있던 문제지와, 지금 그 자리에서 만들고 있는 것
+    db.ukv_set("tukddak:school_asked", {"at": time.time(), "done": True})
+    return {"status": "ok", "folder": label, "moved_sheets_of": moved, "already_existed": existed,
+            "message": (f"{label} 폴더를 뚝딱에 등록했고, 임시 자리에 있던 자료(만들고 있는 것 포함 {moved}개)를 그 폴더에 넣었다." if placed and moved else
                         f"{label} 폴더는 이미 있다. 새로 만든 것은 없다." if existed else f"{label} 폴더를 뚝딱에 등록했다.")
                        + " 사용자에게 한두 문장으로 알린다. 다음부터는 이 폴더에 넣는다."}
 

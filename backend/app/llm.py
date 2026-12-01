@@ -404,9 +404,9 @@ def _rule_school(text: str, _input: list[dict]) -> LLMResult | None:
 def _chain_school(out: dict) -> LLMResult | None:
     if out.get("status") == "ok" and out.get("folder") and "moved_sheets_of" in out:
         return LLMResult(f"{out['folder']} 폴더를 만들어 뒀어요." + (" 만들고 있는 문제지도 그 안에 넣어 둘게요." if out["moved_sheets_of"] else ""))
-    if out.get("status") == "choose":
+    if out.get("school_lookup") == "choose":
         return LLMResult("그 이름으로 찾아보니 " + ", ".join(out["candidates"]) + "가 있어요. 어느 학교인지 알려 주시겠어요?")
-    if out.get("status") == "not_found":
+    if out.get("school_lookup") == "not_found":
         return LLMResult("뚝딱의 학교 목록에서 그 이름을 찾지 못했어요. 학교의 정식 이름을 한 번만 알려 주시겠어요?")
     return None
 
