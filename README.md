@@ -102,8 +102,8 @@ Homebrew `postgresql@17` 은 keg-only 라서 `initdb` 가 데이터 폴더를 �
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q             # 121개. 가짜 모델, 테스트 DB(agent_test). 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다
-.venv/bin/python scripts/login_flow_check.py   # 로그인 흐름 11가지를 실제 브라우저로 확인(뚝딱 Supabase 대신 흉내 서버를 띄운다)
+.venv/bin/python -m pytest -q             # 126개. 가짜 모델, 테스트 DB(agent_test). 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다
+.venv/bin/python scripts/login_flow_check.py   # 로그인 흐름 13가지를 실제 브라우저로 확인(뚝딱 Supabase 대신 흉내 서버를 띄운다)
 .venv/bin/python scripts/generation_flow_check.py   # 뚝딱 자료 만들기 28가지를 실제 브라우저로 확인(흉내 서버 상대. 화면은 docs/demo/generation/)
 .venv/bin/python -m evals.lookup --label try              # 조회 질문 16개를 실제 웹에서 돌려 사실·주소·시간을 잰다(docs/lookup-report.md)
 .venv/bin/python scripts/run_scenarios.py # 실제 모델·실제 브라우저(휴대폰 크기)로 화면 시나리오 6+2개. 프론트 dev 서버가 떠 있어야 함
@@ -218,9 +218,12 @@ scripts/share.sh stop       # 끄기
 - `LOGIN_ALLOWED_EMAILS` 를 비워 두면 뚝딱 계정이면 누구나 들어온다. 뚝딱 stage 는 가입이 열려 있으니, 좁히려면 `a@b.com,@tukddak.com` 처럼 적는다.
 - 로그인한 사람마다 데이터가 나뉜다. 대화, 기억, 일정, 메모, 제안, 작업, 승인, 알림, 설정, 루틴이 뚝딱 계정의 id 로 갈리고, 번호를 알아도 남의 것은 읽거나 바꾸지 못한다(`backend/tests/test_users.py`).
   처음 들어온 선생님은 빈 캘린더와 기본 설정으로 시작한다(데모용 일정은 로그인을 끈 로컬 서버에만 심는다). '모두 지우고 처음부터'는 자기 데이터만 지운다.
-  먼저 건네는 제안은 최근 7일 안에 다녀간 사람 것만 만든다. 모델 호출 비용은 `.env` 의 키에서 나간다.
+  먼저 건네는 제안은 최근 7일 안에 다녀간 사람 것만 만든다. 예전에 모두가 함께 쓰던 `demo` 한 벌은 로그인이 켜진 서버에서 뒤 작업을 돌리지 않는다. 모델 호출 비용은 `.env` 의 키에서 나간다.
 - 로그인 때 받은 뚝딱 토큰(접근·갱신)은 서버가 암호화해 보관한다(`backend/app/vault.py`, `TOKEN_ENCRYPTION_KEY`). 브라우저에는 남기지 않는다.
-  접근 토큰이 만료되면 갱신 토큰으로 새로 받고, 로그아웃하면 지우면서 뚝딱 쪽의 그 로그인도 끊는다. 토큰은 로그와 감사 기록, 모델에게 가는 내용에 들어가지 않는다(`backend/tests/test_vault.py`).
+  브라우저는 토큰을 건넨 뒤 자기 저장소만 비운다. supabase-js 의 `signOut` 은 `scope: 'local'` 이어도 뚝딱에 로그아웃을 보내 그 세션을 끊으므로 쓰지 않는다(서버가 방금 보관한 토큰이 죽는다).
+  접근 토큰이 만료되면 갱신 토큰으로 새로 받는다. 갱신 토큰이 죽었다는 응답(400·401·403)이면 지우고 다시 로그인을 청하고, 요청 한도 초과나 서버 오류면 지우지 않고 버틴다.
+  로그아웃하면 그 로그인이 맡긴 토큰을 지우고 뚝딱 쪽의 그 로그인도 끊는다. 같은 선생님이 다른 기기에서 다시 로그인해 맡긴 토큰은 그대로 둔다(토큰은 선생님당 한 벌이고, 나중에 로그인한 기기의 것이 남는다).
+  토큰은 로그와 감사 기록, 모델에게 가는 내용에 들어가지 않는다(`backend/tests/test_vault.py`).
 - 이 모드에서는 비서의 웹 조회가 내부 주소(localhost, 사설망)를 열지 못한다.
 - 이 컴퓨터가 켜져 있는 동안만 접속된다.
 
