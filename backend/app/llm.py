@@ -135,9 +135,9 @@ def responses_final(gap: float = 90, attempts: int = 3, on_event: Callable[[Any]
     (기억 정리·제안·브리핑·웹 검색처럼 글자를 흘려보낼 필요는 없지만 몇 분씩 걸려 있으면 안 되는 호출에 쓴다.)"""
     global _stream_client
     if _stream_client is None:
-        import httpx
+        from openai import Timeout   # SDK 가 쓰는 HTTP 라이브러리의 것(httpx 의 Timeout 을 넘기면 환경에 따라 거절된다)
 
-        _stream_client = openai_client(timeout=httpx.Timeout(180, read=75, connect=15), max_retries=0)
+        _stream_client = openai_client(timeout=Timeout(180, read=75, connect=15), max_retries=0)
     for attempt in range(attempts):
         events = watched(lambda: _stream_client.responses.stream(**kwargs), lambda s: s.get_final_response(),
                          gap=gap, first=STREAM_FIRST_SEC)
@@ -163,9 +163,9 @@ class OpenAILLM:
         self.client = openai_client(timeout=180)
         # 대화 스트리밍용. 게이트웨이가 응답 도중 멈추면 75초 뒤 시간 초과로 끊고, 다시 시도할지는 agent.run_turn 이 정한다.
         # (기본 설정으로는 멈춘 연결을 3분씩 세 번 기다려, 사용자가 답 없는 화면을 몇 분씩 보게 된다.)
-        import httpx
+        from openai import Timeout   # SDK 가 쓰는 HTTP 라이브러리의 것(httpx 의 Timeout 을 넘기면 환경에 따라 거절된다)
 
-        self.stream_client = openai_client(timeout=httpx.Timeout(180, read=75, connect=15), max_retries=0)
+        self.stream_client = openai_client(timeout=Timeout(180, read=75, connect=15), max_retries=0)
         via = "OpenGateway" if settings.llm_base_url else "OpenAI"
         self.name = f"{settings.llm_model} ({via})"
 

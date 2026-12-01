@@ -95,6 +95,13 @@ class Page:
     has_search: bool = False   # 사이트 안 검색창이 있는가(있으면 fetch 의 search 로 그 사이트에서 찾을 수 있다)
 
 
+def launch(p):
+    """Chromium 을 띄운다. 컨테이너(Cloud Run)에서는 BROWSER_NO_SANDBOX=1 로 Chromium 자체의 샌드박스를 끈다(컨테이너가 격리를 맡는다)."""
+    import os
+
+    return p.chromium.launch(headless=True, args=["--no-sandbox"] if os.getenv("BROWSER_NO_SANDBOX") else [])
+
+
 def assert_public_url(url: str) -> None:
     """공개 데모에서는 비서의 웹 조회가 이 컴퓨터나 내부망을 들여다보지 못하게 막는다."""
     if not settings.public:
@@ -163,7 +170,7 @@ class PlaywrightBrowser:
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as p:
-            b = p.chromium.launch(headless=True)
+            b = launch(p)
             try:
                 ctx = b.new_context(user_agent=UA, locale="ko-KR")
                 page = ctx.new_page()
@@ -207,7 +214,7 @@ class PlaywrightBrowser:
 
         url = "https://www.bing.com/search?q=" + quote_plus(query) + "&setlang=ko&cc=KR"
         with sync_playwright() as p:
-            b = p.chromium.launch(headless=True)
+            b = launch(p)
             try:
                 page = b.new_context(user_agent=UA, locale="ko-KR").new_page()
                 page.goto(url, wait_until="domcontentloaded", timeout=25000)
