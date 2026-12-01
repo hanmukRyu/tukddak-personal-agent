@@ -252,6 +252,8 @@ export function TaskCard({ task, title, name, onChange, inChat }: { task?: Json;
   const running = ['queued', 'running'].includes(status)
   const steps: Json[] = task?.steps ?? []
   const last = steps[steps.length - 1]?.text
+  // 대화 안에서는 끝난 조사의 결과가 바로 아래 말풍선과 카드로 따라오므로, 진행 카드는 한 줄로 접는다.
+  if (inChat && status === 'done') return <div className="line green"><Icon name="check" size={14} />다 알아봤어요</div>
   const head = running ? `${name}가 알아보는 중…` : status === 'done' ? '다 알아봤어요' : status === 'cancelled' ? '그만뒀어요' : '끝까지 알아보지 못했어요'
   return (
     <div className={`card task-card ${status}`}>
@@ -259,7 +261,7 @@ export function TaskCard({ task, title, name, onChange, inChat }: { task?: Json;
         {running ? <span className="box"><Icon name="monitor" size={18} /></span> : <span className={`check ${status !== 'done' ? 'off' : ''}`}><Icon name={status === 'done' ? 'check' : 'close'} size={15} /></span>}
         <div>
           <b>{head}</b>
-          <small className={running ? 'blue' : 'muted'}>{running ? `${last ?? '곧 시작해요'} · ${task?.progress ?? 0}%` : `${task?.title ?? title}${inChat && status === 'done' ? ' · 결과는 아래에 있어요' : ''}`}</small>
+          <small className={running ? 'blue' : 'muted'}>{running ? `${last ?? '곧 시작해요'} · ${task?.progress ?? 0}%` : task?.title ?? title}</small>
         </div>
       </div>
       {running && (

@@ -51,7 +51,7 @@ class AcceptCard:
 
 @dataclass
 class RunBriefing:
-    """아침 브리핑 루틴을 지금 한 번 돌린다."""
+    """아침 브리핑 루틴을 돌린다. 루틴이 켜져 있으면 시계를 내일의 루틴 시각으로 민다(앞에 Advance 를 두지 않는다)."""
 
 
 @dataclass
@@ -274,11 +274,12 @@ class Runner:
 
                 now = datetime.fromisoformat((self.get("/api/status") or {})["now_kst"])
                 h, m = map(int, routine["time_of_day"].split(":"))
-                target = now.replace(hour=h, minute=m, second=0, microsecond=0)
-                if target <= now:
-                    target += timedelta(days=1)
+                # 늘 '내일의 루틴 시각'으로 민다. (다음 루틴 시각으로 밀면 평가를 돌린 시각에 따라 브리핑 날짜가 달라져,
+                # 오전 8시 뒤에 돌린 평가는 일정을 심어 둔 날의 다음 날 브리핑을 받았다.)
+                target = (now + timedelta(days=1)).replace(hour=h, minute=m, second=0, microsecond=0)
                 self.post("/api/demo/advance", minutes=int((target - now).total_seconds() // 60) + 1)
-                res.transcript.append({"kind": "step", "thread": "", "text": f"(시계가 루틴 시각 {routine['time_of_day']} 이 됨)"})
+                # 날짜까지 적는다. 실행 시각에 따라 '다음 08:00'이 오늘일 수도 내일일 수도 있어, 날짜가 없으면 채점이 기준일을 잘못 잡는다.
+                res.transcript.append({"kind": "step", "thread": "", "text": f"(시계가 {target.month}/{target.day} {routine['time_of_day']} 이 됨: 루틴 시각)"})
                 fired = bool(self.wait(lambda: count() > before, 75))
             if not fired:
                 self.post(f"/api/routines/{rid}/run-now")
