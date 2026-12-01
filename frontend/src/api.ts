@@ -1,28 +1,34 @@
 export type Json = any // eslint-disable-line @typescript-eslint/no-explicit-any
 
+/** 세션이 끝났으면(401) 로그인 화면으로 돌아가게 알린다. */
+function seen(r: Response): Response {
+  if (r.status === 401) window.dispatchEvent(new Event('pa-auth-expired'))
+  return r
+}
+
 export async function get<T = Json>(path: string): Promise<T> {
-  const r = await fetch(path)
+  const r = seen(await fetch(path))
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`)
   return r.json()
 }
 
 export async function send<T = Json>(path: string, method = 'POST', body?: unknown): Promise<T> {
-  const r = await fetch(path, {
+  const r = seen(await fetch(path, {
     method,
     headers: body ? { 'content-type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
-  })
+  }))
   if (!r.ok) throw new Error(`${r.status} ${await r.text()}`)
   return r.json()
 }
 
 /** /api/chat 의 SSE 를 읽어 이벤트마다 콜백을 부른다. */
 export async function streamChat(threadId: number | null, text: string, onEvent: (ev: Json) => void) {
-  const r = await fetch('/api/chat', {
+  const r = seen(await fetch('/api/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ thread_id: threadId, text }),
-  })
+  }))
   if (!r.ok || !r.body) throw new Error(`${r.status}`)
   const reader = r.body.getReader()
   const dec = new TextDecoder()
