@@ -72,7 +72,7 @@ def test_asking_shows_a_confirm_card_with_server_numbers_and_sends_nothing(tk):
     rows = dict(card["rows"])
     assert card["title"] == "450크레딧으로 만들까요?" and card["labels"] == ["바꾸기", "만들기"] and card["tier"] == "T3"
     assert rows["자료"] == "변형문제 30문항" and rows["범위"] == "영어Ⅰ 3과 본문 · 지문 4개" and rows["난이도"] == "중"
-    assert rows["유형"].replace("\n", " · ") == "빈칸 추론 › 낱말 8 · 어법 › 밑줄 판별(틀린 것) 6 · 글의 순서 › 세 단락 4 · 문장 삽입 4 · 어휘 › 밑줄 판별 4 · 어순 배열 › 변형 금지 4"
+    assert rows["유형"] == "빈칸 8 · 어법 6 · 순서 4\n삽입 4 · 어휘 4 · 어순 배열 4"
     assert rows["크레딧"] == "450 (남는 크레딧 790)" and rows["넣을 곳"] == "뚝딱고등학교 2학년"      # 30문항 × 15, 잔액 1,240 에서
     assert card["note"] == "못 만든 문항은 끝난 뒤 자동으로 환불돼요."
     # 버튼을 누르기 전에는 뚝딱에 접수 요청이 나가지 않고 크레딧도 그대로다
@@ -181,7 +181,8 @@ def test_balance_dropping_after_the_card_stops_the_start(tk):
     tk.world.ledger.append({"id": "x", "user_id": TEACHER, "amount": -1000, "type": "use", "reference_id": None, "description": "다른 곳에서 씀"})
     tk.c.post(f"/api/approvals/{card['id']}/approve")
     msgs = wait_for(lambda: [m for m in tk.c.get(f"/api/threads/{tk.thread}/messages").json() if m["meta"].get("kind") == "approval_failed"])
-    assert "필요 450, 잔액 240" in msgs[0]["meta"]["reason"] and tk.world.starts() == [] and tk.c.get("/api/tasks").json() == []
+    assert msgs[0]["meta"]["reason"] == "확인 카드를 띄운 뒤에 잔액이 줄어서 시작하지 못했어요. 필요한 크레딧은 450, 지금 잔액은 240이에요. 차감된 크레딧은 없어요."
+    assert tk.world.starts() == [] and tk.c.get("/api/tasks").json() == []
 
 
 def test_expired_token_is_renewed_and_a_dead_login_says_log_in_again(tk):
@@ -205,7 +206,8 @@ def test_tukddak_down_charges_nothing_and_says_so(tk):
     tk.world.down = True
     tk.c.post(f"/api/approvals/{card['id']}/approve")
     msgs = wait_for(lambda: [m for m in tk.c.get(f"/api/threads/{tk.thread}/messages").json() if m["meta"].get("kind") == "approval_failed"])
-    assert "뚝딱 서버가 지금 답하지 않는다" in msgs[0]["meta"]["reason"] and "차감된 크레딧은 없다" in msgs[0]["meta"]["reason"]
+    assert msgs[0]["meta"]["reason"] == "뚝딱 서버가 지금 답하지 않아서 시작하지 못했어요. 차감된 크레딧은 없어요. 잠시 뒤에 다시 말씀해 주세요."
+    assert tk.c.get("/api/status").json()["tukddak"] == {"connected": True}
     assert tk.world.balance() == 1240 and tk.c.get("/api/tasks").json() == []
 
 

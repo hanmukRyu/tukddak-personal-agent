@@ -165,6 +165,7 @@ def status() -> dict:
         "llm": {"name": llm.name, "fake": llm.is_fake, "small_model": settings.llm_small_model},
         "calendar": {"name": c.name, "fake": c.is_fake, "google_configured": cal.google_configured()},
         "browser": {"name": b.name, "fake": b.is_fake},
+        "tukddak": {"connected": vault.connected()},      # 뚝딱에 이어져 있으면 대화에서 변형문제와 워크북을 만들 수 있다
         "now_kst": db.now_kst().isoformat(),
         "defaults": {"name": agent.DEFAULT_NAME, "tone": agent.DEFAULT_TONE, "color": agent.DEFAULT_COLOR},
         "tools": [{"name": s.name, "version": s.version, "tier": s.tier, "tier_label": gateway.TIER_LABEL[s.tier],

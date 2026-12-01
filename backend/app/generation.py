@@ -66,6 +66,17 @@ def explain(e: Exception) -> str:
     return f"뚝딱 자료를 다루다 오류가 났다: {e}"
 
 
+def tell(e: Exception) -> str:
+    """같은 문제를 사용자에게 바로 보여 줄 말로(확인 카드의 버튼을 누른 뒤에는 모델을 거치지 않고 화면에 그대로 나간다)."""
+    if isinstance(e, (NotConnected, LoginExpired)):
+        return "뚝딱 로그인이 만료돼서 시작하지 못했어요. 차감된 크레딧은 없어요. '나'에서 로그아웃한 뒤 다시 로그인하고 한 번 더 말씀해 주세요."
+    if isinstance(e, TukddakError) and e.code == "INSUFFICIENT_CREDITS":
+        return "크레딧이 모자라서 뚝딱이 받아 주지 않았어요. 차감된 크레딧은 없어요. 문항 수를 줄이거나 뚝딱에서 크레딧을 채운 뒤 다시 말씀해 주세요."
+    if isinstance(e, TukddakError) and (e.code == "UNREACHABLE" or e.status >= 500):
+        return "뚝딱 서버가 지금 답하지 않아서 시작하지 못했어요. 차감된 크레딧은 없어요. 잠시 뒤에 다시 말씀해 주세요."
+    return "뚝딱이 요청을 받아 주지 않아서 시작하지 못했어요. 차감된 크레딧은 없어요. 잠시 뒤에 다시 해 보시고, 계속 안 되면 뚝딱에서 만들어 주세요."
+
+
 # ---------------------------------------------------------------- 재료: 꼬리표(ref) → 지문
 
 def _fmt_numbers(numbers: list[int]) -> str:
@@ -541,11 +552,23 @@ def plan(a: dict) -> dict:
     return out
 
 
+SHORT = {"빈칸 추론": "빈칸", "글의 순서": "순서", "문장 삽입": "삽입", "글의 주제": "주제", "글의 제목": "제목", "글의 목적": "목적", "글의 요지": "요지",
+         "필자 주장": "주장", "무관한 문장": "무관한 문장", "요약문 완성": "요약", "지칭 추론": "지칭", "심경·분위기": "심경"}
+
+
+def _short_names(types: list[dict]) -> list[str]:
+    """확인 카드에 적는 짧은 유형 이름: 휴대폰 한 줄에 서너 개가 들어가게 대분류 이름만 쓴다('빈칸 추론 › 낱말' → '빈칸').
+    같은 대분류에서 둘 이상 골랐으면 가려 읽을 수 있게 긴 이름을 그대로 둔다."""
+    cats = [TYPES[t["type_id"]]["category"] if "type_id" in t else None for t in types]
+    return [t["label"] if c is None or cats.count(c) > 1 else SHORT.get(c, c) for t, c in zip(types, cats)]
+
+
 def rows_of(a: dict) -> list[list[str]]:
     """확인 카드의 줄. 모두 plan() 이 계산한 값이다."""
     kind = a.get("kind", "variant")
     types = a.get("types") or []
-    lines = [" · ".join(f"{t['label']} {t['count']}" for t in types[i:i + 3]) for i in range(0, len(types), 3)]
+    names = [f"{n} {t['count']}" for n, t in zip(_short_names(types), types)]
+    lines = [" · ".join(names[i:i + 3]) for i in range(0, len(names), 3)]
     credit = "0 (크레딧이 차감되지 않는 계정이에요)" if a.get("exempt") else f"{a.get('credits', 0):,} (남는 크레딧 {a.get('balance_after', 0):,})"
     out = [["자료", f"{KIND_LABEL[kind]} {a.get('total')}{UNIT[kind]}"], ["범위", a.get("scope", "")], ["유형", "\n".join(lines)]]
     if kind == "variant":
@@ -642,10 +665,12 @@ def submit(ctx: gateway.Ctx, a: dict) -> dict:
     try:
         passages = resolve(a["refs"])
         if [p["ref"] for p in passages] != a["refs"]:
-            return {"status": "error", "message": "확인 카드를 띄운 뒤에 뚝딱의 재료가 바뀌었다. 아무것도 만들지 않았고 차감된 것도 없다. 같은 부탁을 다시 받아 새 확인 카드를 띄운다."}
+            return {"status": "error", "message": "확인 카드를 띄운 뒤에 뚝딱의 재료가 바뀌었다. 아무것도 만들지 않았고 차감된 것도 없다. 같은 부탁을 다시 받아 새 확인 카드를 띄운다.",
+                    "user_message": "확인 카드를 띄운 뒤에 뚝딱의 지문이 바뀌어서 시작하지 못했어요. 차감된 크레딧은 없어요. 한 번 더 말씀해 주시면 다시 준비할게요."}
         bal = tukddak.balance()
         if not bal["exempt"] and bal["balance"] < a["credits"]:
-            return {"status": "error", "message": f"확인 카드를 띄운 뒤에 잔액이 줄어 크레딧이 모자라다(필요 {a['credits']}, 잔액 {bal['balance']}). 아무것도 만들지 않았고 차감된 것도 없다."}
+            return {"status": "error", "message": f"확인 카드를 띄운 뒤에 잔액이 줄어 크레딧이 모자라다(필요 {a['credits']}, 잔액 {bal['balance']}). 아무것도 만들지 않았고 차감된 것도 없다.",
+                    "user_message": f"확인 카드를 띄운 뒤에 잔액이 줄어서 시작하지 못했어요. 필요한 크레딧은 {a['credits']:,}, 지금 잔액은 {bal['balance']:,}이에요. 차감된 크레딧은 없어요."}
         name = _task_name(a["folder"]["project_id"], kind)
         if kind == "variant":
             res = tukddak.start_variant(a["folder"]["project_id"], name, _variant_items(a, passages))
@@ -653,7 +678,7 @@ def submit(ctx: gateway.Ctx, a: dict) -> dict:
             items, source, sections = _workbook_request(a, passages)
             res = tukddak.start_workbook(a["folder"]["project_id"], name, items, source, sections)
     except (NotConnected, LoginExpired, TukddakError) as e:
-        return {"status": "error", "message": explain(e)}
+        return {"status": "error", "message": explain(e), "user_message": tell(e)}
     t = db.one(
         """insert into tasks (user_id, thread_id, title, kind, input, status, progress, steps) values (:u,:th,:ti,'generation',cast(:i as jsonb),'running',2,cast(:s as jsonb))
            returning id, title""",

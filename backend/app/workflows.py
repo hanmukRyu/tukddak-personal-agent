@@ -62,7 +62,7 @@ def _report_approval(row: dict, res: dict) -> None:
     spec = gateway.REGISTRY.get(row["tool"])
     done_text = (spec.done if spec and spec.done else "승인하신 일을 끝냈어요")
     add_event_message(row["thread_id"], text, {"kind": "approval_done" if ok else "approval_failed", "approval_id": row["id"], "ok": ok,
-                                               "done_text": done_text, **({} if ok else {"reason": str(res.get("message") or "")[:400]})})
+                                               "done_text": done_text, **({} if ok else {"reason": str(res.get("user_message") or res.get("message") or "")[:400]})})
     db.notify("approval_done" if ok else "approval_failed", done_text if ok else "승인하신 일을 끝내지 못했어요",
               row["preview"] if ok else str(res.get("message")), {"approval_id": row["id"], "thread_id": row["thread_id"]})
 

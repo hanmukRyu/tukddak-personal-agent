@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { fmtClock, fmtStamp, josa, sameDay, send, stripMem, type Json } from './api'
 import { Icon, Markdown, Mascot, Rows } from './ui'
+import { GenResultCard } from './Generation'
 
 export type Msg = { id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
 /** 답을 이루는 조각. 말한 순서대로 놓인다: 문단(말풍선) 또는 도구 호출. */
@@ -15,6 +16,7 @@ type Props = {
   color?: string
   now?: string
   tainted?: boolean
+  tukddak?: boolean      // 뚝딱에 이어져 있다(대화에서 변형문제와 워크북을 만들 수 있다)
   msgs: Msg[]
   live: Live
   busy: boolean
@@ -31,7 +33,7 @@ const STARTERS = [
   '매일 아침 8시에 그날 일정 브리핑 해 줘',
 ]
 
-export function Chat({ name, color, now, tainted, msgs, live, busy, empty, data, onSend, onChange }: Props) {
+export function Chat({ name, color, now, tainted, tukddak, msgs, live, busy, empty, data, onSend, onChange }: Props) {
   const [input, setInput] = useState('')
   const bottom = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
@@ -59,7 +61,7 @@ export function Chat({ name, color, now, tainted, msgs, live, busy, empty, data,
   return (
     <div className="chat">
       <div className="msgs">
-        {empty && <Welcome name={name} color={color} onPick={onSend} />}
+        {empty && <Welcome name={name} color={color} tukddak={tukddak} onPick={onSend} />}
         {tainted && !empty && (
           <div className="line gray">웹에서 읽은 내용이 섞인 대화예요. 남에게 닿는 일과 기억은 한 번 더 확인받아요.</div>
         )}
@@ -101,14 +103,20 @@ export function Chat({ name, color, now, tainted, msgs, live, busy, empty, data,
   )
 }
 
-function Welcome({ name, color, onPick }: { name: string; color?: string; onPick: (t: string) => void }) {
+/** 뚝딱에 이어져 있을 때 맨 위에 보여 주는 부탁. 저장해 둔 범위와 지난 유형 조합으로 짐작해 확인 카드를 띄운다. */
+const TUKDDAK_STARTERS = ['이번 시험 범위로 변형문제 20문제 만들어 줘', '저장해 둔 범위로 워크북 만들어 줘']
+
+function Welcome({ name, color, tukddak, onPick }: { name: string; color?: string; tukddak?: boolean; onPick: (t: string) => void }) {
+  const starters = tukddak ? [...TUKDDAK_STARTERS, ...STARTERS.slice(0, 2)] : STARTERS
   return (
     <div className="welcome">
       <Mascot color={color} size={84} />
       <h2>안녕하세요, 선생님. {josa(name, '이에요', '예요')}.</h2>
-      <p>일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.</p>
+      <p>{tukddak
+        ? '변형문제와 워크북 만들기, 일정 챙기기, 찾아보고 견주기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
+        : '일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'}</p>
       <div className="starters">
-        {STARTERS.map((e) => <button key={e} type="button" onClick={() => onPick(e)}>{e}</button>)}
+        {starters.map((e) => <button key={e} type="button" onClick={() => onPick(e)}>{e}</button>)}
       </div>
       <small>전화와 메일, 결제는 아직 못 해요.</small>
     </div>
@@ -260,7 +268,14 @@ function ToolCards({ tools, name, data, onChange }: { tools: Json[]; name: strin
       {cards.map((t, i) => {
         if (t.type === 'approval') {
           const a = data.approvals.find((x) => x.id === t.approval.id) ?? t.approval
-          return <ApprovalCard key={i} a={a} onChange={onChange} />
+          // 뚝딱에 맡긴 자료는 승인한 카드 바로 아래에 진행 카드가 이어진다.
+          const watching = a.result?.watch_generation ? data.tasks.find((x) => x.id === a.result.watch_generation) : null
+          return (
+            <Fragment key={i}>
+              <ApprovalCard a={a} onChange={onChange} />
+              {watching && <TaskCard task={watching} title={watching.title} name={name} onChange={onChange} inChat />}
+            </Fragment>
+          )
         }
         if (t.card.kind === 'task') return <TaskCard key={i} task={data.tasks.find((x) => x.id === t.card.task_id)} title={t.card.title} name={name} onChange={onChange} inChat />
         if (t.card.kind === 'handoff') return <HandoffCard key={i} h={data.handoffs.find((x) => x.id === t.card.handoff_id) ?? { id: t.card.handoff_id, status: 'open', url: t.card.url, reason: t.card.body }} onChange={onChange} />
@@ -320,7 +335,8 @@ export function ApprovalCard({ a, onChange }: { a: Json; onChange: () => void })
     try { await send(`/api/approvals/${a.id}/${what}`) } catch (e) { console.warn(String(e)) }
     setTimeout(() => { onChange(); setSent(false) }, 400)
   }
-  const state = APPROVAL_STATE[a.status]
+  // 왼쪽 버튼이 '바꾸기'인 카드(자료 만들기)는 닫은 것을 거절이라고 하지 않는다.
+  const state: [string, string] | undefined = a.status === 'rejected' && a.labels ? ['gray', '바꾸려고 닫았어요'] : APPROVAL_STATE[a.status]
   return (
     <div className={`card approval ${a.status}`}>
       <div className="card-title">
@@ -352,9 +368,15 @@ export function TaskCard({ task, title, name, onChange, inChat }: { task?: Json;
   const running = ['queued', 'running'].includes(status)
   const steps: Json[] = task?.steps ?? []
   const last = steps[steps.length - 1]?.text
+  const making = task?.kind === 'generation'      // 뚝딱에서 자료를 만드는 일
+  // 끝난 자료는 결과 카드가 대신한다: 대화 안에서는 바로 아래에 따라오고, 맡긴 일에서는 이 자리에 보여 준다.
+  if (making && !running && inChat) return null
+  if (making && !running && task?.outcome) return <GenResultCard o={task.outcome} taskId={task.id} />
   // 대화 안에서는 끝난 조사의 결과가 바로 아래 말풍선과 카드로 따라오므로, 진행 카드는 한 줄로 접는다.
   if (inChat && status === 'done') return <div className="line green"><Icon name="check" size={14} />다 알아봤어요</div>
-  const head = running ? `${josa(name, '이', '가')} 알아보는 중…` : status === 'done' ? '다 알아봤어요' : status === 'cancelled' ? '그만뒀어요' : '끝까지 알아보지 못했어요'
+  const head = making
+    ? (running ? `${josa(name, '이', '가')} 만드는 중…` : status === 'cancelled' ? '그만뒀어요' : '끝까지 만들지 못했어요')
+    : running ? `${josa(name, '이', '가')} 알아보는 중…` : status === 'done' ? '다 알아봤어요' : status === 'cancelled' ? '그만뒀어요' : '끝까지 알아보지 못했어요'
   return (
     <div className={`card task-card ${status}`}>
       <div className="card-title">
@@ -408,7 +430,25 @@ function EventMessage({ m, data }: { m: Msg; data: ChatData }) {
   const at = m.created_at ? ` · ${fmtClock(m.created_at)}` : ''
   if (kind === 'approval_done') return <div className="line green"><Icon name="check" size={14} />{m.meta?.done_text ?? '승인하신 일을 끝냈어요'}{at}</div>
   if (kind === 'approval_rejected') return <div className="line gray">거절하셔서 하지 않았어요{at}</div>
-  if (kind === 'approval_failed') return <div className="line red">승인하신 일을 끝내지 못했어요{at}</div>
+  if (kind === 'approval_failed') {
+    return (
+      <>
+        <div className="line red">승인하신 일을 끝내지 못했어요{at}</div>
+        {m.meta?.reason && <div className="msg assistant"><div className="bubble"><p>{m.meta.reason}</p></div></div>}
+      </>
+    )
+  }
+  if (kind === 'approval_changed') return <div className="msg assistant"><div className="bubble"><p>{m.content}</p></div></div>
+  if (kind === 'generation_lost') return <div className="msg assistant"><div className="bubble"><p>{m.content}</p></div></div>
+  if (kind === 'generation_done') {
+    return (
+      <div className="msg assistant">
+        <div className={`line ${m.meta?.made ? 'green' : 'gray'}`}>{m.meta?.made ? <Icon name="check" size={14} /> : null}{m.meta?.status === 'cancelled' ? '그만뒀어요' : m.meta?.made ? '다 만들었어요' : '만들지 못했어요'}{at}</div>
+        <div className="bubble"><p>{m.meta?.headline}</p></div>
+        <div className="cards"><GenResultCard o={m.meta} taskId={m.meta?.task_id} /></div>
+      </div>
+    )
+  }
   if (kind === 'task_done') {
     const task = data.tasks.find((t) => t.id === m.meta?.task_id)
     const headline: string = m.meta?.headline || '다 알아봤어요. 결과를 정리해 뒀어요.'
