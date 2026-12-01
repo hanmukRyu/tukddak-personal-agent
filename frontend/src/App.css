@@ -142,7 +142,7 @@ a { color: inherit; }
 .tool-lines div { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--sub); }
 .tool-lines span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
 .tool-lines .err { color: var(--red); }
-.tool-lines.steps { gap: 4px; }
+.tool-lines .steps, .tool-lines.steps { gap: 4px; flex-direction: column; align-items: flex-start; }   /* 펼친 단계는 왼쪽에 맞춘다(.tool-lines div 의 가운데 맞춤이 물려오지 않게) */
 .tool-lines.steps div { color: var(--faint); }
 .tool-lines.steps .now { color: var(--sub); }
 .tool-lines .pulse { flex: none; width: 7px; height: 7px; margin: 0 3px; border-radius: 50%; background: var(--c-main); animation: pulse 1s ease-in-out infinite; }
