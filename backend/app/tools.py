@@ -621,8 +621,29 @@ register(ToolSpec(
         "required": ["kind", "refs"]},
     handler=_generate, prepare=_generate_prepare,
     preview=lambda a: f"뚝딱에서 만들기: {a.get('title') or a.get('kind')}",
-    ask="이대로 만들까요?", ask_fn=_gen("ask_of"), rows=_gen("rows_of"), note=_gen("note_of"),
+    ask="이대로 만들까요?", ask_fn=_gen("ask_of"), rows=_gen("rows_of"), note=_gen("note_of"), brief=_gen("brief_of"),
     done="만들기 시작했어요", labels=("바꾸기", "만들기"),
+))
+
+
+def _habits(ctx: Ctx, a: dict) -> dict:
+    from . import steward, workflows
+
+    if a.get("refresh"):
+        workflows.start_usage("manual", force=True)
+        return {"status": "ok", "message": "뚝딱 담당에게 사용 기록을 다시 정리하라고 맡겼다. 금방 끝나고, 달라진 것은 기억에 반영된다.",
+                "ui_summary": "뚝딱 사용 기록을 다시 정리하고 있어요"}
+    return {**steward.view(), "ui_summary": "뚝딱 담당이 정리해 둔 사용 습관을 봤어요"}
+
+
+register(ToolSpec(
+    name="tukddak_habits", version="v1", tier="T0",
+    description="뚝딱 담당이 선생님의 뚝딱 사용 기록에서 정리해 둔 습관을 본다(조회만): 주로 만드는 학교·학년, 자주 쓰는 유형과 난이도, 한 번에 만드는 양, "
+                "만드는 요일과 시간대, 출력 설정, 최근 크레딧, 학교별 기본값. 대부분은 이미 기억의 '뚝딱 사용 습관'에 있으니, 선생님이 자기 사용 습관을 묻거나 "
+                "더 자세한 것이 필요할 때만 부른다. 숫자는 여기 적힌 것만 말한다. 선생님이 다시 정리해 달라고 하면 refresh=true 로 부른다.",
+    parameters={"type": "object", "properties": {"refresh": {"type": "boolean", "description": "true 면 기록을 다시 읽어 정리한다"}}, "required": []},
+    handler=_habits,
+    preview=lambda a: "뚝딱 사용 습관 보기",
 ))
 
 

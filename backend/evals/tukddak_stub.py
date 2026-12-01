@@ -30,7 +30,11 @@ from urllib.parse import parse_qs, urlparse
 
 RATE = {"mock": 5, "external": 15, "supplementary": 15, "workbook": 10, "webtoon": 50}
 TEACHER, OTHER = "11111111-aaaa-4bbb-8ccc-000000000001", "22222222-aaaa-4bbb-8ccc-000000000002"
-EMAILS = {"teacher@example.com": TEACHER, "other@example.com": OTHER}
+VETERAN, NEWBIE = "33333333-aaaa-4bbb-8ccc-000000000003", "44444444-aaaa-4bbb-8ccc-000000000004"
+# teacher: 폴더와 등록 지문, 저장한 범위는 있지만 아직 만든 자료가 없다. other: 폴더만 있다.
+# veteran: 두 학년에 걸쳐 자료를 만들어 온 기록이 있다(아래 _history). newbie: 뚝딱 계정만 있고 학교도 없다.
+EMAILS = {"teacher@example.com": TEACHER, "other@example.com": OTHER, "veteran@example.com": VETERAN, "new@example.com": NEWBIE}
+VET_A, VET_B, VET_SOURCE = (f"{p}-0000-4000-8000-000000000003" for p in ("aaaaaaaa", "aaaaaaab", "bbbbbbbb"))
 PROJECT, EXT_SOURCE, MATERIAL, LESSON = (f"{p}-0000-4000-8000-000000000001" for p in ("aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd"))
 SENTENCE = ("People often assume that a new idea arrives in a flash, but most of them grow slowly out of repeated attempts, "
             "small failures, and conversations that seemed unimportant at the time. ")
@@ -50,6 +54,7 @@ class World:
     def __init__(self) -> None:
         self.lock = threading.RLock()
         self.off = False         # True 면 모든 요청을 거절한다(뚝딱에 이어져 있지 않은 것처럼)
+        self.rest_down = False   # True 면 표 읽기가 500 을 낸다(뚝딱의 데이터베이스가 잠깐 답하지 않는 상황)
         self.item_sec, self.fail_next, self.down = 0.15, 0, False
         self.lose_reply = False  # True 면 접수는 하고(차감, 작업 생성) 답은 500 으로 준다. 요청이 처리된 뒤 답이 끊긴 상황이다
         self.cancel_down = 0     # 이만큼의 cancel-task 요청에 500 을 준다
@@ -90,6 +95,62 @@ class World:
         self.worksheet_sheets: list[dict] = []
         self.worksheet_sheet_items: list[dict] = []
         self.workbook_items: list[dict] = []
+        self._history()
+
+    def _history(self) -> None:
+        """기록이 있는 선생님(veteran). 숫자는 테스트가 그대로 견준다.
+        한빛고 2학년: 변형문제 6장 × 20문항(빈칸 낱말 8 · 어법 6 · 순서 3 · 삽입 3, 난이도 중 16 · 상 4, 지문 그대로 V1, 모의고사 15 · 등록 지문 5) + 워크북 2장(단어장 4 · 빈칸 채우기 4).
+        한빛고 1학년: 변형문제 3장 × 10문항(주제 5 · 제목 5, 난이도 하, 지문 바꿔 쓰기 V5, 모두 등록 지문).
+        작업 11건 가운데 7건은 일요일 21시 30분, 4건은 수요일 10시(한국 시간). 최근 30일 크레딧: 차감 6번 × 300, 환불 15."""
+        self.ledger.append({"id": str(uuid.uuid4()), "user_id": VETERAN, "amount": 5000, "type": "grant", "reference_id": None, "description": "시험용",
+                            "created_at": "2026-06-01T00:00:00Z"})
+        for pid, grade in ((VET_A, "2"), (VET_B, "1")):
+            self.projects.append({"id": pid, "user_id": VETERAN, "title": f"한빛고등학교 {grade}학년 대비", "school": "한빛고등학교", "grade": grade, "semester": "기타",
+                                  "is_shared": False, "deleted_at": None, "updated_at": f"2026-11-2{grade}T00:00:00Z"})
+        self.user_passage_sources.append({"id": VET_SOURCE, "user_id": VETERAN, "source_name": "한빛 2학년 기말 지문", "total_passages": 4, "deleted_at": None,
+                                          "created_at": "2026-11-20T00:00:00Z"})
+        self.user_passages += [{"id": uid("bbbbbbbb", 300 + i), "user_id": VETERAN, "source_id": VET_SOURCE, "passage_index": i, "question_number": str(i + 1),
+                                "passage_text": passage(f"Hanbit final paragraph {i + 1}"), "passage_text_2": None} for i in range(4)]
+        view = {"pageSize": "A4", "layoutType": "two_column", "fontSize": 10, "coverEnabled": False, "showGlossary": True, "showSource": True, "showType": False,
+                "showAnswerSheet": True, "tocEnabled": False}
+        self.user_preferences += [
+            {"user_id": VETERAN, "key": "material_memory:recent", "updated_at": "2026-11-29T12:40:00Z", "value": {"view": view}},
+            {"user_id": VETERAN, "key": "home_seasons:ranges:한빛고등학교_2|2026-s2final", "updated_at": "2026-11-28T00:00:00Z",
+             "value": {"refs": [f"ext:{VET_SOURCE}:{i}" for i in range(4)], "sources": ["한빛 2학년 기말 지문"]}}]
+        sundays = ["2026-11-29", "2026-11-22", "2026-11-15", "2026-11-08", "2026-11-01", "2026-10-25", "2026-10-18"]      # 21:30 KST = 12:30 UTC
+        wednesdays = ["2026-11-25", "2026-11-18", "2026-11-11", "2026-11-04"]                                             # 10:00 KST = 01:00 UTC
+        when = [f"{d}T12:30:00Z" for d in sundays] + [f"{d}T01:00:00Z" for d in wednesdays]
+        plan = ([(VET_A, "variation", 20)] * 6 + [(VET_B, "variation", 10)] * 3 + [(VET_A, "workbook", 8)] * 2)
+        order = [0, 1, 2, 3, 6, 7, 8, 9, 10, 4, 5]      # 일요일 7건: 2학년 변형 4장 + 1학년 변형 3장. 수요일 4건: 2학년 변형 2장 + 워크북 2장
+        for n, (i, at) in enumerate(zip(order, when)):
+            pid, kind, total = plan[i]
+            sid = uid("f0f0f0f0", 100 + n)
+            self.worksheet_sheets.append({"id": sid, "project_id": pid, "title": "워크북" if kind == "workbook" else "변형 문제", "type": None if kind == "variation" else kind,
+                                          "section_types": ["vocab_test", "fill_blank"] if kind == "workbook" else None, "deleted_at": None, "created_at": at,
+                                          "material_settings": {"view": view}})
+            self.background_tasks.append({"id": uid("f1f1f1f1", 100 + n), "user_id": VETERAN, "task_type": "WORKBOOK" if kind == "workbook" else "VARIATION_VARIANT",
+                                          "task_name": "워크북" if kind == "workbook" else "변형 문제", "status": "done", "total_count": total, "completed_count": total,
+                                          "failed_count": 0, "target_type": "WORKBOOK" if kind == "workbook" else "VARIATION", "target_id": sid, "deleted_at": None,
+                                          "created_at": at, "metadata": {"projectId": pid, "charges": []}})
+            if kind == "workbook":
+                self.workbook_items += [{"id": str(uuid.uuid4()), "sheet_id": sid, "section_type": s, "variant_id": v, "display_order": k,
+                                         "generation_status": "success", "content": {"type": "vocab_rich", "entries": []}}
+                                        for k, (s, v) in enumerate([("vocab_test", "vocabulary_list")] * 4 + [("fill_blank", "blank_fill_korean_hint")] * 4)]
+            elif pid == VET_A:
+                types = [12] * 8 + [10] * 6 + [15] * 3 + [16] * 3
+                self.worksheet_sheet_items += [{"id": str(uuid.uuid4()), "sheet_id": sid, "display_order": k, "question_type_id": t, "difficulty": 3 if k % 5 else 4,
+                                                "transform_type": "v1", "source_year": 2026 if k < 15 else None, "source_month": 9 if k < 15 else None,
+                                                "source_grade": 2 if k < 15 else None} for k, t in enumerate(types)]
+            else:
+                self.worksheet_sheet_items += [{"id": str(uuid.uuid4()), "sheet_id": sid, "display_order": k, "question_type_id": 6 if k < 5 else 7, "difficulty": 2,
+                                                "transform_type": "v5", "source_year": None, "source_month": None, "source_grade": None} for k in range(10)]
+        now = time.time()
+        stamp = lambda days: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - days * 86400))  # noqa: E731
+        for days in (2, 5, 9, 12, 16, 20):
+            cid = str(uuid.uuid4())
+            self.ledger.append({"id": cid, "user_id": VETERAN, "amount": -300, "type": "use", "reference_id": cid, "description": "supplementary 변형 생성", "created_at": stamp(days)})
+        self.ledger.append({"id": str(uuid.uuid4()), "user_id": VETERAN, "amount": 15, "type": "refund", "reference_id": None, "description": "미생성분 환불", "created_at": stamp(9)})
+        self.ledger.append({"id": str(uuid.uuid4()), "user_id": VETERAN, "amount": -900, "type": "use", "reference_id": None, "description": "예전 사용", "created_at": stamp(60)})
 
     # ---- 손잡이
     def expire_tokens(self) -> None:
@@ -242,7 +303,7 @@ def _match(row: dict, col: str, cond: str) -> bool:
     if op == "is":
         return cur is None if val == "null" else bool(cur) is (val == "true")
     if op == "gte":
-        return str(cur) >= val
+        return cur is not None and str(cur) >= val
     return True
 
 
@@ -281,15 +342,18 @@ def make_handler(world: World):
                 world.requests.append(("GET", u.path, q))
                 world.advance()
                 rows = getattr(world, table, None)
+                if world.rest_down:
+                    return self._send(500, {"code": "XX000", "message": "database unavailable"})
                 if rows is None:
                     return self._send(404, {"code": "PGRST205", "message": f"no table {table}"})
                 with world.lock:
                     out = [r for r in rows if self._mine(table, r, user)
-                           and all(_match(r, c, v) for c, v in q.items() if c not in ("select", "order", "limit"))]
+                           and all(_match(r, c, v) for c, v in q.items() if c not in ("select", "order", "limit", "offset"))]
                     if q.get("order"):
                         col, _, direction = q["order"].partition(".")
                         out.sort(key=lambda r: str(r.get(col) or ""), reverse=direction == "desc")
-                    out = [{k: v for k, v in r.items() if not k.startswith("_")} for r in out[: int(q.get("limit", 1000))]]
+                    start = int(q.get("offset", 0))
+                    out = [{k: v for k, v in r.items() if not k.startswith("_")} for r in out[start: start + int(q.get("limit", 1000))]]
                 return self._send(200, out)
             self._send(404, {"msg": "not found"})
 

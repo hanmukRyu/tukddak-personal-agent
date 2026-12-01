@@ -1,0 +1,285 @@
+"""뚝딱 담당: 로그인하면 선생님의 뚝딱 사용 기록을 뒤에서 정리해 기억해 둔다. 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다."""
+
+import dataclasses
+import json
+import uuid
+from types import SimpleNamespace
+
+import pytest
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+
+from app import auth, db, generation, main, memory, steward, vault, workflows
+from app.llm import LLMResult, ToolCall
+from evals.tukddak_stub import NEWBIE, OTHER, TEACHER, VET_A, VET_SOURCE, VETERAN, serve
+from tests.conftest import wait_for
+
+FACTS = {      # 흉내 서버의 veteran 기록(_history)에서 손으로 센 값
+    "usage:schools": "뚝딱에서 주로 한빛고등학교 2학년(8개), 한빛고등학교 1학년(3개) 자료를 만든다. 지금까지 만든 변형문제와 워크북은 11개다.",
+    "usage:mix": "만든 자료는 변형문제 9개, 워크북 2개다.",
+    "usage:types:한빛고등학교_2": "한빛고등학교 2학년 변형문제는 빈칸 추론 › 낱말 40%, 어법 › 밑줄 판별(틀린 것) 30%, 글의 순서 › 세 단락 15%, 문장 삽입 15% 순으로 많이 만든다(문항 120개 기준).",
+    "usage:style:한빛고등학교_2": "한빛고등학교 2학년 변형문제는 난이도 '중'이 80%, 지문은 그대로 두는 편(100%), 재료는 모의고사 75%·부교재와 등록 지문 25%다.",
+    "usage:workbook:한빛고등학교_2": "한빛고등학교 2학년 워크북은 단어장, 빈칸 채우기 유형으로 만든다.",
+    "usage:types:한빛고등학교_1": "한빛고등학교 1학년 변형문제는 글의 주제 50%, 글의 제목 50% 순으로 많이 만든다(문항 30개 기준).",
+    "usage:style:한빛고등학교_1": "한빛고등학교 1학년 변형문제는 난이도 '하'가 100%, 지문은 많이 바꿔 쓰는 편(100%), 재료는 모두 부교재·등록 지문이다.",
+    "usage:size": "변형문제는 한 번에 보통 20문항을 만든다.",
+    "usage:rhythm": "자료는 주로 일요일 저녁(18~22시)에 만든다(작업 11건 중 7건이 일요일).",
+    "usage:layout": "출력은 A4 2단, 글자 크기 10, 표지 없음, 어휘·출처·정답지 표시로 쓴다.",
+    "usage:credits": "최근 30일 동안 자료를 만드는 데 1,785크레딧을 썼다(차감 6번).",
+}
+VET_REFS = [f"ext:{VET_SOURCE}:{i}" for i in range(4)]
+
+
+@pytest.fixture
+def tk(monkeypatch, clean):
+    server, world = serve(0)
+    monkeypatch.setattr(steward, "ENABLED", True)
+    monkeypatch.setattr(auth.cfg, "required", True)
+    monkeypatch.setattr(auth.cfg, "supabase_url", f"http://127.0.0.1:{server.server_address[1]}")
+    monkeypatch.setattr(auth.cfg, "supabase_key", "stub-key")
+    monkeypatch.setattr(auth.cfg, "allowed_emails", ())
+    monkeypatch.setattr(vault, "settings", dataclasses.replace(vault.settings, token_key=Fernet.generate_key().decode(), tukddak_dev_token=None))
+    monkeypatch.setattr(generation, "POLL_SEC", 0.1)
+    monkeypatch.setattr(generation, "REFUND_WAIT_SEC", 1)
+
+    def login(user: str) -> TestClient:
+        c, s = TestClient(main.app), world.issue(user)
+        assert c.post("/api/auth/session", json={"access_token": s["access_token"], "refresh_token": s["refresh_token"]}).status_code == 200
+        return c
+
+    yield SimpleNamespace(world=world, fake=clean, login=login)
+    wait_for(lambda: not db.q("select 1 as x from tasks where status in ('queued','running')"), timeout=20)
+    server.shutdown()
+
+
+def analyzed(c: TestClient, state: str = "history") -> dict:
+    return wait_for(lambda: (u := c.get("/api/usage").json())["state"] == state and u, timeout=20)
+
+
+def usage_memories(c: TestClient) -> dict[str, dict]:
+    return {m["meta"]["usage_key"]: m for m in c.get("/api/memories").json() if m["provenance"] == "usage"}
+
+
+def rerun(user: str, reason: str = "manual") -> dict:
+    with db.acting_as(user):
+        return steward.run(reason, force=True)
+
+
+def say(client: TestClient, text: str, thread_id: int | None = None) -> list[dict]:
+    r = client.post("/api/chat", json={"text": text, "thread_id": thread_id})
+    assert r.status_code == 200, r.text
+    return [json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: ")]
+
+
+# ---------------------------------------------------------------- 기록이 있는 선생님
+
+def test_login_analyzes_in_the_background_and_remembers_what_the_records_say(tk):
+    c = tk.login(VETERAN)
+    assert analyzed(c)["facts"] == len(FACTS)
+    got = usage_memories(c)
+    assert {k: m["content"] for k, m in got.items()} == FACTS            # 숫자는 모두 뚝딱 기록에서 계산한 그대로다
+    assert all(m["kind"] == "preference" and m["provenance"] == "usage" for m in got.values())
+    # 선생님께는 한 번 정리해 알린다
+    threads = wait_for(lambda: c.get("/api/threads").json())
+    assert [t["title"] for t in threads] == ["뚝딱 사용 기록 정리"]
+    msg = c.get(f"/api/threads/{threads[0]['id']}/messages").json()[0]
+    assert msg["role"] == "assistant" and msg["meta"]["kind"] == "usage_summary" and msg["content"].startswith("선생님, 뚝딱에서 자료 만드신 기록을 정리해 뒀어요.")
+    assert "- 자료는 주로 일요일 저녁(18~22시)에 만드셨어요(작업 11건 중 7건이 일요일)." in msg["content"] and "'나 > 기억'에서 고치거나 지우시면 돼요" in msg["content"]
+    note = [n for n in c.get("/api/notifications").json() if n["kind"] == "usage"]
+    assert len(note) == 1 and note[0]["ref"]["thread_id"] == threads[0]["id"]
+    # 뚝딱에는 읽기만 했다
+    assert all(m == "GET" or p.endswith(("/credit-balance", "/data-query", "/auth/v1/token")) for m, p, _ in tk.world.requests), [x[:2] for x in tk.world.requests if x[0] != "GET"]
+
+
+def test_the_summary_is_worded_by_the_model_but_only_with_computed_numbers(tk):
+    good = "선생님, 뚝딱 기록을 정리해 뒀어요.\n\n- 주로 한빛고등학교 2학년 자료를 만드셨고, 일요일 저녁에 몰아서 만드시는 편이에요(작업 11건 중 7건).\n\n기억해 뒀다가 이 조합으로 먼저 잡을게요."
+    tk.fake.json_responses.append({"text": good})
+    c = tk.login(VETERAN)
+    analyzed(c)
+    tid = wait_for(lambda: c.get("/api/threads").json())[0]["id"]
+    assert c.get(f"/api/threads/{tid}/messages").json()[0]["content"].replace("\n\n", "\n") == good.replace("\n\n", "\n")
+    with db.acting_as(VETERAN):
+        data = steward.profile()["data"]
+        tk.fake.json_responses.append({"text": "선생님, 정리해 뒀어요. 지금까지 문제지를 무려 250개나 만드셨고 일요일에 90%를 만드셨어요. 대단하세요."})
+        assert steward.write_summary(data).startswith("선생님, 뚝딱에서 자료 만드신 기록을 정리해 뒀어요.")      # 계산에 없는 숫자(250, 90)가 들어간 글은 버린다
+
+
+def test_logging_in_again_does_not_pile_up_and_new_records_update_the_same_lines(tk):
+    c = tk.login(VETERAN)
+    analyzed(c)
+    before = usage_memories(c)
+    c2 = tk.login(VETERAN)                                               # 다른 기기에서 다시 로그인
+    with db.acting_as(VETERAN):
+        assert steward.run("login") == {"ran": False, "why": "same"}       # 기록이 그대로면 다시 읽지 않는다
+    assert usage_memories(c2) == before and len(c2.get("/api/threads").json()) == 1 and len(c2.get("/api/memories").json()) == len(FACTS)
+    # 뚝딱에서 자료를 하나 더 만들었다(수요일 오전, 2학년 변형문제 30문항)
+    sid = str(uuid.uuid4())
+    tk.world.worksheet_sheets.append({"id": sid, "project_id": VET_A, "title": "변형 문제 7", "type": None, "deleted_at": None, "created_at": "2026-12-02T01:00:00Z"})
+    tk.world.worksheet_sheet_items += [{"id": str(uuid.uuid4()), "sheet_id": sid, "question_type_id": 12, "difficulty": 3, "transform_type": "v1",
+                                        "source_year": 2026, "source_month": 9, "source_grade": 2} for _ in range(30)]
+    tk.world.background_tasks.append({"id": str(uuid.uuid4()), "user_id": VETERAN, "task_type": "VARIATION_VARIANT", "task_name": "변형 문제 7", "status": "done",
+                                      "total_count": 30, "completed_count": 30, "failed_count": 0, "deleted_at": None, "created_at": "2026-12-02T01:00:00Z", "metadata": {}})
+    with db.acting_as(VETERAN):
+        out = steward.run("login")
+    assert out["ran"] and out["announced"] is False                       # 고치기만 하고 다시 알리지는 않는다
+    after = usage_memories(c)
+    assert {k: m["id"] for k, m in after.items()} == {k: m["id"] for k, m in before.items()}      # 같은 줄을 고쳤다
+    assert after["usage:schools"]["content"].startswith("뚝딱에서 주로 한빛고등학교 2학년(9개), 한빛고등학교 1학년(3개)")
+    assert "빈칸 추론 › 낱말 52%" in after["usage:types:한빛고등학교_2"]["content"] and "(문항 150개 기준)" in after["usage:types:한빛고등학교_2"]["content"]
+    assert after["usage:rhythm"]["content"] == "자료는 주로 일요일 저녁(18~22시)에 만든다(작업 12건 중 7건이 일요일)."
+    assert len(c.get("/api/threads").json()) == 1 and len(c.get("/api/memories?include_invalid=true").json()) == len(FACTS)
+
+
+def test_what_the_teacher_deleted_or_rewrote_is_not_brought_back(tk):
+    c = tk.login(VETERAN)
+    analyzed(c)
+    mem = usage_memories(c)
+    assert c.delete(f"/api/memories/{mem['usage:rhythm']['id']}").json() == {"ok": True}
+    edited = c.patch(f"/api/memories/{mem['usage:types:한빛고등학교_2']['id']}", json={"content": "한빛고 2학년은 이제 서술형 위주로 만든다"}).json()
+    assert rerun(VETERAN)["ran"]
+    now = usage_memories(c)
+    assert "usage:rhythm" not in now and "usage:types:한빛고등학교_2" not in now and len(now) == len(FACTS) - 2
+    kept = [m for m in c.get("/api/memories").json() if m["id"] == edited["id"]][0]
+    assert kept["content"] == "한빛고 2학년은 이제 서술형 위주로 만든다" and kept["provenance"] == "user_edited"
+    with db.acting_as(VETERAN):
+        d = steward.defaults("한빛고등학교_2")
+        assert "type_ids" not in d and d["difficulty"] == "중"           # 고친 항목(유형)은 만들기의 기본값으로도 쓰지 않는다. 다른 항목은 그대로
+        assert steward.habits()["usual_time"] is None and steward.habits()["usual_variant_count"] == 20
+
+
+def test_with_memory_off_nothing_is_analyzed_or_stored(tk):
+    db.ensure_user(VETERAN)
+    db.q("update settings set memory_enabled=false where user_id=:u", u=VETERAN)
+    c = tk.login(VETERAN)
+    with db.acting_as(VETERAN):
+        assert steward.run("login") == {"ran": False, "why": "off"}
+        assert steward.defaults("한빛고등학교_2") == {} and steward.habits() is None
+    assert c.get("/api/usage").json() == {"state": None} and c.get("/api/memories").json() == [] and c.get("/api/threads").json() == []
+    assert not [x for x in tk.world.requests if "worksheet_sheets" in x[1]]
+
+
+def test_one_teachers_analysis_is_not_visible_to_another(tk):
+    v, other = tk.login(VETERAN), tk.login(OTHER)
+    analyzed(v)
+    analyzed(other, "no_sheets")
+    assert usage_memories(other) == {} and all("한빛" not in json.dumps(x, ensure_ascii=False) for x in (
+        other.get("/api/memories").json(), other.get("/api/threads").json(), other.get("/api/notifications").json()))
+    with db.acting_as(OTHER):
+        assert steward.habits() is None and "한빛" not in memory.context_block()[0]
+    with db.acting_as(VETERAN):
+        block, ids = memory.context_block()
+    assert "## 뚝딱 사용 습관" in block and FACTS["usage:size"] in block and len(ids) == len(FACTS)
+
+
+def test_when_tukddak_cannot_be_read_login_and_chat_still_work(tk):
+    tk.world.rest_down = True
+    c = tk.login(VETERAN)
+    with db.acting_as(VETERAN):
+        assert steward.run("login")["why"] == "unreadable"
+    tk.fake.script = [LLMResult("안녕하세요, 선생님.")]
+    assert say(c, "안녕")[-1]["type"] == "done" and c.get("/api/usage").json() == {"state": None} and c.get("/api/memories").json() == []
+    tk.world.rest_down = False                                            # 다음 기회에는 정리된다
+    assert rerun(VETERAN)["state"] == "history"
+
+
+# ---------------------------------------------------------------- 정리한 것이 쓰이는 곳
+
+def test_a_bare_request_is_planned_the_way_this_school_usually_makes_it(tk):
+    c = tk.login(VETERAN)
+    analyzed(c)
+    tk.fake.script = [LLMResult("", [ToolCall("", "tukddak_generate", {"kind": "variant", "refs": VET_REFS})]), LLMResult("평소처럼 잡았어요. 아래에서 확인해 주세요.")]
+    events = say(c, "기말 지문으로 변형문제 만들어 줘")                    # 유형도 문항 수도 난이도도 말하지 않았다
+    rows = dict(next(e["approval"] for e in events if e["type"] == "approval")["rows"])
+    assert rows["넣을 곳"] == "한빛고등학교 2학년" and rows["자료"] == "변형문제 20문항" and rows["난이도"] == "중" and rows["지문"] == "그대로 (V1)"
+    assert rows["유형"].split("\n") == ["빈칸 › 낱말 5", "어법 › 밑줄 판별(틀린 것) 5", "순서 › 세 단락 5 · 삽입 5"]
+    told = json.loads(tk.fake.seen_inputs[-1][-1]["output"])["prepared"]   # 모델에게는 서버가 무엇을 어떤 근거로 채웠는지 알려 준다
+    assert "유형은 이 학교에서 자주 쓰신 조합" in told and "문항 수는 평소 한 번에 만드시던 양(20문항)" in told
+    with db.acting_as(VETERAN):
+        wb = generation.plan({"kind": "workbook", "refs": VET_REFS[:2]})
+        low = generation.plan({"kind": "variant", "refs": VET_REFS, "folder": "한빛고등학교_1"})
+    assert [t["section"] for t in wb["types"]] == ["vocab_test", "fill_blank"] and wb["types_guessed"] == "이 학교에서 자주 쓰신 조합"
+    assert (low["difficulty"], low["level"], [t["type_id"] for t in low["types"]]) == ("하", "V5", [6, 7])      # 1학년은 1학년대로
+
+
+def test_the_guessed_count_never_exceeds_what_the_balance_can_pay_for(tk):
+    c = tk.login(VETERAN)
+    analyzed(c)
+    tk.world.ledger.append({"id": "x", "user_id": VETERAN, "amount": -2200, "type": "use", "reference_id": None, "description": "다른 곳에서 씀"})      # 잔액 115
+    with db.acting_as(VETERAN):
+        p = generation.plan({"kind": "variant", "refs": VET_REFS})
+    assert p["total"] == 7 and p["credits"] == 105 and p["balance_after"] == 10 and p["count_guessed"]
+
+
+def test_suggestions_and_the_chat_are_given_the_habits(tk):
+    c = tk.login(VETERAN)
+    analyzed(c)
+    tk.fake.json_responses.append({"cards": []})
+    c.post("/api/cards/generate")
+    given = wait_for(lambda: next((json.loads(x) for x in tk.fake.seen_json_inputs if '"habits"' in x), None))["tukddak"]["habits"]
+    assert given["usual_time"]["weekday_name"] == "일요일" and given["usual_time"]["band"] == "저녁" and given["usual_variant_count"] == 20
+    assert given["main_folders"] == ["한빛고등학교 2학년", "한빛고등학교 1학년"] and FACTS["usage:layout"] in given["notes"]
+    tk.fake.script = [LLMResult("", [ToolCall("", "tukddak_habits", {})]), LLMResult("주로 일요일 저녁에 만드셨어요.")]
+    say(c, "나 보통 언제 자료 만들어?")
+    out = json.loads(tk.fake.seen_inputs[-1][-1]["output"])
+    assert out["status"] == "ok" and out["defaults_by_folder"]["한빛고등학교 2학년"]["count"] == 20 and out["usual_time"]["share"] == 64
+
+
+def test_after_making_something_here_the_record_is_updated_quietly(tk):
+    tk.world.item_sec = 0.02
+    c = tk.login(VETERAN)
+    analyzed(c)
+    tk.fake.script = [LLMResult("", [ToolCall("", "tukddak_generate", {"kind": "variant", "refs": VET_REFS, "count": 4})]), LLMResult("아래에서 확인해 주세요.")]
+    card = next(e["approval"] for e in say(c, "기말 지문으로 변형문제 4문제 만들어 줘") if e["type"] == "approval")
+    c.post(f"/api/approvals/{card['id']}/approve")
+    wait_for(lambda: (t := c.get("/api/tasks").json()) and t[0]["status"] == "done", timeout=30)
+    wait_for(lambda: usage_memories(c)["usage:schools"]["content"].startswith("뚝딱에서 주로 한빛고등학교 2학년(9개)"), timeout=20)
+    assert [t["title"] for t in c.get("/api/threads").json()].count("뚝딱 사용 기록 정리") == 1      # 다시 알리지는 않는다
+    assert len([n for n in c.get("/api/notifications").json() if n["kind"] == "usage"]) == 1
+
+
+def test_reset_forgets_the_analysis_too(tk):
+    c = tk.login(VETERAN)
+    analyzed(c)
+    assert c.post("/api/demo/reset", json={}).json()["ok"]
+    assert c.get("/api/usage").json() == {"state": None} and c.get("/api/memories").json() == []
+    with db.acting_as(VETERAN):
+        assert steward.defaults("한빛고등학교_2") == {}
+
+
+# ---------------------------------------------------------------- 기록이 거의 없는 선생님
+
+def test_a_teacher_with_no_school_yet_is_told_how_to_begin(tk):
+    c = tk.login(NEWBIE)
+    assert analyzed(c, "no_folder")["facts"] == 0
+    t = wait_for(lambda: c.get("/api/threads").json())[0]
+    text = c.get(f"/api/threads/{t['id']}/messages").json()[0]["content"]
+    assert t["title"] == "뚝딱에서 처음 해 볼 만한 것" and "아직 담당 학교와 학년이 없어요" in text and "뚝딱 웹에서 학교와 학년을 한 번 등록" in text
+    assert c.get("/api/cards").json() == [] and c.get("/api/memories").json() == []       # 권할 자료가 없고, 지어낸 습관도 없다
+
+
+def test_a_teacher_with_passages_but_nothing_made_gets_a_first_material_ready(tk):
+    tk.world.item_sec = 0.02
+    c = tk.login(TEACHER)
+    analyzed(c, "no_sheets")
+    t = wait_for(lambda: c.get("/api/threads").json())[0]
+    text = c.get(f"/api/threads/{t['id']}/messages").json()[0]["content"]
+    assert "뚝딱고등학교 2학년 폴더는 있는데 아직 만든 자료가 없네요" in text and "등록해 두신 '영어Ⅰ 3과 본문' 지문으로 변형문제 5문항부터" in text
+    card = wait_for(lambda: c.get("/api/cards").json())[0]
+    rows = dict(card["action"]["rows"])
+    assert card["title"] == "첫 변형문제를 만들어 볼까요?" and card["action"]["ask"] == "75크레딧으로 만들까요?" and rows["자료"] == "변형문제 5문항"
+    assert c.get("/api/memories").json() == [] and tk.world.starts() == []
+    out = c.post(f"/api/cards/{card['id']}/accept").json()["generation"]      # 버튼 한 번으로 시작된다
+    assert out["started"] and wait_for(lambda: (x := c.get("/api/tasks").json()) and x[0]["status"] == "done", timeout=30)
+    # 첫 자료를 만든 직후에 '처음 해 볼 만한 것'을 또 알리지 않는다
+    with db.acting_as(TEACHER):
+        wait_for(lambda: steward.profile()["state"] == "few", timeout=20)
+    assert [x["title"] for x in c.get("/api/threads").json()].count("뚝딱에서 처음 해 볼 만한 것") == 1
+
+
+def test_a_teacher_with_only_a_folder_is_invited_without_inventing_material(tk):
+    c = tk.login(OTHER)                                                  # 1학년 폴더뿐이고, 흉내 서버에는 1학년 모의고사가 없다
+    analyzed(c, "no_sheets")
+    t = wait_for(lambda: c.get("/api/threads").json())[0]
+    text = c.get(f"/api/threads/{t['id']}/messages").json()[0]["content"]
+    assert "다른고등학교 1학년 폴더는 있는데 아직 만든 자료가 없네요" in text and "뚝딱 웹에서 지문을 등록하시거나" in text
+    assert c.get("/api/cards").json() == []

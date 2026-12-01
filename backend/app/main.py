@@ -137,7 +137,9 @@ def auth_session(body: SessionIn, request: Request, response: Response) -> dict:
     _known_users.add(user.id)
     try:
         vault.save(user.id, body.access_token, body.refresh_token, user.sid)
-    except Exception:  # noqa: BLE001  (보관에 실패해도 로그인은 된다. 뚝딱에 닿는 기능만 다시 로그인을 청한다)
+        with db.acting_as(user.id):      # 뚝딱 담당이 이 선생님의 사용 기록을 뒤에서 살펴본다. 로그인은 기다리지 않는다
+            workflows.start_usage("login")
+    except Exception:  # noqa: BLE001  (보관이나 정리 시작에 실패해도 로그인은 된다. 뚝딱에 닿는 기능만 다시 로그인을 청한다)
         log.warning("tukddak token not stored for %s", auth.mask_id(user.id))
     response.set_cookie(auth.COOKIE, auth.make_cookie(user), max_age=auth.SESSION_DAYS * 86400, httponly=True,
                         samesite="lax", secure=_secure(request), path="/")
@@ -362,6 +364,7 @@ def demo_reset(body: ResetIn) -> dict:
     user_id = db.uid()
     for t in RESET_TABLES:
         db.q(f"delete from {t} where user_id=:u", u=user_id)   # 표 이름은 위 목록의 것만
+    db.q("delete from usage_profiles where user_id=:u", u=user_id)
     db.q("delete from kv where key like :p", p=f"u:{user_id}:%")
     db.bump_epoch()      # 초기화 전에 끝난 예약 워크플로(같은 날의 아침 브리핑)와 번호가 겹치지 않게
     if not auth.cfg.required:
@@ -472,6 +475,22 @@ def generation_items(task_id: int) -> dict:
         raise HTTPException(409, "뚝딱 로그인이 만료됐어요. 로그아웃한 뒤 다시 로그인해 주세요.") from None
     except generation.TukddakError:
         raise HTTPException(502, "뚝딱에서 문항을 읽어 오지 못했어요. 잠시 뒤에 다시 열어 주세요.") from None
+
+
+@app.get("/api/usage")
+def usage() -> dict:
+    """뚝딱 담당이 정리해 둔 것(언제 정리했는지, 어떤 상태인지, 정리한 줄 수)."""
+    from . import steward
+
+    p = steward.profile()
+    return {"state": p["state"], "analyzed_at": p["analyzed_at"].isoformat(), "facts": len(p["data"].get("facts") or [])} if p else {"state": None}
+
+
+@app.post("/api/usage/refresh")
+def usage_refresh() -> dict:
+    """뚝딱 사용 기록을 지금 다시 정리한다(나 > 기억의 '다시 정리'). 뒤에서 돌고, 끝나면 기억이 고쳐진다."""
+    workflows.start_usage("manual", force=True)
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- 승인
