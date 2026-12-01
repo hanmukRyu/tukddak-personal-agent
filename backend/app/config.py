@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
 
-USER_ID = "demo"
+LOCAL_USER = "demo"   # 로그인을 끈 서버(로컬 개발, 테스트, 평가)의 한 사용자. 로그인한 사용자는 뚝딱 계정의 id 를 쓴다
 TZ = "Asia/Seoul"
 
 

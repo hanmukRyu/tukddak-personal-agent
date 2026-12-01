@@ -24,7 +24,6 @@ from dbos import DBOS, SetWorkflowID
 from . import db, gateway, memory
 from .browser import get_browser
 from .calendar import get_calendar
-from .config import USER_ID
 from .llm import get_llm
 from .voice import VOICE
 
@@ -69,18 +68,19 @@ def _report_approval(row: dict, res: dict) -> None:
 
 
 @DBOS.workflow()
-def approval_wf(approval_id: int) -> dict:
-    row = _claim(approval_id)
-    if not row:
-        return {"status": "skipped"}
-    res = _execute(row)
-    _report_approval(row, res)
-    return res
+def approval_wf(user_id: str, approval_id: int) -> dict:
+    with db.acting_as(user_id):
+        row = _claim(approval_id)
+        if not row:
+            return {"status": "skipped"}
+        res = _execute(row)
+        _report_approval(row, res)
+        return res
 
 
 def approve(approval_id: int) -> None:
     with SetWorkflowID(f"{db.install_id()}-approval-{approval_id}"):
-        DBOS.start_workflow(approval_wf, approval_id)
+        DBOS.start_workflow(approval_wf, db.uid(), approval_id)
 
 
 # ---------------------------------------------------------------- 작업 카드: 웹 조사·비교
@@ -89,18 +89,18 @@ def start_research_task(thread_id: int | None, title: str, goal: str, queries: l
     t = db.one(
         """insert into tasks (user_id, thread_id, title, kind, input) values (:u,:th,:ti,'research',cast(:i as jsonb))
            returning id, title""",
-        u=USER_ID, th=thread_id, ti=title, i={"goal": goal, "queries": queries[:3], "urls": urls[:3]},
+        u=db.uid(), th=thread_id, ti=title, i={"goal": goal, "queries": queries[:3], "urls": urls[:3]},
     )
     wf_id = f"{db.install_id()}-task-{t['id']}"
     db.q("update tasks set workflow_id=:w where id=:i", w=wf_id, i=t["id"])
     with SetWorkflowID(wf_id):
-        DBOS.start_workflow(research_wf, t["id"])
+        DBOS.start_workflow(research_wf, db.uid(), t["id"])
     return t
 
 
 def _task_update(task_id: int, *, status: str | None = None, progress: int | None = None,
                  step: str | None = None, result: str | None = None) -> None:
-    row = db.one("select status, steps from tasks where id=:i", i=task_id)
+    row = db.one("select status, steps from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
     if not row or row["status"] == "cancelled":
         return
     steps = row["steps"] or []
@@ -115,7 +115,7 @@ def _task_update(task_id: int, *, status: str | None = None, progress: int | Non
 
 @DBOS.step()
 def _load_task(task_id: int) -> dict:
-    row = db.one("select id, thread_id, title, input from tasks where id=:i", i=task_id)
+    row = db.one("select id, thread_id, title, input from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
     return {"id": row["id"], "thread_id": row["thread_id"], "title": row["title"], "input": row["input"]}
 
 
@@ -189,7 +189,12 @@ def _finish(task_id: int, thread_id: int | None, title: str, out: dict, notes: l
 
 
 @DBOS.workflow()
-def research_wf(task_id: int) -> None:
+def research_wf(user_id: str, task_id: int) -> None:
+    with db.acting_as(user_id):
+        _research(task_id)
+
+
+def _research(task_id: int) -> None:
     t = _load_task(task_id)
     goal, queries, urls = t["input"]["goal"], t["input"].get("queries") or [], t["input"].get("urls") or []
     if not queries and not urls:
@@ -229,8 +234,8 @@ def research_wf(task_id: int) -> None:
 
 
 def cancel_task(task_id: int) -> bool:
-    row = db.one("update tasks set status='cancelled', updated_at=now() where id=:i and status in ('queued','running') returning workflow_id",
-                 i=task_id)
+    row = db.one("""update tasks set status='cancelled', updated_at=now()
+                    where id=:i and user_id=:u and status in ('queued','running') returning workflow_id""", i=task_id, u=db.uid())
     if not row:
         return False
     if row["workflow_id"]:
@@ -251,11 +256,12 @@ def _extract(thread_id: int) -> list[dict]:
 
 
 @DBOS.workflow()
-def extract_wf(thread_id: int) -> list[dict]:
-    applied = _extract(thread_id)
-    if applied:
-        _notify_extract(applied)
-    return applied
+def extract_wf(user_id: str, thread_id: int) -> list[dict]:
+    with db.acting_as(user_id):
+        applied = _extract(thread_id)
+        if applied:
+            _notify_extract(applied)
+        return applied
 
 
 @DBOS.step()
@@ -265,13 +271,13 @@ def _notify_extract(applied: list[dict]) -> None:
         db.notify("memory", "기억해 뒀어요", " / ".join(adds), {})
 
 
-_extract_handles: dict[int, Any] = {}
+_extract_handles: dict[int, tuple[str, Any]] = {}
 
 
 def start_extract(thread_id: int, key: str) -> Any:
     with SetWorkflowID(f"{db.install_id()}-extract-{thread_id}-{key}"):
-        h = DBOS.start_workflow(extract_wf, thread_id)
-    _extract_handles[thread_id] = h
+        h = DBOS.start_workflow(extract_wf, db.uid(), thread_id)
+    _extract_handles[thread_id] = (db.uid(), h)
     return h
 
 
@@ -285,8 +291,9 @@ def _running(h: Any) -> bool:
 def wait_for_extractions(exclude_thread: int | None = None, timeout: float = 15.0) -> None:
     """돌고 있는 기억 정리가 끝나기를 잠깐 기다린다. 새 대화가 직전 대화의 말을 기억하게 하려는 것이다."""
     end = time.time() + timeout
-    for tid, h in list(_extract_handles.items()):
-        if tid == exclude_thread:
+    me = db.uid()
+    for tid, (owner, h) in list(_extract_handles.items()):
+        if tid == exclude_thread or owner != me:     # 다른 사람의 기억 정리는 기다리지 않는다
             continue
         while _running(h) and time.time() < end:
             time.sleep(0.2)
@@ -306,7 +313,8 @@ def _preview_links(message_id: int) -> list[dict]:
     from . import preview
     from .tools import _norm_url, allowed_urls, url_key
 
-    msg = db.one("select thread_id, content from messages where id=:i", i=message_id)
+    msg = db.one("""select m.thread_id, m.content from messages m join threads t on t.id = m.thread_id
+                    where m.id=:i and t.user_id=:u""", i=message_id, u=db.uid())
     if not msg:
         return []
     ok = {url_key(u) for u in allowed_urls(msg["thread_id"])}
@@ -329,14 +337,15 @@ def _preview_links(message_id: int) -> list[dict]:
 
 
 @DBOS.workflow()
-def preview_wf(message_id: int) -> list[dict]:
-    return _preview_links(message_id)
+def preview_wf(user_id: str, message_id: int) -> list[dict]:
+    with db.acting_as(user_id):
+        return _preview_links(message_id)
 
 
 def start_previews(message_id: int, content: str) -> None:
     if LINK_RE.search(content):
         with SetWorkflowID(f"{db.install_id()}-preview-{message_id}"):
-            DBOS.start_workflow(preview_wf, message_id)
+            DBOS.start_workflow(preview_wf, db.uid(), message_id)
 
 
 # ---------------------------------------------------------------- 브리핑
@@ -345,8 +354,8 @@ def briefing_content() -> dict[str, Any]:
     today = db.now_kst().replace(hour=0, minute=0, second=0, microsecond=0)
     events = get_calendar().list(today, today + timedelta(days=2))
     week = get_calendar().list(today + timedelta(days=2), today + timedelta(days=7))
-    tasks = db.q("select title, status, progress from tasks where user_id=:u and status in ('queued','running') order by id desc limit 5", u=USER_ID)
-    pending = db.q("select preview from approvals where user_id=:u and status='pending' order by id desc limit 5", u=USER_ID)
+    tasks = db.q("select title, status, progress from tasks where user_id=:u and status in ('queued','running') order by id desc limit 5", u=db.uid())
+    pending = db.q("select preview from approvals where user_id=:u and status='pending' order by id desc limit 5", u=db.uid())
     return {"now": db.fmt(db.now_kst(), "%Y-%m-%d %H:%M ({wd}요일)"), "events_today_tomorrow": events,
             "events_rest_of_week": week, "running_tasks": tasks,
             "pending_approvals": [p["preview"] for p in pending]}
@@ -356,7 +365,7 @@ def briefing_content() -> dict[str, Any]:
 def _gather_briefing() -> dict:
     data = briefing_content()
     data["memories"], _ = memory.context_block()
-    s = db.one("select persona_name, persona_tone from settings where user_id=:u", u=USER_ID)
+    s = db.one("select persona_name, persona_tone from settings where user_id=:u", u=db.uid())
     data["persona"] = dict(s)
     return data
 
@@ -399,10 +408,10 @@ def tidy_lines(text: str) -> str:
 @DBOS.step()
 def _post_briefing(text: str, date_str: str) -> None:
     text = tidy_lines(text)
-    th = db.one("select id from threads where user_id=:u and kind='briefing' order by id desc limit 1", u=USER_ID)
+    th = db.one("select id from threads where user_id=:u and kind='briefing' order by id desc limit 1", u=db.uid())
     if not th:
         th = db.one("insert into threads (user_id, title, kind, created_at, updated_at) values (:u, '아침 브리핑', 'briefing', :n, :n) returning id",
-                    u=USER_ID, n=db.now())
+                    u=db.uid(), n=db.now())
     db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)",
          t=th["id"], c=text, m={"briefing_date": date_str}, n=db.now())
     db.q("update threads set updated_at=:n where id=:t", t=th["id"], n=db.now())
@@ -410,16 +419,17 @@ def _post_briefing(text: str, date_str: str) -> None:
 
 
 @DBOS.workflow()
-def briefing_wf(date_str: str) -> None:
-    data = _gather_briefing()
-    text = _write_briefing(data)
-    _post_briefing(text, date_str)
+def briefing_wf(user_id: str, date_str: str) -> None:
+    with db.acting_as(user_id):
+        data = _gather_briefing()
+        text = _write_briefing(data)
+        _post_briefing(text, date_str)
 
 
 def start_briefing(key: str) -> None:
     date_str = db.now_kst().strftime("%Y-%m-%d")
     with SetWorkflowID(f"{db.install_id()}-briefing-{key}"):
-        DBOS.start_workflow(briefing_wf, date_str)
+        DBOS.start_workflow(briefing_wf, db.uid(), date_str)
 
 
 # ---------------------------------------------------------------- 선제 제안 카드
@@ -474,9 +484,9 @@ def _gather_proactive() -> dict:
     now = db.now_kst()
     events = get_calendar().list(now, now + timedelta(days=7))
     mem, _ = memory.context_block()
-    stopped = [r["category"] for r in db.q("select distinct category from proactive_cards where user_id=:u and status='stopped'", u=USER_ID)]
-    recent = [r["dedupe_key"] for r in db.q("select dedupe_key from proactive_cards where user_id=:u order by id desc limit 30", u=USER_ID)]
-    s = db.one("select persona_name, persona_tone from settings where user_id=:u", u=USER_ID)
+    stopped = [r["category"] for r in db.q("select distinct category from proactive_cards where user_id=:u and status='stopped'", u=db.uid())]
+    recent = [r["dedupe_key"] for r in db.q("select dedupe_key from proactive_cards where user_id=:u order by id desc limit 30", u=db.uid())]
+    s = db.one("select persona_name, persona_tone from settings where user_id=:u", u=db.uid())
     return {"now": db.fmt(now, "%Y-%m-%d %H:%M ({wd}요일)"), "persona": dict(s), "memories": mem,
             "events_next_7_days": events, "stopped_categories": stopped, "recent_keys": recent}
 
@@ -514,18 +524,18 @@ def _enrich_cards(cards: list[dict]) -> list[dict]:
 
 @DBOS.step()
 def _store_cards(cards: list[dict]) -> int:
-    cap = db.one("select proactive_daily_cap from settings where user_id=:u", u=USER_ID)["proactive_daily_cap"]
+    cap = db.one("select proactive_daily_cap from settings where user_id=:u", u=db.uid())["proactive_daily_cap"]
     start = db.now_kst().replace(hour=0, minute=0, second=0, microsecond=0)
-    today = db.one("select count(*) as n from proactive_cards where user_id=:u and created_at >= :s and status <> 'stopped'", u=USER_ID, s=start)["n"]
-    stopped = {r["category"] for r in db.q("select distinct category from proactive_cards where user_id=:u and status='stopped'", u=USER_ID)}
+    today = db.one("select count(*) as n from proactive_cards where user_id=:u and created_at >= :s and status <> 'stopped'", u=db.uid(), s=start)["n"]
+    stopped = {r["category"] for r in db.q("select distinct category from proactive_cards where user_id=:u and status='stopped'", u=db.uid())}
     n = 0
     for c in sorted(cards, key=lambda c: -c["score"]):
         if today + n >= cap or c["category"] in stopped or c["score"] < 0.5:
             continue
         row = db.one(
             """insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, dedupe_key, detail, emoji, created_at)
-               values (:u,:c,:t,:b,:p,:s,:k,:d,:e,:n) on conflict (dedupe_key) do nothing returning id""",
-            u=USER_ID, c=c["category"], t=c["title"], b=c["body"], p=c["suggested_prompt"], s=c["score"], k=c["dedupe_key"],
+               values (:u,:c,:t,:b,:p,:s,:k,:d,:e,:n) on conflict (user_id, dedupe_key) do nothing returning id""",
+            u=db.uid(), c=c["category"], t=c["title"], b=c["body"], p=c["suggested_prompt"], s=c["score"], k=c["dedupe_key"],
             d=c.get("detail"), e=(c.get("emoji") or "").strip()[:8] or None, n=db.now(),
         )
         if row:
@@ -535,15 +545,16 @@ def _store_cards(cards: list[dict]) -> int:
 
 
 @DBOS.workflow()
-def proactive_wf() -> int:
-    data = _gather_proactive()
-    cards = _enrich_cards(_make_cards(data))
-    return _store_cards(cards)
+def proactive_wf(user_id: str) -> int:
+    with db.acting_as(user_id):
+        data = _gather_proactive()
+        cards = _enrich_cards(_make_cards(data))
+        return _store_cards(cards)
 
 
 def start_proactive(key: str) -> None:
-    with SetWorkflowID(f"{db.install_id()}-proactive-{key}"):
-        DBOS.start_workflow(proactive_wf)
+    with SetWorkflowID(f"{db.install_id()}-proactive-{db.uid()[:8]}-{key}"):
+        DBOS.start_workflow(proactive_wf, db.uid())
 
 
 # ---------------------------------------------------------------- 루틴 설정
@@ -554,8 +565,10 @@ def set_routine(routine_id: int | None = None, *, time_of_day: str | None = None
     오늘 그 시각이 이미 지났으면 오늘은 보낸 것으로 쳐서 내일부터 보낸다. 그러지 않으면 낮에 "매일 아침 8시에 브리핑해 줘"라고
     하자마자 '아침' 브리핑이 오후에 와 버린다(스케줄러는 '시각이 지났고 오늘 아직 안 보냈으면 보낸다'로 동작한다).
     """
-    where = "id=:i" if routine_id else "user_id=:u and kind='morning_briefing'"
-    r = db.one(f"select * from routines where {where}", i=routine_id, u=USER_ID)
+    where = "id=:i and user_id=:u" if routine_id else "user_id=:u and kind='morning_briefing'"
+    r = db.one(f"select * from routines where {where}", i=routine_id, u=db.uid())
+    if not r:
+        raise LookupError("없는 루틴이에요")
     t = time_of_day or r["time_of_day"]
     on = r["enabled"] if enabled is None else enabled
     now = db.now_kst()
@@ -568,23 +581,37 @@ def set_routine(routine_id: int | None = None, *, time_of_day: str | None = None
 
 # ---------------------------------------------------------------- 스케줄러
 
+PROACTIVE_ACTIVE_DAYS = 7   # 이 안에 다녀간 사람에게만 먼저 건넬 제안을 만든다(오지 않는 사람 몫의 모델 호출을 아낀다)
+
+
 def scheduler_tick() -> None:
+    """모든 사용자의 뒤에서 도는 일을 한 사람씩 그 사람으로 돈다."""
+    active = set(db.user_ids(PROACTIVE_ACTIVE_DAYS))
+    for user_id in db.user_ids():
+        with db.acting_as(user_id):
+            try:
+                _tick_user(proactive=user_id in active)
+            except Exception:  # noqa: BLE001  (한 사람의 오류가 다른 사람의 일을 막지 않게)
+                traceback.print_exc()
+
+
+def _tick_user(proactive: bool = True) -> None:
     gateway.expire_approvals()
     now_kst = db.now_kst()
     today = now_kst.date()
-    for r in db.q("select * from routines where user_id=:u and enabled", u=USER_ID):
+    for r in db.q("select * from routines where user_id=:u and enabled", u=db.uid()):
         if now_kst.strftime("%H:%M") >= r["time_of_day"] and r["last_run_date"] != today:
             claimed = db.one("update routines set last_run_date=:d where id=:i and (last_run_date is null or last_run_date <> :d) returning id",
                              d=today, i=r["id"])
             if claimed:
-                start_briefing(f"{r['id']}-{today}")
+                start_briefing(f"{r['id']}-{today}")   # 루틴 id 는 사용자마다 다르다
     idle_before = db.now() - timedelta(minutes=int(os.getenv("EXTRACT_IDLE_MIN", "10")))
     for th in db.q("""select id, updated_at from threads where user_id=:u and kind='chat' and updated_at < :b
-                      and (extracted_at is null or extracted_at < updated_at)""", u=USER_ID, b=idle_before):
+                      and (extracted_at is null or extracted_at < updated_at)""", u=db.uid(), b=idle_before):
         start_extract(th["id"], str(int(th["updated_at"].timestamp())))
-    last = db.kv_get("proactive_last")
-    if last is None or time.time() - float(last) > 3600:
-        db.kv_set("proactive_last", time.time())
+    last = db.ukv_get("proactive_last")
+    if proactive and (last is None or time.time() - float(last) > 3600):
+        db.ukv_set("proactive_last", time.time())
         start_proactive(f"auto-{int(time.time() // 3600)}")
 
 

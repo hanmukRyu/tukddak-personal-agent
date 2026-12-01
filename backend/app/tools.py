@@ -17,7 +17,6 @@ from typing import Any
 from . import db, memory
 from .browser import URL_RE, get_browser, norm_url, pick_links, url_key  # noqa: F401  (url_key 는 workflows 와 테스트가 여기서 가져다 쓴다)
 from .calendar import get_calendar, parse_dt
-from .config import USER_ID
 from .gateway import Ctx, ToolSpec, register
 
 _norm_url = norm_url
@@ -152,13 +151,13 @@ COLOR_KO = {"green": "초록", "pink": "분홍", "blue": "파랑", "yellow": "�
 def _persona(ctx: Ctx, a: dict) -> dict:
     changed = []
     if a.get("name"):
-        db.q("update settings set persona_name=:n, updated_at=now() where user_id=:u", n=a["name"].strip()[:20], u=USER_ID)
+        db.q("update settings set persona_name=:n, updated_at=now() where user_id=:u", n=a["name"].strip()[:20], u=db.uid())
         changed.append(f"이름 '{a['name'].strip()[:20]}'")
     if a.get("tone"):
-        db.q("update settings set persona_tone=:t, updated_at=now() where user_id=:u", t=a["tone"].strip()[:300], u=USER_ID)
+        db.q("update settings set persona_tone=:t, updated_at=now() where user_id=:u", t=a["tone"].strip()[:300], u=db.uid())
         changed.append("말투")
     if a.get("color") in COLOR_KO:
-        db.q("update settings set persona_color=:c, updated_at=now() where user_id=:u", c=a["color"], u=USER_ID)
+        db.q("update settings set persona_color=:c, updated_at=now() where user_id=:u", c=a["color"], u=db.uid())
         changed.append(f"색 {COLOR_KO[a['color']]}")
     if not changed:
         return {"status": "error", "message": "바꿀 이름, 말투, 색이 없어요."}
@@ -329,7 +328,7 @@ register(ToolSpec(
 def _handoff(ctx: Ctx, url: str, reason: str) -> dict:
     """로그인·결제 화면은 사용자에게 넘긴다. 대화 안의 카드와 알림을 만든다."""
     h = db.one("insert into handoffs (user_id, thread_id, url, reason) values (:u,:t,:url,:r) returning id",
-               u=USER_ID, t=ctx.thread_id, url=url, r=reason)
+               u=db.uid(), t=ctx.thread_id, url=url, r=reason)
     db.notify("handoff", "여기부터는 직접 해 주세요", f"{reason}: {url}", {"handoff_id": h["id"], "thread_id": ctx.thread_id})
     return {"kind": "handoff", "title": "여기부터는 직접 해 주세요", "body": reason, "url": url, "handoff_id": h["id"]}
 
@@ -454,13 +453,13 @@ register(ToolSpec(
 def _note_save(ctx: Ctx, a: dict) -> dict:
     if a.get("note_id"):
         row = db.one("update notes set title=:t, content=:c, updated_at=:n where id=:i and user_id=:u returning id, title",
-                     t=a["title"], c=a["content"], n=db.now(), i=int(a["note_id"]), u=USER_ID)
+                     t=a["title"], c=a["content"], n=db.now(), i=int(a["note_id"]), u=db.uid())
         if not row:
             return {"status": "error", "message": "그 메모를 찾지 못했어요."}
         return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모를 고쳤어요 · {row['title']}",
                 "ui_card": {"kind": "note", "title": "메모를 고쳤어요", "note_id": row["id"], "name": row["title"]}}
     row = db.one("insert into notes (user_id, title, content, created_at, updated_at) values (:u,:t,:c,:n,:n) returning id, title",
-                 u=USER_ID, t=a["title"], c=a["content"], n=db.now())
+                 u=db.uid(), t=a["title"], c=a["content"], n=db.now())
     return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모에 정리해 뒀어요 · {row['title']}",
             "ui_card": {"kind": "note", "title": "메모에 정리해 뒀어요", "note_id": row["id"], "name": row["title"]},
             "undo": {"kind": "note", "id": row["id"]}}
@@ -479,7 +478,7 @@ register(ToolSpec(
 
 
 def _note_get(ctx: Ctx, a: dict) -> dict:
-    row = db.one("select id, title, content, updated_at from notes where id=:i and user_id=:u", i=int(a["note_id"]), u=USER_ID)
+    row = db.one("select id, title, content, updated_at from notes where id=:i and user_id=:u", i=int(a["note_id"]), u=db.uid())
     if not row:
         return {"status": "error", "message": "그 메모를 찾지 못했어요."}
     return {"status": "ok", "note": {"id": row["id"], "title": row["title"], "content": row["content"]},

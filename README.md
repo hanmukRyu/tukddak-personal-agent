@@ -38,6 +38,10 @@
                읽는 도구(검색, 페이지 열기)만 있고, 사용자의 기억·일정은 받지 않는다. 검색 결과와 연 페이지의 링크에 나온 주소만 연다.
                '확인한 사실'은 인용한 글자가 실제로 연 페이지에 있을 때만 인정한다. 밖으로 나간 접속은 감사 기록에 남는다
   auth.py      뚝딱 계정 로그인: Supabase 토큰 확인, 서명한 세션 쿠키, 허용 목록. REQUIRE_LOGIN=1 일 때만 켜진다
+  db.py        얇은 SQL 도우미와 '지금 누구의 일인가'(uid, acting_as). 모든 데이터는 user_id 로 나뉜다.
+               요청은 세션 쿠키의 사용자로, 뒤에서 도는 일(워크플로, 스케줄러)은 그 일을 맡긴 사용자로 돈다.
+               로그인이 켜진 서버에서 사용자를 모르는 채 데이터에 닿으면 오류로 멈춘다(다른 사람 것으로 새지 않게)
+  vault.py     뚝딱 로그인 토큰 보관함: 선생님별로 암호화(Fernet, TOKEN_ENCRYPTION_KEY)해 두고, 만료되면 갱신하고, 로그아웃하면 지운다
   voice.py     뚝딱의 목소리: 기본 이름·기본 말투, 대화·브리핑·제안 카드 지시문이 함께 쓰는 말투 규칙, 합쇼체·ㅋㅋ·이름 호칭 검사
   memory.py    기억의 종류: 프로필·사람·선호·상황·목표·할 일(마감)·있었던 일(안부 물을 날)
                즉시 쓰기(명시적 요청) / 매 턴 뒤 백그라운드 추출(사용자의 말에서만, 추가·무효화·완료 표시만)
@@ -135,7 +139,8 @@ ops/deploy-gcloud.sh secrets  # .env 의 LLM 키가 바뀌었을 때
 
 - 주소: https://tukddak-personal-agent-1090962180708.asia-northeast3.run.app (뚝딱 에이전트와 같은 프로젝트 `gen-lang-client-0669769536`, 서울). 뚝딱 계정 로그인이 켜져 있다.
 - DB 는 Cloud SQL `tukddak-personal-agent-db`(Postgres 16, db-f1-micro). 앱 DB `agent` 와 DBOS 시스템 DB `agent_dbos_sys` 를 쓴다. 인스턴스는 꺼 두지 않는 한 요금이 계속 나간다.
-- 키와 암호(LLM 키, DB 접속 주소, 세션 서명 키)는 Secret Manager 에 있고, 전용 서비스 계정 `tukddak-personal-agent@…` 만 읽는다.
+- 키와 암호(LLM 키, DB 접속 주소, 세션 서명 키, 토큰 보관 키)는 Secret Manager 에 있고, 전용 서비스 계정 `tukddak-personal-agent@…` 만 읽는다.
+  토큰 보관 키(`…-token-key`)는 `ops/deploy-gcloud.sh secrets` 가 처음 한 번 만든다. 이 키가 없으면 배포 스크립트가 멈춘다.
 - 아무도 안 쓰면 인스턴스가 0대로 내려간다(첫 접속이 몇 초 느리다). 떠 있는 동안에는 CPU 를 계속 받아 기억 정리·조사 카드·아침 브리핑이 돈다. 최대 1대.
 - 컨테이너는 `backend/requirements.lock`(시험을 통과한 환경 그대로의 버전)으로 깐다. 패키지를 바꾸면 `uv pip freeze --python .venv/bin/python > requirements.lock` 으로 다시 만든다.
 - 소셜 로그인이 이 주소로 돌아오려면 뚝딱 Supabase 의 Redirect URLs 에 위 주소가 들어 있어야 한다. 들어올 계정을 좁히려면 `LOGIN_ALLOWED_EMAILS="@tukddak.com" ops/deploy-gcloud.sh`.
@@ -153,7 +158,11 @@ scripts/share.sh stop       # 끄기
   서버가 Supabase 에 물어 확인한 뒤 서명한 세션 쿠키(HttpOnly, 7일)를 내려 준다. 로그인 전에는 `/api` 가 아무것도 내주지 않는다(`backend/app/auth.py`).
 - 소셜 로그인이 이 주소로 돌아오려면 뚝딱 Supabase 의 Authentication > URL Configuration > Redirect URLs 에 외부 주소가 들어 있어야 한다.
 - `LOGIN_ALLOWED_EMAILS` 를 비워 두면 뚝딱 계정이면 누구나 들어온다. 뚝딱 stage 는 가입이 열려 있으니, 좁히려면 `a@b.com,@tukddak.com` 처럼 적는다.
-- 로그인은 아직 문지기 역할만 한다. 사용자 구분이 없어서 들어온 사람 모두가 같은 대화·기억·일정을 본다. 모델 호출 비용은 `.env` 의 키에서 나간다.
+- 로그인한 사람마다 데이터가 나뉜다. 대화, 기억, 일정, 메모, 제안, 작업, 승인, 알림, 설정, 루틴이 뚝딱 계정의 id 로 갈리고, 번호를 알아도 남의 것은 읽거나 바꾸지 못한다(`backend/tests/test_users.py`).
+  처음 들어온 선생님은 빈 캘린더와 기본 설정으로 시작한다(데모용 일정은 로그인을 끈 로컬 서버에만 심는다). '모두 지우고 처음부터'는 자기 데이터만 지운다.
+  먼저 건네는 제안은 최근 7일 안에 다녀간 사람 것만 만든다. 모델 호출 비용은 `.env` 의 키에서 나간다.
+- 로그인 때 받은 뚝딱 토큰(접근·갱신)은 서버가 암호화해 보관한다(`backend/app/vault.py`, `TOKEN_ENCRYPTION_KEY`). 브라우저에는 남기지 않는다.
+  접근 토큰이 만료되면 갱신 토큰으로 새로 받고, 로그아웃하면 지우면서 뚝딱 쪽의 그 로그인도 끊는다. 토큰은 로그와 감사 기록, 모델에게 가는 내용에 들어가지 않는다(`backend/tests/test_vault.py`).
 - 이 모드에서는 비서의 웹 조회가 내부 주소(localhost, 사설망)를 열지 못한다.
 - 이 컴퓨터가 켜져 있는 동안만 접속된다.
 
@@ -167,7 +176,7 @@ scripts/share.sh stop       # 끄기
 
 ## 보고서 설계와 달라진 점
 
-- **DB**: Supabase 대신 로컬 Postgres. 데모라 인증·RLS 없이 사용자 한 명(`demo`)으로 돈다. 테이블은 보고서 4.3절 스키마를 줄인 것이다.
+- **DB**: Supabase 대신 Postgres. RLS 대신 앱이 모든 조회에 `user_id` 를 건다. 로그인을 끈 서버(로컬 개발, 평가)는 사용자 한 명(`demo`)으로 돈다. 테이블은 보고서 4.3절 스키마를 줄인 것이다.
 - **기억 읽기**: 보고서대로 검색 없이 "유효한 기억 전체를 글자 상한(3,000자)까지" 넣는다. 임베딩·혼합 검색은 없다.
 - **웹 검색**: 헤드리스 브라우저로 검색엔진을 열면 DuckDuckGo 는 차단하고 Bing 은 엉뚱한 결과를 냈다. 그래서 검색은 OpenAI 웹 검색 도구에 맡기고, 그 요약문도 조사 노트로 쓴다(국내 쇼핑 사이트 다수가 헤드리스 접근을 막기 때문).
   호스팅 검색이 알려 주는 상품 주소는 같은 사이트의 다른 상품인 일이 흔하다(측정: `docs/lookup-report.md`). 그래서 지금 상태를 묻는 질문은 검색 요약을 믿지 않고 페이지를 직접 열어 확인한다.

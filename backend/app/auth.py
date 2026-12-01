@@ -6,7 +6,8 @@
 3. 그 뒤의 모든 /api 요청은 쿠키로 확인한다. 쿠키가 없거나 깨졌으면 401.
 
 REQUIRE_LOGIN=1 일 때만 켜진다(외부에 여는 서버). 로컬 개발, 테스트, 평가는 꺼 둔 채로 돈다.
-지금은 로그인이 문지기 역할만 한다. 데이터(대화·기억·일정)는 아직 사용자별로 나뉘지 않고 데모 한 벌을 함께 쓴다.
+로그인한 사람의 id(뚝딱 계정의 id)가 그 사람의 데이터(대화·기억·일정·메모·제안·작업·승인·알림)를 가르는 열쇠다(app/db.py 의 uid).
+로그인 때 받은 토큰은 app/vault.py 가 암호화해 보관하고, 비서가 선생님을 대신해 뚝딱을 부를 때 쓴다.
 """
 
 from __future__ import annotations
@@ -122,3 +123,8 @@ def mask(email: str) -> str:
     """서버 기록에 남길 때는 주소를 가린다(ab***@example.com)."""
     name, _, domain = email.partition("@")
     return f"{name[:2]}***@{domain}" if domain else "***"
+
+
+def mask_id(user_id: str) -> str:
+    """서버 기록에 남길 때는 사용자 id 도 앞부분만 남긴다."""
+    return f"{user_id[:8]}…"

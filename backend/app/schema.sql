@@ -1,5 +1,5 @@
 -- 개인 비서 데모 스키마. 시작할 때마다 실행되므로 모두 멱등이다.
--- 데모는 사용자 한 명('demo')만 쓴다. 실서비스에서는 user_id 에 RLS 를 건다.
+-- 모든 데이터는 user_id 로 나뉜다. 로그인한 사용자는 뚝딱 계정의 id, 로그인을 끈 서버는 'demo' 한 명이다(app/db.py 의 uid).
 
 create table if not exists settings (
   user_id text primary key,
@@ -228,3 +228,15 @@ create table if not exists link_previews (
   ok boolean not null default false,
   fetched_at timestamptz not null default now()
 );
+
+-- 사용자별 데이터 분리
+alter table settings add column if not exists last_seen_at timestamptz not null default now();   -- 마지막으로 들어온 때(뒤에서 도는 제안은 최근에 온 사람 것만 만든다)
+alter table proactive_cards drop constraint if exists proactive_cards_dedupe_key_key;            -- 같은 제안 키를 두 사람이 따로 가질 수 있다
+create unique index if not exists proactive_cards_user_dedupe on proactive_cards (user_id, dedupe_key);
+create index if not exists threads_user on threads (user_id, updated_at desc);
+create index if not exists tasks_user on tasks (user_id, id desc);
+create index if not exists approvals_user on approvals (user_id, id desc);
+create index if not exists notifications_user on notifications (user_id, id desc);
+-- 사용자별 값은 kv 의 키 앞에 'u:<사용자>:' 를 붙인다. 예전 한 벌짜리 값은 로컬 사용자 것으로 옮긴다.
+update kv set key = 'u:demo:' || key where key in ('forget_requests', 'proactive_last')
+  and not exists (select 1 from kv k2 where k2.key = 'u:demo:' || kv.key);

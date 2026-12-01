@@ -2,19 +2,59 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
+import threading
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-from .config import TZ, USER_ID, settings
+from . import auth
+from .config import LOCAL_USER, TZ, settings
 
 KST = ZoneInfo(TZ)
 _engine: Engine | None = None
+
+# ---------------------------------------------------------------- 지금 누구의 일을 하고 있는가
+# 모든 데이터(대화·기억·일정·메모·제안·작업·승인·알림)는 user_id 로 나뉜다. 요청이 들어오면 세션 쿠키의 사용자로,
+# 뒤에서 도는 일(워크플로, 스케줄러)은 그 일을 맡긴 사용자로 acting_as() 를 걸고 돈다.
+# 로그인을 끈 서버(로컬 개발, 테스트, 평가)는 한 사용자(LOCAL_USER)로 돈다.
+_user: contextvars.ContextVar[str | None] = contextvars.ContextVar("pa_user", default=None)
+
+
+class NoUser(RuntimeError):
+    """로그인이 필요한 서버에서 사용자를 정하지 않은 채 데이터에 닿으려 했다. 다른 사람의 데이터로 새지 않게 여기서 멈춘다."""
+
+
+def uid() -> str:
+    u = _user.get()
+    if u:
+        return u
+    if auth.cfg.required:
+        raise NoUser("사용자가 정해지지 않았어요")
+    return LOCAL_USER
+
+
+@contextmanager
+def acting_as(user_id: str) -> Iterator[str]:
+    token = _user.set(user_id)
+    try:
+        yield user_id
+    finally:
+        _user.reset(token)
+
+
+def spawn(target: Callable[[], Any], name: str) -> threading.Thread:
+    """지금 사용자를 그대로 이어받는 스레드를 띄운다(새 스레드는 사용자를 물려받지 않는다)."""
+    ctx = contextvars.copy_context()
+    t = threading.Thread(target=lambda: ctx.run(target), name=name, daemon=True)
+    t.start()
+    return t
 
 
 def engine() -> Engine:
@@ -59,16 +99,33 @@ def init_schema() -> None:
     sql = (Path(__file__).parent / "schema.sql").read_text()
     with engine().begin() as c:
         c.exec_driver_sql(sql)
-    q("insert into settings (user_id) values (:u) on conflict do nothing", u=USER_ID)
     from .agent import migrate_default_tone
 
     migrate_default_tone()
+    if not auth.cfg.required:
+        ensure_user(LOCAL_USER)
+
+
+def ensure_user(user_id: str) -> None:
+    """처음 온 사용자의 설정과 아침 브리핑 루틴을 만든다. 이미 있으면 다녀간 시각만 고친다."""
+    from .voice import DEFAULT_NAME, DEFAULT_TONE   # 표의 기본값은 예전 것일 수 있어, 지금의 기본 이름과 말투를 직접 넣는다
+
+    q("""insert into settings (user_id, persona_name, persona_tone) values (:u, :n, :t)
+         on conflict (user_id) do update set last_seen_at=now()""", u=user_id, n=DEFAULT_NAME, t=DEFAULT_TONE)
     q(
         """insert into routines (user_id, kind, name, time_of_day, enabled)
            values (:u, 'morning_briefing', '아침 브리핑', '08:00', false)
            on conflict (user_id, kind) do nothing""",
-        u=USER_ID,
+        u=user_id,
     )
+
+
+def user_ids(seen_within_days: int | None = None) -> list[str]:
+    """뒤에서 도는 일이 돌아볼 사용자들. seen_within_days 를 주면 그 안에 다녀간 사람만."""
+    if seen_within_days is None:
+        return [r["user_id"] for r in q("select user_id from settings order by user_id")]
+    return [r["user_id"] for r in q("select user_id from settings where last_seen_at > now() - make_interval(days => :d) order by user_id",
+                                    d=seen_within_days)]
 
 
 def install_id() -> str:
@@ -84,7 +141,10 @@ def install_id() -> str:
 
 
 def time_offset_minutes() -> int:
-    row = one("select time_offset_minutes from settings where user_id=:u", u=USER_ID)
+    u = _user.get() or (None if auth.cfg.required else LOCAL_USER)
+    if not u:      # 사용자와 상관없는 일(공용 캐시 등)은 실제 시각으로 돈다
+        return 0
+    row = one("select time_offset_minutes from settings where user_id=:u", u=u)
     return int(row["time_offset_minutes"]) if row else 0
 
 
@@ -108,7 +168,7 @@ def fmt(dt: datetime, pattern: str = "%Y-%m-%d %H:%M") -> str:
 def notify(kind: str, title: str, body: str = "", ref: dict | None = None) -> None:
     q(
         "insert into notifications (user_id, kind, title, body, ref) values (:u,:k,:t,:b,cast(:r as jsonb))",
-        u=USER_ID, k=kind, t=title, b=body, r=ref or {},
+        u=uid(), k=kind, t=title, b=body, r=ref or {},
     )
 
 
@@ -123,3 +183,12 @@ def kv_set(key: str, value: Any) -> None:
            on conflict (key) do update set value=excluded.value, updated_at=now()""",
         k=key, v=json.dumps(value, ensure_ascii=False),
     )
+
+
+def ukv_get(key: str, default: Any = None) -> Any:
+    """사용자별 값(kv 의 키 앞에 사용자를 붙인다)."""
+    return kv_get(f"u:{uid()}:{key}", default)
+
+
+def ukv_set(key: str, value: Any) -> None:
+    kv_set(f"u:{uid()}:{key}", value)

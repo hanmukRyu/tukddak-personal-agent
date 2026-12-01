@@ -1,0 +1,148 @@
+"""뚝딱 로그인 토큰 보관함.
+
+로그인할 때 받은 접근 토큰과 갱신 토큰을 선생님별로 암호화해 둔다(connections 표, provider='tukddak').
+비서가 선생님을 대신해 뚝딱을 읽거나 자료를 만들 때 여기서 꺼내 쓴다.
+- 접근 토큰이 곧 만료되면 갱신 토큰으로 새로 받아 바꿔 둔다. 갱신 토큰은 한 번 쓰면 바뀌므로 한 사용자씩 차례로 갱신한다.
+- 갱신에 실패하면(로그아웃됨, 비밀번호 변경 등) 보관한 것을 지우고 LoginExpired 를 낸다. 다시 로그인하면 된다.
+- 로그아웃하면 지운다.
+- 토큰은 이 파일 밖으로는 뚝딱을 부르는 코드(app/tukddak.py)에만 건넨다. 로그, 감사 기록, 모델에게 가는 내용에 넣지 않는다.
+암호화 키는 TOKEN_ENCRYPTION_KEY(Fernet). 키가 없으면 보관하지 않고, 뚝딱에 닿는 기능은 '준비되지 않음'으로 답한다.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import threading
+import time
+
+import httpx
+from cryptography.fernet import Fernet, InvalidToken
+
+from . import auth, db
+from .config import settings
+
+PROVIDER = "tukddak"
+REFRESH_EARLY_SEC = 120      # 만료 이만큼 전부터는 새로 받는다(긴 요청 도중에 끊기지 않게)
+log = logging.getLogger("uvicorn.error")
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+class NotConnected(Exception):
+    """이 사용자의 뚝딱 토큰이 없다(로그인을 끈 서버이거나, 보관 키가 없거나, 로그인한 적이 없다)."""
+
+
+class LoginExpired(Exception):
+    """보관한 토큰이 더는 통하지 않는다. 다시 로그인해야 한다."""
+
+
+def available() -> bool:
+    return bool(settings.token_key and auth.cfg.supabase_url)
+
+
+def _fernet() -> Fernet:
+    if not settings.token_key:
+        raise NotConnected("TOKEN_ENCRYPTION_KEY 가 없어요")
+    return Fernet(settings.token_key.encode())
+
+
+def _lock(user_id: str) -> threading.Lock:
+    with _locks_guard:
+        return _locks.setdefault(user_id, threading.Lock())
+
+
+def _expiry(access_token: str) -> float:
+    """토큰에 적힌 만료 시각. 읽지 못하면 곧 만료되는 것으로 본다."""
+    try:
+        body = access_token.split(".")[1]
+        return float(json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["exp"])
+    except Exception:  # noqa: BLE001
+        return time.time() + 300
+
+
+def save(user_id: str, access_token: str, refresh_token: str | None) -> bool:
+    """로그인 직후에 부른다. 보관했으면 True."""
+    if not available():
+        return False
+    blob = {"access_token": access_token, "refresh_token": refresh_token or None, "expires_at": _expiry(access_token)}
+    db.q(
+        """insert into connections (user_id, provider, token_ciphertext, scopes) values (:u,:p,:c,'session')
+           on conflict (user_id, provider) do update set token_ciphertext=excluded.token_ciphertext, updated_at=now()""",
+        u=user_id, p=PROVIDER, c=_fernet().encrypt(json.dumps(blob).encode()).decode(),
+    )
+    return True
+
+
+def _load(user_id: str) -> dict | None:
+    row = db.one("select token_ciphertext from connections where user_id=:u and provider=:p", u=user_id, p=PROVIDER)
+    if not row:
+        return None
+    try:
+        return json.loads(_fernet().decrypt(row["token_ciphertext"].encode()))
+    except InvalidToken:      # 키가 바뀌었다. 읽을 수 없는 것은 없는 것과 같다
+        forget(user_id, revoke=False)
+        return None
+
+
+def connected(user_id: str | None = None) -> bool:
+    if not available():
+        return False
+    return bool(db.one("select 1 as x from connections where user_id=:u and provider=:p", u=user_id or db.uid(), p=PROVIDER))
+
+
+def access_token() -> str:
+    """지금 사용자의 접근 토큰. 곧 만료되면 새로 받아 돌려준다."""
+    user_id = db.uid()
+    if not available():
+        raise NotConnected("뚝딱 연결이 준비되지 않았어요")
+    with _lock(user_id):
+        tok = _load(user_id)
+        if not tok:
+            raise NotConnected("뚝딱에 로그인한 기록이 없어요")
+        if tok["expires_at"] - time.time() > REFRESH_EARLY_SEC:
+            return tok["access_token"]
+        if not tok.get("refresh_token"):
+            if tok["expires_at"] > time.time():
+                return tok["access_token"]
+            forget(user_id, revoke=False)
+            raise LoginExpired("로그인이 만료됐어요")
+        return _refresh(user_id, tok)
+
+
+def _refresh(user_id: str, tok: dict) -> str:
+    try:
+        r = httpx.post(f"{auth.cfg.supabase_url}/auth/v1/token", params={"grant_type": "refresh_token"}, timeout=15,
+                       headers={"apikey": auth.cfg.supabase_key}, json={"refresh_token": tok["refresh_token"]})
+    except httpx.HTTPError as e:
+        if tok["expires_at"] > time.time():       # 잠깐의 통신 오류면 아직 살아 있는 토큰으로 버틴다
+            return tok["access_token"]
+        raise LoginExpired("뚝딱에 닿지 못해 로그인을 이어 가지 못했어요") from e
+    if r.status_code != 200:
+        log.info("tukddak token refresh refused: %s (%s)", r.status_code, auth.mask_id(user_id))
+        if r.status_code >= 500 and tok["expires_at"] > time.time():
+            return tok["access_token"]
+        if r.status_code < 500:
+            forget(user_id, revoke=False)
+        raise LoginExpired("로그인이 만료됐어요")
+    body = r.json()
+    save(user_id, body["access_token"], body.get("refresh_token") or tok["refresh_token"])
+    return body["access_token"]
+
+
+def forget(user_id: str, revoke: bool = True) -> None:
+    """로그아웃. 보관한 토큰을 지우고, 뚝딱 쪽의 그 로그인도 끊는다(다른 기기의 로그인은 그대로 둔다)."""
+    tok = None
+    if revoke and available():
+        try:
+            tok = _load(user_id)
+        except Exception:  # noqa: BLE001
+            tok = None
+    db.q("delete from connections where user_id=:u and provider=:p", u=user_id, p=PROVIDER)
+    if tok and tok["expires_at"] > time.time():
+        try:
+            httpx.post(f"{auth.cfg.supabase_url}/auth/v1/logout", params={"scope": "local"}, timeout=10,
+                       headers={"apikey": auth.cfg.supabase_key, "authorization": f"Bearer {tok['access_token']}"})
+        except httpx.HTTPError:
+            pass

@@ -1,5 +1,6 @@
 /** 뚝딱 계정 로그인. 뚝딱의 Supabase 에서 로그인해 받은 토큰을 서버에 건네 세션 쿠키로 바꾼다.
- *  Supabase 쪽 세션은 바꾸고 나면 이 브라우저에서 지운다(토큰을 저장소에 남겨 두지 않으려고). */
+ *  토큰(접근·갱신)은 서버가 암호화해 보관하고, 비서가 선생님을 대신해 뚝딱에서 자료를 만들 때 쓴다.
+ *  이 브라우저에서는 건넨 뒤 바로 지운다(토큰을 저장소에 남겨 두지 않으려고). 뚝딱 쪽 로그인은 끊지 않는다. */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type AuthUser = { email: string }
@@ -27,8 +28,9 @@ export async function loadConfig(): Promise<AuthConfig> {
 export const warmUp = (cfg: AuthConfig) => { supabase(cfg).catch(() => {}) }
 
 /** 뚝딱에서 받은 토큰을 서버의 세션 쿠키로 바꾼다. */
-async function exchange(cfg: AuthConfig, accessToken: string): Promise<AuthUser> {
-  const r = await fetch('/api/auth/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ access_token: accessToken }) })
+async function exchange(cfg: AuthConfig, session: { access_token: string; refresh_token?: string | null }): Promise<AuthUser> {
+  const r = await fetch('/api/auth/session', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ access_token: session.access_token, refresh_token: session.refresh_token ?? null }) })
   const sb = await supabase(cfg)
   await sb.auth.signOut({ scope: 'local' }).catch(() => {})
   if (r.status === 403) throw new Error('이 계정으로는 아직 들어올 수 없어요. 다른 계정으로 로그인해 주세요.')
@@ -48,7 +50,7 @@ export async function finishRedirect(cfg: AuthConfig): Promise<AuthUser | null> 
     const sb = await supabase(cfg)
     const { data, error } = await sb.auth.getSession()   // 주소에 실려 온 코드를 클라이언트가 세션으로 바꿔 둔다
     if (error || !data.session) throw new Error('로그인이 끝나지 않았어요. 다시 시도해 주세요.')
-    return await exchange(cfg, data.session.access_token)
+    return await exchange(cfg, data.session)
   } finally {
     window.history.replaceState(null, '', url.origin + url.pathname)   // 코드가 주소창과 기록에 남지 않게
   }
@@ -66,7 +68,7 @@ export async function signInWithEmail(cfg: AuthConfig, email: string, password: 
   const sb = await supabase(cfg)
   const { data, error } = await sb.auth.signInWithPassword({ email, password })
   if (error || !data.session) throw new Error('이메일이나 비밀번호가 맞지 않아요.')
-  return exchange(cfg, data.session.access_token)
+  return exchange(cfg, data.session)
 }
 
 export async function signOut(): Promise<void> {
