@@ -10,11 +10,12 @@ RUN npm run build
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 WORKDIR /srv/backend
-COPY backend/requirements.txt ./
+# requirements.lock 은 시험을 통과한 환경 그대로의 버전이다(uv pip freeze). 컨테이너가 다른 버전을 받아 오지 않게 이것으로 깐다.
+COPY backend/requirements.lock ./
 # 웹 조회는 Playwright 의 Chromium 으로 한다. 브라우저와 그 시스템 라이브러리를 함께 깐다.
 # (libatomic1: Playwright 에 딸려 오는 node 가 필요로 하는데 slim 이미지에는 없다)
 RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
-    && pip install -r requirements.txt && playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
+    && pip install -r requirements.lock && playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
 COPY backend/app ./app
 COPY --from=web /web/dist /srv/frontend/dist
 RUN useradd --create-home app && chown -R app /srv
