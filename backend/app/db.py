@@ -122,10 +122,13 @@ def ensure_user(user_id: str) -> None:
 
 def user_ids(seen_within_days: int | None = None) -> list[str]:
     """뒤에서 도는 일이 돌아볼 사용자들. seen_within_days 를 주면 그 안에 다녀간 사람만."""
+    if not auth.cfg.required:      # 로그인을 끈 서버는 한 사용자뿐이고, 늘 쓰고 있는 것으로 본다
+        return [LOCAL_USER]
+    # 로그인이 켜진 서버에서는 예전에 모두가 함께 쓰던 한 벌(LOCAL_USER)을 돌리지 않는다. 아무도 볼 수 없는 결과에 모델을 부르게 된다.
     if seen_within_days is None:
-        return [r["user_id"] for r in q("select user_id from settings order by user_id")]
-    return [r["user_id"] for r in q("select user_id from settings where last_seen_at > now() - make_interval(days => :d) order by user_id",
-                                    d=seen_within_days)]
+        return [r["user_id"] for r in q("select user_id from settings where user_id <> :l order by user_id", l=LOCAL_USER)]
+    return [r["user_id"] for r in q("""select user_id from settings where user_id <> :l and last_seen_at > now() - make_interval(days => :d)
+                                       order by user_id""", l=LOCAL_USER, d=seen_within_days)]
 
 
 def install_id() -> str:
@@ -183,6 +186,15 @@ def kv_set(key: str, value: Any) -> None:
            on conflict (key) do update set value=excluded.value, updated_at=now()""",
         k=key, v=json.dumps(value, ensure_ascii=False),
     )
+
+
+def epoch() -> int:
+    """이 사용자가 데이터를 초기화한 횟수. 날짜로 번호를 매기는 워크플로(아침 브리핑)의 번호에 넣어, 초기화 뒤 같은 날에도 다시 돌 수 있게 한다."""
+    return int(kv_get(f"epoch:{uid()}", 0))
+
+
+def bump_epoch() -> None:
+    kv_set(f"epoch:{uid()}", epoch() + 1)
 
 
 def ukv_get(key: str, default: Any = None) -> Any:

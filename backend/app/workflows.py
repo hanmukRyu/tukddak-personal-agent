@@ -604,7 +604,7 @@ def _tick_user(proactive: bool = True) -> None:
             claimed = db.one("update routines set last_run_date=:d where id=:i and (last_run_date is null or last_run_date <> :d) returning id",
                              d=today, i=r["id"])
             if claimed:
-                start_briefing(f"{r['id']}-{today}")   # 루틴 id 는 사용자마다 다르다
+                start_briefing(f"{r['id']}-{db.epoch()}-{today}")   # 루틴 id 는 사용자마다 다르고, 초기화하면 회차가 올라간다
     idle_before = db.now() - timedelta(minutes=int(os.getenv("EXTRACT_IDLE_MIN", "10")))
     for th in db.q("""select id, updated_at from threads where user_id=:u and kind='chat' and updated_at < :b
                       and (extracted_at is null or extracted_at < updated_at)""", u=db.uid(), b=idle_before):

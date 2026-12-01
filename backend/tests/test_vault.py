@@ -87,6 +87,46 @@ def test_refused_refresh_means_login_again(keyed, monkeypatch):
             vault.access_token()
 
 
+def test_a_passing_refusal_keeps_the_stored_login(keyed, monkeypatch):
+    """요청 한도 초과나 서버 오류는 갱신 토큰이 죽은 것이 아니다. 지우지 않고, 살아 있는 접근 토큰으로 버틴다."""
+    alive = jwt(A.id, 60, "alive")
+    for code in (429, 503):
+        monkeypatch.setattr(vault.httpx, "post", lambda url, code=code, **kw: Reply(code))
+        vault.save(A.id, alive, "refresh-1")
+        with db.acting_as(A.id):
+            assert vault.access_token() == alive and vault.connected()
+    vault.save(A.id, jwt(A.id, -5, "gone"), "refresh-1")        # 접근 토큰까지 만료됐으면 잠깐 뒤에 다시 하라고 한다(다시 로그인이 아니다)
+    with db.acting_as(A.id):
+        with pytest.raises(vault.Unavailable):
+            vault.access_token()
+        assert vault.connected()
+
+
+def test_logout_only_removes_the_login_that_stored_the_token(keyed):
+    """노트북에서 로그인한 뒤 휴대폰에서 다시 로그인했다. 노트북에서 로그아웃해도 휴대폰이 맡긴 토큰은 남는다."""
+    phone = jwt(A.id, 3600, "phone")
+    vault.save(A.id, jwt(A.id, 3600, "laptop"), "refresh-laptop", "sid-laptop")
+    vault.save(A.id, phone, "refresh-phone", "sid-phone")
+    assert vault.forget(A.id, sid="sid-laptop") is False and keyed == []
+    with db.acting_as(A.id):
+        assert vault.access_token() == phone
+    assert vault.forget(A.id, sid="sid-phone") is True and not vault.connected(A.id)
+    assert keyed[-1][0].endswith("/auth/v1/logout") and keyed[-1][1]["headers"]["authorization"] == f"Bearer {phone}"
+
+
+def test_logout_after_the_access_token_expired_still_ends_the_tukddak_login(keyed, monkeypatch):
+    fresh, seen = jwt(A.id, 3600, "fresh"), []
+
+    def post(url, **kw):
+        seen.append((url, kw))
+        return Reply(200, {"access_token": fresh, "refresh_token": "r2"}) if url.endswith("/token") else Reply(204)
+
+    monkeypatch.setattr(vault.httpx, "post", post)
+    vault.save(A.id, jwt(A.id, -60, "old"), "r1", "s")
+    assert vault.forget(A.id, sid="s") is True
+    assert [u.rsplit("/", 1)[-1] for u, _ in seen] == ["token", "logout"] and seen[1][1]["headers"]["authorization"] == f"Bearer {fresh}"
+
+
 def test_token_without_refresh_works_until_it_expires(keyed):
     vault.save(A.id, jwt(A.id, 60, "short"), None)
     with db.acting_as(A.id):

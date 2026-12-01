@@ -341,8 +341,11 @@ def _lookup(ctx: Ctx, a: dict) -> dict:
     from . import lookup
     from .gateway import audit
 
+    user_id = db.uid()
+
     def log(kind: str, detail: dict) -> None:   # 검색 담당이 밖으로 나간 접속도 하나하나 감사 기록에 남긴다
-        audit(f"lookup_{kind}", "v1", "T0", detail, "ok", ctx, detail=detail)
+        with db.acting_as(user_id):             # 검색 담당은 여러 스레드로 찾는다. 그 스레드들은 사용자를 물려받지 않으므로 여기서 걸어 준다
+            audit(f"lookup_{kind}", "v1", "T0", detail, "ok", ctx, detail=detail)
 
     res = lookup.run(a["question"], allowed=allowed_urls(ctx.thread_id), emit=ctx.progress, log=log)
     _remember_urls(ctx.thread_id, res.pop("seen_urls"))
