@@ -110,6 +110,18 @@ export default function App() {
 
   const newChat = () => { setThreadId(null); setMsgs([]); setTab('chat'); setDrawer(false) }
   const openThread = (id: number) => { setThreadId(id); setTab('chat'); setDrawer(false) }
+  // 뚝딱 담당이 남긴 정리(kind='usage')는 한 번 열어 볼 때까지 첫 화면에 길을 보여 준다. 열어 봤는지는 이 기기에만 적어 둔다.
+  const [seen, setSeen] = useState<number[]>(() => { try { return JSON.parse(localStorage.getItem('pa-seen-usage') ?? '[]') } catch { return [] } })
+  const markSeen = (id: number) => setSeen((s) => {
+    if (s.includes(id)) return s
+    const next = [...s, id].slice(-20)
+    try { localStorage.setItem('pa-seen-usage', JSON.stringify(next)) } catch { /* 저장소를 못 쓰면 이번 화면에서만 기억한다 */ }
+    return next
+  })
+  // 열어 봤다고 적는 것은 뚝딱 담당의 대화뿐이다(다른 대화까지 적으면 목록이 밀려 이미 본 안내가 다시 뜬다)
+  const openKind = threads.find((t) => t.id === threadId)?.kind
+  useEffect(() => { if (threadId != null && openKind === 'usage') markSeen(threadId) }, [threadId, openKind])  // eslint-disable-line react-hooks/exhaustive-deps
+  const fresh = threads.find((t) => t.kind === 'usage' && !seen.includes(t.id) && Date.now() - new Date(t.updated_at).getTime() < 7 * 86400000)
   /** 새 대화를 열고 바로 한마디를 보낸다(제안 수락, 맡겨 볼 일 누르기). */
   const ask = (prompt: string) => { setThreadId(null); setMsgs([]); setTab('chat'); submit(prompt, null) }
   const go = (t: Tab) => { setTab(t); if (t === 'me') setMePage(null) }
@@ -119,7 +131,7 @@ export default function App() {
     setToast(null)
     if (!n) return
     const tid = n.ref?.thread_id
-    if (['approval', 'approval_done', 'approval_failed', 'task_done', 'briefing', 'handoff'].includes(n.kind) && tid) openThread(tid)
+    if (['approval', 'approval_done', 'approval_failed', 'task_done', 'briefing', 'handoff', 'usage'].includes(n.kind) && tid) openThread(tid)
     else if (['approval', 'task_done', 'handoff'].includes(n.kind)) setTab('inbox')
     else if (n.kind === 'card') setTab('explore')
     else if (n.kind === 'memory') { setTab('me'); setMePage('memory') }
@@ -160,6 +172,8 @@ export default function App() {
           {tab === 'chat' && (
             <Chat
               name={name} color={color} now={status?.now_kst} tainted={thread?.tainted} tukddak={status?.tukddak?.connected}
+              note={fresh ? { title: fresh.title === '뚝딱 사용 기록 정리' ? '뚝딱 기록을 정리해 뒀어요' : '선생님, 반가워요! 인사 남겨 뒀어요', onOpen: () => openThread(fresh.id) }
+                : status?.usage?.running ? { title: '뚝딱 기록을 정리하고 있어요', sub: '끝나면 여기서 알려 드릴게요. 그동안 평소처럼 쓰셔도 돼요.' } : null}
               msgs={msgs} live={live} busy={busy} empty={!threadId && msgs.length === 0}
               data={{ approvals, tasks, handoffs, notes }}
               onSend={(t) => submit(t)}
@@ -202,7 +216,7 @@ export default function App() {
                 {threads.map((t) => (
                   <li key={t.id}>
                     <button type="button" className={`thread ${t.id === threadId ? 'on' : ''}`} onClick={() => openThread(t.id)}>
-                      <span className="t-icon"><Icon name={t.kind === 'briefing' ? 'sun' : 'chat'} size={17} /></span>
+                      <span className="t-icon"><Icon name={t.kind === 'briefing' ? 'sun' : t.kind === 'usage' ? 'note' : 'chat'} size={17} /></span>
                       <span className="t-title">{t.title}</span>
                       {t.tainted && <span className="taint" title="웹에서 읽은 내용이 섞인 대화예요. 남에게 닿는 일과 기억은 한 번 더 확인받아요.">웹</span>}
                       <small>{fmtDay(t.updated_at)}</small>
