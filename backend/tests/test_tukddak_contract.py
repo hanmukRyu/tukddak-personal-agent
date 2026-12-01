@@ -1,0 +1,143 @@
+"""뚝딱에 보내는 요청 모양이 뚝딱 저장소(whip-up)의 지금 코드와 맞는지 확인한다.
+
+뚝딱의 접수 기능은 공개된 약속이 아니라 뚝딱 웹 내부의 요청 모양이다. 뚝딱이 바꾸면 여기가 조용히 깨지므로,
+우리가 보내는 필드 이름·허용값·단가·유형 목록을 뚝딱의 코드(Edge Function, 마이그레이션, 유형 카탈로그)와 글자 단위로 견준다.
+뚝딱 저장소는 이 컴퓨터에서만 볼 수 있다. WHIPUP_REPO 로 위치를 주거나, 옆 폴더(tukttak_figma, whip-up-main)에 있으면 그것을 쓴다.
+없으면 건너뛴다(그때는 가짜 서버 검사까지만 믿을 수 있다).
+
+    WHIPUP_REPO=/path/to/whip-up .venv/bin/python -m pytest tests/test_tukddak_contract.py -q
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from app import generation, tukddak
+from evals import tukddak_stub
+
+HERE = Path(__file__).resolve()
+CANDIDATES = [os.getenv("WHIPUP_REPO"), *(str(p / name) for p in HERE.parents[2:5] for name in ("tukttak_figma", "whip-up-main", "whip-up"))]
+REPO = next((Path(c) for c in CANDIDATES if c and (Path(c) / "supabase/functions/variant-generate-starter/index.ts").exists()), None)
+pytestmark = pytest.mark.skipif(REPO is None, reason="뚝딱 저장소(whip-up)가 이 컴퓨터에 없어요. WHIPUP_REPO 로 위치를 알려 주세요.")
+
+
+def src(path: str) -> str:
+    return (REPO / path).read_text()
+
+
+def fields(source: str, interface: str) -> set[str]:
+    """TypeScript interface 의 필드 이름들."""
+    body = re.search(rf"interface {interface}\s*\{{(.*?)\n\}}", source, re.S).group(1)
+    body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+    return set(re.findall(r"^\s{2}([A-Za-z_0-9]+)\??:", body, re.M))
+
+
+def str_set(source: str, name: str) -> set[str]:
+    return set(re.findall(r'"([^"]+)"', re.search(rf"{name} = new Set\(\[(.*?)\]\)", source, re.S).group(1)))
+
+
+def test_variant_request_matches_the_starter():
+    index, build = src("supabase/functions/variant-generate-starter/index.ts"), src("supabase/functions/variant-generate-starter/build.ts")
+    assert {"projectId", "taskName", "items"} <= fields(index, "StarterPayload")
+    assert set(tukddak.VARIANT_ITEM_KEYS) <= fields(build, "VariantItem"), set(tukddak.VARIANT_ITEM_KEYS) - fields(build, "VariantItem")
+    assert set(tukddak.VARIANT_SOURCE_KEYS) == fields(build, "VariantSourceSnapshot")
+    assert int(re.search(r"MAX_GENERATION_ITEMS = (\d+)", index).group(1)) == generation.MAX_ITEMS
+    assert (int(re.search(r"MIN_PASSAGE_LENGTH = (\d+)", build).group(1)), int(re.search(r"MAX_PASSAGE_LENGTH = (\d+)", build).group(1))) == (
+        generation.MIN_PASSAGE, generation.MAX_PASSAGE)
+    assert str_set(build, "VALID_GRADES") == tukddak_stub.GRADES and str_set(build, "VALID_DIFFICULTIES") == tukddak_stub.DIFFS
+    assert str_set(build, "VALID_STEPS") == tukddak_stub.STEPS and {"V1", "V2", "V3", "V4", "V5", "V6"} <= tukddak_stub.STEPS
+    # 단가를 가르는 규칙: passage_id 가 있으면 external, original_question_id 가 있으면 mock, 둘 다 없으면 supplementary
+    rule = re.search(r"function resolveVariantBillingKind.*?\n\}", build, re.S).group(0)
+    assert re.findall(r'return "(\w+)"', rule) == ["external", "mock", "supplementary"] and "item.passage_id" in rule and "item.original_question_id" in rule
+    # 응답과 오류 코드
+    assert "job_id: jobId" in index and "total_count: items.length" in index and '"INSUFFICIENT_CREDITS"' in index
+    assert f'"{tukddak.VARIANT_STARTER}"' in src("src/utils/backgroundGeneration.ts").replace("'", '"')
+
+
+def test_our_variant_items_pass_the_starters_own_checks():
+    """우리가 만드는 문항이 뚝딱 접수 기능의 사전 검사(validateVariantItem 과 같은 규칙)를 통과하고, 뚝딱 웹이 보내는 것과 같은 열쇠만 쓴다."""
+    passages = [{"ref": f"x{i}", "kind": k, "label": "t", "text": tukddak_stub.passage(f"p{i}"), "original_question_id": "q", "supplementary_passage_id": "s",
+                 "source": dict.fromkeys(tukddak.VARIANT_SOURCE_KEYS)} for i, k in enumerate(("mock", "supplementary", "external"))]
+    plan = {"_seed": 7, "level": "V1", "difficulty": "상", "grade": "고2", "slots": [[i % 3, t["type_id"]] for i, t in enumerate(generation.CATALOG["types"])]}
+    items = generation._variant_items(plan, passages)
+    web = re.search(r"items\.push\(\{(.*?)\n      \}\);", src("src/utils/backgroundGeneration.ts").split("export function buildVariantItems")[1], re.S).group(1)
+    web_keys = (set(re.findall(r"(?:^|[\s{(])([a-z_0-9]+):", web)) | set(re.findall(r"^\s+([a-z_]+),$", web, re.M))      # 'l1: …' 와 'grade,' 꼴
+                | {"variation_step"})                                                                                           # paraphraseRequestFields(level) 이 싣는다
+    for it in items:
+        assert tukddak_stub.invalid_variant_item(it) is None, it
+        assert set(it) <= set(tukddak.VARIANT_ITEM_KEYS) and set(it) - {"passage_index"} <= web_keys, set(it) - web_keys
+    by_id = {it["question_type_id"]: it for it in items}
+    assert by_id[9]["axes"] == {"polarity": "mismatch"} and "axes" not in by_id[8]             # 내용 일치(불일치형)만 축을 싣는다
+    assert by_id[10]["difficulty"] == "중" and by_id[12]["difficulty"] == "상"                    # 선지를 새로 쓰지 않는 유형 × 원지문 유지는 '중'으로 고정
+    assert all(it["transform_type"] == "original" for it in items)
+
+
+def test_workbook_request_matches_the_starter():
+    index, build = src("supabase/functions/generate-starter/index.ts"), src("supabase/functions/generate-starter/build.ts")
+    assert {"projectId", "taskType", "taskName", "workbookSource", "sectionTypes", "items"} <= fields(index, "StarterPayload")
+    assert set(tukddak.WORKBOOK_ITEM_KEYS) <= fields(build, "WorkbookItem")
+    assert 'TASK_TYPE = "WORKBOOK"' in index and '"INSUFFICIENT_CREDITS"' in index and "job_id: jobId" in index
+    source = re.search(r"export interface WorkbookSource \{(.*?)\n\}", src("src/utils/workbookSource.ts"), re.S).group(1)
+    for key in ("exam_scopes", "grade", "year", "month", "organization", "question_numbers", "supplementary", "material_id", "lesson_ids", "passage_ids",
+                "external_sources", "source_id", "source_name", "passage_indices"):
+        assert re.search(rf"\b{key}\??:", source), key
+    mapping = dict(re.findall(r"^\s{2}(\w+): '(\w+)',", re.search(r"WORKBOOK_SECTION_TO_AGENT_VARIANT.*?= \{(.*?)\n\};", src("src/types/workbook.ts"), re.S).group(1), re.M))
+    labels = dict(re.findall(r"^\s{2}(\w+): '([^']+)',", re.search(r"WORKBOOK_SECTION_LABELS.*?= \{(.*?)\n\};", src("src/types/workbook.ts"), re.S).group(1), re.M))
+    ours = {s: v for s, (v, _) in generation.WORKBOOK.items()}
+    assert ours == {s: v for s, v in mapping.items() if not s.startswith("webtoon")}            # 웹툰만 빼고 같은 목록
+    assert {s: label for s, (_, label) in generation.WORKBOOK.items()} == {s: labels[s] for s in ours}
+    assert "`${examGroup.year}년 ${examGroup.month}월 고${examGroup.grade} 모의고사 ${formatQuestionNumbers(numbers)} 문제`" in src("src/utils/workbookSource.ts")
+    assert generation._fmt_numbers([18, 19, 20, 31]) == "18-20번, 31번"
+
+
+def test_prices_match_tukddaks_rate_function():
+    newest = sorted(p for p in (REPO / "supabase/migrations").glob("*.sql") if "FUNCTION public.generation_credit_rate" in p.read_text()
+                    or "function public.generation_credit_rate" in p.read_text())[-1]
+    rates = {k: int(v) for k, v in re.findall(r"WHEN '(\w+)' THEN (\d+)", newest.read_text())}
+    assert {k: rates[k] for k in generation.RATE} == generation.RATE, newest.name
+    assert {k: tukddak_stub.RATE[k] for k in tukddak_stub.RATE} == {k: rates[k] for k in tukddak_stub.RATE}
+
+
+def test_other_calls_match_their_functions():
+    cancel = src("supabase/functions/cancel-task/index.ts")
+    assert "const { task_id } = await req.json();" in cancel
+    bal = src("supabase/functions/credit-balance/index.ts")
+    assert re.search(r"^\s+balance,$", bal, re.M) and "exempt_until:" in bal
+    dq = src("supabase/functions/data-query/index.ts")
+    for table in ("original_exams", "original_questions", "supplementary_materials", "supplementary_lessons", "supplementary_passages"):
+        assert f'"{table}"' in dq.split("USER_OWNED_TABLES")[0], table
+    assert {"eq", "in", "ilike"} <= str_set(dq, "ALLOWED_OPS")
+    # 서버끼리의 요청(Origin 없음)은 막지 않는다
+    assert "if (origin && !corsHeaders[\"Access-Control-Allow-Origin\"])" in src("supabase/functions/_shared/cors.ts")
+    # 진행을 읽는 표의 상태 값
+    statuses = "\n".join(p.read_text() for p in (REPO / "supabase/migrations").glob("*background_task*.sql")) + "\n".join(
+        p.read_text() for p in (REPO / "supabase/migrations").glob("*finalizing*.sql"))
+    for s in ("loading", "finalizing", "done", "error", "pending", "success"):
+        assert f"'{s}'" in statuses, s
+    # 문제지를 여는 주소
+    preview = src("src/components/BackgroundTaskPreview.tsx")
+    assert "navigate(`/worksheet?${params.toString()}`)" in preview and re.search(r"project: getTaskProjectId\(task\).*?\n\s+sheet: task\.target_id", preview)
+    assert 'path="/worksheet"' in src("src/App.tsx")
+
+
+def test_type_catalog_is_the_same_as_the_webs():
+    """유형 목록(type_id, 주소, 이름, 난이도 고정 여부)을 뚝딱 웹의 카탈로그에서 다시 뽑아 견준다. node 와 뚝딱 저장소의 esbuild 가 있어야 한다."""
+    esbuild = REPO / "node_modules/.bin/esbuild"
+    if not esbuild.exists() or not shutil.which("node"):
+        version = re.search(r"VARIANT_TAXONOMY_VERSION = '([^']+)'", src("src/utils/variantCatalog.ts")).group(1)
+        assert version == generation.CATALOG["taxonomy"]
+        pytest.skip("node 나 esbuild 가 없어 버전만 견줬어요")
+    entry = (HERE.parents[1] / "scripts/tukddak/export_catalog.ts").read_text().replace("__WHIPUP_REPO__", str(REPO))
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:        # 뚝딱 저장소에는 아무것도 쓰지 않는다
+        (Path(tmp) / "entry.ts").write_text(entry)
+        subprocess.run([str(esbuild), f"{tmp}/entry.ts", "--bundle", "--format=esm", "--platform=node", f"--outfile={tmp}/entry.mjs", "--log-level=error"],
+                       check=True, cwd=REPO)
+        fresh = json.loads(subprocess.run(["node", f"{tmp}/entry.mjs"], check=True, capture_output=True, text=True).stdout)
+    assert fresh == generation.CATALOG, "뚝딱의 유형 카탈로그가 바뀌었어요. scripts/tukddak/export_catalog.ts 로 app/tukddak_catalog.json 을 다시 만드세요."

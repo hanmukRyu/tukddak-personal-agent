@@ -229,6 +229,10 @@ create table if not exists link_previews (
   fetched_at timestamptz not null default now()
 );
 
+-- 뚝딱 자료 만들기: 끝난 작업의 결과(만든 수, 환불, 문제지 주소, 첫 문항)와, 제안 카드에 붙는 만들기 계획
+alter table tasks add column if not exists outcome jsonb;
+alter table proactive_cards add column if not exists action jsonb;
+
 -- 사용자별 데이터 분리
 alter table settings add column if not exists last_seen_at timestamptz not null default now();   -- 마지막으로 들어온 때(뒤에서 도는 제안은 최근에 온 사람 것만 만든다)
 alter table proactive_cards drop constraint if exists proactive_cards_dedupe_key_key;            -- 같은 제안 키를 두 사람이 따로 가질 수 있다

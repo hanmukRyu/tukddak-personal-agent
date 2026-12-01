@@ -27,8 +27,9 @@ from evals.harness import Runner, judge, render, state_summary  # noqa: E402
 PG = "agent@localhost:55432"
 
 
-def start_server(model: str, effort: str | None, port: int) -> subprocess.Popen:
-    """평가용 서버를 띄운다. 8787 은 데모 DB(agent)를, 다른 포트는 포트별 DB 를 써서 여러 평가를 동시에 돌릴 수 있다."""
+def start_server(model: str, effort: str | None, port: int, tukddak: dict | None = None) -> subprocess.Popen:
+    """평가용 서버를 띄운다. 8787 은 데모 DB(agent)를, 다른 포트는 포트별 DB 를 써서 여러 평가를 동시에 돌릴 수 있다.
+    tukddak 을 주면 서버가 뚝딱 흉내 서버에 이어진다({"url", "token"}). 로그인을 끈 서버라 개발용 토큰으로 붙는다."""
     pids = subprocess.run(["lsof", "-ti", f"tcp:{port}"], capture_output=True, text=True).stdout.split()
     for pid in pids:
         subprocess.run(["kill", "-9", pid], check=False)
@@ -46,6 +47,9 @@ def start_server(model: str, effort: str | None, port: int) -> subprocess.Popen:
         env["DBOS_SYSTEM_DATABASE_URL"] = f"postgresql://{PG}/{name}_dbos"
     if effort:
         env["LLM_REASONING_EFFORT"] = effort
+    if tukddak:
+        env.update(SUPABASE_URL=tukddak["url"], SUPABASE_PUBLISHABLE_KEY="stub-key", TUKDDAK_DEV_TOKEN=tukddak["token"], REQUIRE_LOGIN="",
+                   GENERATION_POLL_SEC="1", GENERATION_REFUND_WAIT_SEC="4", TUKDDAK_WEB_URL="https://tukddak.example")
     log = open(f"/tmp/pa-eval-server-{port}.log", "a")
     p = subprocess.Popen([str(ROOT / ".venv/bin/uvicorn"), "app.main:app", "--port", str(port)], cwd=ROOT, env=env,
                          stdout=log, stderr=log, start_new_session=True)
@@ -80,8 +84,13 @@ def main() -> None:
     out = ROOT / "evals" / "runs" / args.label
     out.mkdir(parents=True, exist_ok=True)
     scenarios = [s for s in SCENARIOS if not args.only or s.id in args.only]
-    server = start_server(args.model, args.effort, args.port)
-    runner = Runner(api=f"http://localhost:{args.port}")
+    # 뚝딱 장면을 위해 흉내 서버를 함께 띄운다(포트는 평가 서버 + 1000). 뚝딱 장면이 아닐 때는 닫아 둔다.
+    from evals.tukddak_stub import TEACHER, serve
+
+    stub, world = serve(args.port + 1000)
+    token = world.issue(TEACHER, ttl=7 * 86400)["access_token"]
+    server = start_server(args.model, args.effort, args.port, {"url": f"http://localhost:{args.port + 1000}", "token": token})
+    runner = Runner(api=f"http://localhost:{args.port}", tukddak=world)
     client = openai_client(timeout=120, max_retries=0)   # 채점은 judge_text 가 스스로 다시 시도한다
     st = runner.get("/api/status")
     s = runner.get("/api/settings")

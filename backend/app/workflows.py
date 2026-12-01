@@ -62,9 +62,9 @@ def _report_approval(row: dict, res: dict) -> None:
     spec = gateway.REGISTRY.get(row["tool"])
     done_text = (spec.done if spec and spec.done else "승인하신 일을 끝냈어요")
     add_event_message(row["thread_id"], text, {"kind": "approval_done" if ok else "approval_failed", "approval_id": row["id"], "ok": ok,
-                                               "done_text": done_text})
+                                               "done_text": done_text, **({} if ok else {"reason": str(res.get("user_message") or res.get("message") or "")[:400]})})
     db.notify("approval_done" if ok else "approval_failed", done_text if ok else "승인하신 일을 끝내지 못했어요",
-              row["preview"] if ok else str(res.get("message")), {"approval_id": row["id"], "thread_id": row["thread_id"]})
+              row["preview"] if ok else str(res.get("user_message") or res.get("message")), {"approval_id": row["id"], "thread_id": row["thread_id"]})
 
 
 @DBOS.workflow()
@@ -75,6 +75,8 @@ def approval_wf(user_id: str, approval_id: int) -> dict:
             return {"status": "skipped"}
         res = _execute(row)
         _report_approval(row, res)
+        if res.get("watch_generation"):      # 뚝딱에 접수했다. 이제부터 그 작업의 진행을 지켜본다
+            start_generation_watch(int(res["watch_generation"]))
         return res
 
 
@@ -234,6 +236,11 @@ def _research(task_id: int) -> None:
 
 
 def cancel_task(task_id: int) -> bool:
+    kind = (db.one("select kind from tasks where id=:i and user_id=:u", i=task_id, u=db.uid()) or {}).get("kind")
+    if kind == "generation":     # 뚝딱에 맡긴 자료: 뚝딱의 그만하기를 부른다. 남은 문항과 환불은 지켜보던 워크플로가 정리해 알린다
+        from . import generation
+
+        return generation.request_cancel(task_id)
     row = db.one("""update tasks set status='cancelled', updated_at=now()
                     where id=:i and user_id=:u and status in ('queued','running') returning workflow_id""", i=task_id, u=db.uid())
     if not row:
@@ -246,6 +253,69 @@ def cancel_task(task_id: int) -> bool:
     _ = db.q("update tasks set steps = steps || cast(:s as jsonb) where id=:i",
              s=db.jsonb([{"at": db.now_kst().strftime("%H:%M:%S"), "text": "사용자가 중지했어요"}]), i=task_id)
     return True
+
+
+# ---------------------------------------------------------------- 뚝딱에 맡긴 자료 지켜보기
+
+@DBOS.step()
+def _gen_poll(task_id: int) -> dict:
+    from . import generation, tukddak
+
+    # 지켜보기에는 끝이 있다. 뚝딱이 계속 답하지 않거나 작업이 끝나지 않아도 진행 카드가 '만드는 중'으로 영영 남지 않게 한다.
+    age = (db.one("select extract(epoch from now() - created_at) as s from tasks where id=:i and user_id=:u", i=task_id, u=db.uid()) or {}).get("s")
+    if age is not None and float(age) > generation.MAX_WATCH_SEC:
+        return {"done": True, "lost": True, "why": "timeout"}
+    try:
+        return generation.poll(task_id)
+    except (tukddak.LoginExpired, tukddak.NotConnected):
+        return {"done": True, "lost": True}
+    except Exception:  # noqa: BLE001  (뚝딱이 잠깐 답하지 않아도 계속 지켜본다. 오래 멈추면 poll 이 닫는다)
+        traceback.print_exc()
+        return {"done": False}
+
+
+@DBOS.step()
+def _gen_finish(task_id: int, state: dict) -> None:
+    from . import generation
+
+    if state.get("lost"):
+        # 로그인이 풀려 더는 볼 수 없다. 뚝딱 쪽 작업은 계속 돈다.
+        row = db.one("select thread_id from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
+        text = ("너무 오래 걸려서 더는 지켜보지 못했어요. 만들어진 자료와 크레딧 내역은 뚝딱에서 확인해 주세요." if state.get("why") == "timeout" else
+                "뚝딱 로그인이 만료돼 끝까지 지켜보지 못했어요. 자료는 뚝딱에서 계속 만들어지고 있어요. 다시 로그인하신 뒤 뚝딱 자료함에서 확인해 주세요.")
+        _task_update(task_id, status="failed", progress=100, step="끝까지 지켜보지 못했어요", result=text)
+        add_event_message(row["thread_id"] if row else None, text, {"kind": "generation_lost", "task_id": task_id})
+        db.notify("task_done", "끝까지 지켜보지 못했어요", text, {"task_id": task_id, "thread_id": row["thread_id"] if row else None})
+        return
+    try:
+        generation.finish(task_id, state.get("remote"))
+    except Exception:  # noqa: BLE001  (결과를 정리하다 실패해도 카드가 '만드는 중'으로 남지 않게 한다)
+        traceback.print_exc()
+        row = db.one("select thread_id from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
+        text = "만들기는 끝났는데 결과를 읽어 오지 못했어요. 뚝딱 자료함에서 확인해 주세요."
+        _task_update(task_id, status="failed", progress=100, step="결과를 읽지 못했어요", result=text)
+        add_event_message(row["thread_id"] if row else None, text, {"kind": "generation_lost", "task_id": task_id})
+
+
+@DBOS.workflow()
+def generation_wf(user_id: str, task_id: int) -> None:
+    from . import generation
+
+    with db.acting_as(user_id):
+        while True:
+            state = _gen_poll(task_id)
+            if state.get("done"):
+                break
+            DBOS.sleep(generation.POLL_SEC)
+        if not state.get("gone"):
+            _gen_finish(task_id, state)
+
+
+def start_generation_watch(task_id: int) -> None:
+    wf_id = f"{db.install_id()}-generation-{task_id}"
+    db.q("update tasks set workflow_id=:w where id=:i", w=wf_id, i=task_id)
+    with SetWorkflowID(wf_id):
+        DBOS.start_workflow(generation_wf, db.uid(), task_id)
 
 
 # ---------------------------------------------------------------- 기억 추출
@@ -434,7 +504,7 @@ def start_briefing(key: str) -> None:
 
 # ---------------------------------------------------------------- 선제 제안 카드
 
-CARD_CATEGORIES = ["follow_up", "preparation", "schedule_conflict", "deadline", "goal", "idea"]
+CARD_CATEGORIES = ["follow_up", "preparation", "schedule_conflict", "deadline", "goal", "idea", "material"]
 CARD_SCHEMA = {
     "type": "object",
     "properties": {"cards": {"type": "array", "items": {
@@ -443,8 +513,11 @@ CARD_SCHEMA = {
             "category": {"type": "string", "enum": CARD_CATEGORIES}, "emoji": {"type": "string"},
             "title": {"type": "string"}, "body": {"type": "string"}, "suggested_prompt": {"type": "string"},
             "dedupe_key": {"type": "string"}, "score": {"type": "number"},
-            "search_query": {"type": ["string", "null"]}},
-        "required": ["category", "emoji", "title", "body", "suggested_prompt", "dedupe_key", "score", "search_query"],
+            "search_query": {"type": ["string", "null"]},
+            "generation": {"type": ["object", "null"], "properties": {
+                "kind": {"type": "string", "enum": ["variant", "workbook"]}, "range_key": {"type": "string"},
+                "count": {"type": ["integer", "null"]}}, "required": ["kind", "range_key", "count"], "additionalProperties": False}},
+        "required": ["category", "emoji", "title", "body", "suggested_prompt", "dedupe_key", "score", "search_query", "generation"],
         "additionalProperties": False}}},
     "required": ["cards"], "additionalProperties": False,
 }
@@ -462,6 +535,13 @@ CARD_INSTRUCTIONS = """당신은 개인 비서다. 사용자가 묻지 않았지
 - deadline: 마감이 가까운 할 일.
 - goal: 세워 둔 목표의 다음 걸음.
 - idea: 사용자의 관심사·계획에 맞춰 미리 찾아봐 줄 만한 것. 예: 교토 건축 여행을 앞둔 사람에게 '안도 다다오 건물 동선을 정리해 둘까요?'
+- material: 입력에 tukddak 이 있을 때만. 선생님의 뚝딱 계정을 보고, 지금 만들어 두면 좋을 수업 자료(변형문제, 워크북)를 권한다.
+  근거가 있을 때만 권한다: 시험이 며칠 안 남았는데(exam_dates 의 days_left) 그 범위(saved_ranges)로 만든 자료가 최근 자료(recent_materials)에 없다,
+  만들다 만 초안(unfinished_drafts)이 있다, 지난번과 같은 범위로 다음 자료를 이어 만들 때가 됐다.
+  이 종류의 카드는 generation 을 채운다: kind(variant 는 변형문제, workbook 은 워크북), range_key(saved_ranges 의 range_key 그대로), count(변형문제의 문항 수. 워크북은 null).
+  크레딧과 잔액은 서버가 계산해 카드에 붙이므로 title 과 body 에 크레딧 숫자를 적지 않는다. 문항 수는 잔액과 단가(prices)를 보고 무리 없는 만큼만 권한다.
+  body 는 왜 지금인지(며칠 남았는지, 무엇이 아직 없는지)를 말하고 "만들어 둘까요?"로 끝낸다. 예: "2학년 기말고사가 8일 남았어요. 저장해 두신 범위로 만든 변형문제가 아직 없는데, 20문항 만들어 둘까요?"
+  saved_ranges 가 비어 있으면 이 종류는 만들지 않는다. 동형모의고사는 권하지 않는다(아직 여기서 못 만든다).
 
 피할 것: "이동 시간을 확인하세요", "준비를 미리 하세요" 같은 누구에게나 할 수 있는 말. 기억이나 일정에 근거가 없는 추측. 같은 일을 두 번.
 
@@ -476,6 +556,7 @@ CARD_INSTRUCTIONS = """당신은 개인 비서다. 사용자가 묻지 않았지
 - score: 0~1. 지금 건넬 가치(긴급함 × 확신). 0.5 미만이면 아예 넣지 않는다.
 - search_query: 미리 찾아봐 두면 사용자가 바로 쓸 수 있는 제안(idea, preparation)이면 웹 검색어를 적는다. 사용자의 이름·연락처 같은 개인 정보는 넣지 않는다.
   찾아볼 것이 없으면 null. 검색 결과는 카드에 '미리 찾아본 것'으로 붙는다. 그러니 body 에서는 사용자가 한 말을 되풀이하지 말고, 왜 지금 이걸 찾아봤는지만 말한다.
+- generation: material 카드에서만 채우고 나머지는 null. material 카드의 search_query 는 null.
 최대 3개."""
 
 
@@ -487,8 +568,14 @@ def _gather_proactive() -> dict:
     stopped = [r["category"] for r in db.q("select distinct category from proactive_cards where user_id=:u and status='stopped'", u=db.uid())]
     recent = [r["dedupe_key"] for r in db.q("select dedupe_key from proactive_cards where user_id=:u order by id desc limit 30", u=db.uid())]
     s = db.one("select persona_name, persona_tone from settings where user_id=:u", u=db.uid())
-    return {"now": db.fmt(now, "%Y-%m-%d %H:%M ({wd}요일)"), "persona": dict(s), "memories": mem,
-            "events_next_7_days": events, "stopped_categories": stopped, "recent_keys": recent}
+    out = {"now": db.fmt(now, "%Y-%m-%d %H:%M ({wd}요일)"), "persona": dict(s), "memories": mem,
+           "events_next_7_days": events, "stopped_categories": stopped, "recent_keys": recent}
+    from . import generation
+
+    tk = generation.proactive_context()     # 뚝딱에 이어져 있을 때만: 저장된 범위, 시험 날짜, 자료 이력, 만들다 만 초안, 잔액
+    if tk:
+        out["tukddak"] = tk
+    return out
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3)
@@ -505,6 +592,28 @@ def _cut_at_sentence(text: str, limit: int) -> str:
     cut = text[:limit]
     end = max(cut.rfind("요. "), cut.rfind("다. "), cut.rfind(".\n"), cut.rfind(")  \n"))
     return cut[:end + 2].rstrip() if end > limit // 3 else cut.rstrip() + "…"
+
+
+@DBOS.step()
+def _plan_cards(cards: list[dict]) -> list[dict]:
+    """자료 만들기를 권하는 카드에는 서버가 계산한 계획(범위, 유형, 크레딧, 남는 크레딧)을 붙인다.
+    계획을 세울 수 없으면(범위가 사라짐, 잔액 부족) 그 카드는 건네지 않는다."""
+    from . import generation
+
+    out = []
+    for c in cards:
+        gen = c.pop("generation", None)
+        if c.get("category") == "material" or gen:
+            try:
+                action = generation.propose(gen)
+            except Exception:  # noqa: BLE001  (뚝딱을 못 읽어도 이 카드만 버린다. 일정·목표 같은 다른 제안은 그대로 건넨다)
+                traceback.print_exc()
+                action = None
+            if not action:
+                continue
+            c["action"], c["search_query"] = action, None
+        out.append(c)
+    return out
 
 
 @DBOS.step()
@@ -533,10 +642,10 @@ def _store_cards(cards: list[dict]) -> int:
         if today + n >= cap or c["category"] in stopped or c["score"] < 0.5:
             continue
         row = db.one(
-            """insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, dedupe_key, detail, emoji, created_at)
-               values (:u,:c,:t,:b,:p,:s,:k,:d,:e,:n) on conflict (user_id, dedupe_key) do nothing returning id""",
+            """insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, dedupe_key, detail, emoji, action, created_at)
+               values (:u,:c,:t,:b,:p,:s,:k,:d,:e,cast(:a as jsonb),:n) on conflict (user_id, dedupe_key) do nothing returning id""",
             u=db.uid(), c=c["category"], t=c["title"], b=c["body"], p=c["suggested_prompt"], s=c["score"], k=c["dedupe_key"],
-            d=c.get("detail"), e=(c.get("emoji") or "").strip()[:8] or None, n=db.now(),
+            d=c.get("detail"), e=(c.get("emoji") or "").strip()[:8] or None, a=db.jsonb(c.get("action")) if c.get("action") else None, n=db.now(),
         )
         if row:
             n += 1
@@ -548,7 +657,7 @@ def _store_cards(cards: list[dict]) -> int:
 def proactive_wf(user_id: str) -> int:
     with db.acting_as(user_id):
         data = _gather_proactive()
-        cards = _enrich_cards(_make_cards(data))
+        cards = _enrich_cards(_plan_cards(_make_cards(data)))
         return _store_cards(cards)
 
 

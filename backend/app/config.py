@@ -41,11 +41,18 @@ class Settings:
     supabase_key: str | None    # 그 프로젝트의 공개(publishable) 키
     login_allowed_emails: tuple[str, ...]   # 비어 있으면 뚝딱 계정이면 누구나. 'a@b.com' 또는 '@b.com'
     session_secret: str | None  # 세션 쿠키 서명 키
+    tukddak_web_url: str        # 뚝딱 웹 주소("뚝딱에서 열기"가 여는 곳)
+    tukddak_dev_token: str | None   # 로그인을 끈 서버(로컬 개발, 평가)에서만 쓰는 뚝딱 토큰. 로그인이 켜지면 무시한다
 
     @property
     def public(self) -> bool:
         """밖에 열어 둔 서버인가. 그렇다면 비서의 웹 조회가 이 컴퓨터와 내부망을 보지 못하게 막는다."""
         return bool(self.access_code or self.require_login)
+
+
+def _tukddak_web(supabase_url: str) -> str:
+    """'뚝딱에서 열기'가 여는 뚝딱 웹. 로그인에 쓰는 Supabase 가 stage 면 stage 웹, 아니면 운영 웹이다(TUKDDAK_WEB_URL 로 바꿀 수 있다)."""
+    return "https://whip-up-staging-1027491237350.asia-northeast1.run.app" if "stqhhbefqkxconbabpmv" in supabase_url else "https://tukddak.com"
 
 
 def load() -> Settings:
@@ -79,6 +86,8 @@ def load() -> Settings:
         supabase_key=os.getenv("SUPABASE_PUBLISHABLE_KEY") or None,
         login_allowed_emails=tuple(e.strip().lower() for e in os.getenv("LOGIN_ALLOWED_EMAILS", "").split(",") if e.strip()),
         session_secret=os.getenv("SESSION_SECRET") or None,
+        tukddak_web_url=(os.getenv("TUKDDAK_WEB_URL") or _tukddak_web(os.getenv("SUPABASE_URL") or "")).rstrip("/"),
+        tukddak_dev_token=os.getenv("TUKDDAK_DEV_TOKEN") or None,
     )
 
 

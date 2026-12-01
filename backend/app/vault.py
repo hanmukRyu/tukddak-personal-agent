@@ -46,6 +46,11 @@ def available() -> bool:
     return bool(settings.token_key and auth.cfg.supabase_url)
 
 
+def _dev_token() -> str | None:
+    """로그인을 끈 서버(로컬 개발, 평가)에서 뚝딱을 불러 볼 때 쓰는 토큰. 로그인이 켜진 서버에서는 쓰지 않는다."""
+    return settings.tukddak_dev_token if not auth.cfg.required and auth.cfg.supabase_url else None
+
+
 def _fernet() -> Fernet:
     if not settings.token_key:
         raise NotConnected("TOKEN_ENCRYPTION_KEY 가 없어요")
@@ -91,24 +96,31 @@ def _load(user_id: str) -> dict | None:
 
 
 def connected(user_id: str | None = None) -> bool:
+    if _dev_token():
+        return True
     if not available():
         return False
     return bool(db.one("select 1 as x from connections where user_id=:u and provider=:p", u=user_id or db.uid(), p=PROVIDER))
 
 
-def access_token() -> str:
-    """지금 사용자의 접근 토큰. 곧 만료되면 새로 받아 돌려준다."""
+def access_token(force_refresh: bool = False) -> str:
+    """지금 사용자의 접근 토큰. 곧 만료되면 새로 받아 돌려준다.
+    force_refresh: 뚝딱이 방금 이 토큰을 거절했다(401). 만료 전이라도 새로 받는다."""
     user_id = db.uid()
+    if _dev_token():
+        if force_refresh:
+            raise LoginExpired("개발용 뚝딱 토큰이 만료됐어요")
+        return _dev_token()
     if not available():
         raise NotConnected("뚝딱 연결이 준비되지 않았어요")
     with _lock(user_id):
         tok = _load(user_id)
         if not tok:
             raise NotConnected("뚝딱에 로그인한 기록이 없어요")
-        if tok["expires_at"] - time.time() > REFRESH_EARLY_SEC:
+        if not force_refresh and tok["expires_at"] - time.time() > REFRESH_EARLY_SEC:
             return tok["access_token"]
         if not tok.get("refresh_token"):
-            if tok["expires_at"] > time.time():
+            if not force_refresh and tok["expires_at"] > time.time():
                 return tok["access_token"]
             forget(user_id, revoke=False)
             raise LoginExpired("로그인이 만료됐어요")

@@ -282,7 +282,7 @@ class FakeLLM:
         self.seen_inputs: list[list[dict]] = []   # 대본으로 답한 호출이 받은 입력
         self.seen_tools: list[list[str]] = []     # 그때 쓸 수 있던 도구 이름
         self.seen_json_inputs: list[str] = []
-        self.rules: list[Rule] = [_rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
+        self.rules: list[Rule] = [_rule_tukddak, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
         self._n = 0
 
     def _next_id(self) -> str:
@@ -309,6 +309,15 @@ class FakeLLM:
         last = input[-1] if input else {}
         if last.get("type") == "function_call_output":
             out = json.loads(last.get("output") or "{}")
+            follow = _chain_tukddak(next((m["content"] for m in reversed(input) if m.get("role") == "user"), ""), out)
+            if follow is not None:          # 뚝딱을 살펴본 결과를 받았으면 이어서 만들기 도구를 부른다
+                for tc in follow.tool_calls:
+                    tc.call_id = self._next_id()
+                follow.raw_items = [{"type": "function_call", "call_id": tc.call_id, "name": tc.name,
+                                     "arguments": json.dumps(tc.arguments, ensure_ascii=False)} for tc in follow.tool_calls]
+                yield from _emit(follow.text)
+                yield ("done", follow)
+                return
             if out.get("status") == "approval_required":
                 text = "승인 카드를 띄웠어요. 승인하시면 진행할게요."
             elif out.get("status") == "error":
@@ -339,6 +348,9 @@ class FakeLLM:
         self.seen_json_inputs.append(input)
         if self.json_responses:
             return self.json_responses.pop(0)
+        card = _fake_material_card(schema, input)
+        if card is not None:
+            return card
         props = schema.get("properties", {})
         return {k: ([] if v.get("type") == "array" else "") for k, v in props.items()}
 
@@ -369,6 +381,46 @@ def _rule_invite(text: str, _input: list[dict]) -> LLMResult | None:
     return LLMResult("", [ToolCall("", "calendar_invite", {
         "summary": "저녁 약속", "start": "2030-01-03T19:00:00+09:00", "end": "2030-01-03T21:00:00+09:00",
         "attendees": ["friend@example.com"]})])
+
+
+def _rule_tukddak(text: str, _input: list[dict]) -> LLMResult | None:
+    """변형문제나 워크북을 만들어 달라고 하면 먼저 뚝딱을 살펴본다."""
+    if not re.search(r"(변형\s*문제|워크북).*만들", text):
+        return None
+    return LLMResult("", [ToolCall("", "tukddak_overview", {})])
+
+
+def _chain_tukddak(user_text: str, out: dict) -> LLMResult | None:
+    """뚝딱을 살펴본 결과(저장해 둔 시험 범위)로 만들기 도구를 부른다. 실제 모델이 하는 짐작을 규칙 하나로 흉내 낸 것이다."""
+    if "saved_ranges" not in out or not re.search(r"(변형\s*문제|워크북).*만들", user_text):
+        return None
+    ranges = out.get("saved_ranges") or []
+    if not ranges:
+        return LLMResult("뚝딱에 저장해 두신 범위를 찾지 못했어요. 뚝딱 웹에서 지문을 등록해 주시면 여기서 바로 만들 수 있어요.")
+    args: dict[str, Any] = {"kind": "workbook" if "워크북" in user_text else "variant", "refs": ranges[0]["refs"]}
+    m = re.search(r"(\d+)\s*(문제|문항)", user_text)
+    if m and args["kind"] == "variant":
+        args["count"] = int(m.group(1))
+    if args["kind"] == "workbook":
+        args.update(refs=ranges[0]["refs"][-2:], types=["vocab_test", "fill_blank"])
+    return LLMResult(f"저장해 두신 {ranges[0]['season']} 범위로 잡았어요. 유형은 지난번 조합 그대로예요.", [ToolCall("", "tukddak_generate", args)])
+
+
+def _fake_material_card(schema: dict, input: str) -> dict | None:
+    """(가짜 모델) 제안 카드를 만들 차례에 뚝딱의 시험 날짜와 저장된 범위가 보이면 변형문제를 권한다."""
+    if "cards" not in schema.get("properties", {}):
+        return None
+    try:
+        tk = json.loads(input).get("tukddak") or {}
+    except ValueError:
+        return None
+    exam, rng = (tk.get("exam_dates") or [None])[0], (tk.get("saved_ranges") or [None])[0]
+    if not exam or not rng:
+        return None
+    return {"cards": [{"category": "material", "emoji": "📝", "title": "기말 대비 변형문제를 만들어 둘까요?",
+                       "body": f"{exam['folder']} {exam['season'].split(' ', 1)[-1]}가 {exam['days_left']}일 남았어요. 저장해 두신 범위로 만든 변형문제가 아직 없는데, 20문항 만들어 둘까요?",
+                       "suggested_prompt": "이번 시험 범위로 변형문제 20문제 만들어 줘", "dedupe_key": f"material:variant:{rng['range_key']}", "score": 0.9,
+                       "search_query": None, "generation": {"kind": "variant", "range_key": rng["range_key"], "count": 20}}]}
 
 
 def _rule_web(text: str, _input: list[dict]) -> LLMResult | None:

@@ -1,0 +1,1013 @@
+"""채팅에서 뚝딱 자료(변형문제, 워크북) 만들기.
+
+흐름: 재료 찾기(읽기) → 계획 세우기(서버가 범위·유형·문항 나누기·크레딧·잔액을 계산) → 확인 카드 → 버튼을 누르면 뚝딱에 접수
+      → 뚝딱의 작업 기록을 지켜보며 진행 카드 갱신 → 끝나면 결과 카드.
+
+- 재료는 뚝딱에 이미 있는 것만 쓴다: 모의고사 문항, 부교재 지문, 선생님이 등록한 외부 지문, 저장해 둔 시험 범위.
+  재료는 뚝딱 웹이 쓰는 것과 같은 꼬리표(ref)로 가리킨다: q:학년-연도-월-번호 / sup:<부교재 지문 id> / ext:<묶음 id>:<순번>.
+- 크레딧과 잔액은 모델이 정하지 않는다. plan() 이 뚝딱에서 읽어 계산하고, 확인 카드는 그 값만 보여 준다.
+- 문항 나누기는 뚝딱 웹과 같은 규칙이다(유형별 개수를 고르게 나누고, 유형을 번갈아 늘어놓아 지문에 차례로 배정).
+- 접수는 승인 워크플로 안에서 한 번만 일어난다(부작용 원장). 결과를 모르면 다시 접수하지 않는다(크레딧이 두 번 나가지 않게).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+from . import db, gateway, tukddak
+from .config import settings
+from .gateway import Refused
+from .tukddak import LoginExpired, NotConnected, TukddakError
+
+CATALOG = json.loads((Path(__file__).parent / "tukddak_catalog.json").read_text())
+TYPES: dict[int, dict] = {t["type_id"]: t for t in CATALOG["types"]}
+# 워크북 유형: (section_type, variant_id, 이름). 웹툰은 그림이 비공개 저장소에 있어 이 앱에서 보여 줄 수 없으므로 뺐다(뚝딱 웹에서 만든다).
+WORKBOOK_TYPES: list[tuple[str, str, str]] = [
+    ("vocab_test", "vocabulary_list", "단어장"), ("line_translation", "line_translation", "한줄해석"),
+    ("passage_analysis", "analysis_sheet", "본문 분석"), ("grammar_select", "grammar_select_inline_choice", "어법 선택"),
+    ("vocab_select", "vocab_select_inline_choice", "어휘 선택"), ("grammar_correct", "grammar_correct_subjective", "어법 수정"),
+    ("vocab_correct", "vocab_correct_subjective", "어휘 수정"), ("fill_blank", "blank_fill_korean_hint", "빈칸 채우기"),
+    ("true_false", "tf_passage_consistency", "T/F 문제"), ("sentence_order", "paragraph_ordering", "문장 순서 배열"),
+    ("word_order", "word_arrangement_writing", "어순배열 영작"),
+]
+WORKBOOK: dict[str, tuple[str, str]] = {s: (v, label) for s, v, label in WORKBOOK_TYPES}
+RATE = {"mock": 5, "supplementary": 15, "external": 15, "workbook": 10}   # 뚝딱의 generation_credit_rate 와 같은 값
+MAX_ITEMS = 250
+MIN_PASSAGE, MAX_PASSAGE, MAX_WORKBOOK_PASSAGE = 200, 6000, 20000
+QUESTION_GROUPS = ([41, 42], [43, 44, 45])        # 모의고사의 세트 문항: 한 지문을 함께 쓴다
+DEFAULT_TYPE_IDS = [12, 10, 15, 16, 11, 6]        # 유형을 말하지 않았고 지난 조합도 없을 때: 빈칸, 어법, 순서, 삽입, 어휘, 주제
+KIND_LABEL = {"variant": "변형문제", "workbook": "워크북"}
+UNIT = {"variant": "문항", "workbook": "개"}
+POLL_SEC = float(os.getenv("GENERATION_POLL_SEC", "5"))
+STALL_SEC = float(os.getenv("GENERATION_STALL_SEC", "1500"))     # 이만큼 진행이 없으면 닫고 남은 몫을 환불받는다(뚝딱의 정리는 24시간 뒤에야 돈다)
+REFUND_WAIT_SEC = float(os.getenv("GENERATION_REFUND_WAIT_SEC", "20"))
+MAX_WATCH_SEC = float(os.getenv("GENERATION_MAX_WATCH_SEC", "10800"))   # 지켜보기의 끝(3시간). 이 뒤에는 뚝딱에서 확인하도록 알리고 놓는다
+MISSING_READS = 6                                                        # 작업 기록이 이만큼 연달아 안 보이면 없는 것으로 본다
+REF_RE = re.compile(r"^(q:[1-3]-\d{4}-\d{1,2}-\d{1,2}|sup:[0-9a-f-]{36}|ext:[0-9a-f-]{36}:\d+)$")
+
+
+def explain(e: Exception) -> str:
+    """뚝딱 쪽에서 생긴 문제를 원인과 다음에 할 일로 말한다(모델이 이 문장을 사용자에게 전한다)."""
+    if isinstance(e, NotConnected):
+        return ("뚝딱에 이어져 있지 않아서 뚝딱의 자료를 볼 수 없다. 사용자에게 '나' 화면에서 로그아웃한 뒤 뚝딱 계정으로 다시 로그인해 달라고 한다."
+                if tukddak.auth.cfg.required else "이 서버는 뚝딱에 이어져 있지 않다(로그인을 끈 개발 서버). 뚝딱 자료는 만들 수 없다고 말한다.")
+    if isinstance(e, LoginExpired):
+        return "뚝딱 로그인이 만료됐다. 사용자에게 '나' 화면에서 로그아웃한 뒤 다시 로그인해 달라고 한다. 그 뒤에 같은 부탁을 다시 하면 된다."
+    if isinstance(e, TukddakError):
+        if e.code == "INSUFFICIENT_CREDITS":
+            return "크레딧이 모자라서 뚝딱이 받아 주지 않았다. 차감된 크레딧은 없다. 문항 수를 줄이거나 뚝딱 웹에서 크레딧을 채운 뒤 다시 부탁하면 된다."
+        if e.code == "UNREACHABLE" or e.status >= 500:
+            return "뚝딱 서버가 지금 답하지 않는다. 차감된 크레딧은 없다. 잠시 뒤에 다시 부탁해 달라고 한다."
+        return f"뚝딱이 요청을 받아 주지 않았다({e}). 차감된 크레딧은 없다. 잠시 뒤에 다시 해 보고, 계속 안 되면 뚝딱 웹에서 만들어 달라고 한다."
+    return f"뚝딱 자료를 다루다 오류가 났다: {e}"
+
+
+def tell(e: Exception) -> str:
+    """같은 문제를 사용자에게 바로 보여 줄 말로(확인 카드의 버튼을 누른 뒤에는 모델을 거치지 않고 화면에 그대로 나간다)."""
+    if isinstance(e, (NotConnected, LoginExpired)):
+        return "뚝딱 로그인이 만료돼서 시작하지 못했어요. 차감된 크레딧은 없어요. '나'에서 로그아웃한 뒤 다시 로그인하고 한 번 더 말씀해 주세요."
+    if isinstance(e, TukddakError) and e.code == "INSUFFICIENT_CREDITS":
+        return "크레딧이 모자라서 뚝딱이 받아 주지 않았어요. 차감된 크레딧은 없어요. 문항 수를 줄이거나 뚝딱에서 크레딧을 채운 뒤 다시 말씀해 주세요."
+    if isinstance(e, TukddakError) and (e.code == "UNREACHABLE" or e.status >= 500):
+        return "뚝딱 서버가 지금 답하지 않아서 시작하지 못했어요. 차감된 크레딧은 없어요. 잠시 뒤에 다시 말씀해 주세요."
+    return "뚝딱이 요청을 받아 주지 않아서 시작하지 못했어요. 차감된 크레딧은 없어요. 잠시 뒤에 다시 해 보시고, 계속 안 되면 뚝딱에서 만들어 주세요."
+
+
+# ---------------------------------------------------------------- 재료: 꼬리표(ref) → 지문
+
+def _fmt_numbers(numbers: list[int]) -> str:
+    """[18,19,20,31] → '18-20번, 31번' (뚝딱 웹의 formatQuestionNumbers 와 같은 글자)."""
+    out, nums = [], sorted(set(numbers))
+    if not nums:
+        return ""
+    start = end = nums[0]
+    for n in nums[1:]:
+        if n == end + 1:
+            end = n
+            continue
+        out.append(f"{start}번" if start == end else f"{start}-{end}번")
+        start = end = n
+    out.append(f"{start}번" if start == end else f"{start}-{end}번")
+    return ", ".join(out)
+
+
+def _group_of(number: int) -> list[int]:
+    return next((g for g in QUESTION_GROUPS if number in g), [number])
+
+
+def clean_refs(refs: Any) -> list[str]:
+    out: list[str] = []
+    for r in refs if isinstance(refs, list) else []:
+        r = str(r).strip()
+        if not REF_RE.match(r):
+            continue
+        if r.startswith("q:"):      # 'q:2-2026-09-18' 처럼 0 이 붙어 와도 같은 문항이다. 한 모양으로 맞춘다
+            r = "q:" + "-".join(str(int(x)) for x in r[2:].split("-"))
+        if r not in out:
+            out.append(r)
+    return out
+
+
+def resolve(refs: list[str], with_text: bool = True) -> list[dict]:
+    """꼬리표를 지문으로 바꾼다. 꼬리표 순서를 지키고, 뚝딱에서 찾지 못한 것은 뺀다.
+    지문 하나: {ref, kind(mock|supplementary|external), label, text, ...뚝딱에 접수할 때 쓰는 값}."""
+    found: dict[str, dict] = {}
+    # 모의고사: 시험별로 한 번에 읽는다. 41-42, 43-45 는 세트 하나가 지문 하나다.
+    by_exam: dict[tuple[int, int, int], list[int]] = {}
+    for r in refs:
+        if r.startswith("q:"):
+            g, y, m, n = (int(x) for x in r[2:].split("-"))
+            by_exam.setdefault((g, y, m), []).append(n)
+    for (g, y, m), numbers in by_exam.items():
+        exam = tukddak.mock_exam(g, y, m)
+        if not exam:
+            continue
+        wanted = sorted({k for n in numbers for k in _group_of(n)})
+        rows = {q["number"]: q for q in tukddak.mock_questions(exam["exam_id"], wanted) if not q.get("is_excluded")}
+        done: set[int] = set()
+        for n in numbers:
+            group = [k for k in _group_of(n) if k in rows]
+            if n in done or n not in rows:
+                continue
+            done.update(group)
+            # 세트 안에서 지문이 갈리면 문단 줄바꿈이 가장 많이 남은 문항의 지문을 쓴다(뚝딱 웹의 pickRepresentativePassage).
+            def text_of(q: dict) -> str:
+                return (q.get("passage_refined") or q.get("passage_raw_1") or q.get("passage_raw") or "").strip()
+            lead = max(group, key=lambda k: (text_of(rows[k]).count("\n"), -k))
+            q, first = rows[lead], rows[group[0]]
+            org = exam.get("organization") or ""
+            unit = {
+                "ref": f"q:{g}-{y}-{m}-{group[0]}", "kind": "mock", "label": f"{y}년 {m}월 고{g} 모의고사 {_fmt_numbers(group)}",
+                "text": text_of(q), "workbook_text": (q.get("passage_refined") or q.get("passage_raw") or "\n\n".join(
+                    x for x in (q.get("passage_raw_1"), q.get("passage_raw_2")) if x) or "").strip(),
+                "original_question_id": str(first["question_id"]), "numbers": group, "exam_id": exam["exam_id"],
+                "exam": {"grade": g, "year": y, "month": m, "organization": org},
+                "source": {"source_year": y, "source_month": m, "source_grade": g, "source_organization": org, "source_question_number": group[0]},
+            }
+            for k in group:      # 세트의 어느 번호로 불러도 같은 지문이다
+                found[f"q:{g}-{y}-{m}-{k}"] = unit
+    # 부교재: 지문 → 강 → 교재 이름을 붙인다.
+    sup_ids = [r[4:] for r in refs if r.startswith("sup:")]
+    if sup_ids:
+        passages = tukddak.supp_passages(ids=sup_ids, with_text=with_text)
+        lessons = {x["id"]: x for x in tukddak.supp_lessons(ids=sorted({p["lesson_id"] for p in passages if p.get("lesson_id")}))}
+        mats = {x["id"]: x for x in tukddak.supp_materials_by_id(sorted({p["material_id"] for p in passages if p.get("material_id")}))}
+        for p in passages:
+            lesson, mat = lessons.get(p.get("lesson_id")) or {}, mats.get(p.get("material_id")) or {}
+            label = " · ".join(x for x in ((mat.get("material_name") or "").strip(), (lesson.get("lesson_title") or "").strip(),
+                                           (p.get("title") or "").strip() or f"{p.get('passage_order')}번 지문") if x)
+            text = (p.get("passage_refined") or p.get("passage_raw") or "").strip()
+            found[f"sup:{p['id']}"] = {
+                "ref": f"sup:{p['id']}", "kind": "supplementary", "label": label, "text": text, "workbook_text": text,
+                "supplementary_passage_id": str(p["id"]), "material_id": p.get("material_id"), "lesson_id": p.get("lesson_id"),
+                "source": {"source_year": None, "source_month": None, "source_grade": None, "source_organization": label, "source_question_number": None},
+            }
+    # 등록한 외부 지문: 묶음 이름과 순번으로 부른다.
+    ext = [(r.split(":")[1], int(r.split(":")[2])) for r in refs if r.startswith("ext:")]
+    if ext:
+        source_ids = sorted({s for s, _ in ext})
+        names = {s["id"]: s["source_name"] for s in tukddak.ext_sources(ids=source_ids)}
+        rows = [p for sid in source_ids if sid in names for p in tukddak.ext_passages(sid, [i for s, i in ext if s == sid], with_text=with_text)]
+        for p in rows:
+            number = p.get("question_number") or str(int(p["passage_index"]) + 1)
+            label = f"{names[p['source_id']]} {number}번"
+            text = (p.get("passage_text") or "").strip()
+            found[f"ext:{p['source_id']}:{p['passage_index']}"] = {
+                "ref": f"ext:{p['source_id']}:{p['passage_index']}", "kind": "external", "label": label, "text": text,
+                "workbook_text": "\n\n".join(x.strip() for x in (p.get("passage_text"), p.get("passage_text_2")) if x and x.strip()),
+                "source_id": p["source_id"], "source_name": names[p["source_id"]], "passage_index": int(p["passage_index"]),
+                "source": {"source_year": None, "source_month": None, "source_grade": None, "source_organization": label, "source_question_number": None},
+            }
+    out, seen = [], set()
+    for r in refs:
+        p = found.get(r)
+        if p and p["ref"] not in seen:      # 세트 문항은 어느 번호로 불러도 한 번만
+            seen.add(p["ref"])
+            out.append(p)
+    return out
+
+
+def _scope_label(passages: list[dict]) -> str:
+    """확인 카드의 '범위' 줄. 출처별로 묶어 짧게 적는다."""
+    parts: list[str] = []
+    exams: dict[str, list[int]] = {}
+    for p in passages:
+        if p["kind"] == "mock":
+            e = p["exam"]
+            exams.setdefault(f"{e['year']}년 {e['month']}월 고{e['grade']} 모의고사", []).extend(p["numbers"])
+    parts += [f"{name} {_fmt_numbers(nums)}" for name, nums in exams.items()]
+    groups: dict[str, int] = {}
+    for p in passages:
+        if p["kind"] == "supplementary":
+            name = " · ".join(p["label"].split(" · ")[:2])
+            groups[name] = groups.get(name, 0) + 1
+        elif p["kind"] == "external":
+            groups[p["source_name"]] = groups.get(p["source_name"], 0) + 1
+    parts += [f"{name} · 지문 {n}개" for name, n in groups.items()]
+    return "\n".join(parts[:4]) + (f"\n외 {len(parts) - 4}곳" if len(parts) > 4 else "")
+
+
+# ---------------------------------------------------------------- 재료 찾기와 한눈에 보기 (읽기 도구)
+
+SEASON_LABEL = {"winter": "겨울방학", "s1mid": "1학기 중간고사", "s1final": "1학기 기말고사", "summer": "여름방학",
+                "s2mid": "2학기 중간고사", "s2final": "2학기 기말고사"}
+
+
+def _folder_label(key: str) -> str:
+    school, _, grade = key.rpartition("_")
+    return f"{school} {grade}학년" if school else key
+
+
+def _season_label(season_key: str) -> str:
+    year, _, bucket = season_key.partition("-")
+    return f"{year}년 {SEASON_LABEL.get(bucket, bucket)}"
+
+
+def _usable_refs(refs: list) -> list[str]:
+    return clean_refs([r for r in refs or [] if isinstance(r, str) and not r.startswith("month:")])
+
+
+def saved_ranges() -> list[dict]:
+    """뚝딱 홈에서 저장해 둔 시험 범위. 범위가 비어 있는 것은 뺀다."""
+    out = []
+    for row in tukddak.prefs("home_seasons:ranges:%"):
+        key = row["key"].split("home_seasons:ranges:", 1)[1]
+        folder, _, season = key.partition("|")
+        value = row.get("value") or {}
+        refs = _usable_refs(value.get("refs") or [])
+        if not refs:
+            continue
+        out.append({"key": key, "folder": _folder_label(folder), "folder_key": folder, "season": _season_label(season),
+                    "sources": [str(s) for s in (value.get("sources") or [])][:6], "refs": refs,
+                    "also_written": [str(t) for t in (value.get("texts") or [])][:4]})
+    return out
+
+
+def exam_dates() -> list[dict]:
+    """뚝딱 홈에 적어 둔 시험 날짜와 남은 날 수."""
+    today, out = db.now_kst().date(), []
+    for row in tukddak.prefs("home_seasons:seasons:%"):
+        key = row["key"].split("home_seasons:seasons:", 1)[1]
+        folder, _, season = key.partition("|")
+        date = (row.get("value") or {}).get("examDate")
+        if not date or (row.get("value") or {}).get("skipped"):
+            continue
+        try:
+            from datetime import date as _date
+
+            days = (_date.fromisoformat(date[:10]) - today).days
+        except ValueError:
+            continue
+        if -1 <= days <= 60:
+            out.append({"key": key, "folder": _folder_label(folder), "season": _season_label(season), "exam_date": date[:10], "days_left": days})
+    return out
+
+
+def _recent_scopes() -> list[dict]:
+    """지난번에 만들 때 쓴 범위 조합(뚝딱 웹의 scope_combo)."""
+    out = []
+    for row in tukddak.prefs("scope_combo:folder:%"):
+        folder = row["key"].split("scope_combo:folder:", 1)[1]
+        for combo in (row.get("value") or [])[:2]:
+            refs: list[str] = []
+            for e in combo.get("exam") or []:
+                refs += [f"q:{e.get('grade')}-{e.get('year')}-{e.get('month')}-{n}" for n in e.get("questions") or []]
+            for x in combo.get("external") or []:
+                refs += [f"ext:{x.get('sourceId')}:{i}" for i in x.get("registeredPassageIndices") or []]
+            refs = clean_refs(refs)
+            if refs:
+                out.append({"folder": _folder_label(folder), "folder_key": folder, "label": re.sub(r"[^\w\s·가-힣]", "", combo.get("label") or "").strip(),
+                            "used_at": str(combo.get("usedAt") or "")[:10], "refs": refs})
+    return out[:4]
+
+
+def last_types() -> dict:
+    """지난번에 고른 유형과 난이도(뚝딱 웹의 type_preset:exam, creation_recent)."""
+    out: dict[str, Any] = {}
+    presets = [p for row in tukddak.prefs("type_preset:exam") for p in (row.get("value") or [])]
+    ids = [i for i in (presets[0].get("typeIds") if presets else []) or [] if i in TYPES]
+    if ids:
+        out["variant_type_ids"] = ids
+    for row in tukddak.prefs("creation_recent:folder:%"):
+        v = row.get("value") or {}
+        if "workbook_sections" not in out and (v.get("workbook") or {}).get("sectionTypes"):
+            out["workbook_sections"] = [s for s in v["workbook"]["sectionTypes"] if s in WORKBOOK]
+        if "difficulty" not in out and (v.get("variation") or {}).get("difficulties"):
+            out["difficulty"] = {"high": "상", "medium": "중", "low": "하"}.get(v["variation"]["difficulties"][0], "중")
+        if "variant_type_ids" not in out and (v.get("variation") or {}).get("typeIds"):
+            ids = [i for i in v["variation"]["typeIds"] if i in TYPES]
+            if ids:
+                out["variant_type_ids"] = ids
+    return out
+
+
+def folders() -> list[dict]:
+    """학교·학년 폴더. 폴더마다 자료가 들어갈 프로젝트 하나를 고른다('○○고등학교 2학년 대비'가 있으면 그것)."""
+    out: dict[str, dict] = {}
+    for p in tukddak.projects():
+        if p.get("is_shared") or not p.get("school") or not p.get("grade"):
+            continue
+        key = f"{p['school']}_{p['grade']}"
+        base = (p.get("semester") == "기타") or str(p.get("title") or "").endswith("대비")
+        if key not in out or (base and not out[key]["base"]):
+            out[key] = {"key": key, "label": _folder_label(key), "school": p["school"], "grade": str(p["grade"]),
+                        "project_id": p["id"], "project_title": p.get("title"), "base": base}
+    return list(out.values())
+
+
+def overview() -> dict:
+    """뚝딱에 있는 것 한눈에: 잔액, 학교·학년, 시험 날짜와 저장한 범위, 지난 조합, 최근 자료, 만드는 중인 것."""
+    bal = tukddak.balance()
+    fs = folders()
+    ranges = saved_ranges()
+    lt = last_types()
+    recent = [{"title": s["title"], "kind": {"workbook": "워크북", "mock": "동형모의고사", "both": "변형문제+워크북"}.get(s.get("type") or "", "변형문제"),
+               "made_on": str(s["created_at"])[:10]} for s in tukddak.sheets(limit=8)]
+    running = [{"name": t["task_name"], "done": t["completed_count"] + t["failed_count"], "total": t["total_count"]} for t in tukddak.running_tasks()]
+    return {
+        "balance": bal["balance"], "credits_exempt": bal["exempt"],
+        "folders": [{"folder": f["label"], "folder_key": f["key"]} for f in fs],
+        "exam_dates": exam_dates(),
+        "saved_ranges": [{k: r[k] for k in ("key", "folder", "season", "sources", "refs", "also_written")} for r in ranges],
+        "recent_scopes": _recent_scopes(),
+        "last_used": {"variant_types": [{"type_id": i, "name": TYPES[i]["label"]} for i in lt.get("variant_type_ids", [])],
+                      "workbook_types": [{"section": s, "name": WORKBOOK[s][1]} for s in lt.get("workbook_sections", [])],
+                      "difficulty": lt.get("difficulty")},
+        "recent_materials": recent, "in_progress": running,
+        "prices": {"모의고사 변형": 5, "부교재·외부지문 변형": 15, "워크북(지문 하나에 유형 하나)": 10},
+        "variant_types": [{"type_id": t["type_id"], "name": t["label"], "format": "서술형" if t["format"] == "open_ended" else "객관식"} for t in CATALOG["types"]],
+        "workbook_types": [{"section": s, "name": label} for s, _, label in WORKBOOK_TYPES],
+    }
+
+
+def find_material(a: dict) -> dict:
+    """말로 가리킨 범위를 뚝딱에서 찾는다. 후보마다 꼬리표(refs)를 돌려준다."""
+    name, lesson = str(a.get("name") or "").strip(), str(a.get("lesson") or "").strip()
+    out: list[dict] = []
+    # 모의고사: 연·월·학년이 있으면 그 시험의 문항.
+    if a.get("year") and a.get("month") and a.get("grade"):
+        g, y, m = int(a["grade"]), int(a["year"]), int(a["month"])
+        exam = tukddak.mock_exam(g, y, m)
+        if exam:
+            have = [q["number"] for q in tukddak.mock_questions(exam["exam_id"]) if not q.get("is_excluded")
+                    and (q.get("passage_refined") or q.get("passage_raw") or q.get("passage_raw_1"))]
+            want = [int(n) for n in a.get("numbers") or []] or [n for n in have if n >= 18]     # 듣기(1~17번)는 지문이 없다
+            nums = [n for n in want if n in have]
+            if nums:
+                out.append({"kind": "모의고사", "label": f"{y}년 {m}월 고{g} 모의고사 {_fmt_numbers(nums)}", "passages": len({_group_of(n)[0] for n in nums}),
+                            "refs": [f"q:{g}-{y}-{m}-{n}" for n in nums], "missing_numbers": [n for n in want if n not in have]})
+    # 저장해 둔 시험 범위와 지난번에 쓴 범위.
+    for r in saved_ranges():
+        out.append({"kind": "저장한 시험 범위", "label": f"{r['folder']} {r['season']} 시험 범위", "sources": r["sources"],
+                    "passages": len(r["refs"]), "refs": r["refs"][:80], "folder_key": r["folder_key"]})
+    for r in _recent_scopes():
+        out.append({"kind": "지난번에 쓴 범위", "label": f"{r['folder']} · {r['label']} ({r['used_at']})", "passages": len(r["refs"]),
+                    "refs": r["refs"][:80], "folder_key": r["folder_key"]})
+    # 등록한 외부 지문 묶음: 이름으로 찾고, 이름 없이 '3과'처럼 말했으면 묶음 이름에 그 과·강이 든 것을 앞세운다.
+    sources = tukddak.ext_sources(name=name or None)
+    num = re.sub(r"\D", "", lesson)
+    if num:
+        hit = [s for s in sources if re.search(rf"(?<!\d){num}\s*(과|강|단원|회)|lesson\s*{num}(?!\d)", s["source_name"], re.I)]
+        sources = hit or ([] if name else sources)
+    sources = sources[:8]
+    if sources:
+        for s in sources:
+            ps = tukddak.ext_passages(s["id"], limit=80)
+            if ps:
+                out.append({"kind": "등록한 외부 지문", "label": s["source_name"], "passages": len(ps), "registered_on": str(s["created_at"])[:10],
+                            "refs": [f"ext:{s['id']}:{p['passage_index']}" for p in ps][:80]})
+    # 부교재(교재 이름이 있을 때): 강을 좁혀서.
+    if name:
+        mats = tukddak.supp_materials(name)
+        lessons = tukddak.supp_lessons(material_ids=[m["id"] for m in mats]) if mats else []
+        if lesson:
+            num = re.sub(r"\D", "", lesson)
+            lessons = [x for x in lessons if lesson in (x.get("lesson_title") or "") or (num and str(x.get("lesson_order")) == num)
+                       or (num and re.search(rf"(?<!\d){num}\s*(강|과|단원|회)", x.get("lesson_title") or ""))]
+        lessons = lessons[:12]
+        by_lesson: dict[str, list[dict]] = {}
+        for p in (tukddak.supp_passages(lesson_ids=[x["id"] for x in lessons]) if lessons else []):
+            by_lesson.setdefault(p["lesson_id"], []).append(p)
+        names = {m["id"]: m["material_name"] for m in mats}
+        for x in lessons:
+            ps = by_lesson.get(x["id"]) or []
+            if ps:
+                out.append({"kind": "부교재", "label": f"{names.get(x['material_id'], '')} · {x.get('lesson_title') or ''}".strip(" ·"),
+                            "passages": len(ps), "refs": [f"sup:{p['id']}" for p in ps][:80]})
+    return {"candidates": out[:14], "searched": {"name": name or None, "lesson": lesson or None}}
+
+
+# ---------------------------------------------------------------- 문항 나누기 (뚝딱 웹과 같은 규칙)
+
+def default_distribution(total: int, keys: list) -> dict:
+    """총 개수를 유형에 고르게 나눈다. 나머지는 앞 유형부터 하나씩(뚝딱 웹의 computeDefaultDistribution)."""
+    if not keys:
+        return {}
+    base, rest = divmod(total, len(keys))
+    return {k: base + (1 if i < rest else 0) for i, k in enumerate(keys)}
+
+
+def interleave(counts: dict) -> list:
+    """유형을 한 바퀴에 하나씩 번갈아 늘어놓는다(뚝딱 웹의 interleaveByCount)."""
+    left, out = dict(counts), []
+    while any(v > 0 for v in left.values()):
+        for k in left:
+            if left[k] > 0:
+                out.append(k)
+                left[k] -= 1
+    return out
+
+
+def split(passage_count: int, counts: dict, seed: int) -> list[tuple[int, Any]]:
+    """문항(슬롯)을 지문에 나눈다: i 번째 슬롯은 지문 i % P 로 간다(뚝딱 웹의 distributeRoundRobin).
+    문항 수가 지문 수보다 적으면 지문을 골고루 섞어 그만큼만 쓴다. 한 지문에 같은 유형이 겹치면 겹치지 않는 지문과 바꾼다."""
+    seq = interleave(counts)
+    if not seq or passage_count <= 0:
+        return []
+    rnd = random.Random(seed)
+    buckets = list(range(passage_count))
+    if len(seq) < passage_count:
+        buckets = sorted(rnd.sample(buckets, len(seq)))
+    slots = [[buckets[i % len(buckets)], t] for i, t in enumerate(seq)]
+    for i, (p, t) in enumerate(slots):      # 같은 지문에 같은 유형이 두 번이면 다른 슬롯과 유형을 바꿔 본다
+        if sum(1 for q, u in slots[:i] if q == p and u == t) == 0:
+            continue
+        for j in range(len(slots)):
+            q, u = slots[j]
+            if u == t or q == p:
+                continue
+            others_p = [x for k, x in enumerate(slots) if k not in (i, j)]
+            if all(not (a == p and b == u) for a, b in others_p) and all(not (a == q and b == t) for a, b in others_p):
+                slots[i][1], slots[j][1] = u, t
+                break
+    return sorted(((p, t) for p, t in slots), key=lambda s: s[0])
+
+
+# ---------------------------------------------------------------- 계획 세우기 (확인 카드에 실리는 값은 모두 여기서 나온다)
+
+def _pick_folder(wanted: str | None, passages: list[dict]) -> dict:
+    fs = folders()
+    if not fs:
+        raise Refused("뚝딱에 학교·학년 폴더가 아직 없다. 자료는 폴더 안에 만들어지므로, 사용자에게 뚝딱 웹에서 담당 학교와 학년을 한 번 등록해 달라고 한다.")
+    if wanted:
+        for f in fs:
+            if wanted in (f["key"], f["label"]) or wanted.replace(" ", "") in f["label"].replace(" ", ""):
+                return f
+    grade = next((str(p["exam"]["grade"]) for p in passages if p["kind"] == "mock"), None)
+    return next((f for f in fs if f["grade"] == grade), fs[0])      # 재료의 학년과 같은 폴더, 없으면 가장 최근에 쓴 폴더
+
+
+def plan(a: dict) -> dict:
+    """모델이 고른 것(종류, 재료, 유형, 개수, 난이도)을 받아 서버가 계획을 세운다. 크레딧과 잔액은 여기서만 정해진다."""
+    kind = a.get("kind")
+    if kind not in KIND_LABEL:
+        raise Refused("kind 는 variant(변형문제) 또는 workbook(워크북)이다. 동형모의고사는 아직 대화에서 만들 수 없으니 뚝딱 웹에서 만들어 달라고 한다.")
+    refs = clean_refs(a.get("refs"))
+    if not refs:
+        raise Refused("재료가 없다. 먼저 tukddak_find_material 로 범위를 찾아 그 refs 를 넣는다. 뚝딱에서 찾지 못했으면 사용자에게 뚝딱 웹에 "
+                      "지문을 등록해 달라고 한다(대화에서 새 지문을 받아 만드는 일은 아직 못 한다).")
+    try:
+        found = resolve(refs)
+    except (NotConnected, LoginExpired, TukddakError) as e:
+        raise Refused(explain(e)) from e
+    lo, hi = (MIN_PASSAGE, MAX_PASSAGE) if kind == "variant" else (1, MAX_WORKBOOK_PASSAGE)
+    text_key = "text" if kind == "variant" else "workbook_text"
+    passages = [p for p in found if lo <= len(p[text_key]) <= hi]
+    skipped = [{"label": p["label"], "reason": "지문이 너무 짧아요" if len(p[text_key]) < lo else "지문이 너무 길어요"} for p in found if p not in passages]
+    known = {p["ref"] for p in found} | {f"q:{p['exam']['grade']}-{p['exam']['year']}-{p['exam']['month']}-{n}" for p in found if p["kind"] == "mock" for n in p["numbers"]}
+    skipped += [{"label": r, "reason": "뚝딱에서 찾지 못했어요"} for r in refs if r not in known]
+    if not passages:
+        raise Refused("그 범위에서 쓸 수 있는 지문을 뚝딱에서 찾지 못했다" + (f"({len(skipped)}개는 길이가 맞지 않는다)" if skipped else "")
+                      + ". 사용자에게 그렇다고 말하고, 뚝딱 웹에서 지문을 등록하거나 다른 범위를 알려 달라고 한다.")
+    try:
+        folder = _pick_folder(a.get("folder"), passages)
+        recent = last_types()
+        bal = tukddak.balance()
+        owned = tukddak.owned_originals([p["original_question_id"] for p in passages if p["kind"] == "mock"]) if kind == "variant" else set()
+    except (NotConnected, LoginExpired, TukddakError) as e:
+        raise Refused(explain(e)) from e
+    seed = int(a.get("_seed") or random.SystemRandom().randrange(1, 2**31 - 1))
+    out: dict[str, Any] = {"kind": kind, "refs": [p["ref"] for p in passages], "folder": {k: folder[k] for k in ("key", "label", "project_id")},
+                           "scope": _scope_label(passages), "passages": [{"ref": p["ref"], "label": p["label"]} for p in passages],
+                           "skipped": skipped, "_seed": seed}
+
+    if kind == "variant":
+        asked = [(int(t["type_id"]), int(t["count"]) if t.get("count") else None) for t in (a.get("types") or []) if isinstance(t, dict) and t.get("type_id")]
+        unknown = [i for i, _ in asked if i not in TYPES]
+        if unknown:
+            raise Refused(f"없는 유형 번호가 있다: {unknown}. tukddak_overview 의 variant_types 에 있는 type_id 만 쓴다.")
+        if not asked:
+            asked = [(i, None) for i in (recent.get("variant_type_ids") or DEFAULT_TYPE_IDS)]
+            out["types_guessed"] = "지난번 조합" if recent.get("variant_type_ids") else "기본 조합"
+        fixed = {i: c for i, c in asked if c}
+        open_ids = [i for i, c in asked if not c]
+        total = int(a["count"]) if a.get("count") else (sum(fixed.values()) if fixed and not open_ids else len(passages) * len(asked))
+        total = max(total, sum(fixed.values()))
+        counts = {**fixed, **default_distribution(total - sum(fixed.values()), open_ids)}
+        counts = {i: counts[i] for i, _ in asked if counts.get(i)}
+        total = sum(counts.values())
+        if total < 1:
+            raise Refused("만들 문항이 0개다. 문항 수(count)나 유형별 개수를 다시 정한다.")
+        if total > MAX_ITEMS:
+            raise Refused(f"한 번에 {MAX_ITEMS}문항까지만 만들 수 있다(요청 {total}문항). 사용자에게 그렇다고 말하고 나눠서 만들자고 한다.")
+        level = str(a.get("level") or "V5").upper()
+        if level not in ("V1", "V2", "V3", "V4", "V5", "V6"):
+            raise Refused("level 은 V1~V6 가운데 하나다(V1·V2 는 지문을 그대로 둔다. 기본은 V5).")
+        difficulty = a.get("difficulty") or recent.get("difficulty") or "중"
+        if difficulty not in ("상", "중", "하"):
+            raise Refused("difficulty 는 상, 중, 하 가운데 하나다.")
+        slots = split(len(passages), counts, seed)
+        charges: dict[str, int] = {}
+        for pi, _ in slots:
+            p = passages[pi]
+            if p["kind"] == "mock" and p["original_question_id"] in owned:
+                continue                                  # 이미 가진 원본에서 만든 변형은 차감하지 않는다
+            k = "mock" if p["kind"] == "mock" else "supplementary"      # 외부 지문도 뚝딱 웹의 묶음 경로와 같이 supplementary 단가(15)
+            charges[k] = charges.get(k, 0) + 1
+        grade = next((p["exam"]["grade"] for p in passages if p["kind"] == "mock"), None) or folder["grade"]
+        out.update(total=total, slots=[[pi, t] for pi, t in slots], difficulty=difficulty, level=level, grade=f"고{grade}",
+                   types=[{"type_id": i, "label": TYPES[i]["label"], "count": c} for i, c in counts.items()],
+                   free_owned=sum(1 for pi, _ in slots if passages[pi]["kind"] == "mock" and passages[pi]["original_question_id"] in owned))
+    else:
+        sections = [s for s in (a.get("types") or []) if isinstance(s, str)] or [t.get("section") for t in (a.get("types") or []) if isinstance(t, dict)]
+        sections = [s for s in sections if s]
+        unknown = [s for s in sections if s not in WORKBOOK]
+        if unknown:
+            raise Refused(f"없는 워크북 유형이 있다: {unknown}. tukddak_overview 의 workbook_types 에 있는 section 만 쓴다. 웹툰은 뚝딱 웹에서 만든다.")
+        if not sections:
+            sections = recent.get("workbook_sections") or ["vocab_test", "line_translation", "fill_blank"]
+            out["types_guessed"] = "지난번 조합" if recent.get("workbook_sections") else "기본 조합"
+        sections = list(dict.fromkeys(sections))
+        total = len(passages) * len(sections)
+        if total > MAX_ITEMS:
+            raise Refused(f"한 번에 {MAX_ITEMS}개까지만 만들 수 있다(지문 {len(passages)}개 × 유형 {len(sections)}개 = {total}개). 범위나 유형을 줄인다.")
+        charges = {"workbook": total}
+        out.update(total=total, slots=[[pi, s] for pi in range(len(passages)) for s in sections],
+                   types=[{"section": s, "label": WORKBOOK[s][1], "count": len(passages)} for s in sections])
+
+    credits = 0 if bal["exempt"] else sum(RATE[k] * n for k, n in charges.items())
+    out.update(charges=charges, credits=credits, balance=bal["balance"], balance_after=bal["balance"] - credits, exempt=bal["exempt"],
+               title=f"{folder['label']} {KIND_LABEL[kind]} {out['total']}{UNIT[kind]}")
+    if credits > bal["balance"]:
+        raise Refused(f"크레딧이 모자라다. 이 자료에는 {credits}크레딧이 필요하고 지금 잔액은 {bal['balance']}크레딧이다({credits - bal['balance']}크레딧 부족). "
+                      "아무것도 만들지 않았고 차감된 것도 없다. 사용자에게 이 숫자를 그대로 말하고, 문항 수나 범위를 줄이거나 뚝딱 웹에서 크레딧을 채우면 된다고 한다.",
+                      needed=credits, balance=bal["balance"])
+    return out
+
+
+SHORT = {"빈칸 추론": "빈칸", "글의 순서": "순서", "문장 삽입": "삽입", "글의 주제": "주제", "글의 제목": "제목", "글의 목적": "목적", "글의 요지": "요지",
+         "필자 주장": "주장", "무관한 문장": "무관한 문장", "요약문 완성": "요약", "지칭 추론": "지칭", "심경·분위기": "심경"}
+
+
+def _short_names(types: list[dict]) -> list[str]:
+    """확인 카드에 적는 유형 이름. 대분류는 짧게 줄이되('빈칸 추론' → '빈칸') 갈래는 그대로 둔다('빈칸 › 문장').
+    갈래에 따라 다른 문제가 나오므로, 무엇을 만드는지 카드만 보고 알 수 있어야 한다."""
+    out = []
+    for t in types:
+        c = TYPES[t["type_id"]]["category"] if "type_id" in t else None
+        out.append(t["label"].replace(c, SHORT[c], 1) if c in SHORT and t["label"].startswith(c) else t["label"])
+    return out
+
+
+def _pack(names: list[str], width: int = 22) -> list[str]:
+    """이름들을 휴대폰 카드 한 줄 너비에 맞춰 여러 줄로 나눈다."""
+    lines: list[str] = []
+    for n in names:
+        if lines and len(lines[-1]) + len(n) + 3 <= width:
+            lines[-1] += f" · {n}"
+        else:
+            lines.append(n)
+    return lines
+
+
+def rows_of(a: dict) -> list[list[str]]:
+    """확인 카드의 줄. 모두 plan() 이 계산한 값이다."""
+    kind = a.get("kind", "variant")
+    types = a.get("types") or []
+    names = [f"{n} {t['count']}" for n, t in zip(_short_names(types), types)]
+    lines = _pack(names)
+    credit = "0 (크레딧이 차감되지 않는 계정이에요)" if a.get("exempt") else f"{a.get('credits', 0):,} (남는 크레딧 {a.get('balance_after', 0):,})"
+    out = [["자료", f"{KIND_LABEL[kind]} {a.get('total')}{UNIT[kind]}"], ["범위", a.get("scope", "")], ["유형", "\n".join(lines)]]
+    if kind == "variant":
+        out.append(["난이도", a.get("difficulty", "")])
+    if a.get("skipped"):      # 고른 범위 가운데 쓰지 못한 지문이 있으면 카드에서 알 수 있어야 한다
+        out.append(["빠진 지문", f"{len(a['skipped'])}개 ({', '.join(dict.fromkeys(s['reason'] for s in a['skipped']))})"])
+    out += [["넣을 곳", (a.get("folder") or {}).get("label", "")], ["크레딧", credit]]
+    return out
+
+
+def ask_of(a: dict) -> str:
+    return "크레딧 없이 만들까요?" if a.get("exempt") or not a.get("credits") else f"{a.get('credits', 0):,}크레딧으로 만들까요?"
+
+
+def note_of(a: dict | None = None) -> str:
+    return "못 만든 문항은 끝난 뒤 자동으로 환불돼요."
+
+
+# ---------------------------------------------------------------- 접수 (확인 카드의 버튼을 누른 뒤에만 불린다)
+
+def _variant_items(a: dict, passages: list[dict]) -> list[dict]:
+    """뚝딱 웹이 보내는 것과 같은 모양의 문항 목록(backgroundGeneration.ts 의 buildVariantItems)."""
+    rnd = random.Random(a["_seed"])
+    seeds: set[int] = set()
+    items = []
+    for pi, type_id in a["slots"]:
+        p, t = passages[pi], TYPES[int(type_id)]
+        level = a["level"]
+        seed = rnd.randrange(1, 2**31 - 1)
+        while seed in seeds:
+            seed = rnd.randrange(1, 2**31 - 1)
+        seeds.add(seed)
+        item: dict[str, Any] = {
+            "passage": p["text"], "source_kind": {"mock": "mock_exam", "supplementary": "supplementary", "external": "external"}[p["kind"]],
+            "l1": t["l1"], "l2": t["l2"], **({"axes": t["axes"]} if t.get("axes") else {}),
+            "question_type_id": t["type_id"], "grade": a["grade"],
+            # 선지를 새로 쓰지 않는 유형(어법·순서·삽입·서술형 등)은 지문을 그대로 두는 수준(V1·V2)에서 난이도를 '중'으로 고정한다.
+            "difficulty": "중" if t["fixed_choice"] and level in ("V1", "V2") else a["difficulty"],
+            "variation_step": level, "seed": seed, "sequence_index": len(items),
+            "transform_type": "original" if level in ("V1", "V2") else "partial" if level == "V3" else "full",
+        }
+        if p["kind"] == "mock":
+            item["original_question_id"] = p["original_question_id"]
+        elif p["kind"] == "supplementary":
+            item["supplementary_passage_id"] = p["supplementary_passage_id"]
+        item["source"] = p["source"]
+        items.append(item)
+    return items
+
+
+def _workbook_request(a: dict, passages: list[dict]) -> tuple[list[dict], dict, list[str]]:
+    items = []
+    for pi, section in a["slots"]:
+        p = passages[pi]
+        item: dict[str, Any] = {"section_type": section, "variant_id": WORKBOOK[section][0], "source_passage": p["workbook_text"],
+                                "source_title": p["label"] + (" 문제" if p["kind"] == "mock" else ""),
+                                "source_kind": {"mock": "mock_exam", "supplementary": "supplementary", "external": "external"}[p["kind"]],
+                                "difficulty": "mid", "sequence_index": len(items)}
+        if p["kind"] == "mock":
+            item.update(question_number=p["numbers"][0], source_exam_id=p["exam_id"], source_question_numbers=p["numbers"], grade=p["exam"]["grade"])
+        items.append(item)
+    source: dict[str, Any] = {}
+    exams: dict[tuple, dict] = {}
+    for p in passages:
+        if p["kind"] == "mock":
+            e = p["exam"]
+            exams.setdefault((e["grade"], e["year"], e["month"]), {**e, "question_numbers": []})["question_numbers"] += p["numbers"]
+    if exams:
+        source["exam_scopes"] = list(exams.values())
+    sup = [p for p in passages if p["kind"] == "supplementary"]
+    if sup:
+        source["supplementary"] = {"material_id": sup[0].get("material_id"), "lesson_ids": sorted({p["lesson_id"] for p in sup if p.get("lesson_id")}),
+                                   "passage_ids": [p["supplementary_passage_id"] for p in sup]}
+    ext: dict[str, dict] = {}
+    for p in passages:
+        if p["kind"] == "external":
+            ext.setdefault(p["source_id"], {"source_id": p["source_id"], "source_name": p["source_name"], "passage_indices": []})["passage_indices"].append(p["passage_index"])
+    if ext:
+        source["external_sources"] = list(ext.values())
+    return items, source, list(dict.fromkeys(s for _, s in a["slots"]))
+
+
+def _task_name(project_id: str, kind: str) -> str:
+    """뚝딱 웹과 같은 이름 규칙: 그 폴더의 첫 자료면 '변형 문제', 아니면 '변형 문제 3'."""
+    existing = tukddak.sheets([project_id], limit=200)
+    if kind == "workbook":
+        n = sum(1 for s in existing if s.get("type") == "workbook")
+        return "워크북" if n == 0 else f"워크북 {n + 1}"
+    n = sum(1 for s in existing if s.get("type") != "workbook")
+    return "변형 문제" if n == 0 else f"변형 문제 {n + 1}"
+
+
+def submit(ctx: gateway.Ctx, a: dict) -> dict:
+    """승인된 계획을 뚝딱에 접수하고, 진행을 지켜보는 작업 카드를 만든다."""
+    kind = a["kind"]
+    try:
+        passages = resolve(a["refs"])
+        if [p["ref"] for p in passages] != a["refs"]:
+            return {"status": "error", "message": "확인 카드를 띄운 뒤에 뚝딱의 재료가 바뀌었다. 아무것도 만들지 않았고 차감된 것도 없다. 같은 부탁을 다시 받아 새 확인 카드를 띄운다.",
+                    "user_message": "확인 카드를 띄운 뒤에 뚝딱의 지문이 바뀌어서 시작하지 못했어요. 차감된 크레딧은 없어요. 한 번 더 말씀해 주시면 다시 준비할게요."}
+        bal = tukddak.balance()
+        if not bal["exempt"] and bal["balance"] < a["credits"]:
+            return {"status": "error", "message": f"확인 카드를 띄운 뒤에 잔액이 줄어 크레딧이 모자라다(필요 {a['credits']}, 잔액 {bal['balance']}). 아무것도 만들지 않았고 차감된 것도 없다.",
+                    "user_message": f"확인 카드를 띄운 뒤에 잔액이 줄어서 시작하지 못했어요. 필요한 크레딧은 {a['credits']:,}, 지금 잔액은 {bal['balance']:,}이에요. 차감된 크레딧은 없어요."}
+        name = _task_name(a["folder"]["project_id"], kind)
+        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 5))
+        try:
+            if kind == "variant":
+                res = tukddak.start_variant(a["folder"]["project_id"], name, _variant_items(a, passages))
+            else:
+                items, source, sections = _workbook_request(a, passages)
+                res = tukddak.start_workbook(a["folder"]["project_id"], name, items, source, sections)
+        except TukddakError as e:
+            if e.code != "NO_REPLY" and e.status < 500:
+                raise
+            # 요청은 나갔는데 답을 받지 못했거나 뚝딱이 오류로 답했다. 접수가 됐을 수도(크레딧이 나갔을 수도) 있으니, 됐는지부터 확인한다.
+            res = _after_no_reply(a, name, since, bal)
+            if "job_id" not in res:
+                return res
+    except (NotConnected, LoginExpired, TukddakError) as e:
+        return {"status": "error", "message": explain(e), "user_message": tell(e)}
+    t = db.one(
+        """insert into tasks (user_id, thread_id, title, kind, input, status, progress, steps) values (:u,:th,:ti,'generation',cast(:i as jsonb),'running',2,cast(:s as jsonb))
+           returning id, title""",
+        u=db.uid(), th=ctx.thread_id, ti=a["title"],
+        i={"kind": kind, "job_id": res["job_id"], "project_id": a["folder"]["project_id"], "folder": a["folder"]["label"], "sheet_name": name,
+           "total": int(res.get("total_count") or a["total"]), "credits": a["credits"], "unit": UNIT[kind]},
+        s=db.jsonb([{"at": db.now_kst().strftime("%H:%M:%S"), "text": "뚝딱에 맡겼어요"}]),
+    )
+    # 진행을 지켜보는 워크플로는 승인 워크플로가 이 결과를 받은 뒤에 띄운다(워크플로의 단계 안에서는 다른 워크플로를 시작할 수 없다).
+    return {"status": "ok", "task_id": t["id"], "job_id": res["job_id"], "watch_generation": t["id"],
+            "message": f"뚝딱에 접수했다. {a['total']}{UNIT[kind]}을 만들기 시작했고 보통 3~5분 걸린다. 진행 상황은 카드에 보이고, 끝나면 결과가 이 대화에 남는다."}
+
+
+def _after_no_reply(a: dict, name: str, since: str, before: dict) -> dict:
+    """접수 요청의 답을 받지 못했을 때: 뚝딱에 그 작업이 생겼으면 이어서 지켜보고, 없고 잔액도 그대로면 차감이 없었다고 말한다.
+    어느 쪽인지 가릴 수 없으면 '알 수 없다'고 말한다. 차감이 없었다고 지어내면 다시 부탁해 두 번 만들고 두 번 차감될 수 있다."""
+    unsure = {"status": "uncertain",
+              "message": "뚝딱의 답을 받지 못해 접수됐는지 알 수 없다. 크레딧이 차감됐을 수 있다. 다시 만들기 전에 뚝딱의 진행 중인 작업과 크레딧 내역을 확인해 달라고 한다.",
+              "user_message": "뚝딱의 답을 받지 못해서 접수됐는지 알 수 없어요. 크레딧이 차감됐을 수 있으니, 다시 부탁하시기 전에 뚝딱의 진행 중인 작업과 크레딧 내역을 먼저 확인해 주세요."}
+    task_type = "VARIATION_VARIANT" if a["kind"] == "variant" else "WORKBOOK"
+    try:
+        for wait in (0, 3, 6):
+            time.sleep(wait)
+            found = tukddak.recent_task(task_type, name, a["total"], since)
+            if found:
+                return {"job_id": found["id"], "total_count": found["total_count"]}
+        after = tukddak.balance()
+    except Exception:  # noqa: BLE001
+        return unsure
+    if before["exempt"] or after["balance"] < before["balance"]:      # 작업은 안 보이는데 잔액이 줄었거나(면제 계정이면 잔액으로 가릴 수 없다) → 모른다
+        return unsure
+    e = TukddakError("UNREACHABLE", "뚝딱 서버가 답하지 않았어요", 503)
+    return {"status": "error", "message": explain(e) + " (접수된 작업이 없고 잔액도 그대로인 것을 확인했다.)", "user_message": tell(e)}
+
+
+# ---------------------------------------------------------------- 진행 지켜보기와 결과
+
+def poll(task_id: int) -> dict:
+    """뚝딱의 작업 기록을 한 번 읽어 진행 카드를 고친다. 끝났으면 {"done": True, ...}."""
+    row = db.one("select input, status, steps, updated_at from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
+    if not row:
+        return {"done": True, "gone": True}
+    inp = row["input"]
+    remote = tukddak.task(inp["job_id"])
+    if not remote:      # 한 번 안 보였다고 없는 것으로 치지 않는다. 연달아 안 보일 때만 닫는다
+        misses = int(inp.get("missing_reads") or 0) + 1
+        db.q("update tasks set input = input || cast(:x as jsonb) where id=:i", x={"missing_reads": misses}, i=task_id)
+        return {"done": True, "status": "error", "remote": None} if misses >= MISSING_READS else {"done": False}
+    if inp.get("missing_reads"):
+        db.q("update tasks set input = input || cast(:x as jsonb) where id=:i", x={"missing_reads": 0}, i=task_id)
+    total = int(remote.get("total_count") or inp["total"])
+    finished = int(remote.get("completed_count") or 0) + int(remote.get("failed_count") or 0)
+    text = f"{total}{inp['unit']} 중 {finished}{inp['unit']}"
+    if remote["status"] == "finalizing":
+        text = "문제지로 묶는 중"
+    last = (row["steps"] or [{}])[-1].get("text")
+    if text != last and remote["status"] in ("loading", "finalizing"):
+        steps = (row["steps"] or []) + [{"at": db.now_kst().strftime("%H:%M:%S"), "text": text}]
+        db.q("update tasks set progress=:p, steps=cast(:s as jsonb), updated_at=now() where id=:i",
+             p=max(2, min(99, int(100 * finished / max(1, total)))), s=db.jsonb(steps[-40:]), i=task_id)
+    if remote["status"] in ("done", "error"):
+        return {"done": True, "status": remote["status"], "remote": remote}
+    stalled = (db.one("select extract(epoch from now() - updated_at) as s from tasks where id=:i", i=task_id) or {}).get("s") or 0
+    if float(stalled) > STALL_SEC and not inp.get("cancel_requested"):
+        # 오래 멈춘 작업은 닫는다. 그때까지 만든 문항은 문제지로 남고 나머지는 환불된다.
+        # 닫기가 받아들여진 뒤에만 적는다. 실패하면 다음 번에 다시 닫아 본다.
+        if tukddak.cancel(inp["job_id"]).get("cancelled"):
+            db.q("update tasks set input = input || cast(:x as jsonb) where id=:i", x={"cancel_requested": True, "stalled": True}, i=task_id)
+    return {"done": False}
+
+
+def request_cancel(task_id: int) -> bool:
+    """그만하기: 뚝딱의 cancel-task 를 부른다. 결과(남은 문항, 환불)는 지켜보던 워크플로가 정리해 알린다."""
+    row = db.one("select input from tasks where id=:i and user_id=:u and kind='generation' and status in ('queued','running')", i=task_id, u=db.uid())
+    if not row:
+        return False
+    try:
+        if not tukddak.cancel(row["input"]["job_id"]).get("cancelled"):
+            return False      # 이미 다 만들어 문제지로 묶는 중이다. 그만둔 것이 아니니 그대로 끝까지 간다
+    except (NotConnected, LoginExpired, TukddakError):     # 뚝딱이 받아 주지 않았으면 그만둔 것으로 치지 않는다(계속 만들어지고 있다)
+        return False
+    db.q("update tasks set input = input || cast(:x as jsonb), steps = steps || cast(:s as jsonb) where id=:i", x={"cancel_requested": True},
+         s=db.jsonb([{"at": db.now_kst().strftime("%H:%M:%S"), "text": "그만하는 중"}]), i=task_id)
+    return True
+
+
+def _money(job: dict, expect_refund: bool) -> dict:
+    """원장에서 이 작업의 차감과 환불을 읽는다. 환불은 문제지가 완성된 조금 뒤에 적히므로 잠깐 기다려 본다."""
+    ids = [c["charge_id"] for c in (job.get("metadata") or {}).get("charges") or [] if c.get("charge_id")]
+    end = time.time() + (REFUND_WAIT_SEC if expect_refund else 0)
+    while True:
+        led = tukddak.ledger(ids)
+        charged = -sum(float(r["amount"]) for r in led if r["type"] == "use")
+        refunded = sum(float(r["amount"]) for r in led if r["type"] == "refund")
+        if refunded > 0 or time.time() >= end or charged <= 0:
+            return {"charged": int(round(charged)), "refunded": int(round(refunded)), "refund_seen": refunded > 0 or not expect_refund or charged <= 0}
+        time.sleep(2)
+
+
+def finish(task_id: int, remote: dict | None) -> dict:
+    """끝난 작업의 결과를 숫자로 정리해 작업 카드에 적고, 대화에 결과 카드를 남긴다."""
+    from . import workflows
+
+    row = db.one("select thread_id, title, input from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
+    inp = row["input"]
+    kind, unit, total = inp["kind"], inp["unit"], int(inp["total"])
+    lost = not remote      # 뚝딱에서 이 작업의 기록을 찾지 못했다
+    remote = remote or {}
+    sheet_id = remote.get("target_id") if remote.get("status") in ("done", "error") else None
+    items = tukddak.sheet_items(sheet_id, kind) if sheet_id else []
+    if kind == "workbook":
+        items = [x for x in items if x.get("generation_status") == "success"]
+    made = len(items)
+    cancelled = bool(inp.get("cancel_requested")) and made < total      # 다 만들어졌으면 그만둔 것이 아니다
+    try:
+        money = _money(remote, expect_refund=made < total) if remote else {"charged": int(inp.get("credits") or 0), "refunded": 0, "refund_seen": True}
+    except Exception:  # noqa: BLE001  (원장을 못 읽어도 결과는 알린다. 차감은 확인 카드의 값으로, 환불은 뚝딱에서 확인하도록 말한다)
+        money = {"charged": int(inp.get("credits") or 0), "refunded": 0, "refund_seen": made >= total}
+    try:
+        balance = tukddak.balance()["balance"]
+    except Exception:  # noqa: BLE001
+        balance = None
+    try:
+        reasons = tukddak.failure_reasons(inp["job_id"]) if made < total and not cancelled else []
+    except Exception:  # noqa: BLE001
+        reasons = []
+    outcome = {"kind": kind, "unit": unit, "title": row["title"], "sheet_name": inp.get("sheet_name"), "folder": inp.get("folder"),
+               "total": total, "made": made, "missing": total - made, "reasons": reasons, "cancelled": cancelled, "stalled": bool(inp.get("stalled")),
+               **money, "net": money["charged"] - money["refunded"], "balance": balance, "sheet_id": sheet_id if made else None,
+               "url": f"{settings.tukddak_web_url}/worksheet?project={inp['project_id']}&sheet={sheet_id}" if made and sheet_id else None,
+               "first": view_items(items[:1], kind)[0] if items else None}
+    name = KIND_LABEL[kind]
+    refund = (f"{money['refunded']:,}크레딧은 돌려드렸어요." if money["refunded"] else
+              "환불은 조금 뒤에 뚝딱에 반영돼요." if not money["refund_seen"] else "")
+    if lost:
+        status = "failed"
+        headline = ("뚝딱에서 이 작업의 기록을 찾지 못해 결과를 확인하지 못했어요. 크레딧이 차감됐을 수 있으니, 다시 부탁하시기 전에 뚝딱 자료함과 크레딧 내역을 확인해 주세요.")
+    elif made == 0:
+        status = "cancelled" if cancelled and not inp.get("stalled") else "failed"
+        headline = (("그만뒀어요. 만들어진 것은 없고, " if status == "cancelled" else "이번에는 만들지 못했어요. ")
+                    + (f"쓴 {money['charged']:,}크레딧은 모두 돌려드렸어요." if money["charged"] and money["refunded"] >= money["charged"] else refund or "차감된 크레딧은 없어요.")
+                    + ("" if status == "cancelled" else " 잠시 뒤에 다시 부탁해 주세요."))
+    elif cancelled:
+        status = "cancelled"
+        why = "오래 멈춰 있어서 여기서 닫았어요. " if inp.get("stalled") else "그만뒀어요. "
+        headline = f"{why}그때까지 만든 {made}{unit}은 뚝딱에 남아 있" + (f"고, {refund}" if refund else "어요.")
+    elif made < total:
+        status = "done"
+        headline = f"{name} {made}{unit} 완성했어요. {total - made}{unit}은 만들지 못했" + (f"고, {refund}" if refund else "어요.")
+    else:
+        status = "done"
+        headline = f"{name} {made}{unit} 다 만들었어요."
+    outcome["headline"] = headline
+    step = {"done": "다 만들었어요", "cancelled": "그만뒀어요", "failed": "만들지 못했어요"}[status]
+    db.q("""update tasks set status=:s, progress=100, outcome=cast(:o as jsonb), result=:r, steps = steps || cast(:st as jsonb), updated_at=now()
+            where id=:i""", s=status, o=outcome, r=headline, st=db.jsonb([{"at": db.now_kst().strftime("%H:%M:%S"), "text": step}]), i=task_id)
+    facts = (f"{headline}\n(자료: {row['title']}. 요청 {total}{unit}, 완성 {made}{unit}, 차감 {money['charged']}크레딧, 환불 {money['refunded']}크레딧"
+             + (f", 남은 잔액 {balance}크레딧" if balance is not None else "") + ")"
+             + ("\n못 만든 이유(뚝딱이 알려 준 것): " + " / ".join(reasons) if reasons else ""))
+    workflows.add_event_message(row["thread_id"], facts, {**outcome, "kind": "generation_done", "material": kind, "task_id": task_id, "status": status})
+    db.notify("task_done", {"done": "다 만들었어요", "cancelled": "그만뒀어요", "failed": "만들지 못했어요"}[status], headline,
+              {"task_id": task_id, "thread_id": row["thread_id"]})
+    return outcome
+
+
+# ---------------------------------------------------------------- 문항 보기 (휴대폰에서 넘겨 보는 화면용)
+
+def _lines(payload: Any, answer: Any) -> tuple[list[str], list[str]]:
+    """워크북 문항의 내용과 답을 줄 단위로 푼다. 유형마다 모양이 달라서, 아는 열쇠를 차례로 찾아 적는다."""
+    q: list[str] = []
+    for i, it in enumerate((payload or {}).get("items") or (payload or {}).get("propositions") or (payload or {}).get("segments") or [], 1):
+        anchor = (it.get("anchor") or {}).get("source_text") if isinstance(it.get("anchor"), dict) else None
+        text = it.get("statement") or it.get("original_text") or it.get("source_text") or anchor or ""
+        extra = " / ".join(str(c) for c in it.get("choices") or it.get("word_bank") or [])
+        hint = it.get("hint_ko") or it.get("korean_meaning") or it.get("prompt_ko") or ""
+        q.append(f"{i}. " + " — ".join(x for x in (str(text).strip(), extra, str(hint).strip()) if x))
+    ans: list[str] = []
+    if isinstance(answer, dict):
+        if answer.get("sequence"):
+            ans.append(" → ".join(str(x) for x in answer["sequence"]))
+        for i, it in enumerate(answer.get("items") or [], 1):
+            v = next((it[k] for k in ("correct_choice", "corrected_text", "answer_text", "arranged_sentence", "answer") if it.get(k) not in (None, "")), None)
+            if v is not None:
+                ans.append(f"{i}. {'O' if v is True else 'X' if v is False else v}")
+    elif isinstance(answer, str):
+        ans.append(answer)
+    return q, ans
+
+
+def view_items(items: list[dict], kind: str) -> list[dict]:
+    """뚝딱의 문항 행을 화면이 그리기 쉬운 모양으로 바꾼다."""
+    out = []
+    for n, it in enumerate(items, 1):
+        if kind == "variant":
+            out.append({"no": n, "type": it.get("type") or "", "instruction": it.get("instruction") or "", "passage": it.get("passage") or "",
+                        "passage_sub": it.get("passage_sub") or "", "choices": it.get("choices") or [], "word_bank": it.get("word_bank") or [],
+                        "condition": it.get("condition_text") or "", "answer": it.get("answer") or it.get("answer_text") or "",
+                        "explanation": it.get("full_details") or ""})
+            continue
+        c = it.get("content") or {}
+        label = WORKBOOK.get(it.get("section_type") or "", ("", it.get("section_type") or "워크북"))[1]
+        view: dict[str, Any] = {"no": n, "type": label, "instruction": c.get("instructionKo") or "", "passage": "", "passage_sub": "", "choices": [],
+                                "word_bank": [], "condition": "", "answer": "", "explanation": "", "lines": []}
+        if c.get("type") == "vocab_rich":
+            view["lines"] = [f"{e.get('word')} — {e.get('meaning')}" for e in (c.get("entries") or [])[:60]]
+        elif c.get("type") == "line_translation":
+            view["lines"] = [f"{s.get('en')}\n{s.get('ko')}" for b in c.get("blocks") or [] for s in b.get("sentences") or []][:60]
+        else:
+            view["passage"] = c.get("sourcePassage") or ""
+            q, ans = _lines(c.get("payload"), c.get("answer"))
+            view["lines"], view["answer"], view["explanation"] = q, "\n".join(ans), c.get("explanation") if isinstance(c.get("explanation"), str) else ""
+        out.append(view)
+    return out
+
+
+def items_for(task_id: int) -> dict:
+    """맡긴 일의 문항 전체. 뚝딱에서 지금 읽는다(선생님이 뚝딱에서 고친 것도 그대로 보인다)."""
+    row = db.one("select outcome, input, title from tasks where id=:i and user_id=:u and kind='generation'", i=task_id, u=db.uid())
+    if not row or not (row["outcome"] or {}).get("sheet_id"):
+        return {"items": [], "title": row["title"] if row else ""}
+    kind = row["input"]["kind"]
+    items = tukddak.sheet_items(row["outcome"]["sheet_id"], kind)
+    if kind == "workbook":
+        items = [x for x in items if x.get("generation_status") == "success"]
+    return {"title": row["title"], "kind": kind, "url": row["outcome"].get("url"), "items": view_items(items, kind)}
+
+
+# ---------------------------------------------------------------- 먼저 건네는 제안
+
+def proactive_context() -> dict | None:
+    """제안 카드를 만드는 모델에게 주는 뚝딱 쪽 재료. 뚝딱에 이어져 있지 않으면 None."""
+    try:
+        if not tukddak.vault.connected():
+            return None
+        drafts = []
+        for row in tukddak.prefs("draft:%")[:3]:
+            v = row.get("value") or {}
+            drafts.append({"kind": {"workbook": "워크북", "variation": "변형문제", "combined": "변형문제+워크북"}.get(v.get("materialType"), "자료"),
+                           "folder": _folder_label(v.get("folderKey") or ""), "saved_on": str(v.get("updatedAt") or "")[:10]})
+        lt = last_types()
+        return {"balance": tukddak.balance()["balance"], "exam_dates": exam_dates(),
+                "saved_ranges": [{"range_key": r["key"], "folder": r["folder"], "season": r["season"], "sources": r["sources"], "passages": len(r["refs"])} for r in saved_ranges()],
+                "recent_materials": [{"title": s["title"], "kind": {"workbook": "워크북", "mock": "동형모의고사"}.get(s.get("type") or "", "변형문제"),
+                                      "made_on": str(s["created_at"])[:10]} for s in tukddak.sheets(limit=8)],
+                "unfinished_drafts": drafts, "last_variant_types": [TYPES[i]["label"] for i in lt.get("variant_type_ids", [])],
+                "prices": {"모의고사 변형 한 문항": 5, "부교재·외부지문 변형 한 문항": 15, "워크북 하나": 10}}
+    except Exception:  # noqa: BLE001  (뚝딱을 못 읽어도 다른 제안은 만든다)
+        return None
+
+
+def accept_card(card: dict) -> dict:
+    """제안 카드의 '만들기'. 이 버튼이 곧 승인이다: 계획을 지금 값으로 다시 세우고, 카드에 보여 준 크레딧과 같으면 바로 접수한다.
+    그 사이 크레딧이 달라졌으면 시작하지 않고 새 확인 카드를 대화에 띄운다. 대화 하나를 열어 그 뒤의 진행과 결과를 거기에 남긴다."""
+    from . import workflows
+
+    shown = card["action"]["args"]
+    spec = gateway.REGISTRY["tukddak_generate"]
+    th = db.one("insert into threads (user_id, title, created_at, updated_at) values (:u,:t,:n,:n) returning id",
+                u=db.uid(), t=(card["title"] or "자료 만들기")[:30], n=db.now())["id"]
+    ctx = gateway.Ctx(thread_id=th, call_id=f"card-{card['id']}")
+
+    def say(text: str, tools: list | None = None) -> None:
+        db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)", t=th, c=text,
+             m={"tools": tools or [], "parts": [{"text": text}] + [{"tool": i} for i in range(len(tools or []))], "from_card": card["id"]}, n=db.now())
+
+    try:
+        types = [{"type_id": t["type_id"], "count": t["count"]} for t in shown["types"]] if shown["kind"] == "variant" else [t["section"] for t in shown["types"]]
+        fresh = plan({"kind": shown["kind"], "refs": shown["refs"], "types": types, "difficulty": shown.get("difficulty"), "level": shown.get("level"),
+                      "folder": shown["folder"]["key"], "_seed": shown.get("_seed")})
+    except Refused as e:
+        gateway.audit(spec.name, spec.version, spec.tier, shown, "refused", ctx, detail={"reason": str(e)[:200], "card_id": card["id"]})
+        say(f"크레딧이 모자라서 시작하지 못했어요. 필요한 크레딧은 {e.extra['needed']:,}, 지금 잔액은 {e.extra['balance']:,}이에요. 문항 수를 줄여서 다시 말씀해 주세요."
+            if "needed" in e.extra else "제안을 준비한 뒤로 뚝딱의 범위나 로그인 상태가 바뀌어서 지금은 시작하지 못했어요. 어떤 자료가 필요한지 다시 말씀해 주세요.")
+        return {"thread_id": th, "started": False}
+    appr = gateway.create_approval(ctx, spec, fresh, "T3")
+    gateway.audit(spec.name, spec.version, "T3", fresh, "approval_required", ctx, approval_id=appr["id"], detail={"card_id": card["id"]})
+    same = fresh["credits"] == shown["credits"] and fresh["total"] == shown["total"]
+    say(card["body"] if same else f"{card['body']}\n\n제안을 준비한 뒤로 크레딧이 달라져서 다시 확인받을게요.", [{"type": "approval", "name": spec.name, "approval": appr}])
+    if same:
+        workflows.approve(appr["id"])
+    return {"thread_id": th, "approval_id": appr["id"], "started": same}
+
+
+def propose(gen: dict | None) -> dict | None:
+    """제안 카드에 붙일 만들기 계획. 저장해 둔 시험 범위로 서버가 계획과 크레딧을 계산한다. 만들 수 없으면 None."""
+    if not gen or gen.get("kind") not in KIND_LABEL:
+        return None
+    try:
+        rng = next((r for r in saved_ranges() if r["key"] == gen.get("range_key")), None)
+    except (NotConnected, LoginExpired, TukddakError):
+        return None
+    if not rng:
+        return None
+    try:
+        args = plan({"kind": gen["kind"], "refs": rng["refs"], "folder": rng["folder_key"], **({"count": int(gen["count"])} if gen.get("count") else {})})
+    except Refused:
+        return None
+    return {"tool": "tukddak_generate", "args": args, "rows": rows_of(args), "ask": ask_of(args), "note": note_of()}
