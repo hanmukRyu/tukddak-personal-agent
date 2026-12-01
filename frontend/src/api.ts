@@ -74,4 +74,12 @@ export function fmtStamp(iso: string, nowIso?: string) {
   return `${head} ${fmtClock(iso)}`
 }
 
+/** 이름 뒤에 붙는 말을 받침에 맞춰 고른다: josa('뚝딱', '이', '가') → '뚝딱이', josa('모아', '이', '가') → '모아가'. */
+export function josa(word: string, withFinal: string, without: string) {
+  const w = word.trim()
+  const c = w.charCodeAt(w.length - 1)
+  const final = c >= 0xac00 && c <= 0xd7a3 ? (c - 0xac00) % 28 !== 0 : false
+  return w + (final ? withFinal : without)
+}
+
 export const sameDay = (a: string, b: string) => new Date(a).toDateString() === new Date(b).toDateString()

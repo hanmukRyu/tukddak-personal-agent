@@ -1,6 +1,6 @@
 /** 맡긴 일: 확인이 필요한 일, 하는 중인 일, 끝난 일을 모아 본다. 일정과 메모도 여기서 본다. */
 import { useState } from 'react'
-import { fmtClock, fmtDay, type Json } from './api'
+import { fmtClock, fmtDay, josa, type Json } from './api'
 import { ApprovalCard, HandoffCard, TaskCard } from './Chat'
 import { Empty, Icon, Markdown } from './ui'
 
@@ -81,7 +81,7 @@ function CalendarList({ data, name }: { data: Json; name: string }) {
                     {fmtClock(e.start)}–{fmtClock(e.end)}{e.location ? ` · ${e.location}` : ''}
                     {e.attendees?.length > 0 ? ` · ${e.attendees.join(', ')}` : ''}
                   </small>
-                  {e.created_by_agent && <small className="by">{name}가 넣었어요</small>}
+                  {e.created_by_agent && <small className="by">{josa(name, '이', '가')} 넣었어요</small>}
                 </div>
               </li>
             ))}

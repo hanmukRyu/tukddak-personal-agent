@@ -61,9 +61,10 @@ def test_persona_color_changes_by_tool_and_setting():
 
 
 def test_old_default_tone_is_replaced_but_custom_tone_is_kept():
-    db.q("update settings set persona_tone=:t", t=agent.OLD_DEFAULT_TONES[-1])
-    agent.migrate_default_tone()
-    assert agent.persona()["persona_tone"] == agent.DEFAULT_TONE
+    for old in agent.OLD_DEFAULT_TONES:
+        db.q("update settings set persona_tone=:t", t=old)
+        agent.migrate_default_tone()
+        assert agent.persona()["persona_tone"] == agent.DEFAULT_TONE
     db.q("update settings set persona_tone='친구처럼 반말로'")
     agent.migrate_default_tone()
     assert agent.persona()["persona_tone"] == "친구처럼 반말로"

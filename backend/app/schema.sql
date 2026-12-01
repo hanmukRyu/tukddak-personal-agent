@@ -3,7 +3,7 @@
 
 create table if not exists settings (
   user_id text primary key,
-  persona_name text not null default '모아',
+  persona_name text not null default '뚝딱',
   persona_tone text not null default '다정하고 간결한 존댓말. 필요한 것만 말한다.',
   memory_enabled boolean not null default true,
   proactive_daily_cap int not null default 3,
