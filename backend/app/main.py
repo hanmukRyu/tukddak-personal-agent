@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import secrets
 import threading
 from contextlib import asynccontextmanager
@@ -10,18 +11,19 @@ from datetime import timedelta
 from typing import Any
 
 from dbos import DBOS
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import agent, calendar as cal, db, gateway, memory, tools  # noqa: F401  (tools: 도구 등록)
+from . import agent, auth, calendar as cal, db, gateway, memory, tools  # noqa: F401  (tools: 도구 등록)
 from . import workflows
 from .browser import get_browser
 from .config import USER_ID, settings
 from .llm import get_llm
 
 _stop = threading.Event()
+log = logging.getLogger("uvicorn.error")
 
 
 def init_dbos() -> None:
@@ -52,20 +54,25 @@ app = FastAPI(title="개인 비서 데모", lifespan=lifespan)
 
 @app.middleware("http")
 async def access_gate(request, call_next):
-    """공개 데모용 접속 암호(HTTP Basic). 데모용 웹페이지(/demo/pages)는 비서가 밖에서 읽어야 하므로 열어 둔다."""
+    """밖에 연 서버의 문지기. 뚝딱 계정 로그인(REQUIRE_LOGIN)이 켜져 있으면 세션 쿠키를, 아니면 예전 방식의 접속 암호(HTTP Basic)를 본다.
+    데모용 웹페이지(/demo/pages)는 비서가 밖에서 읽어야 하므로 열어 둔다."""
+    if auth.cfg.required:
+        if auth.needs_login(request.url.path) and not auth.read_cookie(request.cookies.get(auth.COOKIE)):
+            from fastapi.responses import JSONResponse
+
+            return JSONResponse({"detail": "로그인이 필요해요"}, status_code=401)
+        return await call_next(request)
     code = settings.access_code
     if not code or request.url.path.startswith("/demo/pages/"):
         return await call_next(request)
     import base64
     import hmac
 
-    from fastapi.responses import Response
-
-    auth = request.headers.get("authorization", "")
+    header = request.headers.get("authorization", "")
     ok = False
-    if auth.lower().startswith("basic "):
+    if header.lower().startswith("basic "):
         try:
-            _user, _, pw = base64.b64decode(auth[6:]).decode().partition(":")
+            _user, _, pw = base64.b64decode(header[6:]).decode().partition(":")
             ok = hmac.compare_digest(pw, code)
         except Exception:  # noqa: BLE001
             ok = False
@@ -79,6 +86,48 @@ app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http
 
 def _iso(row: dict) -> dict:
     return {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in row.items()}
+
+
+# ---------------------------------------------------------------- 로그인 (뚝딱 계정)
+
+class SessionIn(BaseModel):
+    access_token: str
+
+
+def _secure(request: Request) -> bool:
+    return request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+
+
+@app.get("/api/auth/config")
+def auth_config(request: Request) -> dict:
+    """화면이 가장 먼저 묻는다: 로그인이 필요한지, 어디에 로그인하는지, 이미 들어와 있는지. 로그인 없이 열려 있다."""
+    user = auth.read_cookie(request.cookies.get(auth.COOKIE)) if auth.cfg.required else None
+    return {"required": auth.cfg.required, "supabase_url": auth.cfg.supabase_url if auth.cfg.required else None,
+            "supabase_key": auth.cfg.supabase_key if auth.cfg.required else None,
+            "user": {"email": user.email} if user else None}
+
+
+@app.post("/api/auth/session")
+def auth_session(body: SessionIn, request: Request, response: Response) -> dict:
+    """뚝딱에서 받은 토큰을 확인하고 세션 쿠키를 내려 준다."""
+    user = auth.verify_token(body.access_token)
+    if not user:
+        raise HTTPException(401, "로그인을 확인하지 못했어요. 다시 로그인해 주세요.")
+    try:
+        auth.check_allowed(user)
+    except auth.NotAllowed:
+        log.info("login refused: %s", auth.mask(user.email))
+        raise HTTPException(403, "이 계정으로는 아직 들어올 수 없어요.") from None
+    response.set_cookie(auth.COOKIE, auth.make_cookie(user), max_age=auth.SESSION_DAYS * 86400, httponly=True,
+                        samesite="lax", secure=_secure(request), path="/")
+    log.info("login: %s", auth.mask(user.email))
+    return {"user": {"email": user.email}}
+
+
+@app.post("/api/auth/logout")
+def auth_logout(response: Response) -> dict:
+    response.delete_cookie(auth.COOKIE, path="/")
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- 상태
