@@ -40,7 +40,7 @@ def ok(name: str, cond, detail: str = "") -> None:
     print(("PASS " if cond else "FAIL ") + name + (f" — {detail}" if detail and not cond else ""), flush=True)
 
 
-def start_app() -> subprocess.Popen:
+def start_app(**more: str) -> subprocess.Popen:
     for pid in subprocess.run(["lsof", "-ti", f"tcp:{APP}"], capture_output=True, text=True).stdout.split():
         subprocess.run(["kill", "-9", pid], check=False)       # 이 포트의 서버만 내린다
     db = f"agent_eval_{APP}"
@@ -56,6 +56,7 @@ def start_app() -> subprocess.Popen:
            "GENERATION_POLL_SEC": "0.5", "USAGE_ANALYSIS": "0",      # 사용 기록 정리는 usage_flow_check.py 가 따로 본다
             "GENERATION_REFUND_WAIT_SEC": "3", "TUKDDAK_DEV_TOKEN": "",
            "DATABASE_URL": f"postgresql+psycopg://{PG}/{db}", "DBOS_SYSTEM_DATABASE_URL": f"postgresql://{PG}/{db}_dbos"}
+    env.update(more)
     p = subprocess.Popen([str(ROOT / ".venv/bin/uvicorn"), "app.main:app", "--port", str(APP)], cwd=ROOT, env=env,
                          stdout=open("/tmp/pa-generation-check.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
     for _ in range(80):

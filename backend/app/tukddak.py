@@ -297,10 +297,12 @@ def rows_all(table: str, cap: int = 6000, page: int = 1000, **params: str) -> li
     return out[:cap]
 
 
-def usage_sheets(limit: int = 300) -> list[dict]:
-    """만든 문제지(최근 것부터). 출력 설정은 화면 설정(view)만 가져온다."""
+def usage_sheets(project_ids: list[str], limit: int = 300) -> list[dict]:
+    """그 폴더들에 만든 문제지(최근 것부터). 워크북 유형은 문제지에 적힌 것(section_types)을 쓰고, 출력 설정은 화면 설정(view)만 가져온다."""
+    if not project_ids:
+        return []
     return rows("worksheet_sheets", select="id,project_id,title,type,section_types,created_at,view:material_settings->view", deleted_at="is.null",
-                order="created_at.desc", limit=str(limit))
+                project_id=f"in.({','.join(project_ids)})", order="created_at.desc", limit=str(limit))
 
 
 def usage_items(sheet_ids: list[str]) -> list[dict]:
@@ -309,13 +311,6 @@ def usage_items(sheet_ids: list[str]) -> list[dict]:
     for i in range(0, len(sheet_ids), 40):
         out += rows_all("worksheet_sheet_items", select="sheet_id,question_type_id,difficulty,transform_type,source_year,source_month,source_grade",
                         sheet_id=f"in.({','.join(sheet_ids[i:i + 40])})", order="sheet_id.asc")
-    return out
-
-
-def usage_workbook_items(sheet_ids: list[str]) -> list[dict]:
-    out: list[dict] = []
-    for i in range(0, len(sheet_ids), 40):
-        out += rows_all("workbook_items", select="sheet_id,section_type,generation_status", sheet_id=f"in.({','.join(sheet_ids[i:i + 40])})", order="sheet_id.asc")
     return out
 
 

@@ -35,6 +35,7 @@ PROVENANCE = "usage"
 MIN_SHEETS = 3              # 문제지가 이보다 적으면 '기록이 거의 없다'. 습관을 말하기에는 이르다
 MIN_ITEMS = 10              # 유형·난이도를 말하려면 그 폴더에 변형문제 문항이 이만큼은 있어야 한다
 MIN_TASKS = 6               # 요일·시간대를 말하려면 작업이 이만큼은 있어야 한다
+RECENT_VARIANT_SHEETS = 150  # 문항까지 들여다보는 변형문제 문제지 수(최근 것부터)
 TOP_FOLDERS = 3             # 폴더별 정리는 가장 많이 쓴 폴더 몇 개만(기억이 길어지지 않게)
 MAX_AGE_SEC = 7 * 86400     # 기록이 그대로여도 이만큼 지나면 다시 정리한다(최근 30일 수치가 낡지 않게)
 CHECK_EVERY_SEC = 6 * 3600  # 스케줄러가 기록이 달라졌는지 들여다보는 간격
@@ -48,14 +49,13 @@ VARIANT_TASKS, WORKBOOK_TASKS = ("VARIATION_VARIANT", "VARIATION", "VARIATION_ME
 # ---------------------------------------------------------------- 읽기
 
 def collect() -> dict:
-    """뚝딱에서 사용 기록을 읽는다(읽기만). 문제지는 최근 300개까지, 문항은 그 문제지들의 겉 정보만."""
+    """뚝딱에서 사용 기록을 읽는다(읽기만). 문제지는 최근 300개까지, 문항은 최근 변형문제 150장의 겉 정보(유형, 난이도, 변형 수준, 출처)만."""
     since = (datetime.now(timezone.utc) - timedelta(days=90)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    sheets = tukddak.usage_sheets()
-    variant_ids = [s["id"] for s in sheets if KIND_OF_SHEET.get(s.get("type") or "", "variant") == "variant"]
-    workbook_ids = [s["id"] for s in sheets if s.get("type") == "workbook"]
-    return {"projects": tukddak.projects(), "sheets": sheets, "items": tukddak.usage_items(variant_ids),
-            "workbook_items": tukddak.usage_workbook_items(workbook_ids), "tasks": tukddak.usage_tasks(), "ledger": tukddak.usage_ledger(since),
-            "layouts": tukddak.prefs("material_memory:%"), "sources": tukddak.ext_sources()}
+    projects = tukddak.projects()
+    sheets = tukddak.usage_sheets([p["id"] for p in projects if not p.get("is_shared") and p.get("school") and p.get("grade")])
+    variant_ids = [s["id"] for s in sheets if KIND_OF_SHEET.get(s.get("type") or "", "variant") == "variant"][:RECENT_VARIANT_SHEETS]
+    return {"projects": projects, "sheets": sheets, "items": tukddak.usage_items(variant_ids), "tasks": tukddak.usage_tasks(),
+            "ledger": tukddak.usage_ledger(since), "layouts": tukddak.prefs("material_memory:%"), "sources": tukddak.ext_sources()}
 
 
 def fingerprint() -> str:
@@ -145,10 +145,10 @@ def analyze(raw: dict) -> dict:
     for it in raw["items"]:
         if it["sheet_id"] in sheet_folder:
             items_by_folder.setdefault(sheet_folder[it["sheet_id"]], []).append(it)
-    wb_by_folder: dict[str, list[dict]] = {}
-    for it in raw["workbook_items"]:
-        if it["sheet_id"] in sheet_folder and it.get("generation_status", "success") == "success":
-            wb_by_folder.setdefault(sheet_folder[it["sheet_id"]], []).append(it)
+    wb_by_folder: dict[str, Counter] = {}       # 워크북 유형은 문제지마다 한 번씩 센다(몇 장에 그 유형을 넣었는가)
+    for s in made:
+        if kind_of[s["id"]] == "workbook":
+            wb_by_folder.setdefault(sheet_folder[s["id"]], Counter()).update(x for x in (s.get("section_types") or []) if x in WORKBOOK)
     for key, n_sheets in top:
         label = _folder_label(key)
         f: dict[str, Any] = {"label": label, "sheets": n_sheets}
@@ -157,9 +157,14 @@ def analyze(raw: dict) -> dict:
             types = Counter(i["question_type_id"] for i in items if i.get("question_type_id") in TYPES)
             if types:
                 f["types"] = _top(types, 6)
-                best = ", ".join(f"{TYPES[t]['label']} {_pct(c, len(items))}%" for t, c in types.most_common(4))
-                facts.append(_fact(f"usage:types:{key}", f"{label} 변형문제는 {best} 순으로 많이 만든다(문항 {len(items)}개 기준).",
-                                   f"{label} 변형문제는 {best} 순으로 많이 만드셨어요(문항 {len(items)}개 기준)."))
+                if _pct(types.most_common(1)[0][1], len(items)) < 20:      # 한 유형에 몰리지 않으면 비율을 늘어놓지 않는다
+                    best = ", ".join(TYPES[t]["label"] for t, _ in types.most_common(5))
+                    facts.append(_fact(f"usage:types:{key}", f"{label} 변형문제는 한 유형에 몰리지 않고 {best} 등을 고르게 만든다(문항 {len(items)}개 기준).",
+                                       f"{label} 변형문제는 한 유형에 몰리지 않고 {best} 등을 고르게 만드셨어요(문항 {len(items)}개 기준)."))
+                else:
+                    best = ", ".join(f"{TYPES[t]['label']} {_pct(c, len(items))}%" for t, c in types.most_common(4))
+                    facts.append(_fact(f"usage:types:{key}", f"{label} 변형문제는 {best} 순으로 많이 만든다(문항 {len(items)}개 기준).",
+                                       f"{label} 변형문제는 {best} 순으로 많이 만드셨어요(문항 {len(items)}개 기준)."))
             diffs = Counter(DIFFICULTY[i["difficulty"]] for i in items if i.get("difficulty") in DIFFICULTY)
             levels = Counter(lv for i in items if (lv := _level(i.get("transform_type"))))
             steps = Counter(str(i["transform_type"]).upper() for i in items if re.fullmatch(r"v[1-6]", str(i.get("transform_type") or "")))
@@ -181,9 +186,8 @@ def analyze(raw: dict) -> dict:
             say = ", ".join(style)
             plain, polite = _is(say)
             facts.append(_fact(f"usage:style:{key}", f"{label} 변형문제는 {say}{plain}.", f"{label} 변형문제는 {say}{polite}."))
-        wb = wb_by_folder.get(key, [])
-        if wb:
-            sections = Counter(i["section_type"] for i in wb if i.get("section_type") in WORKBOOK)
+        sections = wb_by_folder.get(key)
+        if sections:
             if sections:
                 f["workbook_sections"] = [s for s, _ in sections.most_common(6)]
                 names_wb = ", ".join(WORKBOOK[s][1] for s in f["workbook_sections"])
@@ -460,7 +464,8 @@ def _announce(data: dict) -> None:
         toast = "뚝딱 기록을 정리해 뒀어요"
     else:
         title, (text, card), toast = "뚝딱에서 처음 해 볼 만한 것", first_steps(data), "뚝딱에서 처음 해 볼 만한 것을 준비했어요"
-    th = db.one("insert into threads (user_id, title, created_at, updated_at) values (:u,:t,:n,:n) returning id", u=db.uid(), t=title, n=db.now())["id"]
+    # kind='usage': 뚝딱 담당이 남긴 대화다. 화면은 첫 화면에서 이 대화로 가는 길을 보여 준다(로그인 직후에 끝나서 알림만으로는 놓치기 쉽다).
+    th = db.one("insert into threads (user_id, title, kind, created_at, updated_at) values (:u,:t,'usage',:n,:n) returning id", u=db.uid(), t=title, n=db.now())["id"]
     db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)", t=th,
          c=workflows.tidy_lines(text), m={"kind": "usage_summary", "state": data["state"]}, n=db.now())
     db.notify("usage", toast, text.split("\n")[0][:120], {"thread_id": th})
