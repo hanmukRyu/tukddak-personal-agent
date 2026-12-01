@@ -531,7 +531,8 @@ def plan(a: dict) -> dict:
         elif usual.get("count"):      # 문항 수를 말하지 않았으면 평소 한 번에 만드시던 만큼. 잔액으로 만들 수 있는 만큼까지만 잡는다
             rate = max(RATE["mock" if p["kind"] == "mock" else "supplementary"] for p in passages)
             total = min(int(usual["count"]), MAX_ITEMS, max(len(asked), bal["balance"] // rate) if not bal["exempt"] else MAX_ITEMS)
-            out["count_guessed"] = "평소 한 번에 만드시던 양"
+            out["count_guessed"] = ("평소 한 번에 만드시던 양" if total >= min(int(usual["count"]), MAX_ITEMS) else
+                                    f"평소에는 {usual['count']}문항인데 지금 잔액으로 만들 수 있는 만큼으로 줄인 것")
         else:
             total = len(passages) * len(asked)
         total = max(total, sum(fixed.values()))

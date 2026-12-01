@@ -36,6 +36,7 @@ MIN_SHEETS = 3              # 문제지가 이보다 적으면 '기록이 거의
 MIN_ITEMS = 10              # 유형·난이도를 말하려면 그 폴더에 변형문제 문항이 이만큼은 있어야 한다
 MIN_TASKS = 6               # 요일·시간대를 말하려면 작업이 이만큼은 있어야 한다
 RECENT_VARIANT_SHEETS = 150  # 문항까지 들여다보는 변형문제 문제지 수(최근 것부터)
+RECENT_FOR_FOLDER = 10      # '요즘 쓰는 폴더'를 정할 때 보는 최근 자료 수
 TOP_FOLDERS = 3             # 폴더별 정리는 가장 많이 쓴 폴더 몇 개만(기억이 길어지지 않게)
 MAX_AGE_SEC = 7 * 86400     # 기록이 그대로여도 이만큼 지나면 다시 정리한다(최근 30일 수치가 낡지 않게)
 CHECK_EVERY_SEC = 6 * 3600  # 스케줄러가 기록이 달라졌는지 들여다보는 간격
@@ -120,7 +121,7 @@ def analyze(raw: dict) -> dict:
     made = [s for s in sheets if kind_of[s["id"]] in ("variant", "workbook")]      # 이 앱이 만들 수 있는 두 가지를 습관의 근거로 삼는다
 
     state = ("no_folder" if not projects else "no_sheets" if not sheets else "few" if len(made) < MIN_SHEETS else "history")
-    out: dict[str, Any] = {"state": state, "sheets": len(sheets), "facts": [], "folders": {}, "top_folders": [],
+    out: dict[str, Any] = {"state": state, "sheets": len(sheets), "made": len(made), "facts": [], "folders": {}, "top_folders": [],
                            "has_passages": bool(raw.get("sources")), "folder_keys": sorted(set(folder_of.values()))}
     if state != "history":
         return out
@@ -130,6 +131,8 @@ def analyze(raw: dict) -> dict:
     by_folder = Counter(sheet_folder[s["id"]] for s in made)
     top = by_folder.most_common(TOP_FOLDERS)
     out["top_folders"] = [k for k, _ in top]      # 많이 쓴 순서(JSON 으로 보관하면 열쇠 순서가 남지 않아 따로 적는다)
+    latest = sorted(made, key=lambda s: s.get("created_at") or "", reverse=True)[:RECENT_FOR_FOLDER]
+    out["recent_folder"] = Counter(sheet_folder[s["id"]] for s in latest).most_common(1)[0][0]      # 요즘 쓰는 폴더(예전에 많이 만든 폴더와 다를 수 있다)
     names = ", ".join(f"{_folder_label(k)}({n}개)" for k, n in top)
     facts.append(_fact("usage:schools", f"뚝딱에서 주로 {names} 자료를 만든다. 지금까지 만든 변형문제와 워크북은 {len(made)}개다.",
                        f"주로 {names} 자료를 만드셨어요. 변형문제와 워크북을 합쳐 {len(made)}개예요."))
@@ -211,9 +214,11 @@ def analyze(raw: dict) -> dict:
         band, n_band = bands.most_common(1)[0]
         if n_day * 100 >= 30 * len(whens) and n_day >= 3:      # 한 요일에 뚜렷이 몰려 있을 때만 말한다
             lo, hi = next((lo, hi) for lo, hi, name in BANDS if name == band)
-            out["rhythm"] = {"weekday": day, "weekday_name": db.WEEKDAYS[day] + "요일", "band": band, "from_hour": lo, "to_hour": hi,
+            clear = n_band * 2 >= n_day      # 그 요일 안에서도 한 시간대에 절반 넘게 몰려 있을 때만 시간대를 말한다(기억 줄도, 제안의 근거도)
+            out["rhythm"] = {"weekday": day, "weekday_name": db.WEEKDAYS[day] + "요일", "band": band if clear else None,
+                             "from_hour": lo if clear else None, "to_hour": hi if clear else None,
                              "share": _pct(n_day, len(whens))}
-            when = f"{db.WEEKDAYS[day]}요일" + (f" {band}({lo}~{hi}시)" if n_band * 2 >= n_day else "")
+            when = f"{db.WEEKDAYS[day]}요일" + (f" {band}({lo}~{hi}시)" if clear else "")
             facts.append(_fact("usage:rhythm", f"자료는 주로 {when}에 만든다(작업 {len(whens)}건 중 {n_day}건이 {db.WEEKDAYS[day]}요일).",
                                f"자료는 주로 {when}에 만드셨어요(작업 {len(whens)}건 중 {n_day}건이 {db.WEEKDAYS[day]}요일)."))
 
@@ -226,7 +231,8 @@ def analyze(raw: dict) -> dict:
         layout = f"{view['pageSize']} {cols}".strip() + (f", 글자 크기 {view['fontSize']}" if view.get("fontSize") else "") + (
             ", 표지 있음" if view.get("coverEnabled") else ", 표지 없음") + (f", {'·'.join(shown)} 표시" if shown else "")
         out["layout"] = {"page": view["pageSize"], "columns": cols, "font_size": view.get("fontSize"), "cover": bool(view.get("coverEnabled")), "shown": shown}
-        facts.append(_fact("usage:layout", f"출력은 {layout}로 쓴다.", f"출력은 {layout}로 쓰셨어요."))
+        ro = "으로" if (ord(layout[-1]) - 0xAC00) % 28 not in (0, 8) and "가" <= layout[-1] <= "힣" else "로"      # 받침이 있으면(ㄹ 받침 빼고) '으로'
+        facts.append(_fact("usage:layout", f"출력은 {layout}{ro} 쓴다.", f"출력은 {layout}{ro} 쓰셨어요."))
 
     # ---- 크레딧: 최근 30일
     cut = datetime.now(timezone.utc) - timedelta(days=30)
@@ -255,10 +261,25 @@ def _sync_memories(facts: list[dict], issued: dict[str, int]) -> dict[str, int]:
     """사실을 기억 줄로 맞춘다. 같은 항목은 그 줄을 고치고, 선생님이 고치거나 지운 항목은 건드리지 않는다.
     issued 는 지금까지 이 담당이 적은 줄(항목 → 기억 번호)이다. 번호가 남아 있는데 그 줄이 살아 있지 않으면 선생님이 손댄 것이다."""
     alive = _active_usage_memories()
+    groups: dict[str, list[int]] = {}
+    for mid, m in sorted(alive.items()):
+        key = (m.get("meta") or {}).get("usage_key")
+        if key:
+            groups.setdefault(key, []).append(mid)
+    by_key: dict[str, int] = {}
+    for key, mids in groups.items():      # 같은 항목의 줄이 이미 살아 있으면(정리가 겹쳐 돌았거나 중간에 끊겼다) 새로 적지 않고 그 줄을 이어 쓴다
+        keep = issued[key] if issued.get(key) in mids else mids[0]
+        by_key[key] = keep
+        for mid in mids:
+            if mid != keep:
+                memory.invalidate(mid, "같은 항목이 두 번 적혔다")      # 겹쳐 적힌 줄은 하나만 남긴다
+    alive = _active_usage_memories()
     seen = set()
     for f in facts:
         seen.add(f["key"])
         mid = issued.get(f["key"])
+        if mid is None and f["key"] in by_key:
+            mid = issued[f["key"]] = by_key[f["key"]]
         if mid is None:
             row = db.one(
                 """insert into memories (user_id, kind, content, meta, provenance, confidence, valid_from, created_at)
@@ -299,11 +320,11 @@ def context_note() -> str:
     if not p or p["state"] == "history":
         return ""
     if p["state"] == "no_folder":
-        return ("뚝딱에 처음 오신 선생님이다(학교·학년 폴더도, 만든 자료도 아직 없다). 첫 고객을 맞는 조교처럼 반갑고 친근하게 대한다. "
+        return ("뚝딱에 처음 오신 선생님이다(마지막으로 살펴봤을 때 학교·학년 폴더도, 만든 자료도 없었다. 그 뒤에 생겼을 수 있으니 tukddak_overview 의 folders 를 믿는다). 첫 고객을 맞는 조교처럼 반갑고 친근하게 대한다. "
                 "학교나 학년을 먼저 묻지 않고, 등록부터 하라고 하지도 않는다. 자료를 부탁받으면 범위만 듣고 바로 확인 카드를 띄운다(폴더 없이도 만들 수 있다). "
                 "'만들기'를 누르면 만드는 동안 서버가 대화에서 학교와 학년을 여쭤본다. 선생님이 학교와 학년을 말하면 tukddak_set_school 로 폴더를 등록해 드린다"
                 "(뚝딱 웹에서 직접 하시라고 하지 않는다). 사용 습관은 아직 없으니 지어내지 않는다.")
-    made = p["data"].get("sheets", 0)
+    made = p["data"].get("made", p["data"].get("sheets", 0))      # 변형문제와 워크북만 센다(동형모의고사는 습관의 근거가 아니다)
     return (f"뚝딱에 학교·학년 폴더는 있지만 만든 자료가 {'아직 없다' if not made else f'{made}개뿐이다'}. 뚝딱을 막 쓰기 시작한 선생님이니 "
             "첫 고객을 맞는 조교처럼 반갑고 친근하게 대한다. 사용 습관을 말하기에는 이르니 지어내지 않는다. "
             "자료 이야기가 나오면 가볍게 첫 자료를 권한다(등록한 지문이나 모의고사로 변형문제 5문항 정도).")
@@ -330,11 +351,11 @@ def defaults(folder_key: str) -> dict:
 
 
 def main_folder() -> str | None:
-    """가장 많이 쓴 학교·학년 폴더."""
+    """폴더를 말하지 않았을 때 넣을 학교·학년 폴더: 요즘(최근에 만든 자료 몇 개에서) 가장 많이 쓴 폴더. 예전에 많이 만든 폴더가 아니다."""
     p = profile() if memory.enabled() else None
     if not p or p["state"] != "history" or suppressed("usage:schools", p):
         return None
-    return next(iter(p["data"].get("top_folders") or []), None)
+    return p["data"].get("recent_folder") or next(iter(p["data"].get("top_folders") or []), None)
 
 
 def habits() -> dict | None:
@@ -419,7 +440,8 @@ def first_steps(p: dict) -> tuple[str, dict | None]:
             refs = [f"ext:{src['id']}:{x['passage_index']}" for x in tukddak.ext_passages(src["id"], limit=4)]
             source = f"등록해 두신 '{src['source_name']}' 지문"
         if not refs:                   # 없으면 그 학년의 가장 최근 모의고사 몇 문항으로
-            exams = tukddak.data_query("original_exams", "exam_id,year,month,grade,organization", [("grade", "eq", int(folder["grade"]))], limit=40)
+            exams = tukddak.data_query("original_exams", "exam_id,year,month,grade,organization", [("grade", "eq", int(folder["grade"]))],
+                                       order=("year", False), limit=40)      # 최근 해부터 읽어야 가장 최근 시험을 고를 수 있다
             if exams:
                 e = max(exams, key=lambda x: (x["year"], x["month"]))
                 refs = [f"q:{e['grade']}-{e['year']}-{e['month']}-{n}" for n in (20, 21, 22, 23, 24)]
@@ -428,12 +450,12 @@ def first_steps(p: dict) -> tuple[str, dict | None]:
             args = generation.plan({"kind": "variant", "refs": refs, "count": 5, "folder": folder["key"]})
     except (Refused, NotConnected, LoginExpired, TukddakError):      # 지금은 만들 수 없다(잔액, 지문 길이 등). 말로만 권한다
         args = None
-    made = p.get("sheets", 0)
+    made = p.get("made", p.get("sheets", 0))      # 변형문제와 워크북만 센다
     seen = (f"{folder['label']} 폴더와 {source}, 잘 봤어요." if p.get("has_passages") and args else f"{folder['label']} 폴더, 잘 봤어요.")
     if p["state"] == "few":
-        seen += f" 벌써 자료도 {made}개 만드셨네요. 몇 번 더 만드시면 자주 쓰시는 유형과 난이도를 제가 정리해 둘게요."
+        seen += f" 벌써 변형문제와 워크북도 {made}개 만드셨네요. 몇 번 더 만드시면 자주 쓰시는 유형과 난이도를 제가 정리해 둘게요."
     if args:
-        offer = (f"처음이니까 가볍게 {'5문항만' if made == 0 else '5문항'} 만들어 볼까요? {'' if p.get('has_passages') else source + '으로 준비했어요. '}"
+        offer = (f"{'처음이니까 가볍게 5문항만' if made == 0 else '이어서 가볍게 5문항'} 만들어 볼까요? {'' if p.get('has_passages') else source + '으로 준비했어요. '}"
                  "아래 내용이 괜찮으면 '만들기'만 눌러 주세요. 받아 보시고 마음에 드시면 그때 더 늘리면 돼요. 유형이나 범위를 바꾸고 싶으시면 말씀만 해 주세요.")
     else:
         offer = "쓰실 모의고사나 지문만 알려 주시면 바로 준비할게요. \"모의고사 변형문제 5문항 만들어 줘\"처럼 편하게 말씀해 주세요."
@@ -459,27 +481,38 @@ def run(reason: str = "login", force: bool = False) -> dict:
         fresh = old and old["fingerprint"] == fp and (db.now() - old["analyzed_at"]).total_seconds() < MAX_AGE_SEC
         if fresh and not force:
             group = "history" if old["state"] == "history" else "start"
-            if not quiet and group not in (old["announced"] or {}):      # 조용히 정리만 해 두었던 것을 이번에 알린다
-                _announce(old["data"])
-                db.q("update usage_profiles set announced = announced || cast(:a as jsonb) where user_id=:u", a={group: time.time()}, u=db.uid())
+            if not quiet and _announce_once(group, old["data"]):      # 조용히 정리만 해 두었던 것을 이번에 알린다
                 return {"ran": False, "why": "same", "announced": True}
             return {"ran": False, "why": "same"}
         data = analyze(collect())
     except (NotConnected, LoginExpired, TukddakError) as e:      # 뚝딱을 읽지 못했다. 로그인과 대화는 그대로 되고, 다음 기회에 다시 본다
         return {"ran": False, "why": "unreadable", "error": type(e).__name__}
     issued = _sync_memories(data["facts"], dict((old or {}).get("issued") or {}))
-    announced = dict((old or {}).get("announced") or {})
     group = "history" if data["state"] == "history" else "start"
     db.q("""insert into usage_profiles (user_id, state, data, fingerprint, issued, analyzed_at, announced)
             values (:u,:s,cast(:d as jsonb),:f,cast(:i as jsonb),:n,cast(:a as jsonb))
             on conflict (user_id) do update set state=excluded.state, data=excluded.data, fingerprint=excluded.fingerprint, issued=excluded.issued,
               analyzed_at=excluded.analyzed_at, announced=excluded.announced""",
-         u=db.uid(), s=data["state"], d=data, f=fp, i=issued, n=db.now(), a=announced if quiet or group in announced else {**announced, group: time.time()})
+         u=db.uid(), s=data["state"], d=data, f=fp, i=issued, n=db.now(), a=dict((old or {}).get("announced") or {}))
     out = {"ran": True, "state": data["state"], "facts": len(data["facts"]), "announced": False, "reason": reason}
-    if not quiet and group not in announced:      # 처음 정리했을 때(또는 기록이 쌓여 처음으로 습관을 말할 수 있게 됐을 때) 한 번만 알린다
-        _announce(data)
-        out["announced"] = True
+    if not quiet:      # 처음 정리했을 때(또는 기록이 쌓여 처음으로 습관을 말할 수 있게 됐을 때) 한 번만 알린다
+        out["announced"] = _announce_once(group, data)
     return out
+
+
+def _announce_once(group: str, data: dict) -> bool:
+    """이 묶음(history: 정리한 습관, start: 첫인사)을 아직 알리지 않았으면 알린다. 정리가 겹쳐 돌아도 한 번만 알리고,
+    알리다 실패하면(뚝딱을 읽지 못했다, 서버가 꺼졌다) 표시를 거둬 다음 기회에 다시 알린다."""
+    claimed = db.one("""update usage_profiles set announced = announced || cast(:a as jsonb)
+                        where user_id=:u and not (announced ? :g) returning user_id""", a={group: time.time()}, u=db.uid(), g=group)
+    if not claimed:
+        return False
+    try:
+        _announce(data)
+    except Exception:
+        db.q("update usage_profiles set announced = announced - :g where user_id=:u", g=group, u=db.uid())
+        raise
+    return True
 
 
 def _announce(data: dict) -> None:

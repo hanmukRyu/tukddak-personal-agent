@@ -109,7 +109,7 @@ export default function App() {
   }
 
   const newChat = () => { setThreadId(null); setMsgs([]); setTab('chat'); setDrawer(false) }
-  const openThread = (id: number) => { setThreadId(id); setTab('chat'); setDrawer(false); markSeen(id) }
+  const openThread = (id: number) => { setThreadId(id); setTab('chat'); setDrawer(false) }
   // 뚝딱 담당이 남긴 정리(kind='usage')는 한 번 열어 볼 때까지 첫 화면에 길을 보여 준다. 열어 봤는지는 이 기기에만 적어 둔다.
   const [seen, setSeen] = useState<number[]>(() => { try { return JSON.parse(localStorage.getItem('pa-seen-usage') ?? '[]') } catch { return [] } })
   const markSeen = (id: number) => setSeen((s) => {
@@ -118,6 +118,9 @@ export default function App() {
     try { localStorage.setItem('pa-seen-usage', JSON.stringify(next)) } catch { /* 저장소를 못 쓰면 이번 화면에서만 기억한다 */ }
     return next
   })
+  // 열어 봤다고 적는 것은 뚝딱 담당의 대화뿐이다(다른 대화까지 적으면 목록이 밀려 이미 본 안내가 다시 뜬다)
+  const openKind = threads.find((t) => t.id === threadId)?.kind
+  useEffect(() => { if (threadId != null && openKind === 'usage') markSeen(threadId) }, [threadId, openKind])  // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = threads.find((t) => t.kind === 'usage' && !seen.includes(t.id) && Date.now() - new Date(t.updated_at).getTime() < 7 * 86400000)
   /** 새 대화를 열고 바로 한마디를 보낸다(제안 수락, 맡겨 볼 일 누르기). */
   const ask = (prompt: string) => { setThreadId(null); setMsgs([]); setTab('chat'); submit(prompt, null) }

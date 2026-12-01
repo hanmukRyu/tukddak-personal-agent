@@ -207,7 +207,57 @@ def test_the_guessed_count_never_exceeds_what_the_balance_can_pay_for(tk):
     tk.world.ledger.append({"id": "x", "user_id": VETERAN, "amount": -2200, "type": "use", "reference_id": None, "description": "다른 곳에서 씀"})      # 잔액 115
     with db.acting_as(VETERAN):
         p = generation.plan({"kind": "variant", "refs": VET_REFS})
-    assert p["total"] == 7 and p["credits"] == 105 and p["balance_after"] == 10 and p["count_guessed"]
+    assert p["total"] == 7 and p["credits"] == 105 and p["balance_after"] == 10
+    assert "평소에는 20문항인데" in p["count_guessed"] and "평소에는 20문항인데" in generation.brief_of(p)      # 잔액 때문에 줄였다고 알린다(평소처럼이 아니다)
+
+
+def test_overlapping_or_interrupted_runs_do_not_leave_two_copies(tk):
+    c = tk.login(VETERAN)
+    analyzed(c)
+    with db.acting_as(VETERAN):
+        p = steward.profile()
+        steward._sync_memories(p["data"]["facts"], {})                      # 겹쳐 돈 정리: 무엇을 적었는지 모르는 채로 한 번 더
+        assert len(steward._active_usage_memories()) == 11
+        db.q("update usage_profiles set issued='{}' where user_id=:u", u=VETERAN)      # 줄만 적고 끊긴 정리
+    assert rerun(VETERAN)["ran"] and len(usage_memories(c)) == 11
+    assert len([t for t in c.get("/api/threads").json() if t["kind"] == "usage"]) == 1          # 알림도 한 번뿐
+
+
+def test_a_failed_announcement_is_made_at_the_next_chance(tk, monkeypatch):
+    real, calls = steward._announce, []
+
+    def flaky(data):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("알리다 끊겼다")
+        return real(data)
+
+    monkeypatch.setattr(steward, "_announce", flaky)
+    c = tk.login(VETERAN)
+    analyzed(c)
+    assert not [t for t in c.get("/api/threads").json() if t["kind"] == "usage"]
+    assert rerun(VETERAN, "login")["announced"]                           # 다음 로그인
+    assert len([t for t in c.get("/api/threads").json() if t["kind"] == "usage"]) == 1
+    assert len(usage_memories(c)) == 11
+
+
+def test_the_time_band_is_only_said_when_it_is_clear_and_the_default_folder_is_the_recent_one(tk, monkeypatch):
+    monkeypatch.setattr(steward, "RECENT_FOR_FOLDER", 3)
+    c = tk.login(VETERAN)
+    analyzed(c)
+    with db.acting_as(VETERAN):
+        raw = steward.collect()
+        sundays = [t for t in raw["tasks"] if steward._kst(t["created_at"]).weekday() == 6]
+        for i, t in enumerate(sundays):                                     # 일요일 작업 7건을 오전 2 · 오후 3 · 저녁 2 로 흩는다(한국 시간)
+            t["created_at"] = t["created_at"][:11] + f"{(1, 4, 8, 12, 2, 5, 9)[i]:02d}" + t["created_at"][13:]
+        latest = sorted((s for s in raw["sheets"] if s["project_id"] != VET_A), key=lambda s: s["created_at"])
+        for s in raw["sheets"]:                                             # 요즘은 1학년 폴더에서만 만든다
+            if s["project_id"] == VET_A:
+                s["created_at"] = "2025-01-01T00:00:00Z"
+        out = steward.analyze(raw)
+    assert out["rhythm"]["band"] is None and out["rhythm"]["from_hour"] is None
+    assert not any(b in next(f["text"] for f in out["facts"] if f["key"] == "usage:rhythm") for b in ("새벽", "오전", "오후", "저녁", "밤"))
+    assert out["top_folders"][0] == "한빛고등학교_2" and out["recent_folder"] == "한빛고등학교_1" and latest
 
 
 def test_suggestions_and_the_chat_are_given_the_habits(tk):

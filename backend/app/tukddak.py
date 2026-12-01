@@ -351,7 +351,7 @@ def usage_items(sheet_ids: list[str]) -> list[dict]:
     out: list[dict] = []
     for i in range(0, len(sheet_ids), 40):
         out += rows_all("worksheet_sheet_items", select="sheet_id,question_type_id,difficulty,transform_type,source_year,source_month,source_grade",
-                        sheet_id=f"in.({','.join(sheet_ids[i:i + 40])})", order="sheet_id.asc")
+                        sheet_id=f"in.({','.join(sheet_ids[i:i + 40])})", order="sheet_id.asc,id.asc")      # 쪽을 나눠 읽을 때 순서가 흔들리지 않게
     return out
 
 

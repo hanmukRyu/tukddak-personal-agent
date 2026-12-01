@@ -601,10 +601,11 @@ CARD_INSTRUCTIONS = """당신은 개인 비서다. 사용자가 묻지 않았지
 - dedupe_key: '종류:대상:날짜'. recent_keys 에 있는 것은 다시 만들지 않는다. stopped_categories 의 종류는 만들지 않는다.
 - score: 0~1. 지금 건넬 가치(긴급함 × 확신). 0.5 미만이면 아예 넣지 않는다.
 - search_query: 미리 찾아봐 두면 사용자가 바로 쓸 수 있는 제안(idea, preparation)이면 웹 검색어를 적는다. 사용자의 이름·연락처 같은 개인 정보는 넣지 않는다.
-  tukddak.habits 가 있으면 그것이 선생님의 평소 습관이다(뚝딱 담당이 사용 기록에서 정리한 것). 자료 제안은 habits.usual_time 의 요일과 시간대가 가까울 때 건네고,
-  문항 수는 habits.usual_variant_count 에 맞춘다. 근거로 삼았으면 body 에서 한마디로 밝힌다(예: "보통 일요일 저녁에 만드셔서 미리 준비해 뒀어요").
   찾아볼 것이 없으면 null. 검색 결과는 카드에 '미리 찾아본 것'으로 붙는다. 그러니 body 에서는 사용자가 한 말을 되풀이하지 말고, 왜 지금 이걸 찾아봤는지만 말한다.
 - generation: material 카드에서만 채우고 나머지는 null. material 카드의 search_query 는 null.
+  tukddak.habits 가 있으면 그것이 선생님의 평소 습관이다(뚝딱 담당이 사용 기록에서 정리한 것). 자료 제안은 habits.usual_time 의 요일(시간대가 적혀 있으면 시간대도)이
+  가까울 때 건네고, 문항 수는 habits.usual_variant_count 에 맞춘다. 근거로 삼았으면 body 에서 한마디로 밝힌다(예: "보통 일요일 저녁에 만드셔서 미리 준비해 뒀어요").
+  habits.usual_time 에 시간대(band)가 비어 있으면 시간대는 말하지 않는다.
 최대 3개."""
 
 
