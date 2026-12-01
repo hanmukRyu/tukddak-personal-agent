@@ -40,6 +40,7 @@
                + 15초 주기 스케줄러(루틴 시각, 승인 만료, 조용한 대화의 기억 추출, 시간당 제안)
   calendar.py  가짜(로컬 DB) / 구글 캘린더(보조 캘린더, 초대 메일 안 보냄)
   browser.py   Playwright 조회, 로그인·결제 화면이면 사람에게 넘기기
+  preview.py   링크 미리보기(제목·대표 그림). 사용자가 준 주소와 검색 결과에 나온 주소만 받아 오고, 내부 주소는 막고, 그림은 서버가 받아 두었다가 내준다
      ▼
 [Postgres :55432]  앱 DB(agent) + DBOS 시스템 DB(agent_dbos_sys)
 ```
@@ -49,7 +50,7 @@
 | 파일 | 내용 |
 |---|---|
 | `App.tsx` | 틀: 위쪽 캐릭터와 이름표, 아래 탭 막대, 대화 목록 서랍, 알림 |
-| `Chat.tsx` | 말풍선, 대화 속 카드(바로 한 일 · 확인 카드 · 조사 진행 카드 · 직접 해 주세요 카드), 입력창 |
+| `Chat.tsx` | 문단별 말풍선(말하고 → 찾아보고 → 다시 말한 순서 그대로), 링크 미리보기 카드, 대화 속 카드(바로 한 일 · 확인 카드 · 조사 진행 카드 · 직접 해 주세요 카드), 입력창 |
 | `Explore.tsx` | 둘러보기: 제안 목록(이모지 · 제목 · 근거와 질문), 미리 찾아본 내용, 받기·넘기기 |
 | `Inbox.tsx` | 맡긴 일: 확인이 필요한 일 · 하는 중 · 끝난 일, 일정, 메모 |
 | `Me.tsx` | 나: 캐릭터(이름 · 말투 · 색), 기억, 연결, 루틴과 알림, 활동 기록, 데모 도구 |
@@ -82,7 +83,7 @@ Homebrew `postgresql@17` 은 keg-only 라서 `initdb` 가 데이터 폴더를 �
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q             # 38개. 가짜 모델, 테스트 DB(agent_test)
+.venv/bin/python -m pytest -q             # 47개. 가짜 모델, 테스트 DB(agent_test)
 .venv/bin/python scripts/run_scenarios.py # 실제 모델·실제 브라우저(휴대폰 크기)로 화면 시나리오 6+2개. 프론트 dev 서버가 떠 있어야 함
 .venv/bin/python scripts/record_showcase.py   # 대표 대화 장면을 화면에서 돌려 녹화
 .venv/bin/python scripts/shoot_pickle_ui.py   # 새 화면 전체를 폭 390px 로 찍어 docs/demo/pickle-ui/ 에 남김

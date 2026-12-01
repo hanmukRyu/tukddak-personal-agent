@@ -256,7 +256,7 @@ class ResetIn(BaseModel):
 
 
 RESET_TABLES = ("messages, threads, memories, tasks, approvals, side_effect_ledger, proactive_cards, notifications, "
-                "handoffs, fake_calendar_events, kv")
+                "handoffs, fake_calendar_events, kv, link_previews")
 
 
 @app.post("/api/demo/reset")
@@ -407,6 +407,19 @@ def undo_event(event_id: str) -> dict:
     gateway.audit("calendar_add_event", "v1", "T1", {"event_id": event_id}, "undone" if ok else "undo_failed",
                   gateway.Ctx(thread_id=None))
     return {"ok": ok}
+
+
+@app.get("/api/link-previews/image")
+def link_preview_image(url: str):
+    """미리보기 그림. 서버가 받아 둔 것만 내준다(여기서 새로 받아 오지 않는다)."""
+    from fastapi.responses import Response
+
+    from . import preview
+
+    got = preview.image(url)
+    if not got:
+        raise HTTPException(404)
+    return Response(got[0], media_type=got[1], headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/api/notes")

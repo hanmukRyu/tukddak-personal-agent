@@ -126,6 +126,30 @@ def watched(open_stream: Callable[[], Any], finish: Callable[[Any], Any] | None 
             return val
 
 
+_stream_client = None
+
+
+def responses_final(gap: float = 90, attempts: int = 3, **kwargs: Any) -> Any:
+    """Responses API 를 스트리밍으로 부르고 끝난 응답을 돌려준다. 멈춘 응답은 끊고 다시 시도한다.
+    (기억 정리·제안·브리핑·웹 검색처럼 글자를 흘려보낼 필요는 없지만 몇 분씩 걸려 있으면 안 되는 호출에 쓴다.)"""
+    global _stream_client
+    if _stream_client is None:
+        import httpx
+
+        _stream_client = openai_client(timeout=httpx.Timeout(180, read=75, connect=15), max_retries=0)
+    for attempt in range(attempts):
+        events = watched(lambda: _stream_client.responses.stream(**kwargs), lambda s: s.get_final_response(),
+                         gap=gap, first=STREAM_FIRST_SEC)
+        try:
+            while True:
+                next(events)
+        except StopIteration as done:
+            return done.value
+        except TimeoutError:
+            if attempt == attempts - 1:
+                raise
+
+
 class OpenAILLM:
     """게이트웨이(또는 OpenAI) 어댑터. OpenAI 모델은 Responses API, 그 밖(Claude, Gemini 등)은
     Chat Completions 로 부른다. 게이트웨이에서 비 OpenAI 모델은 Responses 스트리밍이 깨진다(2026-12-01 확인)."""
@@ -204,20 +228,9 @@ class OpenAILLM:
     def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None) -> dict:
         model = model or (settings.llm_small_model if small else settings.llm_model)
         if _is_openai_model(model):
-            # 스트리밍으로 받아 멈춘 응답을 일찍 끊는다(기억 정리·제안·브리핑이 몇 분씩 걸려 있지 않게). 한 번 더 시도한다.
-            kwargs = dict(model=wire_model(model), instructions=instructions, input=input,
-                          text={"format": {"type": "json_schema", "name": "out", "strict": True, "schema": schema}})
-            for attempt in range(3):
-                events = watched(lambda: self.stream_client.responses.stream(**kwargs), lambda s: s.get_final_response(),
-                                 gap=90, first=STREAM_FIRST_SEC)
-                try:
-                    while True:
-                        next(events)
-                except StopIteration as done:
-                    return json.loads(done.value.output_text)
-                except TimeoutError:
-                    if attempt == 2:
-                        raise
+            resp = responses_final(model=wire_model(model), instructions=instructions, input=input,
+                                   text={"format": {"type": "json_schema", "name": "out", "strict": True, "schema": schema}})
+            return json.loads(resp.output_text)
         r = self.client.chat.completions.create(
             model=model, max_tokens=4000,
             messages=[{"role": "system", "content": instructions + "\nJSON 만 출력한다."}, {"role": "user", "content": input}],

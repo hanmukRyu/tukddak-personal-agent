@@ -4,7 +4,9 @@ import { fmtClock, fmtStamp, sameDay, send, stripMem, type Json } from './api'
 import { Icon, Markdown, Mascot, Rows } from './ui'
 
 export type Msg = { id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
-export type Live = { text: string; tools: Json[] } | null
+/** 답을 이루는 조각. 말한 순서대로 놓인다: 문단(말풍선) 또는 도구 호출. */
+export type Part = { text: string } | { tool: Json }
+export type Live = { parts: Part[]; working?: boolean } | null   // working: 도구를 부르는 중(글자가 아직 안 오는 동안)
 
 export type ChatData = { approvals: Json[]; tasks: Json[]; handoffs: Json[]; notes: Json[] }
 
@@ -34,9 +36,11 @@ export function Chat({ name, color, now, tainted, msgs, live, busy, empty, data,
   const bottom = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
 
+  const liveSize = live ? live.parts.length + live.parts.reduce((n, p) => n + ('text' in p ? p.text.length : 0), 0) : 0
+  const cardCount = msgs.reduce((n, m) => n + (m.meta?.links?.length ?? 0), 0)
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [msgs.length, live?.text, live?.tools.length])
+  }, [msgs.length, liveSize, cardCount])
 
   // 입력창 높이를 내용에 맞춘다(최대 다섯 줄쯤).
   useEffect(() => {
@@ -71,13 +75,10 @@ export function Chat({ name, color, now, tainted, msgs, live, busy, empty, data,
         })}
         {live && (
           <div className="msg assistant">
-            <ToolLines tools={live.tools} />
-            {live.text ? (
-              <div className="bubble"><Markdown>{stripMem(live.text)}</Markdown></div>
-            ) : (
+            <Parts parts={live.parts} name={name} data={data} onChange={onChange} />
+            {(live.parts.length === 0 || live.working || 'tool' in live.parts[live.parts.length - 1]) && (
               <div className="bubble typing" aria-label="답을 쓰는 중"><i /><i /><i /></div>
             )}
-            <ToolCards tools={live.tools} name={name} data={data} onChange={onChange} />
           </div>
         )}
         <div ref={bottom} className="bottom-pad" />
@@ -118,13 +119,57 @@ function Message({ m, name, data, onChange }: { m: Msg; name: string; data: Chat
   if (m.role === 'event') return <EventMessage m={m} data={data} />
   const tools: Json[] = m.meta?.tools ?? []
   const used: Json[] = m.meta?.used_memories ?? []
+  // 말한 순서가 기록돼 있으면 그대로, 없으면(예전 대화·브리핑) 도구 줄 → 글 순서로 보여 준다.
+  const stored: Json[] | undefined = m.meta?.parts
+  const parts: Part[] = stored?.length
+    ? stored.map((p) => ('text' in p ? { text: p.text as string } : { tool: tools[p.tool] })).filter((p) => 'text' in p || p.tool)
+    : [...tools.map((t) => ({ tool: t })), { text: m.content }]
   return (
     <div className="msg assistant">
-      <ToolLines tools={tools} />
-      <div className="bubble"><Markdown>{stripMem(m.content)}</Markdown></div>
-      <ToolCards tools={tools} name={name} data={data} onChange={onChange} />
+      <Parts parts={parts} name={name} data={data} onChange={onChange} />
+      {(m.meta?.links ?? []).map((l: Json) => <LinkCard key={l.url} link={l} />)}
       {used.length > 0 && <UsedMemories used={used} />}
     </div>
+  )
+}
+
+/** 빈 줄로 나뉜 문단마다 말풍선 하나. 목록은 바로 앞 문단(안내하는 말)과 한 말풍선에 둔다. */
+function paragraphs(text: string): string[] {
+  const isList = (s: string) => /^\s*([-*•]|\d+[.)]|[①-⑳])\s/.test(s)
+  const out: string[] = []
+  for (const chunk of stripMem(text).split(/\n{2,}/).map((c) => c.trim()).filter(Boolean)) {
+    // 주소만 있는 줄도 앞 문단에 붙인다(주소가 혼자 말풍선이 되지 않게).
+    if (out.length && (isList(chunk) || /^https?:\/\/\S+$/.test(chunk))) out[out.length - 1] += `\n\n${chunk}`
+    else out.push(chunk)
+  }
+  return out
+}
+
+/** 문단은 말풍선으로, 조회는 회색 한 줄로 말한 순서대로 놓고, 카드(한 일·확인·진행)는 맨 아래에 모은다. */
+function Parts({ parts, name, data, onChange }: { parts: Part[]; name: string; data: ChatData; onChange: () => void }) {
+  const isCard = (t: Json) => t.type === 'approval' || t.card
+  const cards = parts.filter((p): p is { tool: Json } => 'tool' in p && isCard(p.tool)).map((p) => p.tool)
+  return (
+    <>
+      {parts.map((p, i) => {
+        if ('text' in p) return <div key={i} className="bubbles">{paragraphs(p.text).map((t, j) => <div key={j} className="bubble"><Markdown>{t}</Markdown></div>)}</div>
+        return isCard(p.tool) ? null : <ToolLines key={i} tools={[p.tool]} />
+      })}
+      <ToolCards tools={cards} name={name} data={data} onChange={onChange} />
+    </>
+  )
+}
+
+/** 답에 들어간 링크의 미리보기. 그림은 서버가 받아 둔 것을 우리 주소로 내준다. */
+function LinkCard({ link }: { link: Json }) {
+  return (
+    <a className="link-card" href={link.url} target="_blank" rel="noreferrer">
+      {link.has_image && <img src={`/api/link-previews/image?url=${encodeURIComponent(link.url)}`} alt="" loading="lazy" />}
+      <span className="link-meta">
+        <Icon name="globe" size={22} />
+        <span><b>{link.title}</b><small>{link.site}</small></span>
+      </span>
+    </a>
   )
 }
 

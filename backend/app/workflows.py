@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 import traceback
@@ -290,6 +291,51 @@ def wait_for_extractions(exclude_thread: int | None = None, timeout: float = 15.
             time.sleep(0.2)
         if not _running(h):
             _extract_handles.pop(tid, None)
+
+
+# ---------------------------------------------------------------- 링크 미리보기
+
+LINK_RE = re.compile(r"https?://[^\s<>\"')\]]+")
+MAX_PREVIEWS = 2
+
+
+@DBOS.step()
+def _preview_links(message_id: int) -> list[dict]:
+    """답에 들어간 링크 가운데 사용자가 준 주소나 검색 결과에 나온 주소만 미리보기를 받아 온다."""
+    from . import preview
+    from .tools import _norm_url, allowed_urls
+
+    msg = db.one("select thread_id, content from messages where id=:i", i=message_id)
+    if not msg:
+        return []
+    ok = allowed_urls(msg["thread_id"])
+    tainted = bool((db.one("select tainted from threads where id=:t", t=msg["thread_id"]) or {}).get("tainted"))
+    urls: list[str] = []
+    for u in LINK_RE.findall(msg["content"]):
+        u = _norm_url(u)
+        if u in ok and u not in urls:
+            urls.append(u)
+    out = []
+    for u in urls[:MAX_PREVIEWS]:
+        p = preview.fetch(u)
+        gateway.audit("link_preview", "v1", "T0", {"url": u}, "ok" if p else "error", gateway.Ctx(thread_id=msg["thread_id"], tainted=tainted),
+                      detail={"url": u})
+        if p:
+            out.append(p)
+    if out:
+        db.q("update messages set meta = meta || cast(:m as jsonb) where id=:i", m={"links": out}, i=message_id)
+    return out
+
+
+@DBOS.workflow()
+def preview_wf(message_id: int) -> list[dict]:
+    return _preview_links(message_id)
+
+
+def start_previews(message_id: int, content: str) -> None:
+    if LINK_RE.search(content):
+        with SetWorkflowID(f"{db.install_id()}-preview-{message_id}"):
+            DBOS.start_workflow(preview_wf, message_id)
 
 
 # ---------------------------------------------------------------- 브리핑
