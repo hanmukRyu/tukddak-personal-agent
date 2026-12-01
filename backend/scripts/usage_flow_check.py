@@ -1,8 +1,9 @@
 """뚝딱 담당(사용 기록 정리)을 실제 브라우저(휴대폰 크기)로 확인한다. 뚝딱은 흉내 서버, 대화 모델은 가짜다.
 
     .venv/bin/python scripts/usage_flow_check.py        # 화면은 frontend/dist 를 쓴다(먼저 npm run build)
-확인하는 것: 기록이 있는 선생님이 로그인하면 정리가 뒤에서 돌고 한 번 알린다 → 기억 화면에 '뚝딱 사용 습관'으로 모인다 → 지운 줄은 다시 정리해도 돌아오지 않는다
-→ 범위만 말한 만들기 부탁의 확인 카드에 그 학교에서 쓰던 조합이 잡힌다. 처음 온 선생님과 아직 만든 자료가 없는 선생님에게는 처음 해 볼 만한 것을 권한다.
+확인하는 것: 기록이 있는 선생님이 로그인하면 정리가 뒤에서 돌고(그동안 첫 화면에 '정리하고 있어요') 한 번 알린다 → 기억 화면에 '뚝딱 사용 습관'으로 모인다
+→ 지운 줄은 다시 정리해도 돌아오지 않는다 → 범위만 말한 만들기 부탁의 확인 카드에 그 학교에서 쓰던 조합이 잡힌다.
+처음 온 선생님은 인사로 맞고, 학교를 묻지 않고 바로 만들며, 만드는 동안 학교와 학년을 여쭤봐 폴더를 대신 등록한다. 폴더만 있는 선생님에게는 인사에 첫 자료의 확인 카드를 붙인다.
 화면은 docs/demo/usage/ 에 남는다.
 """
 
@@ -19,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import generation_flow_check as g  # noqa: E402
-from evals.tukddak_stub import serve  # noqa: E402
+from evals.tukddak_stub import NEWBIE, serve  # noqa: E402
 
 SHOTS = ROOT.parent / "docs" / "demo" / "usage"
 
@@ -37,9 +38,16 @@ def main() -> None:
 
             # ---------------------------------------------------------------- 기록이 있는 선생님
             page = b.new_context(**phone).new_page()
+            world.slow = 0.35                                            # 기록을 읽는 데 몇 초 걸리게 한다
             g.login(page, "veteran@example.com")
-            note = page.locator(".welcome-note")
-            note.wait_for(timeout=30000)
+            pending = page.locator(".welcome-note.pending")
+            pending.wait_for(timeout=15000)
+            ok("처음 정리하는 동안 첫 화면에 '정리하고 있어요'가 보이고, 그동안에도 쓸 수 있다", "뚝딱 기록을 정리하고 있어요" in pending.inner_text()
+               and "그동안 평소처럼 쓰셔도 돼요" in pending.inner_text() and page.locator("textarea").is_enabled(), pending.inner_text())
+            page.screenshot(path=str(SHOTS / "0-analyzing.png"))
+            world.slow = 0.0
+            note = page.locator("button.welcome-note")
+            note.wait_for(timeout=40000)
             ok("로그인하면 뒤에서 정리하고, 끝나면 첫 화면에서 한 번 알린다", "뚝딱 기록을 정리해 뒀어요" in note.inner_text(), note.inner_text())
             note.click()
             page.locator(".msg.assistant").first.wait_for(timeout=10000)
@@ -85,38 +93,62 @@ def main() -> None:
             page.screenshot(path=str(SHOTS / "3-usual-plan.png"))
             ok("정리하는 동안 뚝딱에는 읽기만 했다", all(m == "GET" or p.endswith(("/credit-balance", "/data-query", "/auth/v1/token")) for m, p, _ in world.requests))
 
-            # ---------------------------------------------------------------- 뚝딱 계정만 있고 학교가 없는 선생님
+            # ---------------------------------------------------------------- 처음 온 선생님(학교도, 만든 자료도 없다)
             page = b.new_context(**phone).new_page()
             g.login(page, "new@example.com")
-            page.locator(".welcome-note").wait_for(timeout=30000)
-            page.locator(".welcome-note").click()
+            page.locator("button.welcome-note").wait_for(timeout=30000)
+            ok("처음 온 선생님의 첫 화면은 인사로 맞는다", "선생님, 반가워요! 인사 남겨 뒀어요" in page.locator("button.welcome-note").inner_text())
+            page.locator("button.welcome-note").click()
             page.locator(".msg.assistant").first.wait_for(timeout=10000)
             text = page.locator(".msgs").inner_text()
-            ok("학교가 없는 선생님에게는 정리 대신 무엇부터 하면 되는지 알린다", "아직 담당 학교와 학년이 없어요" in text and "학교와 학년을 한 번 등록" in text, text[:200])
-            ok("그런 선생님에게 지어낸 습관을 기억하지 않는다", page.request.get(f"{g.BASE}/api/memories").json() == [] and page.request.get(f"{g.BASE}/api/cards").json() == [])
-            page.screenshot(path=str(SHOTS / "4-no-school.png"))
+            ok("첫인사는 반가움과 도울 일부터 말하고, 학교나 등록을 꺼내지 않는다", "선생님, 반가워요! 오늘부터 선생님 수업 준비를 옆에서 도울 조교" in text
+               and "가볍게 하나 만들어 보실래요?" in text and not any(w in text for w in ("없어요", "등록", "학교", "PC")), text[:300])
+            page.screenshot(path=str(SHOTS / "4-hello.png"))
+            g.say(page, "9월 고2 모의고사 20~24번으로 변형문제 5문항 만들어 줘")
+            pending = page.locator(".card.approval.pending")
+            pending.wait_for(timeout=30000)
+            card = pending.inner_text()
+            ok("학교를 묻지 않고 바로 확인 카드를 띄운다(넣을 곳 줄이 없다)", "25크레딧으로 만들까요?" in card and "변형문제 5문항" in card and "넣을 곳" not in card
+               and not [p for p in world.projects if p["user_id"] == NEWBIE] and world.starts() == [], card)
+            page.screenshot(path=str(SHOTS / "5-card-without-school.png"))
+            pending.get_by_role("button", name="만들기").click()
+            ask = page.locator(".msg.assistant", has_text="어느 학교 몇 학년 수업에 쓰실 자료예요?")
+            ask.wait_for(timeout=30000)
+            mine = [p for p in world.projects if p["user_id"] == NEWBIE]
+            ok("'만들기'를 누르면 바로 만들기 시작하고, 기다리는 동안 학교와 학년을 이유와 함께 여쭤본다", len(world.starts()) == 1 and len(mine) == 1
+               and mine[0]["school"] is None and "학교·학년별 폴더에 모아 두거든요" in ask.inner_text() and "나중에 말씀해 주셔도 돼요" in ask.inner_text(), ask.inner_text())
+            page.screenshot(path=str(SHOTS / "6-ask-while-waiting.png"))
+            g.say(page, "한빛고 2학년")
+            page.wait_for_timeout(800)
+            mine = [p for p in world.projects if p["user_id"] == NEWBIE]
+            ok("답하면 비서가 폴더를 등록하고(뚝딱 웹으로 보내지 않는다) 만들던 자료를 그 폴더에 넣는다", len(mine) == 1 and mine[0]["school"] == "한빛고등학교"
+               and mine[0]["grade"] == "2" and "한빛고등학교 2학년 폴더를 만들어 뒀어요" in page.locator(".msgs").inner_text(), str(mine))
+            t = g.wait_done(page, 1)
+            ok("자료는 그대로 다 만들어지고, 결과에 넣은 폴더가 적힌다", t["outcome"]["made"] == 5 and t["outcome"]["folder"] == "한빛고등학교 2학년"
+               and "변형문제 5문항 다 만들었어요." in page.locator(".msgs").inner_text(), str(t["outcome"])[:200])
+            page.screenshot(path=str(SHOTS / "7-registered.png"))
+            ok("처음 온 선생님에게 지어낸 습관을 기억하지 않는다", page.request.get(f"{g.BASE}/api/memories").json() == [])
 
             # ---------------------------------------------------------------- 폴더와 등록 지문은 있는데 아직 만든 자료가 없는 선생님
             page = b.new_context(**phone).new_page()
+            before = len(world.starts())
             g.login(page, "teacher@example.com")
-            page.locator(".welcome-note").wait_for(timeout=30000)
-            g.tab(page, "둘러보기")
-            first = page.locator(".suggest li", has_text="첫 변형문제를 만들어 볼까요?").first
-            first.wait_for(timeout=30000)
-            first.locator(".suggest-main").click()
-            offer = first.locator(".card.approval")
-            offer.wait_for()
-            text = first.inner_text()
-            ok("만든 자료가 없는 선생님에게는 가진 재료로 첫 자료를 준비해 둔다", "아직 만든 자료가 없어요" in text and "등록해 두신 '영어Ⅰ 3과 본문' 지문" in text
-               and "변형문제 5문항" in text and "75크레딧으로 만들까요?" in text and world.starts() == [], text)
-            page.screenshot(path=str(SHOTS / "5-first-material.png"))
+            page.locator("button.welcome-note").wait_for(timeout=30000)
+            page.locator("button.welcome-note").click()
+            offer = page.locator(".card.approval.pending")
+            offer.wait_for(timeout=15000)
+            text = page.locator(".msgs").inner_text()
+            ok("만든 자료가 없는 선생님에게는 인사와 함께, 가진 재료로 준비한 첫 자료의 확인 카드를 한 대화에 건넨다", "선생님, 반가워요!" in text
+               and "뚝딱고등학교 2학년 폴더와 등록해 두신 '영어Ⅰ 3과 본문' 지문, 잘 봤어요." in text and "변형문제 5문항" in text
+               and "75크레딧으로 만들까요?" in text and len(world.starts()) == before, text[:400])
+            page.screenshot(path=str(SHOTS / "8-first-material.png"))
             offer.get_by_role("button", name="만들기").click()
-            page.locator(".chat").wait_for(timeout=15000)
             t = g.wait_done(page, 1)
-            ok("'만들기' 한 번으로 첫 자료가 만들어진다", len(world.starts()) == 1 and t["outcome"]["made"] == 5 and "변형문제 5문항 다 만들었어요." in page.locator(".msgs").inner_text())
+            ok("'만들기' 한 번으로 같은 대화에서 첫 자료가 만들어지고, 폴더가 있으니 학교는 묻지 않는다", len(world.starts()) == before + 1 and t["outcome"]["made"] == 5
+               and "변형문제 5문항 다 만들었어요." in page.locator(".msgs").inner_text() and "어느 학교 몇 학년" not in page.locator(".msgs").inner_text())
             page.wait_for_timeout(4000)
             titles = [x["title"] for x in page.request.get(f"{g.BASE}/api/threads").json()]
-            ok("첫 자료를 만든 직후에 같은 안내를 또 보내지 않는다", titles.count("뚝딱에서 처음 해 볼 만한 것") == 1, str(titles))
+            ok("첫 자료를 만든 직후에 첫인사를 또 보내지 않는다", titles.count("뚝딱의 첫인사") == 1, str(titles))
             b.close()
     finally:
         import os

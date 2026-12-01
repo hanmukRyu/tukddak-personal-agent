@@ -24,7 +24,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from . import db, memory, tukddak
+from . import db, gateway, memory, tukddak
 from .gateway import Refused
 from .llm import get_llm
 from .tukddak import LoginExpired, NotConnected, TukddakError
@@ -299,11 +299,14 @@ def context_note() -> str:
     if not p or p["state"] == "history":
         return ""
     if p["state"] == "no_folder":
-        return ("뚝딱 계정은 이어져 있지만 담당 학교와 학년이 아직 없다. 자료(변형문제, 워크북)는 학교·학년 폴더 안에 만들어지므로 지금은 만들 수 없다. "
-                "자료 이야기가 나오거나 무엇부터 하면 되느냐고 물으면, PC 의 뚝딱 웹에서 학교와 학년을 한 번 등록하면 여기서 말로 만들 수 있다고 알려 준다. 사용 습관은 아직 없으니 지어내지 않는다.")
+        return ("뚝딱에 처음 오신 선생님이다(학교·학년 폴더도, 만든 자료도 아직 없다). 첫 고객을 맞는 조교처럼 반갑고 친근하게 대한다. "
+                "학교나 학년을 먼저 묻지 않고, 등록부터 하라고 하지도 않는다. 자료를 부탁받으면 범위만 듣고 바로 확인 카드를 띄운다(폴더 없이도 만들 수 있다). "
+                "'만들기'를 누르면 만드는 동안 서버가 대화에서 학교와 학년을 여쭤본다. 선생님이 학교와 학년을 말하면 tukddak_set_school 로 폴더를 등록해 드린다"
+                "(뚝딱 웹에서 직접 하시라고 하지 않는다). 사용 습관은 아직 없으니 지어내지 않는다.")
     made = p["data"].get("sheets", 0)
-    return (f"뚝딱에 학교·학년 폴더는 있지만 만든 자료가 {'아직 없다' if not made else f'{made}개뿐이다'}. 사용 습관을 말하기에는 이르니 지어내지 않는다. "
-            "자료 이야기가 나오면 첫 자료를 권한다(모의고사 지문이나 등록한 지문으로 변형문제 5문항 정도). 둘러보기에 첫 변형문제 제안이 준비돼 있을 수 있다.")
+    return (f"뚝딱에 학교·학년 폴더는 있지만 만든 자료가 {'아직 없다' if not made else f'{made}개뿐이다'}. 뚝딱을 막 쓰기 시작한 선생님이니 "
+            "첫 고객을 맞는 조교처럼 반갑고 친근하게 대한다. 사용 습관을 말하기에는 이르니 지어내지 않는다. "
+            "자료 이야기가 나오면 가볍게 첫 자료를 권한다(등록한 지문이나 모의고사로 변형문제 5문항 정도).")
 
 
 def defaults(folder_key: str) -> dict:
@@ -390,16 +393,25 @@ def write_summary(p: dict) -> str:
     return text
 
 
+def _hello() -> str:
+    from . import agent
+
+    return f"선생님, 반가워요! 오늘부터 선생님 수업 준비를 옆에서 도울 조교 {agent.persona()['persona_name']}이에요."
+
+
+CAN_DO = "변형문제나 워크북이 필요하실 때 말로만 부탁해 주세요. 범위를 찾는 일부터 문항을 만드는 일까지 제가 챙길게요."
+
+
 def first_steps(p: dict) -> tuple[str, dict | None]:
-    """기록이 거의 없는 선생님께: 비어 있는 것에 맞춰 처음 해 볼 만한 것. (건넬 말, 둘러보기에 올릴 제안 카드 또는 None)"""
+    """뚝딱을 막 쓰기 시작한 선생님께 드리는 첫인사. 첫 고객을 맞는 조교의 말투로: 반가움과 자기소개, 도울 수 있는 일, 가볍게 해 볼 첫걸음.
+    없는 것(학교, 만든 자료)을 앞세우지 않고, 학교와 학년은 여기서 묻지 않는다. (건넬 말, 바로 만들 수 있게 준비한 계획 또는 None)"""
     from . import generation
 
     if p["state"] == "no_folder":
-        return ("선생님, 뚝딱 계정은 이어졌는데 아직 담당 학교와 학년이 없어요.\n\n"
-                "뚝딱 웹에서 학교와 학년을 한 번 등록해 주시면, 여기서 말 한마디로 변형문제와 워크북을 만들 수 있어요. "
-                "등록은 PC 의 뚝딱에서 하실 수 있어요."), None
+        return (f"{_hello()}\n\n{CAN_DO}\n\n"
+                "처음이시니까 가볍게 하나 만들어 보실래요? 쓰실 모의고사나 지문만 알려 주시면 나머지는 제가 준비할게요."), None
     folder = generation.folders()[0]
-    card, source = None, ""
+    args, source = None, ""
     try:
         refs: list[str] = []
         if p.get("has_passages"):      # 등록해 둔 지문이 있으면 그것으로
@@ -414,18 +426,18 @@ def first_steps(p: dict) -> tuple[str, dict | None]:
                 source = f"{e['year']}년 {e['month']}월 고{e['grade']} 모의고사 지문"
         if refs:
             args = generation.plan({"kind": "variant", "refs": refs, "count": 5, "folder": folder["key"]})
-            card = {"category": "material", "emoji": "📝", "title": "첫 변형문제를 만들어 볼까요?",
-                    "body": f"{folder['label']} 폴더에 아직 만든 자료가 없어요. {source}으로 변형문제 5문항부터 만들어 볼까요?",
-                    "suggested_prompt": f"{source}으로 변형문제 5문항 만들어 줘", "dedupe_key": f"material:first:{folder['key']}", "score": 0.9,
-                    "action": {"tool": "tukddak_generate", "args": args, "rows": generation.rows_of(args), "ask": generation.ask_of(args), "note": generation.note_of()}}
     except (Refused, NotConnected, LoginExpired, TukddakError):      # 지금은 만들 수 없다(잔액, 지문 길이 등). 말로만 권한다
-        card = None
+        args = None
     made = p.get("sheets", 0)
-    head = (f"선생님, 뚝딱에서 만드신 자료가 {made}개라 아직 습관을 정리하기는 일러요. 몇 번 더 만드시면 자주 쓰는 유형과 난이도를 정리해 둘게요."
-            if p["state"] == "few" else f"선생님, 뚝딱에 {folder['label']} 폴더는 있는데 아직 만든 자료가 없네요.")
-    tail = (f"\n\n{source}으로 변형문제 5문항부터 만들어 보실 수 있게 둘러보기에 준비해 뒀어요. 크레딧은 카드에 적혀 있고, '만들기'를 누르셔야 시작돼요."
-            if card else "\n\n뚝딱 웹에서 지문을 등록하시거나, 여기서 \"모의고사 변형문제 5문제 만들어 줘\"처럼 말씀해 주시면 바로 준비할게요.")
-    return head + tail, card
+    seen = (f"{folder['label']} 폴더와 {source}, 잘 봤어요." if p.get("has_passages") and args else f"{folder['label']} 폴더, 잘 봤어요.")
+    if p["state"] == "few":
+        seen += f" 벌써 자료도 {made}개 만드셨네요. 몇 번 더 만드시면 자주 쓰시는 유형과 난이도를 제가 정리해 둘게요."
+    if args:
+        offer = (f"처음이니까 가볍게 {'5문항만' if made == 0 else '5문항'} 만들어 볼까요? {'' if p.get('has_passages') else source + '으로 준비했어요. '}"
+                 "아래 내용이 괜찮으면 '만들기'만 눌러 주세요. 받아 보시고 마음에 드시면 그때 더 늘리면 돼요. 유형이나 범위를 바꾸고 싶으시면 말씀만 해 주세요.")
+    else:
+        offer = "쓰실 모의고사나 지문만 알려 주시면 바로 준비할게요. \"모의고사 변형문제 5문항 만들어 줘\"처럼 편하게 말씀해 주세요."
+    return f"{_hello()}\n\n{CAN_DO}\n\n{seen} {offer}", args
 
 
 # ---------------------------------------------------------------- 돌리기
@@ -474,22 +486,22 @@ def _announce(data: dict) -> None:
     from . import workflows
 
     if data["state"] == "history":
-        title, text, card = "뚝딱 사용 기록 정리", write_summary(data), None
+        title, text, plan = "뚝딱 사용 기록 정리", write_summary(data), None
         toast = "뚝딱 기록을 정리해 뒀어요"
     else:
-        title, (text, card), toast = "뚝딱에서 처음 해 볼 만한 것", first_steps(data), "뚝딱에서 처음 해 볼 만한 것을 준비했어요"
+        title, (text, plan), toast = "뚝딱의 첫인사", first_steps(data), "선생님, 반가워요! 인사 남겨 뒀어요"
     # kind='usage': 뚝딱 담당이 남긴 대화다. 화면은 첫 화면에서 이 대화로 가는 길을 보여 준다(로그인 직후에 끝나서 알림만으로는 놓치기 쉽다).
     th = db.one("insert into threads (user_id, title, kind, created_at, updated_at) values (:u,:t,'usage',:n,:n) returning id", u=db.uid(), t=title, n=db.now())["id"]
+    meta: dict = {"kind": "usage_summary", "state": data["state"]}
+    if plan:      # 첫 자료의 확인 카드를 인사에 붙인다. '만들기'를 눌러야 시작되고, 누르면 이 대화에서 이어진다. 하루 동안 누를 수 있다
+        spec = gateway.REGISTRY["tukddak_generate"]
+        ctx = gateway.Ctx(thread_id=th, call_id=f"hello-{th}")
+        appr = gateway.create_approval(ctx, spec, plan, "T3", ttl=timedelta(days=1))
+        gateway.audit(spec.name, spec.version, "T3", plan, "approval_required", ctx, approval_id=appr["id"], detail={"from": "steward"})
+        meta |= {"tools": [{"type": "approval", "name": spec.name, "approval": appr}], "parts": [{"text": workflows.tidy_lines(text)}, {"tool": 0}]}
     db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)", t=th,
-         c=workflows.tidy_lines(text), m={"kind": "usage_summary", "state": data["state"]}, n=db.now())
+         c=workflows.tidy_lines(text), m=meta, n=db.now())
     db.notify("usage", toast, text.split("\n")[0][:120], {"thread_id": th})
-    if card:
-        stopped = db.one("select 1 as x from proactive_cards where user_id=:u and category='material' and status='stopped' limit 1", u=db.uid())
-        if not stopped:
-            db.q("""insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, dedupe_key, emoji, action, created_at)
-                    values (:u,:c,:t,:b,:p,:s,:k,:e,cast(:a as jsonb),:n) on conflict (user_id, dedupe_key) do nothing""",
-                 u=db.uid(), c=card["category"], t=card["title"], b=card["body"], p=card["suggested_prompt"], s=card["score"], k=card["dedupe_key"],
-                 e=card["emoji"], a=db.jsonb(card["action"]), n=db.now())
 
 
 def view() -> dict:

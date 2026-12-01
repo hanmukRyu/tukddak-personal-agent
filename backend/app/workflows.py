@@ -68,6 +68,13 @@ def _report_approval(row: dict, res: dict) -> None:
               row["preview"] if ok else str(res.get("user_message") or res.get("message")), {"approval_id": row["id"], "thread_id": row["thread_id"]})
 
 
+@DBOS.step()
+def _ask_school(thread_id: int | None) -> bool:
+    from . import generation
+
+    return generation.ask_school(thread_id)
+
+
 @DBOS.workflow()
 def approval_wf(user_id: str, approval_id: int) -> dict:
     with db.acting_as(user_id):
@@ -76,6 +83,8 @@ def approval_wf(user_id: str, approval_id: int) -> dict:
             return {"status": "skipped"}
         res = _execute(row)
         _report_approval(row, res)
+        if res.get("ask_school"):            # 학교·학년 폴더 없이 만들기 시작했다. 기다리는 동안 한 번만 여쭤본다
+            _ask_school(row["thread_id"])
         if res.get("watch_generation"):      # 뚝딱에 접수했다. 이제부터 그 작업의 진행을 지켜본다
             start_generation_watch(int(res["watch_generation"]))
         return res
@@ -331,6 +340,9 @@ def _usage_run(reason: str, force: bool) -> dict:
     except Exception:  # noqa: BLE001  (정리에 실패해도 로그인과 대화는 그대로 된다. 다음 기회에 다시 한다)
         traceback.print_exc()
         return {"ran": False, "why": "error"}
+    finally:
+        if db.ukv_get("usage:running"):      # 첫 화면의 '정리하고 있어요'를 거둔다
+            db.ukv_set("usage:running", 0)
 
 
 @DBOS.workflow()
@@ -345,6 +357,8 @@ def start_usage(reason: str, force: bool = False) -> None:
 
     if not steward.ENABLED:
         return
+    if reason == "login" and steward.due() and not steward.profile():      # 처음 정리하는 동안에는 첫 화면이 '정리하고 있어요'를 보여 준다
+        db.ukv_set("usage:running", time.time())
     who = hashlib.sha256(db.uid().encode()).hexdigest()[:10]
     with SetWorkflowID(f"{db.install_id()}-usage-{who}-{db.epoch()}-{reason}-{int(time.time() // 10)}"):
         DBOS.start_workflow(usage_wf, db.uid(), reason, force)

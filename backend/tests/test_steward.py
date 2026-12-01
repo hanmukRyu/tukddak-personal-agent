@@ -248,38 +248,100 @@ def test_reset_forgets_the_analysis_too(tk):
 
 # ---------------------------------------------------------------- 기록이 거의 없는 선생님
 
-def test_a_teacher_with_no_school_yet_is_told_how_to_begin(tk):
+HELLO = "선생님, 반가워요! 오늘부터 선생님 수업 준비를 옆에서 도울 조교"
+
+
+def test_a_newcomer_is_greeted_warmly_and_not_asked_for_a_school_first(tk):
     c = tk.login(NEWBIE)
     assert analyzed(c, "no_folder")["facts"] == 0
     t = wait_for(lambda: c.get("/api/threads").json())[0]
     text = c.get(f"/api/threads/{t['id']}/messages").json()[0]["content"]
-    assert t["title"] == "뚝딱에서 처음 해 볼 만한 것" and "아직 담당 학교와 학년이 없어요" in text and "뚝딱 웹에서 학교와 학년을 한 번 등록" in text
-    assert c.get("/api/cards").json() == [] and c.get("/api/memories").json() == []       # 권할 자료가 없고, 지어낸 습관도 없다
+    assert t["title"] == "뚝딱의 첫인사" and text.startswith(HELLO) and "말로만 부탁해 주세요" in text and "가볍게 하나 만들어 보실래요?" in text
+    assert not any(w in text for w in ("없어요", "등록", "학교", "학년", "PC"))      # 없는 것을 앞세우지 않고, 학교와 학년은 여기서 묻지 않는다
+    assert c.get("/api/cards").json() == [] and c.get("/api/memories").json() == []       # 지어낸 습관도 없다
+    assert not any(m in ("POST", "PATCH") and "/rest/v1/" in p for m, p, _ in tk.world.requests)      # 인사만 했다. 뚝딱에 쓴 것이 없다
 
 
-def test_a_teacher_with_passages_but_nothing_made_gets_a_first_material_ready(tk):
+def test_a_newcomer_can_make_right_away_and_is_asked_the_school_while_waiting(tk):
+    tk.world.item_sec = 0.3
+    c = tk.login(NEWBIE)
+    analyzed(c, "no_folder")
+    th = wait_for(lambda: c.get("/api/threads").json())[0]["id"]
+    say(c, "9월 고2 모의고사 20~24번으로 변형문제 5문항 만들어 줘", th)
+    a = wait_for(lambda: [x for x in c.get("/api/approvals").json() if x["status"] == "pending"])[0]
+    rows = dict(a["rows"])
+    assert rows["자료"] == "변형문제 5문항" and "넣을 곳" not in rows and a["title"] == "25크레딧으로 만들까요?"      # 학교를 묻지 않고 바로 확인 카드
+    assert not any(p["user_id"] == NEWBIE for p in tk.world.projects) and tk.world.starts() == []      # 누르기 전에는 뚝딱에 아무것도 쓰지 않는다
+    assert c.post(f"/api/approvals/{a['id']}/approve").status_code == 200
+    asked = wait_for(lambda: [m for m in c.get(f"/api/threads/{th}/messages").json() if (m.get("meta") or {}).get("kind") == "ask_school"])
+    assert "어느 학교 몇 학년 수업에 쓰실 자료예요?" in asked[0]["content"] and "학교·학년별 폴더에 모아 두거든요" in asked[0]["content"]      # 왜 묻는지와 함께
+    temp = [p for p in tk.world.projects if p["user_id"] == NEWBIE]
+    assert len(temp) == 1 and temp[0]["school"] is None and len(tk.world.starts()) == 1 and tk.world.starts()[0]["projectId"] == temp[0]["id"]
+    say(c, "한빛고 2학년", th)                                                    # 기다리는 동안 답한다
+    assert temp[0]["school"] == "한빛고등학교" and temp[0]["school_id"] == 101 and temp[0]["grade"] == "2" and temp[0]["title"] == "한빛고등학교 2학년 대비"
+    assert len([p for p in tk.world.projects if p["user_id"] == NEWBIE]) == 1          # 폴더를 따로 또 만들지 않고, 만들던 자리를 그 폴더로 삼는다
+    done = wait_for(lambda: (x := c.get("/api/tasks").json()) and x[0]["status"] == "done" and x[0], timeout=40)
+    assert done["outcome"]["made"] == 5 and done["outcome"]["folder"] == "한빛고등학교 2학년"
+    # 다음에는 다시 묻지 않고 그 폴더에 넣는다
+    say(c, "9월 고2 모의고사 20~24번으로 변형문제 5문항 만들어 줘", th)
+    b = wait_for(lambda: [x for x in c.get("/api/approvals").json() if x["status"] == "pending"])[0]
+    assert dict(b["rows"])["넣을 곳"] == "한빛고등학교 2학년"
+    assert len([m for m in c.get(f"/api/threads/{th}/messages").json() if (m.get("meta") or {}).get("kind") == "ask_school"]) == 1
+
+
+def test_an_unclear_school_name_is_asked_about_and_nothing_is_registered_meanwhile(tk):
+    c = tk.login(NEWBIE)
+    analyzed(c, "no_folder")
+    with db.acting_as(NEWBIE):
+        assert generation.set_school({"school": "중앙고", "grade": 2})["status"] == "choose"           # 서울중앙고, 대전중앙고
+        assert generation.set_school({"school": "없는고등학교", "grade": 2})["status"] == "not_found"
+        assert generation.set_school({"school": "한빛고등학교", "grade": 5})["status"] == "error"
+        assert not any(p["user_id"] == NEWBIE for p in tk.world.projects)
+        out = generation.set_school({"school": "한빛고등학교", "grade": 1})                              # 정확히 같은 이름이 있으면 그 학교다(한빛여자고등학교가 있어도)
+        assert out["status"] == "ok" and out["folder"] == "한빛고등학교 1학년"
+        assert generation.set_school({"school": "한빛고등학교", "grade": 1})["already_existed"]           # 같은 폴더를 두 번 만들지 않는다
+        assert generation.set_school({"school": "새로생긴고등학교", "grade": 3, "as_typed": True})["status"] == "ok"
+    mine = sorted((p["school"], p["grade"], p["school_id"]) for p in tk.world.projects if p["user_id"] == NEWBIE)
+    assert mine == [("새로생긴고등학교", "3", None), ("한빛고등학교", "1", 101)]
+
+
+def test_a_teacher_with_passages_but_nothing_made_is_greeted_with_a_first_material_ready(tk):
     tk.world.item_sec = 0.02
     c = tk.login(TEACHER)
     analyzed(c, "no_sheets")
     t = wait_for(lambda: c.get("/api/threads").json())[0]
-    text = c.get(f"/api/threads/{t['id']}/messages").json()[0]["content"]
-    assert "뚝딱고등학교 2학년 폴더는 있는데 아직 만든 자료가 없네요" in text and "등록해 두신 '영어Ⅰ 3과 본문' 지문으로 변형문제 5문항부터" in text
-    card = wait_for(lambda: c.get("/api/cards").json())[0]
-    rows = dict(card["action"]["rows"])
-    assert card["title"] == "첫 변형문제를 만들어 볼까요?" and card["action"]["ask"] == "75크레딧으로 만들까요?" and rows["자료"] == "변형문제 5문항"
-    assert c.get("/api/memories").json() == [] and tk.world.starts() == []
-    out = c.post(f"/api/cards/{card['id']}/accept").json()["generation"]      # 버튼 한 번으로 시작된다
-    assert out["started"] and wait_for(lambda: (x := c.get("/api/tasks").json()) and x[0]["status"] == "done", timeout=30)
-    # 첫 자료를 만든 직후에 '처음 해 볼 만한 것'을 또 알리지 않는다
+    msg = c.get(f"/api/threads/{t['id']}/messages").json()[0]
+    assert msg["content"].startswith(HELLO) and "뚝딱고등학교 2학년 폴더와 등록해 두신 '영어Ⅰ 3과 본문' 지문, 잘 봤어요." in msg["content"]
+    assert "가볍게 5문항만 만들어 볼까요?" in msg["content"] and "없네요" not in msg["content"]
+    a = msg["meta"]["tools"][0]["approval"]                                  # 확인 카드가 인사에 붙어 있다
+    rows = dict(a["rows"])
+    assert a["title"] == "75크레딧으로 만들까요?" and rows["자료"] == "변형문제 5문항" and rows["넣을 곳"] == "뚝딱고등학교 2학년"
+    assert c.get("/api/memories").json() == [] and c.get("/api/cards").json() == [] and tk.world.starts() == []
+    assert c.post(f"/api/approvals/{a['id']}/approve").status_code == 200      # 버튼 한 번으로, 같은 대화에서 시작된다
+    done = wait_for(lambda: (x := c.get("/api/tasks").json()) and x[0]["status"] == "done" and x[0], timeout=30)
+    assert done["thread_id"] == t["id"] and done["outcome"]["made"] == 5
+    assert not [m for m in c.get(f"/api/threads/{t['id']}/messages").json() if (m.get("meta") or {}).get("kind") == "ask_school"]      # 폴더가 있으니 학교를 묻지 않는다
+    # 첫 자료를 만든 직후에 첫인사를 또 보내지 않는다
     with db.acting_as(TEACHER):
         wait_for(lambda: steward.profile()["state"] == "few", timeout=20)
-    assert [x["title"] for x in c.get("/api/threads").json()].count("뚝딱에서 처음 해 볼 만한 것") == 1
+    assert [x["title"] for x in c.get("/api/threads").json()].count("뚝딱의 첫인사") == 1
 
 
 def test_a_teacher_with_only_a_folder_is_invited_without_inventing_material(tk):
     c = tk.login(OTHER)                                                  # 1학년 폴더뿐이고, 흉내 서버에는 1학년 모의고사가 없다
     analyzed(c, "no_sheets")
     t = wait_for(lambda: c.get("/api/threads").json())[0]
-    text = c.get(f"/api/threads/{t['id']}/messages").json()[0]["content"]
-    assert "다른고등학교 1학년 폴더는 있는데 아직 만든 자료가 없네요" in text and "뚝딱 웹에서 지문을 등록하시거나" in text
-    assert c.get("/api/cards").json() == []
+    msg = c.get(f"/api/threads/{t['id']}/messages").json()[0]
+    assert msg["content"].startswith(HELLO) and "다른고등학교 1학년 폴더, 잘 봤어요." in msg["content"] and "쓰실 모의고사나 지문만 알려 주시면" in msg["content"]
+    assert not (msg["meta"] or {}).get("tools") and c.get("/api/cards").json() == []
+
+
+def test_the_first_screen_shows_that_the_records_are_being_read(tk):
+    tk.world.item_sec = 0.02
+    c = tk.login(VETERAN)
+    assert c.get("/api/status").json()["usage"]["running"] is True      # 로그인 직후, 처음 정리하는 동안
+    analyzed(c)
+    assert wait_for(lambda: c.get("/api/status").json()["usage"]["running"] is False)
+    with db.acting_as(VETERAN):
+        workflows.start_usage("login")                                   # 다시 로그인하면(이미 정리해 둔 선생님) 다시 띄우지 않는다
+    assert c.get("/api/status").json()["usage"]["running"] is False
