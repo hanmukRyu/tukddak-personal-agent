@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, quote_plus, unquote, urlparse
@@ -100,6 +101,9 @@ def launch(p):
     import os
 
     return p.chromium.launch(headless=True, args=["--no-sandbox"] if os.getenv("BROWSER_NO_SANDBOX") else [])
+
+
+log = logging.getLogger("uvicorn.error")
 
 
 def assert_public_url(url: str) -> None:
@@ -272,12 +276,18 @@ def openai_search_with_summary(query: str, limit: int = 5, style: str = "detail"
     from .config import wire_model
     from .llm import responses_final
 
-    r = responses_final(
-        model=wire_model(settings.llm_small_model),
-        tools=[{"type": "web_search", **({"user_location": KOREA} if style == "official" else {})}],
-        include=["web_search_call.action.sources"],
-        input=SEARCH_STYLES[style].format(limit=limit, query=query),
-    )
+    ask = dict(model=wire_model(settings.llm_small_model),
+               tools=[{"type": "web_search", **({"user_location": KOREA} if style == "official" else {})}],
+               input=SEARCH_STYLES[style].format(limit=limit, query=query))
+    try:
+        r = responses_final(include=["web_search_call.action.sources"], **ask)
+    except TimeoutError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        # 날씨처럼 검색 서비스가 웹페이지가 아닌 자체 자료로 답하는 질문에 출처 목록까지 달라고 하면 게이트웨이가 500 을 낸다
+        # ("지금 날씨 어때"가 '확인하지 못했어요'로 끝났다. 2026-12-01 확인). 출처 목록 없이 한 번 더 찾는다.
+        log.warning("search failed with sources, retrying without: %s", str(e)[:120])
+        r = responses_final(**ask)
     out, seen, more = [], set(), []
     for o in r.output:
         if o.type == "web_search_call":

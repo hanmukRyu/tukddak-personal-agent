@@ -275,3 +275,48 @@ def test_long_page_keeps_the_part_that_mentions_what_we_look_for():
     text = "메뉴 " * 2000 + "EMIS FUR BALL CAP-LIGHT GRAY 59,000 KRW " + "기타 " * 2000
     shown = lookup.focus(text, "FUR BALL CAP, 퍼 볼캡", limit=3000)
     assert len(shown) < 3700 and "59,000 KRW" in shown
+
+
+# ---------------------------------------------------------------- 검색 서비스가 실패할 때
+
+def test_search_retries_without_source_list_when_the_gateway_rejects_it(monkeypatch):
+    """날씨처럼 웹페이지 출처가 없는 답에 출처 목록을 달라고 하면 게이트웨이가 500 을 낸다. 출처 목록 없이 다시 찾는다."""
+    from types import SimpleNamespace
+
+    from app import browser, llm
+
+    calls = []
+
+    def fake_final(**kw):
+        calls.append("include" in kw)
+        if "include" in kw:
+            raise RuntimeError("Error code: 500 - An internal error occurred while processing your request.")
+        return SimpleNamespace(output=[SimpleNamespace(type="web_search_call", action=None)], output_text="지금 맑고 6°C예요.")
+
+    monkeypatch.setattr(llm, "responses_final", fake_final)
+    out = browser.openai_search_with_summary("오포 현재 날씨")
+    assert calls == [True, False]
+    assert out == {"summary": "지금 맑고 6°C예요.", "results": [], "more": []}
+
+
+def test_answer_without_links_still_reaches_the_conversation(clean, monkeypatch):
+    """출처 주소 없이 요약만 온 검색(날씨)도 찾은 것으로 넘긴다."""
+    b = ScriptBrowser({}, {})
+    b.search_with_summary = lambda q, limit=5, style="detail": {"summary": "지금 맑고 6°C예요.", "results": [], "more": []}
+    monkeypatch.setattr(lookup, "get_browser", lambda: b)
+    clean.json_responses.append({"kind": "fact", "query": "오포 현재 날씨", "restated": "오포의 지금 날씨", "must": [], "site": ""})
+    res = lookup.run("오포 지금 날씨")
+    assert res["from_search"] and "6°C" in res["from_search"][0]["summary"] and res["unverified"] == []
+
+
+def test_failed_search_is_reported_as_a_failure_not_as_nothing_found(clean, monkeypatch):
+    b = ScriptBrowser({}, {})
+
+    def boom(q, limit=5, style="detail"):
+        raise RuntimeError("Error code: 500")
+
+    b.search_with_summary = boom
+    monkeypatch.setattr(lookup, "get_browser", lambda: b)
+    clean.json_responses.append({"kind": "fact", "query": "오포 현재 날씨", "restated": "오포의 지금 날씨", "must": [], "site": ""})
+    res = lookup.run("오포 지금 날씨")
+    assert res["from_search"] == [] and "검색 서비스 오류" in res["unverified"][0] and "결과가 없었어요" not in res["unverified"][0]

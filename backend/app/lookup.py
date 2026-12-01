@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import logging
 import json
 import re
 import threading
@@ -33,6 +34,7 @@ from .browser import NoSearchBox, Page, get_browser, norm_url, pick_links, url_k
 from .config import settings
 from .llm import LLMResult, get_llm
 
+log = logging.getLogger("uvicorn.error")
 MAX_STEPS = 5          # 모델이 도구를 고르는 횟수
 BUDGET_SEC = 22        # 이 시간이 지나면 더 찾지 않고 지금까지 본 것으로 마무리한다(걸음 하나가 끝나기를 기다리므로 실제로는 30초쯤에 끝난다)
 QUICK_SEC = 18         # 이름 대조로 맞는 페이지를 찾아보는 데 쓰는 시간. 넘으면 모델에게 넘긴다
@@ -221,6 +223,7 @@ def _search(trail: Trail, queries: list[str], style: str, tag: str = "") -> list
             with SEARCH_SLOTS:
                 res = browser.search_with_summary(q, limit=5, style=style)
         except Exception as e:  # noqa: BLE001
+            log.warning("lookup search failed: %s", str(e)[:200])   # 검색어는 남기지 않는다
             return {"query": q, "style": style, "summary": "", "results": [], "more": [], "error": str(e)[:200]}
         return {"query": q, "style": style, "summary": (res.get("summary") or "")[:2500], "results": res.get("results") or [], "more": res.get("more") or []}
 
@@ -546,7 +549,8 @@ def run(question: str, *, allowed: set[str] | None = None, emit: Callable[[str],
         pool.shutdown(wait=False)
         found = [s for s in trail.searches if s["summary"] or s["results"]]
         if not found:
-            return done([], [f"{question}: 검색 결과가 없었어요."])
+            failed = trail.searches and all(s.get("error") for s in trail.searches)   # 못 찾은 것과 검색 자체가 실패한 것을 구분해 알린다
+            return done([], [f"{question}: " + ("검색 서비스 오류로 찾아보지 못했어요. 잠시 뒤에 다시 시도할 수 있어요." if failed else "검색 결과가 없었어요.")])
         trail.say("확인 끝 · 검색 결과를 모았어요")
         return pack(from_search=[_search_view(s) for s in found])
 

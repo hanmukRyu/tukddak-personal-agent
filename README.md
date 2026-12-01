@@ -91,7 +91,7 @@ Homebrew `postgresql@17` 은 keg-only 라서 `initdb` 가 데이터 폴더를 �
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q             # 81개. 가짜 모델, 테스트 DB(agent_test)
+.venv/bin/python -m pytest -q             # 84개. 가짜 모델, 테스트 DB(agent_test)
 .venv/bin/python scripts/login_flow_check.py   # 로그인 흐름 11가지를 실제 브라우저로 확인(뚝딱 Supabase 대신 흉내 서버를 띄운다)
 .venv/bin/python -m evals.lookup --label try              # 조회 질문 16개를 실제 웹에서 돌려 사실·주소·시간을 잰다(docs/lookup-report.md)
 .venv/bin/python scripts/run_scenarios.py # 실제 모델·실제 브라우저(휴대폰 크기)로 화면 시나리오 6+2개. 프론트 dev 서버가 떠 있어야 함
