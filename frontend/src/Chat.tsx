@@ -1,6 +1,6 @@
 /** 대화 화면: 말풍선, 대화 속 카드(한 일·확인·진행 중인 일), 입력창. */
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { fmtClock, fmtStamp, sameDay, send, stripMem, type Json } from './api'
+import { fmtClock, fmtStamp, josa, sameDay, send, stripMem, type Json } from './api'
 import { Icon, Markdown, Mascot, Rows } from './ui'
 
 export type Msg = { id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
@@ -105,7 +105,7 @@ function Welcome({ name, color, onPick }: { name: string; color?: string; onPick
   return (
     <div className="welcome">
       <Mascot color={color} size={84} />
-      <h2>안녕하세요, {name}예요!</h2>
+      <h2>안녕하세요, 선생님. {josa(name, '이에요', '예요')}.</h2>
       <p>일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.</p>
       <div className="starters">
         {STARTERS.map((e) => <button key={e} type="button" onClick={() => onPick(e)}>{e}</button>)}
@@ -354,7 +354,7 @@ export function TaskCard({ task, title, name, onChange, inChat }: { task?: Json;
   const last = steps[steps.length - 1]?.text
   // 대화 안에서는 끝난 조사의 결과가 바로 아래 말풍선과 카드로 따라오므로, 진행 카드는 한 줄로 접는다.
   if (inChat && status === 'done') return <div className="line green"><Icon name="check" size={14} />다 알아봤어요</div>
-  const head = running ? `${name}가 알아보는 중…` : status === 'done' ? '다 알아봤어요' : status === 'cancelled' ? '그만뒀어요' : '끝까지 알아보지 못했어요'
+  const head = running ? `${josa(name, '이', '가')} 알아보는 중…` : status === 'done' ? '다 알아봤어요' : status === 'cancelled' ? '그만뒀어요' : '끝까지 알아보지 못했어요'
   return (
     <div className={`card task-card ${status}`}>
       <div className="card-title">
@@ -426,7 +426,7 @@ function ResultCard({ title, result }: { title: string; result: string }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="card done-card">
-      <div className="card-title"><span className="check"><Icon name="check" size={15} /></span><b>조사 끝!</b></div>
+      <div className="card-title"><span className="check"><Icon name="check" size={15} /></span><b>조사 완료</b></div>
       <div className="card-body">{title}</div>
       {open && <div className="card-detail"><Markdown>{result}</Markdown></div>}
       <div className="card-actions"><button type="button" className="pill black" onClick={() => setOpen(!open)}>{open ? '접기' : '결과 보기'}</button></div>

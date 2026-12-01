@@ -95,7 +95,7 @@ function Persona({ settings, defaults, reload, onBack }: { settings: Json; defau
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
   }
-  const presets = [...(defaults?.tone ? [{ label: '싹싹한 해요체', tone: defaults.tone as string }] : []), ...TONE_PRESETS]
+  const presets = [...(defaults?.tone ? [{ label: '뚝딱 조교', tone: defaults.tone as string }] : []), ...TONE_PRESETS]
   return (
     <SubPage title="캐릭터" onBack={onBack}>
       <div className="persona-face">

@@ -555,7 +555,7 @@ def run(question: str, *, allowed: set[str] | None = None, emit: Callable[[str],
     pool.shutdown(wait=False)
     if page is not None:
         n = len(trail.opened)
-        trail.say(f"확인 끝 · {page.title[:30] or host(page.url)}" + (f" (페이지 {n}곳 열어 봄)" if n > 1 else ""))
+        trail.say(f"확인 끝 · {page.title[:30] or host(page.url)}" + (f" · 페이지 {n}곳 확인" if n > 1 else ""))
         view = {"url": page.url, "title": page.title, "content": focus(page.text, p["find"]), "basis": "검색 담당이 직접 열어 본 페이지"}
         if not sure:
             view["note"] = "찾던 이름이 이 페이지의 제목이 아니라 본문에 있다. 목록 페이지일 수 있으니, 찾던 것에 해당하는 줄만 읽는다."
