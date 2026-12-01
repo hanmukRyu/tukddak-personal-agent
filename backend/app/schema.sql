@@ -214,3 +214,6 @@ create table if not exists notes (
   updated_at timestamptz not null default now()
 );
 alter table proactive_cards add column if not exists detail text;   -- 미리 찾아본 내용(웹에서 온 것)
+
+alter table settings add column if not exists persona_color text not null default 'green';   -- 캐릭터 색(화면 전체의 색이 따라 바뀐다)
+alter table proactive_cards add column if not exists emoji text;   -- 둘러보기 목록에 붙는 이모지 하나

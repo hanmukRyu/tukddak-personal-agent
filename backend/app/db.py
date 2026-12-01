@@ -60,10 +60,9 @@ def init_schema() -> None:
     with engine().begin() as c:
         c.exec_driver_sql(sql)
     q("insert into settings (user_id) values (:u) on conflict do nothing", u=USER_ID)
-    from .agent import DEFAULT_TONE
+    from .agent import migrate_default_tone
 
-    q("update settings set persona_tone=:t where user_id=:u and persona_tone='다정하고 간결한 존댓말. 필요한 것만 말한다.'",
-      t=DEFAULT_TONE, u=USER_ID)
+    migrate_default_tone()
     q(
         """insert into routines (user_id, kind, name, time_of_day, enabled)
            values (:u, 'morning_briefing', '아침 브리핑', '08:00', false)

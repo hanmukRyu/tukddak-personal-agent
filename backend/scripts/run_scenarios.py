@@ -1,7 +1,8 @@
-"""데모 시나리오 6개를 실제 브라우저(Playwright Chromium)로 돌리고 스크린샷·녹화·판정을 남긴다.
+"""데모 시나리오 6개(+덤 2개)를 실제 브라우저(Playwright Chromium, 휴대폰 크기)로 돌리고 스크린샷·녹화·판정을 남긴다.
 
-사용법 (backend 폴더에서, 프론트엔드 dev 서버가 :5173 에 떠 있어야 함. 백엔드는 이 스크립트가 띄운다):
+사용법 (backend 폴더에서, 프론트엔드 dev 서버가 떠 있어야 함. 백엔드는 이 스크립트가 띄운다):
     .venv/bin/python scripts/run_scenarios.py
+    API_PORT=8788 WEB_PORT=5174 .venv/bin/python scripts/run_scenarios.py   # 외부 데모(8787)를 건드리지 않고 돌릴 때
 결과: ../docs/demo/*.png, ../docs/demo/run.webm, ../docs/demo/results.json
 """
 
@@ -21,9 +22,12 @@ from playwright.sync_api import Page, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT.parent / "docs" / "demo"
-API = "http://localhost:8787"
-WEB = "http://localhost:5173"
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from ui import API, API_PORT, MOBILE, PHONE, WEB, inbox, me, new_chat, open_thread, say, tab, use_port_database  # noqa: E402
+
+use_port_database()
 
 results: list[dict] = []
 server: subprocess.Popen | None = None
@@ -32,7 +36,7 @@ server: subprocess.Popen | None = None
 def start_server() -> None:
     global server
     log = open("/tmp/pa-scenario-server.log", "a")
-    server = subprocess.Popen([str(ROOT / ".venv/bin/uvicorn"), "app.main:app", "--port", "8787"], cwd=ROOT,
+    server = subprocess.Popen([str(ROOT / ".venv/bin/uvicorn"), "app.main:app", "--port", str(API_PORT)], cwd=ROOT,
                               stdout=log, stderr=log, start_new_session=True)
     for _ in range(60):
         try:
@@ -63,7 +67,7 @@ def reset_db() -> None:
         c.exec_driver_sql("alter table audit_log enable trigger audit_log_no_update")
     from app.agent import DEFAULT_NAME, DEFAULT_TONE
 
-    db.q("update settings set memory_enabled=true, time_offset_minutes=0, persona_name=:n, persona_tone=:t", n=DEFAULT_NAME, t=DEFAULT_TONE)
+    db.q("update settings set memory_enabled=true, time_offset_minutes=0, persona_name=:n, persona_tone=:t, persona_color='green'", n=DEFAULT_NAME, t=DEFAULT_TONE)
     db.q("update routines set enabled=false, last_run_date=null")
 
 
@@ -80,35 +84,17 @@ def shot(page: Page, name: str) -> None:
     page.screenshot(path=str(OUT / f"{name}.png"))
 
 
-def new_chat(page: Page) -> None:
-    page.get_by_role("button", name="+ 새 대화").click()
-    page.wait_for_timeout(300)
-
-
-def say(page: Page, text: str, timeout: int = 120_000) -> None:
-    box = page.locator(".composer textarea")
-    box.fill(text)
-    box.press("Enter")
-    page.wait_for_function("() => document.querySelector('.composer button.primary')?.textContent === '…'", timeout=5000)
-    page.wait_for_function("() => document.querySelector('.composer button.primary')?.textContent !== '…'", timeout=timeout)
-    page.wait_for_timeout(1200)
-
-
-def tab(page: Page, label: str) -> None:
-    page.locator("button.tab", has_text=label).first.click()
-    page.wait_for_timeout(700)
-
-
 def last_thread_id() -> int:
     return api("/api/threads")[0]["id"]
 
 
 def main() -> None:
-    if OUT.exists():
-        shutil.rmtree(OUT)
-    OUT.mkdir(parents=True)
-    # 8787 포트의 서버만 내린다(다른 포트에서 도는 평가 서버는 건드리지 않는다).
-    for pid in subprocess.run(["lsof", "-ti", "tcp:8787"], capture_output=True, text=True).stdout.split():
+    OUT.mkdir(parents=True, exist_ok=True)
+    for f in OUT.iterdir():   # 이 스크립트가 만든 파일만 지운다(showcase, pickle-ui 같은 하위 폴더는 둔다)
+        if f.is_file():
+            f.unlink()
+    # 이 포트의 서버만 내린다(다른 포트에서 도는 서버는 건드리지 않는다).
+    for pid in subprocess.run(["lsof", "-ti", f"tcp:{API_PORT}"], capture_output=True, text=True).stdout.split():
         subprocess.run(["kill", "-9", pid], check=False)
     time.sleep(1)
     reset_db()
@@ -116,8 +102,7 @@ def main() -> None:
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
-            ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR",
-                                      record_video_dir=str(OUT / "video"), record_video_size={"width": 1440, "height": 900})
+            ctx = browser.new_context(**MOBILE, record_video_dir=str(OUT / "video"), record_video_size=PHONE)
             page = ctx.new_page()
             page.goto(WEB)
             page.wait_for_timeout(1500)
@@ -138,13 +123,14 @@ def run_all(page: Page) -> None:
     # 1. 일정 추가와 되돌리기 -------------------------------------------------
     new_chat(page)
     say(page, "내일 오후 3시에 치과 잡아줘")
-    tab(page, "일정")
     shot(page, "01a-dentist-added")
+    inbox(page, "일정")
+    shot(page, "01a2-calendar")
     evs = api("/api/calendar")["events"]
     added = [e for e in evs if "치과" in e["summary"] and e["created_by_agent"]]
-    page.get_by_role("button", name="되돌리기").first.click()
+    tab(page, "대화")
+    page.locator(".msgs .done-card").last.get_by_role("button", name="되돌리기").click()
     page.wait_for_timeout(1500)
-    tab(page, "일정")
     shot(page, "01b-dentist-undone")
     after = [e for e in api("/api/calendar")["events"] if "치과" in e["summary"]]
     record("1. 일정 추가 → 되돌리기", bool(added) and not after and "15:00" in added[0]["start"],
@@ -153,8 +139,9 @@ def run_all(page: Page) -> None:
     # 2. 기억 저장 → 새 대화에서 반영 → 지우면 반영 멈춤 -------------------------
     new_chat(page)
     say(page, "나는 아침 회의를 싫어해. 기억해 줘")
-    tab(page, "기억")
     shot(page, "02a-memory-saved")
+    me(page, "기억")
+    shot(page, "02a2-memory-list")
     mems = [m for m in api("/api/memories") if "아침 회의" in m["content"]]
     new_chat(page)
     say(page, "이번 주 일정 보고 조정할 거 있으면 제안해 줘")
@@ -163,7 +150,6 @@ def run_all(page: Page) -> None:
     used = [u for u in msgs[-1]["meta"].get("used_memories", []) if "아침 회의" in u["content"]]
     for m in [m for m in api("/api/memories") if "아침 회의" in m["content"]]:
         httpx.delete(f"{API}/api/memories/{m['id']}")
-    tab(page, "기억")
     new_chat(page)
     say(page, "이번 주 일정 보고 조정할 거 있으면 제안해 줘")
     shot(page, "02c-after-delete")
@@ -177,7 +163,6 @@ def run_all(page: Page) -> None:
     # 3. 작업 카드 + 서버 재시작 ----------------------------------------------
     new_chat(page)
     say(page, "10만원대 무선 이어폰 3개 비교해 줘. 작업 카드로 조사해 줘")
-    tab(page, "작업")
     deadline = time.time() + 120
     while time.time() < deadline and api("/api/tasks")[0]["progress"] < 30:
         time.sleep(2)
@@ -192,9 +177,12 @@ def run_all(page: Page) -> None:
         time.sleep(3)
     page.wait_for_timeout(2500)
     task = api("/api/tasks")[0]
-    page.locator("details summary", has_text="결과 보기").first.click()
-    page.wait_for_timeout(500)
+    page.wait_for_timeout(3500)   # 대화가 3초마다 새로 읽혀 끝난 결과가 뜬다
     shot(page, "03c-task-done-after-restart")
+    inbox(page, "진행")
+    page.locator(".task-card").first.get_by_role("button", name="결과 보기").click()
+    page.wait_for_timeout(500)
+    shot(page, "03d-task-result-in-inbox")
     record("3. 작업 카드가 재시작 뒤에도 끝까지", task["status"] == "done" and before["status"] == "running",
            f"종료 시점 {before['progress']}% → 재시작 후 {task['status']} {task['progress']}%, 단계 {len(task['steps'])}개")
 
@@ -209,7 +197,6 @@ def run_all(page: Page) -> None:
     inv_before = [e for e in api("/api/calendar")["events"] if e["attendees"]]
     page.locator(".msgs .approval").last.get_by_role("button", name="거절").click()
     page.wait_for_timeout(2500)
-    tab(page, "승인")
     shot(page, "04b-rejected")
     inv_after = [e for e in api("/api/calendar")["events"] if e["attendees"]]
     status = [a["status"] for a in api("/api/approvals") if pend and a["id"] == pend[0]["id"]]
@@ -251,18 +238,17 @@ def run_all(page: Page) -> None:
     while time.time() < deadline and not any(t["kind"] == "briefing" for t in api("/api/threads")):
         time.sleep(3)
     time.sleep(3)
-    tab(page, "제안")
+    tab(page, "둘러보기")
     shot(page, "07a-proactive-cards")
     br = [t for t in api("/api/threads") if t["kind"] == "briefing"]
     if br:
-        page.locator(".thread", has_text="아침 브리핑").first.click()
-        page.wait_for_timeout(1500)
+        open_thread(page, "아침 브리핑")
     shot(page, "07b-morning-briefing")
     record("덤. 루틴(시계 앞당김)과 선제 제안", bool(br),
            f"브리핑 대화 {len(br)}개, 제안 카드 {[c['title'] for c in api('/api/cards')]}")
     # 시계를 앞당기면 10분 넘게 조용한 대화들의 백그라운드 기억 추출도 돈다(스케줄러 15초 주기).
     time.sleep(45)
-    tab(page, "기억")
+    me(page, "기억")
     shot(page, "07c-memories-after-extraction")
     mems = api("/api/memories")
     revived = [m for m in mems if "아침 회의" in m["content"]]

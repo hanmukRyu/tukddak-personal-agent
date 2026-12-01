@@ -31,6 +31,11 @@ def init_dbos() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # 멈춘 것처럼 보일 때 `kill -USR1 <pid>` 로 모든 스레드의 위치를 서버 로그에 찍는다.
+    import faulthandler
+    import signal
+
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
     db.init_schema()
     cal.seed_fake_calendar()
     init_dbos()
@@ -88,6 +93,7 @@ def status() -> dict:
         "calendar": {"name": c.name, "fake": c.is_fake, "google_configured": cal.google_configured()},
         "browser": {"name": b.name, "fake": b.is_fake},
         "now_kst": db.now_kst().isoformat(),
+        "defaults": {"name": agent.DEFAULT_NAME, "tone": agent.DEFAULT_TONE, "color": agent.DEFAULT_COLOR},
         "tools": [{"name": s.name, "version": s.version, "tier": s.tier, "tier_label": gateway.TIER_LABEL[s.tier],
                    "hash": s.definition_hash()} for s in gateway.REGISTRY.values()],
     }
@@ -176,6 +182,7 @@ def delete_memory(mid: int) -> dict:
 class SettingsIn(BaseModel):
     persona_name: str | None = None
     persona_tone: str | None = None
+    persona_color: str | None = None
     memory_enabled: bool | None = None
     proactive_daily_cap: int | None = None
     time_offset_minutes: int | None = None
@@ -188,6 +195,8 @@ def get_settings() -> dict:
 
 @app.put("/api/settings")
 def put_settings(body: SettingsIn) -> dict:
+    if body.persona_color is not None and body.persona_color not in agent.COLORS:
+        raise HTTPException(400, "없는 색입니다")
     for k, v in body.model_dump(exclude_none=True).items():
         db.q(f"update settings set {k}=:v, updated_at=now() where user_id=:u", v=v, u=USER_ID)  # k 는 모델 필드명만
     return get_settings()
@@ -262,8 +271,8 @@ def demo_reset(body: ResetIn) -> dict:
         c.exec_driver_sql("alter table audit_log enable trigger audit_log_no_update")
     db.q("update settings set memory_enabled=true, time_offset_minutes=0, proactive_daily_cap=3 where user_id=:u", u=USER_ID)
     db.q("update routines set enabled=false, last_run_date=null, time_of_day='08:00' where user_id=:u", u=USER_ID)
-    db.q("update settings set persona_name=:n, persona_tone=:t where user_id=:u",
-         n=body.persona_name or agent.DEFAULT_NAME, t=body.persona_tone or agent.DEFAULT_TONE, u=USER_ID)
+    db.q("update settings set persona_name=:n, persona_tone=:t, persona_color=:c where user_id=:u",
+         n=body.persona_name or agent.DEFAULT_NAME, t=body.persona_tone or agent.DEFAULT_TONE, c=agent.DEFAULT_COLOR, u=USER_ID)
     db.kv_set("proactive_last", __import__("time").time())  # 초기화 직후 자동 제안이 끼어들지 않게
     if body.events is None:
         cal.seed_fake_calendar()
@@ -290,6 +299,50 @@ def demo_advance(days: int = 0, hours: int = 0, minutes: int = 0) -> dict:
 def reset_clock() -> dict:
     db.q("update settings set time_offset_minutes=0 where user_id=:u", u=USER_ID)
     return {"now_kst": db.now_kst().isoformat()}
+
+
+# ---------------------------------------------------------------- 연결
+
+# 연결 화면의 서비스 목록. 실제로 동작하는 것만 status 가 connected 이고, 나머지는 soon(준비 중)이다.
+# 다른 회사의 로고는 쓰지 않는다. 화면은 tile(색)과 mark(글자)로 타일을 그린다.
+SOON_SERVICES = [
+    ("gmail", "지메일", "받은 편지함 정리하고 답장하기", "업무", "#d85140", "M"),
+    ("phone", "전화", "예약이나 문의 전화를 대신 걸기", "생활", "#2f9e62", "☎"),
+    ("naver", "네이버", "메일, 예약, 쇼핑, 캘린더", "생활", "#1fb155", "N"),
+    ("kakao", "카카오톡", "나에게 알림 보내기, 약속 잡기", "생활", "#f2c200", "K"),
+    ("coupang", "쿠팡", "상품 주문하고 배송 조회하기", "쇼핑", "#c9402b", "C"),
+    ("catchtable", "캐치테이블", "식당 찾아서 예약하고 웨이팅 걸기", "생활", "#e2572b", "C"),
+    ("delivery", "배달 앱", "배달 주문하고 도착 시간 확인", "쇼핑", "#d6336c", "배"),
+    ("gov24", "정부24", "민원, 서류 발급, 환급금 찾기", "정부", "#3b5bdb", "정"),
+    ("bank", "은행·카드", "결제 내역 확인, 이체는 확인 후에", "금융", "#0c8599", "₩"),
+    ("train", "기차·항공", "표 예매하고 일정에 넣기", "교통", "#5f3dc4", "✈"),
+]
+
+
+@app.get("/api/connections")
+def connections() -> dict:
+    c = cal.get_calendar()
+    b = get_browser()
+    items: list[dict[str, Any]] = [
+        {"id": "calendar", "name": "데모 캘린더" if c.is_fake else "구글 캘린더", "desc": "일정 확인과 추가, 수정, 초대",
+         "category": "일정", "tile": "#3b82f6", "mark": "31", "status": "connected",
+         "note": ("이 기기에만 있는 데모용 캘린더예요. 실제 구글 캘린더와는 이어져 있지 않고, 초대를 승인해도 메일이 나가지 않아요."
+                  if c.is_fake else "데모용 보조 캘린더에만 써요. 초대 메일은 보내지 않아요.")},
+        {"id": "web", "name": "웹 검색과 페이지 읽기", "desc": "찾아보고, 읽고, 견줘서 정리하기",
+         "category": "검색", "tile": "#111111", "mark": "W", "status": "connected",
+         "note": ("웹 조회가 꺼진 시험 모드예요." if b.is_fake else
+                  "읽기만 해요. 로그인, 결제, 본인인증 화면이 나오면 직접 하시도록 넘겨 드려요.")},
+        {"id": "notes", "name": "메모", "desc": "장보기 목록, 준비물, 계획 정리해 두기",
+         "category": "업무", "tile": "#f59f00", "mark": "✎", "status": "connected",
+         "note": "정리해 드린 목록은 맡긴 일 > 메모에 모여 있어요."},
+    ]
+    if c.is_fake:
+        items.append({"id": "gcal", "name": "구글 캘린더", "desc": "실제 캘린더의 일정 확인과 추가", "category": "일정",
+                      "tile": "#4285f4", "mark": "G", "status": "available" if cal.google_configured() else "soon",
+                      "connect_url": "/api/google/login" if cal.google_configured() else None})
+    items += [{"id": i, "name": n, "desc": d, "category": cat, "tile": tile, "mark": mark, "status": "soon"}
+              for i, n, d, cat, tile, mark in SOON_SERVICES]
+    return {"categories": ["전체", "일정", "검색", "생활", "쇼핑", "금융", "교통", "정부", "업무"], "items": items}
 
 
 # ---------------------------------------------------------------- 작업 카드
@@ -329,7 +382,8 @@ def reject(aid: int) -> dict:
     ok = gateway.reject_approval(aid)
     if ok:
         row = db.one("select thread_id, preview from approvals where id=:i", i=aid)
-        workflows.add_event_message(row["thread_id"], f"승인을 거절해서 실행하지 않았어요: {row['preview']}", {"approval_id": aid})
+        workflows.add_event_message(row["thread_id"], f"승인을 거절해서 실행하지 않았어요: {row['preview']}",
+                                    {"kind": "approval_rejected", "approval_id": aid})
     return {"ok": ok}
 
 

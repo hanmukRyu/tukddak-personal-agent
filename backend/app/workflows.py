@@ -58,8 +58,12 @@ def _execute(row: dict) -> dict:
 def _report_approval(row: dict, res: dict) -> None:
     ok = res.get("status") not in ("error", "uncertain")
     text = f"승인한 작업을 실행했어요: {row['preview']}" if ok else f"승인한 작업을 끝내지 못했어요: {res.get('message')}"
-    add_event_message(row["thread_id"], text, {"approval_id": row["id"], "ok": ok})
-    db.notify("approval_done" if ok else "approval_failed", "승인한 작업 결과", text, {"approval_id": row["id"]})
+    spec = gateway.REGISTRY.get(row["tool"])
+    done_text = (spec.done if spec and spec.done else "승인하신 일을 끝냈어요")
+    add_event_message(row["thread_id"], text, {"kind": "approval_done" if ok else "approval_failed", "approval_id": row["id"], "ok": ok,
+                                               "done_text": done_text})
+    db.notify("approval_done" if ok else "approval_failed", done_text if ok else "승인하신 일을 끝내지 못했어요",
+              row["preview"] if ok else str(res.get("message")), {"approval_id": row["id"], "thread_id": row["thread_id"]})
 
 
 @DBOS.workflow()
@@ -154,27 +158,32 @@ def _summarize(goal: str, page: dict) -> dict:
 
 
 @DBOS.step(retries_allowed=True, max_attempts=3)
-def _compare(goal: str, notes: list[dict]) -> str:
+def _compare(goal: str, notes: list[dict]) -> dict:
     body = "\n\n".join(f"[{i + 1}] {n['title']} ({n['url']})\n요약: {n['summary']}\n사실: {'; '.join(n['facts'])}"
                        for i, n in enumerate(notes))
     out = get_llm().complete_json(
-        instructions=("사용자 목표에 맞춰 조사 노트를 비교해 한국어 마크다운으로 결론을 쓴다. 짧은 표나 목록을 쓰고, "
-                      "각 주장 뒤에 [번호] 출처를 단다. 노트에 없는 내용은 지어내지 않는다. " + UNTRUSTED_RULE),
+        instructions=("사용자 목표에 맞춰 조사 노트를 비교해 한국어로 결론을 쓴다. 노트에 없는 내용은 지어내지 않는다. " + UNTRUSTED_RULE + "\n"
+                      "- headline: 비서가 메신저로 결과를 알리는 한두 문장. 결과부터, 숫자와 함께, 해요체로. "
+                      "예: '찾아봤어요. 조건에 맞는 곳은 3곳이고, ○○가 1박 18만 원으로 제일 조용해요.' 확인하지 못한 조건이 있으면 그것도 한마디.\n"
+                      "- answer: 마크다운. 짧은 표나 목록으로 후보를 견주고, 각 주장 뒤에 [번호] 출처를 단다."),
         input=f"목표: {goal}\n\n조사 노트:\n{body}",
-        schema={"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"], "additionalProperties": False},
+        schema={"type": "object", "properties": {"headline": {"type": "string"}, "answer": {"type": "string"}},
+                "required": ["headline", "answer"], "additionalProperties": False},
         small=False,
     )
-    return out["answer"]
+    return {"answer": out["answer"], "headline": out.get("headline") or ""}
 
 
 @DBOS.step()
-def _finish(task_id: int, thread_id: int | None, title: str, answer: str, notes: list[dict]) -> None:
+def _finish(task_id: int, thread_id: int | None, title: str, out: dict, notes: list[dict]) -> None:
     sources = "\n".join(f"[{i + 1}] {n['title'] or n['url']} — {n['url']}" for i, n in enumerate(notes))
-    result = f"{answer}\n\n**출처**\n{sources}"
-    _task_update(task_id, status="done", progress=100, step="완료", result=result)
+    result = f"{out['answer']}\n\n**출처**\n{sources}"
+    headline = (out.get("headline") or "").strip()
+    _task_update(task_id, status="done", progress=100, step="다 알아봤어요", result=result)
     gateway.mark_tainted(thread_id)   # 결과에 웹에서 모은 내용이 들어 있다
-    add_event_message(thread_id, f"작업 카드 완료: {title}\n\n{result}", {"task_id": task_id})
-    db.notify("task_done", "작업 카드가 끝났어요", title, {"task_id": task_id})
+    add_event_message(thread_id, f"작업 카드 완료: {title}\n\n{headline}\n\n{result}".replace("\n\n\n\n", "\n\n"),
+                      {"kind": "task_done", "task_id": task_id, "title": title, "headline": headline})
+    db.notify("task_done", "다 알아봤어요", headline or title, {"task_id": task_id, "thread_id": thread_id})
 
 
 @DBOS.workflow()
@@ -183,13 +192,13 @@ def research_wf(task_id: int) -> None:
     goal, queries, urls = t["input"]["goal"], t["input"].get("queries") or [], t["input"].get("urls") or []
     if not queries and not urls:
         queries = [goal]
-    _progress(task_id, 5, "작업을 시작했어요")
+    _progress(task_id, 5, "알아보기 시작했어요")
     candidates: list[dict] = [{"url": u, "title": u} for u in urls]
     search_notes: list[dict] = []
     for qi, qtext in enumerate(queries):
         res = _search(qtext)
         good = res.get("results", [])
-        _progress(task_id, 10 + 10 * (qi + 1), f"검색: {qtext} → {len(good)}건")
+        _progress(task_id, 10 + 10 * (qi + 1), f"검색했어요: {qtext} ({len(good)}건)")
         candidates += good[:3]
         if res.get("summary"):
             # 검색 요약문도 조사 노트로 쓴다. 페이지가 헤드리스 접근을 막아도 비교할 근거가 남는다.
@@ -207,14 +216,14 @@ def research_wf(task_id: int) -> None:
         page = _fetch(c["url"])
         s = _summarize(goal, page)
         notes.append({"url": c["url"], "title": page.get("title") or c.get("title") or c["url"], **s})
-        label = notes[-1]["title"][:40] if not page.get("error") else f"읽지 못함: {c['url'][:40]}"
-        _progress(task_id, 40 + int(45 * (i + 1) / max(1, len(picked))), f"읽고 요약: {label}")
+        label = f"읽었어요: {notes[-1]['title'][:40]}" if not page.get("error") else f"읽지 못했어요: {c['url'][:40]}"
+        _progress(task_id, 40 + int(45 * (i + 1) / max(1, len(picked))), label)
         DBOS.sleep(STEP_DELAY)
     if not notes:
         _progress(task_id, 100, "읽을 수 있는 자료를 찾지 못했어요", status="failed")
         return
-    answer = _compare(goal, notes)
-    _finish(task_id, t["thread_id"], t["title"], answer, notes)
+    out = _compare(goal, notes)
+    _finish(task_id, t["thread_id"], t["title"], out, notes)
 
 
 def cancel_task(task_id: int) -> bool:
@@ -251,7 +260,7 @@ def extract_wf(thread_id: int) -> list[dict]:
 def _notify_extract(applied: list[dict]) -> None:
     adds = [a["content"] for a in applied if a["op"] == "add"]
     if adds:
-        db.notify("memory", "새로 기억한 것", " / ".join(adds), {})
+        db.notify("memory", "기억해 뒀어요", " / ".join(adds), {})
 
 
 _extract_handles: dict[int, Any] = {}
@@ -309,14 +318,16 @@ def _gather_briefing() -> dict:
 def _write_briefing(data: dict) -> str:
     out = get_llm().complete_json(
         instructions=(f"당신은 개인 비서 '{data['persona']['persona_name']}'다. 성격과 말투: {data['persona']['persona_tone']}\n"
-                      "사용자에게 보내는 아침 브리핑을 쓴다. 사람 비서가 아침에 건네는 말처럼 쓴다.\n"
-                      "- 첫 줄은 그날을 한 문장으로 요약하는 인사.\n"
-                      "- 오늘 일정을 시간순으로(없으면 없다고). 내일 일정은 미리 알면 좋은 것만.\n"
+                      "위 말투는 사용자가 정한 것이다. 아래와 다르면 사용자가 정한 쪽을 따른다.\n"
+                      "사용자에게 보내는 아침 브리핑을 쓴다. 사람 비서가 아침에 메신저로 건네는 말처럼 쓴다.\n"
+                      "- 첫 줄은 그날을 한 문장으로 요약하는 인사. 예: '좋은 아침이에요! 오늘은 오후에 일정 두 개가 있어요.'\n"
+                      "- 오늘 일정을 시간순으로, 한 줄에 하나씩 '15:00 치과'처럼 짧게(없으면 없다고 한 문장으로). 내일 일정은 미리 알면 좋은 것만 한 줄로.\n"
                       "- 기억과 일정을 엮어 챙길 점을 한두 개 짚는다. 어느 일정인지 날짜와 시각까지 구체적으로 말한다. "
                       "예: 사용자가 싫어한다고 한 시간대에 잡힌 이번 주 일정, 마감이 임박한 할 일, 준비가 필요한 약속, 세워 둔 목표, 되물어 볼 일. "
                       "엮을 것이 없으면 억지로 만들지 않는다.\n"
                       "- 진행 중인 작업과 확인 대기 카드가 있으면 한 줄로.\n"
-                      "- 8줄 안팎. 없는 일정이나 사실은 지어내지 않는다. 마크다운 목록을 써도 된다."),
+                      "- 도울 수 있는 일이 하나 보이면 마지막 줄에서 '~해 둘까요?'처럼 묻는다. 없으면 묻지 않는다.\n"
+                      "- 8줄 안팎. 없는 일정이나 사실은 지어내지 않는다. 제목, 굵은 글씨, 표는 쓰지 않는다. 일정 줄에만 '- '를 붙여도 된다."),
         input=json.dumps(data, ensure_ascii=False, default=str),
         schema={"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": False},
         small=False,
@@ -324,8 +335,21 @@ def _write_briefing(data: dict) -> str:
     return out["text"]
 
 
+def tidy_lines(text: str) -> str:
+    """목록 바로 뒤에 붙은 문장이 마지막 항목에 딸려 들어가지 않게, 목록과 문장 사이에 빈 줄을 넣는다."""
+    out: list[str] = []
+    for line in text.splitlines():
+        is_item = line.lstrip().startswith(("- ", "* ", "• "))
+        prev_item = bool(out) and out[-1].lstrip().startswith(("- ", "* ", "• "))
+        if out and out[-1].strip() and line.strip() and is_item != prev_item:
+            out.append("")
+        out.append(line)
+    return "\n".join(out)
+
+
 @DBOS.step()
 def _post_briefing(text: str, date_str: str) -> None:
+    text = tidy_lines(text)
     th = db.one("select id from threads where user_id=:u and kind='briefing' order by id desc limit 1", u=USER_ID)
     if not th:
         th = db.one("insert into threads (user_id, title, kind, created_at, updated_at) values (:u, '아침 브리핑', 'briefing', :n, :n) returning id",
@@ -333,7 +357,7 @@ def _post_briefing(text: str, date_str: str) -> None:
     db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)",
          t=th["id"], c=text, m={"briefing_date": date_str}, n=db.now())
     db.q("update threads set updated_at=:n where id=:t", t=th["id"], n=db.now())
-    db.notify("briefing", f"아침 브리핑 ({date_str})", text[:120], {"thread_id": th["id"]})
+    db.notify("briefing", "아침 브리핑이 왔어요", text[:120], {"thread_id": th["id"]})
 
 
 @DBOS.workflow()
@@ -357,11 +381,11 @@ CARD_SCHEMA = {
     "properties": {"cards": {"type": "array", "items": {
         "type": "object",
         "properties": {
-            "category": {"type": "string", "enum": CARD_CATEGORIES},
+            "category": {"type": "string", "enum": CARD_CATEGORIES}, "emoji": {"type": "string"},
             "title": {"type": "string"}, "body": {"type": "string"}, "suggested_prompt": {"type": "string"},
             "dedupe_key": {"type": "string"}, "score": {"type": "number"},
             "search_query": {"type": ["string", "null"]}},
-        "required": ["category", "title", "body", "suggested_prompt", "dedupe_key", "score", "search_query"],
+        "required": ["category", "emoji", "title", "body", "suggested_prompt", "dedupe_key", "score", "search_query"],
         "additionalProperties": False}}},
     "required": ["cards"], "additionalProperties": False,
 }
@@ -380,7 +404,11 @@ CARD_INSTRUCTIONS = """당신은 개인 비서다. 사용자가 묻지 않았지
 피할 것: "이동 시간을 확인하세요", "준비를 미리 하세요" 같은 누구에게나 할 수 있는 말. 기억이나 일정에 근거가 없는 추측. 같은 일을 두 번.
 
 각 카드:
-- title: 20자 안팎. body: 왜 지금 이 제안인지 사용자의 사정을 짚어 한두 문장. 비서의 말투로.
+- emoji: 제안의 대상을 나타내는 이모지 하나(예: 여행 ✈️, 병원 🏥, 달리기 🏃, 결혼식 💍, 선물 🎁, 식사 🍽️, 마감 📌).
+- title: 비서가 해 줄 수 있는 일을 한 문장으로. "~해 드릴 수 있어요."나 "~해 둘까요?"로 끝낸다. 25자 안팎.
+  예: "결혼식 축의금 준비를 챙겨 드릴 수 있어요.", "교토 건축 동선을 정리해 드릴 수 있어요."
+- body: 왜 지금 이 제안인지 근거(날짜, 기억 속 사정, 숫자)를 한두 문장으로 말하고, "~할까요?"로 끝낸다. persona 의 말투로, 해요체가 기본이다.
+  예: "이번 주 토요일이 민지 결혼식이에요. 지난번에 축의금 봉투를 아직 못 샀다고 하셨는데, 근처 문구점을 찾아 둘까요?"
 - suggested_prompt: 사용자가 수락하면 비서에게 보낼 한 문장(사용자의 말투로, 예: "교토 안도 다다오 건물 동선 정리해 줘").
 - dedupe_key: '종류:대상:날짜'. recent_keys 에 있는 것은 다시 만들지 않는다. stopped_categories 의 종류는 만들지 않는다.
 - score: 0~1. 지금 건넬 가치(긴급함 × 확신). 0.5 미만이면 아예 넣지 않는다.
@@ -434,10 +462,10 @@ def _store_cards(cards: list[dict]) -> int:
         if today + n >= cap or c["category"] in stopped or c["score"] < 0.5:
             continue
         row = db.one(
-            """insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, dedupe_key, detail, created_at)
-               values (:u,:c,:t,:b,:p,:s,:k,:d,:n) on conflict (dedupe_key) do nothing returning id""",
+            """insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, dedupe_key, detail, emoji, created_at)
+               values (:u,:c,:t,:b,:p,:s,:k,:d,:e,:n) on conflict (dedupe_key) do nothing returning id""",
             u=USER_ID, c=c["category"], t=c["title"], b=c["body"], p=c["suggested_prompt"], s=c["score"], k=c["dedupe_key"],
-            d=c.get("detail"), n=db.now(),
+            d=c.get("detail"), e=(c.get("emoji") or "").strip()[:8] or None, n=db.now(),
         )
         if row:
             n += 1

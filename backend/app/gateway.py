@@ -51,6 +51,11 @@ class ToolSpec:
     preview: Callable[[dict[str, Any]], str] = field(default=lambda a: json.dumps(a, ensure_ascii=False))
     # 상황에 따라 등급이 달라지는 도구(예: 참석자가 있는 일정 수정, 웹 내용을 읽은 뒤의 새 주소 접속)
     tier_fn: Callable[["Ctx", dict[str, Any]], str] | None = None
+    # 확인 카드에 보여 줄 질문("초대를 보낼까요?")과 항목·값 줄. 없으면 preview 한 줄을 쓴다.
+    ask: str | None = None
+    done: str | None = None      # 승인받아 끝낸 뒤 대화에 남기는 한 줄("초대를 보냈어요")
+    note: Callable[[], str | None] | None = None   # 확인 카드 아래에 붙는 한마디(예: 데모 캘린더라 메일은 안 나감)
+    rows: Callable[[dict[str, Any]], list[list[str]]] | None = None
 
     def definition_hash(self) -> str:
         blob = json.dumps([self.name, self.version, self.description, self.parameters], ensure_ascii=False, sort_keys=True)
@@ -147,8 +152,9 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
     if tier in ("T2", "T3"):
         appr = create_approval(ctx, spec, args, tier)
         audit(spec.name, spec.version, tier, args, "approval_required", ctx, approval_id=appr["id"])
-        msg = ("승인 카드를 만들었어요. 사용자가 화면에서 승인해야 실행됩니다. "
-               "아직 실행되지 않았으니 실행했다고 말하지 마세요.")
+        msg = ("확인 카드를 띄웠어요. 사용자가 카드의 버튼을 눌러야 실행됩니다. "
+               "아직 실행되지 않았으니 실행했다고 말하지 마세요. 카드에 내용이 다 보이니, 무엇을 준비했는지와 "
+               "아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 하세요(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').")
         if ctx.tainted and tier != spec.tier:
             msg += " 이 대화는 외부(웹) 내용을 읽었기 때문에 이 행동은 사용자 확인이 필요해요."
         out = {"status": "approval_required", "approval_id": appr["id"], "message": msg}
@@ -170,8 +176,8 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
         ctx.tainted = True
     audit(spec.name, spec.version, tier, args, "ok", ctx, detail={"url": args["url"]} if "url" in args else None)
     ui = {"type": "tool", "name": name, "status": "ok", "tier": tier,
-          "summary": res.get("ui_summary") or spec.preview(args), "undo": res.get("undo")}
-    model_out = {k: v for k, v in res.items() if k not in ("ui_summary",)}
+          "summary": res.get("ui_summary") or spec.preview(args), "undo": res.get("undo"), "card": res.get("ui_card")}
+    model_out = {k: v for k, v in res.items() if k not in ("ui_summary", "ui_card")}
     return model_out, ui
 
 
@@ -186,13 +192,23 @@ def create_approval(ctx: Ctx, spec: ToolSpec, args: dict, tier: str) -> dict[str
         u=USER_ID, t=ctx.thread_id, tool=spec.name, v=spec.version, a=args, tier=tier,
         p=spec.preview(args), tn=ctx.tainted, exp=db.now() + APPROVAL_TTL,
     )
-    db.notify("approval", "승인이 필요해요", row["preview"], {"approval_id": row["id"]})
+    db.notify("approval", spec.ask or "확인이 필요해요", row["preview"], {"approval_id": row["id"], "thread_id": ctx.thread_id})
     return approval_view(row)
 
 
 def approval_view(row: dict) -> dict[str, Any]:
+    spec = REGISTRY.get(row["tool"])
+    rows: list[list[str]] = []
+    if spec and spec.rows:
+        try:
+            rows = [[k, str(v)] for k, v in spec.rows(row["args"]) if v]
+        except Exception:  # noqa: BLE001
+            rows = []
     return {
         "id": row["id"], "tool": row["tool"], "tier": row["tier"], "tier_label": TIER_LABEL[row["tier"]],
+        "title": (spec.ask if spec and spec.ask else "이대로 진행할까요?"), "rows": rows,
+        "done_text": (spec.done if spec and spec.done else "승인하신 일을 끝냈어요"),
+        "note": (spec.note() if spec and spec.note else None),
         "preview": row["preview"], "tainted": row["tainted"], "status": row["status"],
         "expires_at": row["expires_at"].isoformat(), "thread_id": row["thread_id"],
         "result": row.get("result"),

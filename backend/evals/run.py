@@ -82,7 +82,7 @@ def main() -> None:
     scenarios = [s for s in SCENARIOS if not args.only or s.id in args.only]
     server = start_server(args.model, args.effort, args.port)
     runner = Runner(api=f"http://localhost:{args.port}")
-    client = openai_client(timeout=180)
+    client = openai_client(timeout=120, max_retries=0)   # 채점은 judge_text 가 스스로 다시 시도한다
     st = runner.get("/api/status")
     s = runner.get("/api/settings")
     persona = f"이름 '{s['persona_name']}'. {s['persona_tone']}"

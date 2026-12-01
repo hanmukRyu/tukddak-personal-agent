@@ -48,3 +48,30 @@ export function fmtTime(iso: string) {
   const wd = '일월화수목금토'[d.getDay()]
   return `${d.getMonth() + 1}/${d.getDate()}(${wd}) ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** "오후 7:20" */
+export function fmtClock(iso: string) {
+  const d = new Date(iso)
+  const h = d.getHours()
+  return `${h < 12 ? '오전' : '오후'} ${h % 12 === 0 ? 12 : h % 12}:${pad(d.getMinutes())}`
+}
+
+/** "12/2(수)" */
+export function fmtDay(iso: string) {
+  const d = new Date(iso)
+  return `${d.getMonth() + 1}/${d.getDate()}(${'일월화수목금토'[d.getDay()]})`
+}
+
+/** 대화 속 날짜 구분선: "오늘 오후 7:20", "어제 오전 9:05", "12/2(수) 오후 3:00" */
+export function fmtStamp(iso: string, nowIso?: string) {
+  const d = new Date(iso)
+  const now = nowIso ? new Date(nowIso) : new Date()
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const diff = Math.round((day(now) - day(d)) / 86400000)
+  const head = diff === 0 ? '오늘' : diff === 1 ? '어제' : fmtDay(iso)
+  return `${head} ${fmtClock(iso)}`
+}
+
+export const sameDay = (a: string, b: string) => new Date(a).toDateString() === new Date(b).toDateString()
