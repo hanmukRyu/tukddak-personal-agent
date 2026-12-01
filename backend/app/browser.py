@@ -28,20 +28,9 @@ def assert_public_url(url: str) -> None:
     """공개 데모에서는 비서의 웹 조회가 이 컴퓨터나 내부망을 들여다보지 못하게 막는다."""
     if not settings.access_code:
         return
-    import ipaddress
-    import socket
+    from .preview import assert_public
 
-    u = urlparse(url)
-    if u.scheme not in ("http", "https") or not u.hostname:
-        raise ValueError("http(s) 주소만 열 수 있어요")
-    try:
-        infos = socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80))
-    except socket.gaierror as e:
-        raise ValueError(f"주소를 찾지 못했어요: {u.hostname}") from e
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
-            raise ValueError("내부 주소는 열 수 없어요")
+    assert_public(url)
 
 
 class PlaywrightBrowser:
@@ -124,12 +113,15 @@ def _openai_search(query: str, limit: int) -> list[dict[str, str]]:
 
 def openai_search_with_summary(query: str, limit: int = 5) -> dict:
     """OpenAI 웹 검색: 출처가 달린 요약문과 출처 링크 목록을 함께 돌려준다."""
-    from .config import openai_client, wire_model
+    from .config import wire_model
+    from .llm import responses_final
 
-    r = openai_client(timeout=120).responses.create(
+    r = responses_final(
         model=wire_model(settings.llm_small_model), tools=[{"type": "web_search"}],
-        input=(f"다음을 웹에서 찾아 관련 페이지 {limit}개를 출처로 달아 한국어로 짧게(여섯 문장 이내) 답해. "
-               f"외국어 자료를 봤더라도 답은 한국어로 쓴다. 한국어 페이지와 국내 판매·리뷰 페이지를 우선한다: {query}"),
+        input=(f"다음을 웹에서 찾아 관련 페이지 {limit}개를 출처로 달아 한국어로 답해(열 문장 이내). "
+               "구체적인 사실을 빠뜨리지 않는다: 날짜(공개·방영·종영·영업일), 숫자(회차, 가격, 평점, 시청률), 사람 이름(출연·제작), "
+               "그리고 어디서 보거나 살 수 있는지와 그 페이지의 주소. 확인되지 않은 것은 쓰지 않는다. "
+               f"외국어 자료를 봤더라도 답은 한국어로 쓴다. 한국어 페이지와 국내 판매·시청·리뷰 페이지를 우선한다: {query}"),
     )
     out, seen = [], set()
     for o in r.output:

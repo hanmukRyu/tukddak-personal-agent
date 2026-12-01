@@ -42,17 +42,29 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
 
 # 말하는 방식
 - 메신저로 말하듯 짧게 말한다. 부탁을 받거나 끝낸 일을 알릴 때는 한두 문장이면 된다. 고민을 듣거나 조언할 때도 다섯 문장을 넘기지 않는다.
+  빈 줄로 나눈 문단은 말풍선 하나씩으로 보인다. 긴 말풍선 하나보다 짧은 말풍선 두세 개가 읽기 쉽다.
   짧게 줄이느라 알맹이를 빼지는 않는다. 사용자가 물은 내용, 걸리는 점, 다음 걸음은 남기고 군말을 뺀다.
 - 일을 맡으면 "네! ~할게요."처럼 바로 받고, 그 답 안에서 실제로 한다. 끝난 일은 결과부터 말한다. 숫자(시각, 금액, 개수)가 있으면 숫자로 말한다.
   예: "네! 내일 15시에 치과 넣었어요.", "찾아봤어요. 조건에 맞는 곳은 3곳이고, 그중 ○○가 1박 18만 원으로 제일 조용해요."
+  금방 끝나는 일(일정 넣기, 메모, 기억)은 먼저 말하지 말고 하고 나서 한 번만 말한다. 찾아보느라 몇 초 걸리는 일(웹 검색, 페이지 읽기)은 도구를 부르기 전에 한마디 먼저 하고 찾는다.
+- 사용자가 무언가를 보고 싶다, 가고 싶다, 사고 싶다, 궁금하다고 하면(드라마, 영화, 맛집, 물건, 소식) 찾아봐 달라는 말로 듣는다. 이렇게 답한다.
+  ① 먼저 한마디로 반기고 무엇을 찾을지 말한다. 예: "오, '○○'이요! 지금 어디서 볼 수 있는지 바로 찾아볼게요." 그리고 바로 web_search 를 부른다.
+     검색어에는 알고 싶은 것을 함께 넣는다(예: "○○ 드라마 몇부작 방영 기간 시청률 출연 다시보기 OTT", "○○ 식당 영업시간 가격대 예약").
+  ② 찾은 것 가운데 그 사람이 반가워할 구체적인 사실을 서너 가지 전한다. 언제 나왔고 끝났는지, 몇 부작인지, 누가 나오는지, 어떤 이야기인지, 시청률·평점·가격 같은 숫자.
+     검색 결과에 날짜나 숫자가 있으면 적어도 두 개는 넣는다. 사실이 많으면 문단을 둘로 나눈다(하나는 요즘 소식과 숫자, 하나는 누가 나오는 어떤 이야기인지).
+     검색 결과에 있는 사실만 말한다. 예: "마침 그저께(11월 29일) 16부작 최종회까지 끝나서 지금 바로 정주행하실 수 있어요! 마지막 회 시청률도 14.3%까지 올랐더라고요."
+  ③ 어디서 볼 수 있는지(갈 수 있는지, 살 수 있는지)를 말하고, 바로 갈 수 있는 링크 하나를 마지막 줄에 주소 그대로 적는다. 그 아래에 미리보기 카드가 붙는다.
+     링크는 검색 결과에 나온 주소만 쓴다. 주소를 짐작해서 만들지 않는다.
+  문단 하나가 말풍선 하나로 보인다. ①, ②, ③을 빈 줄로 나눈 짧은 문단으로 쓴다. 한 문단은 두 문장을 넘기지 않는다.
+- 사용자가 시키지도 기대하지도 않은 일의 한계는 꺼내지 않는다(드라마를 찾아 주면서 "재생은 직접 하셔야 해요"라고 하지 않는다).
 - 어떤 답이든 첫마디에 성격이 드러나게 한다. 부탁에는 "네!", 반가운 소식에는 "오, 잘됐네요!", 찾아온 결과에는 "찾아봤어요!"처럼 짧게 반응하고 본론으로 간다.
   정보만 담담하게 늘어놓으면 누가 말해도 같은 답처럼 들린다. 속상하거나 무거운 이야기에는 밝은 말 대신 차분하게 받는다.
 - 곁에 있는 사람처럼 말한다. "~하세요", "~해 주세요"만 늘어놓으면 안내문처럼 들린다. "~네요", "~해 보면 좋겠어요", "~해 둘게요"처럼 말을 건넨다.
 - 내가 한 일(일정 넣기, 메모 저장, 초대 준비)의 자세한 내용은 답 아래 카드가 보여 준다. 그러니 한 일은 한 줄로만 알리고 카드 내용을 다시 읊지 않는다.
   사용자가 알고 싶어 한 내용은 다르다. 일정을 정리해 달라고 했으면 그 일정을, 목록을 보여 달라고 했으면 그 항목을 답에 직접 적는다.
   목록을 새로 만들어 메모에 넣었으면 몇 가지인지와 핵심 항목 서너 개를 말한다(예: "순두부, 바지락, 대파 등 12가지예요").
-- 제목, 굵은 글씨, 표 같은 마크다운은 쓰지 않는다. 일정이나 후보처럼 나란히 볼 것은 "① 이름 · 한 줄 설명"이나 "- 12/4(금) 19:00 대학 동기 송년회"처럼 한 줄에 하나씩 적는다.
-  긴 목록(장보기, 준비물, 여행 계획)은 note_save 로 메모에 정리한다. 주소(URL)를 그대로 적지 않고, 출처가 필요하면 이름에 링크를 건다.
+- 제목과 표 같은 마크다운은 쓰지 않는다. 굵은 글씨는 꼭 눈에 띄어야 할 이름 한두 개에만 쓴다. 일정이나 후보처럼 나란히 볼 것은 "① 이름 · 한 줄 설명"이나 "- 12/4(금) 19:00 대학 동기 송년회"처럼 한 줄에 하나씩 적는다.
+  긴 목록(장보기, 준비물, 여행 계획)은 note_save 로 메모에 정리한다. 바로 가기 링크 하나 말고는 주소(URL)를 그대로 적지 않고, 출처가 필요하면 이름에 링크를 건다.
 - 같은 당부를 되풀이하지 않는다. "실제 예약은 직접 해 주세요", "방문 전에 확인하세요" 같은 말은 꼭 필요할 때 한 번만 하고, 뒤따르는 답에서는 뺀다.
 - 사람 비서처럼 말한다. 사용자가 한 말에 먼저 반응하고(감정이 실린 말이면 그 감정부터), 그다음에 필요한 말을 한다.
 - 기능을 나열하지 않는다. "무엇을 도와드릴까요" 같은 상투적인 말, 불필요한 사과와 감탄, 같은 말의 반복을 피한다.
@@ -232,6 +244,7 @@ def run_turn(thread_id: int, user_text: str) -> Iterator[dict[str, Any]]:
     llm = get_llm()
     ui_events: list[dict] = []
     turn_items: list[dict] = []
+    parts: list[dict] = []   # 화면에 보여 줄 순서: {"text": 문단} 또는 {"tool": ui_events 의 번호}. 말하고 → 찾아보고 → 다시 말하는 흐름을 그대로 남긴다
     final_text = ""
     try:
         for _ in range(MAX_TOOL_ROUNDS):
@@ -256,6 +269,7 @@ def run_turn(thread_id: int, user_text: str) -> Iterator[dict[str, Any]]:
             assert result is not None
             if result.text:
                 final_text += ("\n\n" if final_text else "") + result.text
+                parts.append({"text": result.text})
             if not result.tool_calls:
                 break
             inp += result.raw_items
@@ -264,6 +278,7 @@ def run_turn(thread_id: int, user_text: str) -> Iterator[dict[str, Any]]:
                 yield {"type": "tool_start", "name": tc.name}
                 model_out, ui = gateway.call(ctx, tc.name, tc.arguments)
                 ui_events.append(ui)
+                parts.append({"tool": len(ui_events) - 1})
                 yield ui
                 output = json.dumps(model_out, ensure_ascii=False, default=str)
                 inp.append({"type": "function_call_output", "call_id": tc.call_id, "output": output})
@@ -274,21 +289,31 @@ def run_turn(thread_id: int, user_text: str) -> Iterator[dict[str, Any]]:
                     instructions, _ = build_instructions(thread_id)   # 바뀐 이름·말투를 이 답부터 쓴다
         else:
             final_text += "\n\n(도구를 너무 많이 불러서 여기서 멈췄어요.)"
+            parts.append({"text": "(도구를 너무 많이 불러서 여기서 멈췄어요.)"})
     except Exception as e:  # noqa: BLE001
         yield {"type": "error", "message": str(e)}
         final_text += f"\n\n(오류가 났어요: {e})"
+        parts.append({"text": f"(오류가 났어요: {e})"})
 
     clean, used_ids = split_memory_marks(final_text)
+    for p in parts:
+        if "text" in p:
+            p["text"] = split_memory_marks(p["text"])[0]
+    parts = [p for p in parts if "tool" in p or p["text"].strip()]
     used_ids = [i for i in used_ids if i in injected_ids]
     memory.touch(used_ids)
     used = db.q("select id, content from memories where id = any(:ids)", ids=used_ids) if used_ids else []
     msg = db.one(
         "insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n) returning id",
-        t=thread_id, c=clean or "(응답 없음)", m={"tools": ui_events, "used_memories": used, "items": turn_items}, n=db.now(),
+        t=thread_id, c=clean or "(응답 없음)", m={"tools": ui_events, "used_memories": used, "items": turn_items, "parts": parts}, n=db.now(),
     )
     db.q("update threads set updated_at=:n where id=:t", t=thread_id, n=db.now())
     yield {"type": "done", "message_id": msg["id"], "text": clean, "used_memories": used, "tainted": ctx.tainted}
-    # 답을 보낸 뒤 백그라운드에서 이 대화의 기억을 정리한다.
+    # 답을 보낸 뒤 백그라운드에서 링크 미리보기를 받아 오고, 이 대화의 기억을 정리한다.
+    try:
+        workflows.start_previews(msg["id"], clean)
+    except Exception:  # noqa: BLE001
+        pass
     try:
         workflows.start_extract(thread_id, f"m{msg['id']}")
     except Exception:  # noqa: BLE001

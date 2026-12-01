@@ -112,6 +112,7 @@ a { color: inherit; }
 /* 한글은 낱말 중간에서 끊지 않는다. 긴 주소는 overflow-wrap 이 끊어 준다. */
 .bubble, .text, .card-body, .hint, .empty, .welcome p, .mem-list p, .notis span { word-break: keep-all; }
 .bubble { max-width: 88%; border-radius: 22px; padding: 11px 16px; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+.bubbles { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 100%; }
 .msg.user .bubble { background: var(--c-bubble); white-space: pre-wrap; transition: background .4s; }
 .msg.assistant .bubble { background: var(--fill); }
 .bubble.soft { font-size: 14.5px; }
@@ -123,7 +124,7 @@ a { color: inherit; }
 .md ul.contains-task-list { padding-left: 2px; list-style: none; }
 .md li.task-list-item input { margin: 0 8px 0 0; vertical-align: -1px; }
 .md h1, .md h2, .md h3, .md h4 { font-size: 15.5px; margin: 10px 0 4px; }
-.md a { color: #2b6fd6; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.md a { color: #2b6fd6; text-underline-offset: 2px; overflow-wrap: anywhere; word-break: break-all; }
 .md table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 13px; margin: 6px 0; }
 .md td, .md th { border: 1px solid var(--fill-2); padding: 5px 7px; text-align: left; vertical-align: top; min-width: 64px; }
 .md code { font-size: 13px; background: rgba(0, 0, 0, .05); border-radius: 5px; padding: 1px 4px; }
@@ -158,6 +159,13 @@ a { color: inherit; }
 .welcome small { color: var(--faint); font-size: 13px; }
 .starters { display: flex; flex-direction: column; gap: 8px; width: 100%; margin: 10px 0 6px; }
 .starters button { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 12px 16px; font-size: 15px; text-align: left; line-height: 1.4; box-shadow: 0 2px 8px rgba(0, 0, 0, .03); }
+
+.link-card { display: flex; flex-direction: column; width: min(84%, 330px); background: var(--fill); border-radius: 22px; padding: 5px; text-decoration: none; color: inherit; }
+.link-card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 18px; display: block; background: #e3e3e8; }
+.link-meta { display: flex; align-items: center; gap: 12px; padding: 12px 12px 11px; color: var(--faint); }
+.link-meta span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.link-meta b { font-size: 15.5px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-meta small { font-size: 13px; color: var(--sub); }
 
 /* ---------------------------------------------------------------- 카드 */
 .cards { display: flex; flex-direction: column; gap: 8px; width: 100%; }

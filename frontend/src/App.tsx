@@ -77,15 +77,24 @@ export default function App() {
     if (!text.trim() || busy) return
     setBusy(true)
     setMsgs((m) => [...(from ? m : []), { role: 'user', content: text }])
-    setLive({ text: '', tools: [] })
+    setLive({ parts: [] })
     let tid = from
     try {
       await streamChat(from, text, (ev) => {
         if (ev.type === 'thread') {
           tid = ev.thread_id
           if (!from) setThreadId(ev.thread_id)
-        } else if (ev.type === 'text') setLive((l) => ({ text: (l?.text ?? '') + ev.delta, tools: l?.tools ?? [] }))
-        else if (ev.type === 'tool' || ev.type === 'approval') setLive((l) => ({ text: l?.text ?? '', tools: [...(l?.tools ?? []), ev] }))
+        } else if (ev.type === 'text') {
+          // 글자는 마지막 문단에 이어 붙이고, 도구 호출 뒤에 오는 글자는 새 문단으로 시작한다.
+          setLive((l) => {
+            const parts = [...(l?.parts ?? [])]
+            const last = parts[parts.length - 1]
+            if (last && 'text' in last) parts[parts.length - 1] = { text: last.text + ev.delta }
+            else parts.push({ text: ev.delta })
+            return { parts }
+          })
+        } else if (ev.type === 'tool_start') setLive((l) => ({ parts: l?.parts ?? [], working: true }))
+        else if (ev.type === 'tool' || ev.type === 'approval') setLive((l) => ({ parts: [...(l?.parts ?? []), { tool: ev }], working: true }))
       })
     } catch (e) {
       setToast({ title: '연결이 잠깐 끊겼어요', body: '조금 뒤에 다시 보내 주세요.', kind: 'error', detail: String(e) })
