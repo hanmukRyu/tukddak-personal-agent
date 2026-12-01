@@ -35,7 +35,7 @@ create table if not exists threads (
   id bigserial primary key,
   user_id text not null,
   title text not null default '새 대화',
-  kind text not null default 'chat',  -- chat | briefing
+  kind text not null default 'chat',  -- chat | briefing | usage(뚝딱 담당이 남긴 정리)
   tainted boolean not null default false, -- 신뢰할 수 없는 외부 내용을 읽은 대화
   ended_at timestamptz,
   extracted_at timestamptz,
