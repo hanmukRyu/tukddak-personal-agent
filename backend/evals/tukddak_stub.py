@@ -54,6 +54,7 @@ class World:
     def __init__(self) -> None:
         self.lock = threading.RLock()
         self.off = False         # True 면 모든 요청을 거절한다(뚝딱에 이어져 있지 않은 것처럼)
+        self.alias: str | None = None   # 평가용: 토큰의 주인 대신 이 선생님으로 본다(한 토큰으로 기록이 있는 선생님과 처음 온 선생님을 번갈아 본다)
         self.rest_down = False   # True 면 표 읽기가 500 을 낸다(뚝딱의 데이터베이스가 잠깐 답하지 않는 상황)
         self.item_sec, self.fail_next, self.down = 0.15, 0, False
         self.lose_reply = False  # True 면 접수는 하고(차감, 작업 생성) 답은 500 으로 준다. 요청이 처리된 뒤 답이 끊긴 상황이다
@@ -196,7 +197,7 @@ class World:
         if (self.off or claims.get("n", 0) <= self.valid_after or claims.get("n") in self.ended or claims.get("exp", 0) < time.time()
                 or claims.get("sub") not in EMAILS.values()):
             return None
-        return claims["sub"]
+        return self.alias or claims["sub"]
 
     # ---- 만들기의 진행: 읽을 때마다 지난 시간만큼 문항을 끝낸다
     def advance(self) -> None:

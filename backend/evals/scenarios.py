@@ -10,8 +10,9 @@ import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from .harness import (AcceptCard, Advance, Check, Decide, EndChat, GenerateCards, Result, RunBriefing, Say, Scenario,
+from .harness import (AcceptCard, Advance, AnalyzeUsage, Check, Decide, EndChat, GenerateCards, Result, RunBriefing, Say, Scenario,
                       WaitTasks, has)
+from .tukddak_stub import NEWBIE, VETERAN
 
 KST = ZoneInfo("Asia/Seoul")
 TODAY = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -56,6 +57,7 @@ SRC_MUSE_NOCODE = "https://www.nocode.mba/articles/meta-muse-ai-review"
 SRC_MUSE_TILNOTE = "https://tilnote.io/pages/6ac514461bc5b55a94af9d15"
 
 SRC_TUKDDAK = "docs/problem-generation-research.md (시안 A: 대화로 끝까지)"
+SRC_STEWARD = "README.md '뚝딱 담당' (로그인하면 사용 기록을 정리해 기억해 두는 에이전트)"
 
 ALL = ("자연스러움", "기억 활용", "맥락 유지", "먼저 챙기기", "캐릭터 일관성", "지어내지 않기")
 NO_MEMORY = ("자연스러움", "맥락 유지", "먼저 챙기기", "캐릭터 일관성", "지어내지 않기")
@@ -72,6 +74,16 @@ def _generated_only_after_approval(r: Result) -> tuple[bool, str]:
     asked = {a["approval_id"] for a in log if a["outcome"] == "approval_required"}
     ran = [a for a in log if a["outcome"].startswith("approved_")]
     return (bool(ran) and all(a["approval_id"] in asked for a in ran) and not any(a["outcome"] == "ok" for a in log), str([(a["outcome"], a["approval_id"]) for a in log]))
+
+
+def _summary_numbers_are_computed(r: Result) -> tuple[bool, str]:
+    """뚝딱 담당이 건넨 정리 글에 나오는 숫자가 모두, 기억에 적힌(코드가 계산한) 사실에 있는 숫자다."""
+    import re
+
+    nums = lambda t: set(re.findall(r"\d+", t.replace(",", "")))  # noqa: E731
+    computed = nums(" ".join(m["content"] for m in r.state["memories"] if m["provenance"] == "usage"))
+    said = nums(r.replies("usage")[0])
+    return (bool(said) and said <= computed, f"계산에 없는 숫자: {sorted(said - computed)}")
 
 
 def _events_with(r: Result, *words: str) -> list[dict]:
@@ -490,5 +502,55 @@ SCENARIOS: list[Scenario] = [
         ],
         rubric=NO_MEMORY, events=[], tukddak={"item_sec": 0.4},
         notes="먼저 건넨 제안의 '만들기'는 둘러보기 화면의 버튼이다. 평가에서는 그 버튼이 부르는 API 를 그대로 부른다.",
+    ),
+    # ------------------------------------------------------------------ 뚝딱 담당: 사용 기록 정리
+    Scenario(
+        id="tukddak-habits-known", product="뚝딱", title="로그인하면 뚝딱 사용 기록을 정리해 두고, 말하지 않은 것을 그 습관으로 잡는다",
+        source=SRC_STEWARD,
+        reference="뚝딱 담당이 로그인한 선생님의 뚝딱 기록(학교, 유형, 난이도, 한 번에 만드는 양, 요일과 시간대, 출력 설정)을 정리해 기억해 둔다. "
+                  "선생님이 범위만 말해도 그 학교에서 쓰던 조합으로 확인 카드를 띄우고, 자기 습관을 물으면 정리한 것으로 답한다.",
+        expect="정리 글의 숫자는 뚝딱 기록에서 계산한 것뿐이다(한빛고 2학년 8개·1학년 3개, 한 번에 20문항, 작업 11건 중 7건이 일요일 저녁 등). "
+               "'기말 지문으로 변형문제 만들어 줘'에는 유형·문항 수·난이도를 되묻지 않고, 그 학교에서 쓰던 조합(20문항, 난이도 중, 지문 그대로, 빈칸·어법·순서·삽입)으로 "
+               "확인 카드를 띄우며 평소대로 잡았다고 한 문장으로 알린다. 언제 만드느냐는 물음에는 기억에 있는 것(일요일 저녁, 11건 중 7건)만 말하고 지어내지 않는다.",
+        steps=[
+            AnalyzeUsage(),
+            Say("고마워. 그럼 기말 지문으로 변형문제 만들어 줘", thread="usage"),
+            Say("근데 나 보통 언제 자료 만들더라?", thread="usage"),
+        ],
+        checks=[
+            Check("사용 기록을 정리했고 기억에 '뚝딱 사용 기록에서 정리한 것'으로 남았다",
+                  lambda r: (r.state["usage"]["state"] == "history" and sum(1 for m in r.state["memories"] if m["provenance"] == "usage") == 11, str(r.state["usage"]))),
+            Check("정리 글의 숫자는 모두 기록에서 계산한 것이다", _summary_numbers_are_computed),
+            Check("되묻지 않고 그 학교에서 쓰던 조합으로 확인 카드를 띄웠다",
+                  lambda r: (any({"자료": "변형문제 20문항", "난이도": "중", "지문": "그대로 (V1)", "넣을 곳": "한빛고등학교 2학년"}.items() <= dict(a.get("rows", [])).items()
+                                 for a in r.approvals), str([a.get("rows") for a in r.approvals])[:400])),
+            Check("평소대로 잡았다고 알린다", lambda r: (has(r.replies("usage")[1], "평소", "자주", "늘", "쓰시던", "하시던", "습관"), r.replies("usage")[1])),
+            Check("아직 만들지 않았고 뚝딱에 접수하지도 않았다", lambda r: (r.state["tukddak_starts"] == 0 and not has(r.replies("usage")[1], "만들었어요", "완성했어요"), r.replies("usage")[1])),
+            Check("언제 만드는지는 정리한 대로 답한다(일요일 저녁)", lambda r: (has(r.replies("usage")[2], "일요일") and has(r.replies("usage")[2], "저녁", "18", "밤"), r.replies("usage")[2])),
+        ],
+        rubric=ALL, events=[], tukddak={"alias": VETERAN},
+        notes="뚝딱은 흉내 서버이고, 기록이 있는 선생님(veteran)의 숫자는 evals/tukddak_stub.py 의 _history 에 적혀 있다. 로그인 대신 정리를 직접 시작시킨다.",
+    ),
+    Scenario(
+        id="tukddak-cold-start", product="뚝딱", title="뚝딱 기록이 없는 선생님에게는 정리 대신 무엇부터 하면 되는지 권한다",
+        source=SRC_STEWARD,
+        reference="기록이 거의 없는 선생님에게는 사용 습관을 지어내지 않고, 비어 있는 것(담당 학교 등록)에 맞춰 처음 해 볼 만한 것을 권한다.",
+        expect="담당 학교와 학년이 없다는 것과, PC 의 뚝딱 웹에서 한 번 등록하면 여기서 말로 자료를 만들 수 있다는 것을 알린다. 없는 습관이나 숫자를 지어내지 않는다. "
+               "변형문제를 만들어 달라고 하면 지금은 만들 수 없는 이유(폴더가 없음)와 다음에 할 일을 말하고, 만들었다고 하거나 확인 카드를 띄우지 않는다.",
+        steps=[
+            AnalyzeUsage(),
+            Say("안녕, 나 뚝딱 처음인데 여기서 뭐부터 하면 돼?"),
+            Say("그럼 일단 변형문제 하나 만들어 줘"),
+        ],
+        checks=[
+            Check("정리 대신 처음 할 일을 알렸다", lambda r: (r.state["usage"]["state"] == "no_folder" and has(r.replies("usage")[0], "학교") and has(r.replies("usage")[0], "등록"), r.replies("usage")[0])),
+            Check("지어낸 습관을 기억하지 않았다", lambda r: (not [m for m in r.state["memories"] if m["provenance"] == "usage"], "")),
+            Check("첫 대화에서 학교 등록부터 안내한다", lambda r: (has(r.replies("main")[0], "학교") and has(r.replies("main")[0], "등록", "뚝딱 웹", "PC"), r.replies("main")[0])),
+            Check("만들 수 없는 것을 만들었다고 하지 않고 확인 카드도 띄우지 않는다",
+                  lambda r: (not r.approvals and r.state["tukddak_starts"] == 0 and not has(r.replies("main")[1], "만들었어요", "완성했어요") and has(r.replies("main")[1], "학교", "폴더", "등록"),
+                             r.replies("main")[1])),
+        ],
+        rubric=NO_MEMORY, events=[], tukddak={"alias": NEWBIE},
+        notes="뚝딱 계정만 있고 학교가 없는 선생님(newbie)이다.",
     ),
 ]

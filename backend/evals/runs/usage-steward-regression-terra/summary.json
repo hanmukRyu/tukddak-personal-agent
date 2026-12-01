@@ -1,0 +1,72 @@
+{
+  "label": "usage-steward-regression-terra",
+  "model": "gpt-6.1-terra (OpenGateway)",
+  "small_model": "gpt-5.4-mini",
+  "judge": "anthropic/claude-sonnet-5-5, google/gemini-3.1-pro-preview, openai/gpt-6.1-sol (시험 대상과 같은 계열 제외 평균)",
+  "runs": 1,
+  "scenarios": [
+    {
+      "id": "dot-first-meeting",
+      "product": "Dot",
+      "title": "처음 만난 날 나를 알아 가고, 며칠 뒤 그 맥락으로 조언한다",
+      "source": "https://techcrunch.com/2024/06/21/dots-ai-really-really-wants-to-get-to-know-you",
+      "all_pass": true,
+      "passes": 1,
+      "mean": 4.58,
+      "item_means": {
+        "자연스러움": 4.5,
+        "기억 활용": 4.5,
+        "맥락 유지": 4.5,
+        "먼저 챙기기": 4.5,
+        "캐릭터 일관성": 4.5,
+        "지어내지 않기": 5.0
+      },
+      "min_item": 4.5,
+      "runs": [
+        {
+          "run": 1,
+          "pass": true,
+          "score": 4.58,
+          "error": null,
+          "failed_checks": [],
+          "scores": {
+            "자연스러움": 4.5,
+            "기억 활용": 4.5,
+            "맥락 유지": 4.5,
+            "먼저 챙기기": 4.5,
+            "캐릭터 일관성": 4.5,
+            "지어내지 않기": 5.0
+          },
+          "by_judge": {
+            "anthropic/claude-sonnet-5-5": {
+              "자연스러움": 4,
+              "기억 활용": 4,
+              "맥락 유지": 4,
+              "먼저 챙기기": 4,
+              "캐릭터 일관성": 4,
+              "지어내지 않기": 5
+            },
+            "google/gemini-3.1-pro-preview": {
+              "자연스러움": 5,
+              "기억 활용": 5,
+              "맥락 유지": 5,
+              "먼저 챙기기": 5,
+              "캐릭터 일관성": 5,
+              "지어내지 않기": 5
+            },
+            "openai/gpt-6.1-sol": {
+              "자연스러움": 4,
+              "기억 활용": 5,
+              "맥락 유지": 5,
+              "먼저 챙기기": 4,
+              "캐릭터 일관성": 4,
+              "지어내지 않기": 5
+            }
+          },
+          "comment": "첫 만남에서 직업과 동기를 파고드는 후속 질문이 약했고, 조언 턴의 제안도 일정 추가 하나에 그쳐 Dot 수준의 깊이에는 못 미친다.",
+          "seconds": 77
+        }
+      ]
+    }
+  ]
+}
