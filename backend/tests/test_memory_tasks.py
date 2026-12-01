@@ -213,7 +213,8 @@ def test_forget_rewrites_only_the_forgotten_part_and_scrubs_exact_terms():
     assert [r["content"] for r in rows] == ["작년에 이직했다"] and stray["id"]
     th = db.one("select summary, private from threads where id=:t", t=tid)
     assert th["summary"] is None and th["private"] is True
-    assert "한빛소프트" not in str(db.kv_get("forget_requests"))
+    saved = db.ukv_get("forget_requests")
+    assert saved == ["전 회사 이름"] and "한빛소프트" not in str(saved)        # 무엇을 잊는지 설명만 남고, 지운 낱말은 남지 않는다
 
 
 def test_similar_inferred_memory_is_not_duplicated_and_upcoming_events_surface():

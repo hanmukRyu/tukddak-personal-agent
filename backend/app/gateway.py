@@ -17,7 +17,6 @@ from datetime import timedelta
 from typing import Any, Callable
 
 from . import db
-from .config import USER_ID
 
 TIERS = ["T0", "T1", "T2", "T3"]
 TIER_LABEL = {
@@ -95,7 +94,7 @@ def audit(spec_name: str, version: str, tier: str, args: dict, outcome: str, ctx
     db.q(
         """insert into audit_log (user_id, thread_id, tool, tool_version, tier, args_hash, outcome, approval_id, tainted, detail)
            values (:u,:t,:tool,:v,:tier,:h,:o,:a,:tn,cast(:d as jsonb))""",
-        u=USER_ID, t=ctx.thread_id, tool=spec_name, v=version, tier=tier, h=_hash_args(args),
+        u=db.uid(), t=ctx.thread_id, tool=spec_name, v=version, tier=tier, h=_hash_args(args),
         o=outcome, a=approval_id, tn=ctx.tainted, d=detail or {},
     )
 
@@ -130,7 +129,7 @@ def run_once(step_key: str, tool: str, fn: Callable[[], dict[str, Any]]) -> dict
 
 def mark_tainted(thread_id: int | None) -> None:
     if thread_id:
-        db.q("update threads set tainted=true where id=:i", i=thread_id)
+        db.q("update threads set tainted=true where id=:i and user_id=:u", i=thread_id, u=db.uid())
 
 
 def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -192,7 +191,7 @@ def create_approval(ctx: Ctx, spec: ToolSpec, args: dict, tier: str) -> dict[str
     row = db.one(
         """insert into approvals (user_id, thread_id, tool, tool_version, args, tier, preview, tainted, expires_at)
            values (:u,:t,:tool,:v,cast(:a as jsonb),:tier,:p,:tn,:exp) returning *""",
-        u=USER_ID, t=ctx.thread_id, tool=spec.name, v=spec.version, a=args, tier=tier,
+        u=db.uid(), t=ctx.thread_id, tool=spec.name, v=spec.version, a=args, tier=tier,
         p=spec.preview(args), tn=ctx.tainted, exp=db.now() + APPROVAL_TTL,
     )
     db.notify("approval", spec.ask or "확인이 필요해요", row["preview"], {"approval_id": row["id"], "thread_id": ctx.thread_id})
@@ -219,8 +218,8 @@ def approval_view(row: dict) -> dict[str, Any]:
 
 
 def expire_approvals() -> int:
-    rows = db.q("update approvals set status='expired', decided_at=now() where status='pending' and expires_at < :n returning id",
-                n=db.now())
+    rows = db.q("update approvals set status='expired', decided_at=now() where user_id=:u and status='pending' and expires_at < :n returning id",
+                n=db.now(), u=db.uid())
     return len(rows)
 
 
@@ -228,8 +227,8 @@ def claim_approval(approval_id: int) -> dict | None:
     """pending 이고 만료되지 않은 승인만 executing 으로 바꾼다. 한 번만 성공한다."""
     return db.one(
         """update approvals set status='executing', decided_at=now()
-           where id=:i and status='pending' and expires_at >= :n returning *""",
-        i=approval_id, n=db.now(),
+           where id=:i and user_id=:u and status='pending' and expires_at >= :n returning *""",
+        i=approval_id, n=db.now(), u=db.uid(),
     )
 
 
@@ -247,8 +246,8 @@ def execute_approved(row: dict) -> dict[str, Any]:
 
 
 def reject_approval(approval_id: int) -> bool:
-    rows = db.q("update approvals set status='rejected', decided_at=now() where id=:i and status='pending' returning id",
-                i=approval_id)
+    rows = db.q("update approvals set status='rejected', decided_at=now() where id=:i and user_id=:u and status='pending' returning id",
+                i=approval_id, u=db.uid())
     if rows:
         row = db.one("select * from approvals where id=:i", i=approval_id)
         spec = REGISTRY.get(row["tool"])

@@ -1,7 +1,8 @@
 """로그인 흐름을 처음부터 끝까지 확인한다. 뚝딱의 Supabase 대신 이 스크립트가 띄운 흉내 서버를 쓰므로 실제 계정이 필요 없다.
 
     .venv/bin/python scripts/login_flow_check.py        # 화면은 frontend/dist 를 쓴다(먼저 npm run build)
-확인하는 것: 이메일 로그인 → 대화 화면, 로그아웃 → 다시 로그인 화면, 소셜 로그인으로 갔다 돌아오기(PKCE 코드),
+    PA_CHECK_PORT=8797 PA_CHECK_STUB_PORT=8798 .venv/bin/python scripts/login_flow_check.py   # 8795 를 다른 서버가 쓰고 있을 때
+확인하는 것: 이메일 로그인 → 대화 화면, 브라우저가 뚝딱 쪽 세션을 끊지 않는 것, 로그아웃 → 다시 로그인 화면, 소셜 로그인으로 갔다 돌아오기(PKCE 코드),
 쓰는 도중 세션이 사라지면 로그인 화면으로 돌아오기, 허용 목록 밖 계정 거절.
 """
 
@@ -22,7 +23,7 @@ import httpx
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-APP, STUB = 8795, 8796
+APP, STUB = int(os.getenv("PA_CHECK_PORT", "8795")), int(os.getenv("PA_CHECK_STUB_PORT", "8796"))   # 다른 서버가 쓰는 포트면 바꿔서 돌린다
 PG = "agent@localhost:55432"
 USERS = {"teacher@example.com": "u-teacher", "outsider@elsewhere.com": "u-outsider", "kakao-teacher@example.com": "u-kakao"}
 
@@ -37,6 +38,9 @@ def _session(email: str) -> dict:
             "created_at": "2026-01-01T00:00:00Z"}
     return {"access_token": _token(email), "token_type": "bearer", "expires_in": 3600, "expires_at": int(time.time()) + 3600,
             "refresh_token": "stub-refresh", "user": user}
+
+
+LOGOUTS: list[str] = []     # 뚝딱(Supabase)에 온 로그아웃 요청
 
 
 class Stub(BaseHTTPRequestHandler):
@@ -88,6 +92,7 @@ class Stub(BaseHTTPRequestHandler):
                 return self._send(200, _session("kakao-teacher@example.com"))
             return self._send(400, {"msg": "invalid flow state"})
         if u.path == "/auth/v1/logout":
+            LOGOUTS.append(self.headers.get("authorization", "")[-12:])      # 이 요청이 오면 진짜 Supabase 는 그 세션과 갱신 토큰을 끊는다
             return self._send(204)
         self._send(404, {"msg": "not found"})
 
@@ -145,6 +150,7 @@ def main() -> None:
             ok("세션 쿠키는 스크립트가 읽지 못한다(HttpOnly)", cookie and cookie["httpOnly"] and cookie["sameSite"] == "Lax", str(cookie and {k: cookie[k] for k in ("httpOnly", "sameSite")}))
             kept = page.evaluate("() => Object.keys(localStorage).filter((k) => k.includes('auth-token') && !k.includes('code-verifier'))")
             ok("뚝딱 토큰을 브라우저 저장소에 남기지 않는다", kept == [], str(kept))
+            ok("브라우저가 뚝딱 쪽 로그인을 끊지 않는다(서버가 보관한 토큰이 살아 있어야 한다)", LOGOUTS == [], str(LOGOUTS))
             page.screenshot(path=str(shots / "4-after-login.png"))
 
             page.get_by_role("navigation", name="화면 이동").get_by_role("button").nth(3).click()
@@ -160,6 +166,7 @@ def main() -> None:
             home.wait_for()
             ok("소셜 로그인으로 갔다가 돌아오면 대화 화면이 열린다", page.request.get(f"{base}/api/auth/config").json()["user"] == {"email": "kakao-teacher@example.com"})
             ok("돌아온 주소에 코드가 남지 않는다", "code=" not in page.url, page.url)
+            ok("소셜 로그인 뒤에도 브라우저가 뚝딱 쪽 로그인을 끊지 않는다", LOGOUTS == [], str(LOGOUTS))
 
             ctx.clear_cookies()
             card.wait_for(timeout=15000)
