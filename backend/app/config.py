@@ -50,6 +50,11 @@ class Settings:
         return bool(self.access_code or self.require_login)
 
 
+def _tukddak_web(supabase_url: str) -> str:
+    """'뚝딱에서 열기'가 여는 뚝딱 웹. 로그인에 쓰는 Supabase 가 stage 면 stage 웹, 아니면 운영 웹이다(TUKDDAK_WEB_URL 로 바꿀 수 있다)."""
+    return "https://whip-up-staging-1027491237350.asia-northeast1.run.app" if "stqhhbefqkxconbabpmv" in supabase_url else "https://tukddak.com"
+
+
 def load() -> Settings:
     base_url = os.getenv("LLM_BASE_URL") or None
     # 게이트웨이를 쓰면 LLM_API_KEY, OpenAI 를 직접 부르면 OPENAI_API_KEY.
@@ -81,7 +86,7 @@ def load() -> Settings:
         supabase_key=os.getenv("SUPABASE_PUBLISHABLE_KEY") or None,
         login_allowed_emails=tuple(e.strip().lower() for e in os.getenv("LOGIN_ALLOWED_EMAILS", "").split(",") if e.strip()),
         session_secret=os.getenv("SESSION_SECRET") or None,
-        tukddak_web_url=(os.getenv("TUKDDAK_WEB_URL") or "https://stage.tukddak.com").rstrip("/"),
+        tukddak_web_url=(os.getenv("TUKDDAK_WEB_URL") or _tukddak_web(os.getenv("SUPABASE_URL") or "")).rstrip("/"),
         tukddak_dev_token=os.getenv("TUKDDAK_DEV_TOKEN") or None,
     )
 

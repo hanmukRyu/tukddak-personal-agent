@@ -47,6 +47,7 @@ class World:
 
     def __init__(self) -> None:
         self.lock = threading.RLock()
+        self.off = False         # True 면 모든 요청을 거절한다(뚝딱에 이어져 있지 않은 것처럼)
         self.item_sec, self.fail_next, self.down = 0.15, 0, False
         self.requests: list[tuple[str, str, dict]] = []     # (method, path, body) — 무엇이 나갔는지 시험이 확인한다
         self.token_serial, self.valid_after, self.refresh_ok = 0, 0, True
@@ -101,13 +102,21 @@ class World:
         return [b for m, p, b in self.requests if p.endswith(("variant-generate-starter", "/generate-starter"))]
 
     # ---- 토큰
-    def issue(self, user: str) -> dict:
+    def reset(self, **knobs) -> None:
+        """처음 상태로 돌린다(평가에서 장면마다). 이미 내준 토큰은 그대로 통한다."""
+        serial, valid_after = self.token_serial, self.valid_after
+        self.__init__()
+        self.token_serial, self.valid_after = serial, valid_after
+        for k, v in knobs.items():
+            setattr(self, k, v)
+
+    def issue(self, user: str, ttl: int = 3600) -> dict:
         with self.lock:
             self.token_serial += 1
             n = self.token_serial
         part = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")  # noqa: E731
         email = next(e for e, u in EMAILS.items() if u == user)
-        access = f"{part({'alg': 'none'})}.{part({'sub': user, 'email': email, 'exp': int(time.time()) + 3600, 'n': n})}.stub"
+        access = f"{part({'alg': 'none'})}.{part({'sub': user, 'email': email, 'exp': int(time.time()) + ttl, 'n': n})}.stub"
         return {"access_token": access, "refresh_token": f"refresh.{user}.{n}", "token_type": "bearer", "expires_in": 3600,
                 "expires_at": int(time.time()) + 3600, "user": {"id": user, "email": email, "aud": "authenticated", "role": "authenticated",
                                                              "app_metadata": {}, "user_metadata": {}, "created_at": "2026-01-01T00:00:00Z"}}
@@ -118,7 +127,7 @@ class World:
             claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
         except Exception:  # noqa: BLE001
             return None
-        if claims.get("n", 0) <= self.valid_after or claims.get("exp", 0) < time.time() or claims.get("sub") not in EMAILS.values():
+        if self.off or claims.get("n", 0) <= self.valid_after or claims.get("exp", 0) < time.time() or claims.get("sub") not in EMAILS.values():
             return None
         return claims["sub"]
 
@@ -134,7 +143,8 @@ class World:
                     if it["status"] == "pending" and k < due:
                         it["status"] = "error" if k < t["_fail"] else "success"
                         if it["status"] == "error":
-                            it["error_msg"] = "기준에 못 미쳐 만들지 못했어요"
+                            it["error_msg"] = "material_unrealizable"
+                            it["reason"] = "이 지문으로는 이 유형의 문항을 만들 수 없어요. 다른 유형을 고르거나 지문을 바꿔 보세요."
                 t["completed_count"] = sum(1 for i in items if i["status"] == "success")
                 t["failed_count"] = sum(1 for i in items if i["status"] == "error")
                 if t["completed_count"] + t["failed_count"] >= t["total_count"]:

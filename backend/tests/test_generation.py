@@ -72,7 +72,7 @@ def test_asking_shows_a_confirm_card_with_server_numbers_and_sends_nothing(tk):
     rows = dict(card["rows"])
     assert card["title"] == "450크레딧으로 만들까요?" and card["labels"] == ["바꾸기", "만들기"] and card["tier"] == "T3"
     assert rows["자료"] == "변형문제 30문항" and rows["범위"] == "영어Ⅰ 3과 본문 · 지문 4개" and rows["난이도"] == "중"
-    assert rows["유형"] == "빈칸 8 · 어법 6 · 순서 4\n삽입 4 · 어휘 4 · 어순 배열 4"
+    assert rows["유형"].split("\n") == ["빈칸 › 낱말 8", "어법 › 밑줄 판별(틀린 것) 6", "순서 › 세 단락 4 · 삽입 4", "어휘 › 밑줄 판별 4", "어순 배열 › 변형 금지 4"]
     assert rows["크레딧"] == "450 (남는 크레딧 790)" and rows["넣을 곳"] == "뚝딱고등학교 2학년"      # 30문항 × 15, 잔액 1,240 에서
     assert card["note"] == "못 만든 문항은 끝난 뒤 자동으로 환불돼요."
     # 버튼을 누르기 전에는 뚝딱에 접수 요청이 나가지 않고 크레딧도 그대로다
@@ -141,6 +141,7 @@ def test_failed_questions_are_refunded_and_said_in_numbers(tk):
     o = finished(tk)["outcome"]
     assert (o["made"], o["missing"], o["charged"], o["refunded"], o["net"], o["balance"]) == (29, 1, 450, 15, 435, 805)
     assert o["headline"] == "변형문제 29문항 완성했어요. 1문항은 만들지 못했고, 15크레딧은 돌려드렸어요."
+    assert o["reasons"] == ["이 지문으로는 이 유형의 문항을 만들 수 없어요. 다른 유형을 고르거나 지문을 바꿔 보세요."]      # 뚝딱이 알려 준 이유를 그대로 전한다
     assert tk.world.balance() == 805
 
 

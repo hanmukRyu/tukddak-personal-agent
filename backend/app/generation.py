@@ -279,7 +279,7 @@ def _recent_scopes() -> list[dict]:
             if refs:
                 out.append({"folder": _folder_label(folder), "folder_key": folder, "label": re.sub(r"[^\w\s·가-힣]", "", combo.get("label") or "").strip(),
                             "used_at": str(combo.get("usedAt") or "")[:10], "refs": refs})
-    return out[:6]
+    return out[:4]
 
 
 def last_types() -> dict:
@@ -364,8 +364,13 @@ def find_material(a: dict) -> dict:
     for r in _recent_scopes():
         out.append({"kind": "지난번에 쓴 범위", "label": f"{r['folder']} · {r['label']} ({r['used_at']})", "passages": len(r["refs"]),
                     "refs": r["refs"][:80], "folder_key": r["folder_key"]})
-    # 등록한 외부 지문 묶음(이름으로).
-    sources = tukddak.ext_sources(name=name or None)[:8]
+    # 등록한 외부 지문 묶음: 이름으로 찾고, 이름 없이 '3과'처럼 말했으면 묶음 이름에 그 과·강이 든 것을 앞세운다.
+    sources = tukddak.ext_sources(name=name or None)
+    num = re.sub(r"\D", "", lesson)
+    if num:
+        hit = [s for s in sources if re.search(rf"(?<!\d){num}\s*(과|강|단원|회)|lesson\s*{num}(?!\d)", s["source_name"], re.I)]
+        sources = hit or ([] if name else sources)
+    sources = sources[:8]
     if sources:
         by_source: dict[str, list[dict]] = {}
         for p in tukddak.ext_passages([s["id"] for s in sources]):
@@ -557,10 +562,24 @@ SHORT = {"빈칸 추론": "빈칸", "글의 순서": "순서", "문장 삽입": 
 
 
 def _short_names(types: list[dict]) -> list[str]:
-    """확인 카드에 적는 짧은 유형 이름: 휴대폰 한 줄에 서너 개가 들어가게 대분류 이름만 쓴다('빈칸 추론 › 낱말' → '빈칸').
-    같은 대분류에서 둘 이상 골랐으면 가려 읽을 수 있게 긴 이름을 그대로 둔다."""
-    cats = [TYPES[t["type_id"]]["category"] if "type_id" in t else None for t in types]
-    return [t["label"] if c is None or cats.count(c) > 1 else SHORT.get(c, c) for t, c in zip(types, cats)]
+    """확인 카드에 적는 유형 이름. 대분류는 짧게 줄이되('빈칸 추론' → '빈칸') 갈래는 그대로 둔다('빈칸 › 문장').
+    갈래에 따라 다른 문제가 나오므로, 무엇을 만드는지 카드만 보고 알 수 있어야 한다."""
+    out = []
+    for t in types:
+        c = TYPES[t["type_id"]]["category"] if "type_id" in t else None
+        out.append(t["label"].replace(c, SHORT[c], 1) if c in SHORT and t["label"].startswith(c) else t["label"])
+    return out
+
+
+def _pack(names: list[str], width: int = 22) -> list[str]:
+    """이름들을 휴대폰 카드 한 줄 너비에 맞춰 여러 줄로 나눈다."""
+    lines: list[str] = []
+    for n in names:
+        if lines and len(lines[-1]) + len(n) + 3 <= width:
+            lines[-1] += f" · {n}"
+        else:
+            lines.append(n)
+    return lines
 
 
 def rows_of(a: dict) -> list[list[str]]:
@@ -568,7 +587,7 @@ def rows_of(a: dict) -> list[list[str]]:
     kind = a.get("kind", "variant")
     types = a.get("types") or []
     names = [f"{n} {t['count']}" for n, t in zip(_short_names(types), types)]
-    lines = [" · ".join(names[i:i + 3]) for i in range(0, len(names), 3)]
+    lines = _pack(names)
     credit = "0 (크레딧이 차감되지 않는 계정이에요)" if a.get("exempt") else f"{a.get('credits', 0):,} (남는 크레딧 {a.get('balance_after', 0):,})"
     out = [["자료", f"{KIND_LABEL[kind]} {a.get('total')}{UNIT[kind]}"], ["범위", a.get("scope", "")], ["유형", "\n".join(lines)]]
     if kind == "variant":
@@ -728,9 +747,12 @@ def request_cancel(task_id: int) -> bool:
     row = db.one("select input from tasks where id=:i and user_id=:u and kind='generation' and status in ('queued','running')", i=task_id, u=db.uid())
     if not row:
         return False
+    try:
+        tukddak.cancel(row["input"]["job_id"])
+    except (NotConnected, LoginExpired, TukddakError):     # 뚝딱이 받아 주지 않았으면 그만둔 것으로 치지 않는다(계속 만들어지고 있다)
+        return False
     db.q("update tasks set input = input || cast(:x as jsonb), steps = steps || cast(:s as jsonb) where id=:i", x={"cancel_requested": True},
          s=db.jsonb([{"at": db.now_kst().strftime("%H:%M:%S"), "text": "그만하는 중"}]), i=task_id)
-    tukddak.cancel(row["input"]["job_id"])
     return True
 
 
@@ -769,8 +791,12 @@ def finish(task_id: int, remote: dict | None) -> dict:
         balance = tukddak.balance()["balance"]
     except Exception:  # noqa: BLE001
         balance = None
+    try:
+        reasons = tukddak.failure_reasons(inp["job_id"]) if made < total and not cancelled else []
+    except Exception:  # noqa: BLE001
+        reasons = []
     outcome = {"kind": kind, "unit": unit, "title": row["title"], "sheet_name": inp.get("sheet_name"), "folder": inp.get("folder"),
-               "total": total, "made": made, "missing": total - made, "cancelled": cancelled, "stalled": bool(inp.get("stalled")),
+               "total": total, "made": made, "missing": total - made, "reasons": reasons, "cancelled": cancelled, "stalled": bool(inp.get("stalled")),
                **money, "net": money["charged"] - money["refunded"], "balance": balance, "sheet_id": sheet_id if made else None,
                "url": f"{settings.tukddak_web_url}/worksheet?project={inp['project_id']}&sheet={sheet_id}" if made and sheet_id else None,
                "first": view_items(items[:1], kind)[0] if items else None}
@@ -797,7 +823,8 @@ def finish(task_id: int, remote: dict | None) -> dict:
     db.q("""update tasks set status=:s, progress=100, outcome=cast(:o as jsonb), result=:r, steps = steps || cast(:st as jsonb), updated_at=now()
             where id=:i""", s=status, o=outcome, r=headline, st=db.jsonb([{"at": db.now_kst().strftime("%H:%M:%S"), "text": step}]), i=task_id)
     facts = (f"{headline}\n(자료: {row['title']}. 요청 {total}{unit}, 완성 {made}{unit}, 차감 {money['charged']}크레딧, 환불 {money['refunded']}크레딧"
-             + (f", 남은 잔액 {balance}크레딧" if balance is not None else "") + ")")
+             + (f", 남은 잔액 {balance}크레딧" if balance is not None else "") + ")"
+             + ("\n못 만든 이유(뚝딱이 알려 준 것): " + " / ".join(reasons) if reasons else ""))
     workflows.add_event_message(row["thread_id"], facts, {**outcome, "kind": "generation_done", "material": kind, "task_id": task_id, "status": status})
     db.notify("task_done", {"done": "다 만들었어요", "cancelled": "그만뒀어요", "failed": "만들지 못했어요"}[status], headline,
               {"task_id": task_id, "thread_id": row["thread_id"]})

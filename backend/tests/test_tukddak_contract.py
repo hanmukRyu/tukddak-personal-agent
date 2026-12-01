@@ -132,7 +132,7 @@ def test_type_catalog_is_the_same_as_the_webs():
         version = re.search(r"VARIANT_TAXONOMY_VERSION = '([^']+)'", src("src/utils/variantCatalog.ts")).group(1)
         assert version == generation.CATALOG["taxonomy"]
         pytest.skip("node 나 esbuild 가 없어 버전만 견줬어요")
-    entry = (HERE.parents[1] / "scripts/tukddak/export_catalog.ts").read_text().replace("/Users/hanmook/Project/edu_project/tukttak_figma", str(REPO))
+    entry = (HERE.parents[1] / "scripts/tukddak/export_catalog.ts").read_text().replace("__WHIPUP_REPO__", str(REPO))
     import tempfile
 
     with tempfile.TemporaryDirectory() as tmp:        # 뚝딱 저장소에는 아무것도 쓰지 않는다

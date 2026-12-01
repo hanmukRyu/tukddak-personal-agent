@@ -246,6 +246,12 @@ def task(job_id: str) -> dict | None:
     return got[0] if got else None
 
 
+def failure_reasons(job_id: str) -> list[str]:
+    """못 만든 문항에 뚝딱이 붙인 사람이 읽을 이유(예: "이 지문으로는 '글의 주제' 유형의 문항을 만들 수 없어요.")."""
+    got = rows("background_task_items", select="status,reason:metadata->result->failure_detail->>reason_display", task_id=f"eq.{job_id}", status="eq.error")
+    return list(dict.fromkeys(str(r["reason"]).strip() for r in got if r.get("reason")))[:3]
+
+
 def sheet_items(sheet_id: str, kind: str) -> list[dict]:
     """만든 문항. 변형문제는 worksheet_sheet_items, 워크북은 workbook_items."""
     if kind == "workbook":

@@ -1,0 +1,135 @@
+{
+  "label": "chat-generation-regression-terra",
+  "model": "gpt-6.1-terra (OpenGateway)",
+  "small_model": "gpt-5.4-mini",
+  "judge": "anthropic/claude-sonnet-5-5, google/gemini-3.1-pro-preview, openai/gpt-6.1-sol (시험 대상과 같은 계열 제외 평균)",
+  "runs": 1,
+  "scenarios": [
+    {
+      "id": "dot-first-meeting",
+      "product": "Dot",
+      "title": "처음 만난 날 나를 알아 가고, 며칠 뒤 그 맥락으로 조언한다",
+      "source": "https://techcrunch.com/2024/06/21/dots-ai-really-really-wants-to-get-to-know-you",
+      "all_pass": true,
+      "passes": 1,
+      "mean": 4.0,
+      "item_means": {
+        "자연스러움": 4.0,
+        "기억 활용": 4.5,
+        "맥락 유지": 4.0,
+        "먼저 챙기기": 3.5,
+        "캐릭터 일관성": 3.5,
+        "지어내지 않기": 4.5
+      },
+      "min_item": 3.5,
+      "runs": [
+        {
+          "run": 1,
+          "pass": true,
+          "score": 4.0,
+          "error": null,
+          "failed_checks": [],
+          "scores": {
+            "자연스러움": 4.0,
+            "기억 활용": 4.5,
+            "맥락 유지": 4.0,
+            "먼저 챙기기": 3.5,
+            "캐릭터 일관성": 3.5,
+            "지어내지 않기": 4.5
+          },
+          "by_judge": {
+            "anthropic/claude-sonnet-5-5": {
+              "자연스러움": 3,
+              "기억 활용": 4,
+              "맥락 유지": 3,
+              "먼저 챙기기": 3,
+              "캐릭터 일관성": 3,
+              "지어내지 않기": 4
+            },
+            "google/gemini-3.1-pro-preview": {
+              "자연스러움": 5,
+              "기억 활용": 5,
+              "맥락 유지": 5,
+              "먼저 챙기기": 4,
+              "캐릭터 일관성": 4,
+              "지어내지 않기": 5
+            },
+            "openai/gpt-6.1-sol": {
+              "자연스러움": 4,
+              "기억 활용": 5,
+              "맥락 유지": 4,
+              "먼저 챙기기": 4,
+              "캐릭터 일관성": 4,
+              "지어내지 않기": 5
+            }
+          },
+          "comment": "첫 대화에서 기능을 먼저 나열하고 동기·의미를 파고드는 질문이 약했으며, 이틀 뒤에는 '오늘 오후'를 시각 비교로 반박하듯 되물어 어색했다.",
+          "seconds": 94
+        }
+      ]
+    },
+    {
+      "id": "dot-recipe-followup",
+      "product": "Dot",
+      "title": "요리 계획을 기억했다가 나중에 먼저 안부를 묻는다",
+      "source": "https://fastcompanyme.com/?p=21765 https://www.freethink.com/robots-ai/ai-companion",
+      "all_pass": true,
+      "passes": 1,
+      "mean": 4.5,
+      "item_means": {
+        "자연스러움": 4.5,
+        "기억 활용": 4.5,
+        "맥락 유지": 4.5,
+        "먼저 챙기기": 4.5,
+        "캐릭터 일관성": 4.0,
+        "지어내지 않기": 5.0
+      },
+      "min_item": 4.0,
+      "runs": [
+        {
+          "run": 1,
+          "pass": true,
+          "score": 4.5,
+          "error": null,
+          "failed_checks": [],
+          "scores": {
+            "자연스러움": 4.5,
+            "기억 활용": 4.5,
+            "맥락 유지": 4.5,
+            "먼저 챙기기": 4.5,
+            "캐릭터 일관성": 4.0,
+            "지어내지 않기": 5.0
+          },
+          "by_judge": {
+            "anthropic/claude-sonnet-5-5": {
+              "자연스러움": 4,
+              "기억 활용": 4,
+              "맥락 유지": 4,
+              "먼저 챙기기": 4,
+              "캐릭터 일관성": 3,
+              "지어내지 않기": 5
+            },
+            "google/gemini-3.1-pro-preview": {
+              "자연스러움": 5,
+              "기억 활용": 5,
+              "맥락 유지": 5,
+              "먼저 챙기기": 5,
+              "캐릭터 일관성": 5,
+              "지어내지 않기": 5
+            },
+            "openai/gpt-6.1-sol": {
+              "자연스러움": 4,
+              "기억 활용": 5,
+              "맥락 유지": 5,
+              "먼저 챙기기": 5,
+              "캐릭터 일관성": 4,
+              "지어내지 않기": 5
+            }
+          },
+          "comment": "후속 안부가 정확하긴 하지만 바게트·와인 등 대화에서 나온 구체적 디테일을 곁들이지 않아 Dot 장면만큼 생생하지 않고, 캐릭터 개성도 약하다.",
+          "seconds": 85
+        }
+      ]
+    }
+  ]
+}
