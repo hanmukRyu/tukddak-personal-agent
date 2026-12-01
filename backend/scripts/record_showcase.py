@@ -1,6 +1,6 @@
 """대표 시나리오를 실제 화면에서 돌려 녹화와 스크린샷을 남긴다.
 
-사용법 (backend 폴더에서, 프론트 dev 서버가 :5173, 백엔드가 :8787 에 떠 있어야 함):
+사용법 (backend 폴더에서, 프론트 dev 서버와 백엔드가 떠 있어야 함. 포트는 API_PORT, WEB_PORT 로 바꾼다):
     .venv/bin/python scripts/record_showcase.py
 결과: ../docs/demo/showcase/*.png, showcase.webm
 """
@@ -17,8 +17,12 @@ from zoneinfo import ZoneInfo
 import httpx
 from playwright.sync_api import Page, sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from ui import API, MOBILE, PHONE, WEB, inbox, me, new_chat, tab  # noqa: E402
+from ui import say as _say  # noqa: E402
+
 OUT = Path(__file__).resolve().parents[2] / "docs" / "demo" / "showcase"
-API, WEB = "http://localhost:8787", "http://localhost:5173"
 TODAY = datetime.now(ZoneInfo("Asia/Seoul"))
 WD = "월화수목금토일"
 
@@ -34,24 +38,8 @@ def api(method: str, path: str, **kw):
     return r.json()
 
 
-def say(page: Page, text: str, timeout: int = 180_000) -> None:
-    box = page.locator(".composer textarea")
-    box.fill(text)
-    page.wait_for_timeout(500)
-    box.press("Enter")
-    page.wait_for_function("() => document.querySelector('.composer button.primary')?.textContent === '…'", timeout=8000)
-    page.wait_for_function("() => document.querySelector('.composer button.primary')?.textContent !== '…'", timeout=timeout)
-    page.wait_for_timeout(2500)
-
-
-def new_chat(page: Page) -> None:
-    page.get_by_role("button", name="+ 새 대화").click()
-    page.wait_for_timeout(600)
-
-
-def tab(page: Page, label: str) -> None:
-    page.locator("button.tab", has_text=label).first.click()
-    page.wait_for_timeout(1200)
+def say(page: Page, text: str) -> None:
+    _say(page, text, settle=2500)
 
 
 def shot(page: Page, name: str) -> None:
@@ -74,8 +62,7 @@ def main() -> None:
         {"summary": "분기 발표 리허설", "day": sat, "time": "14:00", "minutes": 90, "location": "본사 3층 회의실"}]})
     with sync_playwright() as p:
         b = p.chromium.launch(headless=True)
-        ctx = b.new_context(viewport={"width": 1440, "height": 900}, locale="ko-KR",
-                            record_video_dir=str(OUT / "video"), record_video_size={"width": 1440, "height": 900})
+        ctx = b.new_context(**MOBILE, record_video_dir=str(OUT / "video"), record_video_size=PHONE)
         page = ctx.new_page()
         page.goto(WEB)
         page.wait_for_timeout(1500)
@@ -86,7 +73,7 @@ def main() -> None:
         say(page, "새 팀장이 사소한 것까지 다 확인하려고 해서 숨이 막혀. 시안 하나 올릴 때마다 세 번씩 고쳐 오라고 해")
         shot(page, "1a-first-meeting")
         end_chat(page)
-        tab(page, "기억")
+        me(page, "기억")
         shot(page, "1b-what-it-remembered")
         api("POST", "/api/demo/advance", params={"days": 2})
         new_chat(page)
@@ -104,8 +91,9 @@ def main() -> None:
         shot(page, "2a-diet-aware-menu-and-approval")
         page.locator(".msgs .approval").last.get_by_role("button", name="승인").click()
         page.wait_for_timeout(3500)
-        tab(page, "일정")
         shot(page, "2b-invite-approved")
+        inbox(page, "일정")
+        shot(page, "2c-calendar")
 
         # 3. 여행 코스를 부탁하면 그날 일정 충돌부터 (Muse)
         api("POST", "/api/demo/reset-clock")
@@ -130,7 +118,6 @@ def main() -> None:
         say(page, f"{day(sat + 4)} 오후 3시에 치과 예약 넣어 줘")
         say(page, "아, 그거 한 시간 뒤로 옮겨 줘")
         say(page, "장소는 강남 연세치과야. 같이 적어 줘")
-        tab(page, "일정")
         shot(page, "5-reschedule-in-place")
 
         # 6. 먼저 건네는 제안 (Dot)
@@ -143,9 +130,12 @@ def main() -> None:
         end = time.time() + 90
         while time.time() < end and len(api("GET", "/api/cards")) == before:
             time.sleep(2)
-        tab(page, "제안")
-        page.wait_for_timeout(2500)
-        shot(page, "6-proactive-card-with-research")
+        tab(page, "둘러보기")
+        page.wait_for_timeout(8000)   # 미리 찾아본 내용이 붙기를 기다린다
+        shot(page, "6a-explore")
+        page.locator(".suggest-main").first.click()
+        page.wait_for_timeout(800)
+        shot(page, "6b-proactive-card-with-research")
 
         ctx.close()
         b.close()

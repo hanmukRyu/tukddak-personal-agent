@@ -1,0 +1,333 @@
+/** 대화 화면: 말풍선, 대화 속 카드(한 일·확인·진행 중인 일), 입력창. */
+import { useEffect, useRef, useState } from 'react'
+import { fmtClock, fmtStamp, sameDay, send, stripMem, type Json } from './api'
+import { Icon, Markdown, Mascot, Rows } from './ui'
+
+export type Msg = { id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
+export type Live = { text: string; tools: Json[] } | null
+
+export type ChatData = { approvals: Json[]; tasks: Json[]; handoffs: Json[]; notes: Json[] }
+
+type Props = {
+  name: string
+  color?: string
+  now?: string
+  tainted?: boolean
+  msgs: Msg[]
+  live: Live
+  busy: boolean
+  empty: boolean
+  data: ChatData
+  onSend: (text: string) => void
+  onChange: () => void
+}
+
+const STARTERS = [
+  '내일 오후 3시에 치과 잡아줘',
+  '이번 주 일정 좀 봐 줘',
+  '다음 달 제주 2박 3일 숙소 후보 조사해 줘. 조용한 곳, 1박 20만 원 이하',
+  '매일 아침 8시에 그날 일정 브리핑 해 줘',
+]
+
+export function Chat({ name, color, now, tainted, msgs, live, busy, empty, data, onSend, onChange }: Props) {
+  const [input, setInput] = useState('')
+  const bottom = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [msgs.length, live?.text, live?.tools.length])
+
+  // 입력창 높이를 내용에 맞춘다(최대 다섯 줄쯤).
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`
+  }, [input])
+
+  const submit = () => {
+    if (!input.trim() || busy) return
+    onSend(input)
+    setInput('')
+  }
+
+  return (
+    <div className="chat">
+      <div className="msgs">
+        {empty && <Welcome name={name} color={color} onPick={onSend} />}
+        {tainted && !empty && (
+          <div className="line gray">웹에서 읽은 내용이 섞인 대화예요. 남에게 닿는 일과 기억은 한 번 더 확인받아요.</div>
+        )}
+        {msgs.map((m, i) => {
+          const prev = msgs[i - 1]
+          const stamp = m.created_at && (!prev?.created_at || !sameDay(prev.created_at, m.created_at)) ? fmtStamp(m.created_at, now) : null
+          return (
+            <div key={m.id ?? `l${i}`} className="msg-wrap">
+              {stamp && <div className="stamp">{stamp}</div>}
+              <Message m={m} name={name} data={data} onChange={onChange} />
+            </div>
+          )
+        })}
+        {live && (
+          <div className="msg assistant">
+            <ToolLines tools={live.tools} />
+            {live.text ? (
+              <div className="bubble"><Markdown>{stripMem(live.text)}</Markdown></div>
+            ) : (
+              <div className="bubble typing" aria-label="답을 쓰는 중"><i /><i /><i /></div>
+            )}
+            <ToolCards tools={live.tools} name={name} data={data} onChange={onChange} />
+          </div>
+        )}
+        <div ref={bottom} className="bottom-pad" />
+      </div>
+      <form className="composer" data-busy={busy ? '1' : '0'} onSubmit={(e) => { e.preventDefault(); submit() }}>
+        <textarea
+          ref={box}
+          rows={1}
+          value={input}
+          placeholder="메시지 보내기"
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
+          }}
+        />
+        <button className="send" aria-label="보내기" disabled={busy || !input.trim()}><Icon name="send" size={20} /></button>
+      </form>
+    </div>
+  )
+}
+
+function Welcome({ name, color, onPick }: { name: string; color?: string; onPick: (t: string) => void }) {
+  return (
+    <div className="welcome">
+      <Mascot color={color} size={84} />
+      <h2>안녕하세요, {name}예요!</h2>
+      <p>일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.</p>
+      <div className="starters">
+        {STARTERS.map((e) => <button key={e} type="button" onClick={() => onPick(e)}>{e}</button>)}
+      </div>
+      <small>전화와 메일, 결제는 아직 못 해요.</small>
+    </div>
+  )
+}
+
+function Message({ m, name, data, onChange }: { m: Msg; name: string; data: ChatData; onChange: () => void }) {
+  if (m.role === 'user') return <div className="msg user"><div className="bubble">{m.content}</div></div>
+  if (m.role === 'event') return <EventMessage m={m} data={data} />
+  const tools: Json[] = m.meta?.tools ?? []
+  const used: Json[] = m.meta?.used_memories ?? []
+  return (
+    <div className="msg assistant">
+      <ToolLines tools={tools} />
+      <div className="bubble"><Markdown>{stripMem(m.content)}</Markdown></div>
+      <ToolCards tools={tools} name={name} data={data} onChange={onChange} />
+      {used.length > 0 && <UsedMemories used={used} />}
+    </div>
+  )
+}
+
+function UsedMemories({ used }: { used: Json[] }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="used">
+      <button type="button" onClick={() => setOpen(!open)}><Icon name="brain" size={14} /> 기억 {used.length}개를 참고했어요</button>
+      {open && <ul>{used.map((u) => <li key={u.id}>{u.content}</li>)}</ul>}
+    </div>
+  )
+}
+
+/** 카드가 없는 도구 호출(조회, 사소한 변경)은 말풍선 위에 회색 한 줄로 보여 준다. */
+function ToolLines({ tools }: { tools: Json[] }) {
+  const lines = tools.filter((t) => t.type === 'tool' && !t.card)
+  if (!lines.length) return null
+  const icon = (t: Json) => (t.status === 'error' ? 'close' : /^web_/.test(t.name) ? 'globe' : /^calendar_/.test(t.name) || t.name === 'briefing_today' ? 'calendar' : /^note_/.test(t.name) ? 'note' : /^memory_/.test(t.name) ? 'brain' : 'check')
+  return (
+    <div className="tool-lines">
+      {lines.map((t, i) => (
+        <div key={i} className={t.status === 'error' ? 'err' : ''}><Icon name={icon(t)} size={14} /><span>{t.status === 'error' ? `잘 안 됐어요: ${t.summary}` : t.summary}</span></div>
+      ))}
+    </div>
+  )
+}
+
+function ToolCards({ tools, name, data, onChange }: { tools: Json[]; name: string; data: ChatData; onChange: () => void }) {
+  const cards = tools.filter((t) => t.type === 'approval' || t.card)
+  if (!cards.length) return null
+  return (
+    <div className="cards">
+      {cards.map((t, i) => {
+        if (t.type === 'approval') {
+          const a = data.approvals.find((x) => x.id === t.approval.id) ?? t.approval
+          return <ApprovalCard key={i} a={a} onChange={onChange} />
+        }
+        if (t.card.kind === 'task') return <TaskCard key={i} task={data.tasks.find((x) => x.id === t.card.task_id)} title={t.card.title} name={name} onChange={onChange} inChat />
+        if (t.card.kind === 'handoff') return <HandoffCard key={i} h={data.handoffs.find((x) => x.id === t.card.handoff_id) ?? { id: t.card.handoff_id, status: 'open', url: t.card.url, reason: t.card.body }} onChange={onChange} />
+        return <DoneCard key={i} t={t} notes={data.notes} onChange={onChange} />
+      })}
+    </div>
+  )
+}
+
+/** 비서가 바로 해 둔 일(일정 넣기, 기억, 메모, 루틴). 되돌릴 수 있으면 되돌리기 버튼이 붙는다. */
+function DoneCard({ t, notes, onChange }: { t: Json; notes: Json[]; onChange: () => void }) {
+  const [undone, setUndone] = useState(false)
+  const [open, setOpen] = useState(false)
+  const c = t.card
+  const note = c.kind === 'note' ? notes.find((n) => n.id === c.note_id) : null
+  const gone = undone
+  const undo = async () => {
+    const u = t.undo
+    const path = u.kind === 'memory' ? `/api/memories/${u.id}/undo` : u.kind === 'note' ? `/api/notes/${u.id}/undo` : `/api/calendar/events/${u.id}/undo`
+    await send(path)
+    setUndone(true)
+    onChange()
+  }
+  return (
+    <div className={`card done-card ${gone ? 'undone' : ''}`}>
+      <div className="card-title">
+        <span className="check"><Icon name={gone ? 'close' : 'check'} size={15} /></span>
+        <b>{gone ? '되돌렸어요' : c.title}</b>
+      </div>
+      {c.kind === 'note' && <div className="card-body">{c.name}</div>}
+      {c.body && <div className="card-body">{c.body}</div>}
+      <Rows rows={c.rows} />
+      {open && note && <div className="card-detail"><Markdown>{note.content}</Markdown></div>}
+      {!gone && (t.undo || note) && (
+        <div className="card-actions">
+          {t.undo && <button type="button" className="pill white" onClick={undo}>되돌리기</button>}
+          {note && <button type="button" className="pill black" onClick={() => setOpen(!open)}>{open ? '접기' : '메모 보기'}</button>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const APPROVAL_STATE: Record<string, [string, string]> = {
+  executing: ['gray', '하고 있어요…'],
+  done: ['green', '승인했어요'],
+  failed: ['red', '승인하셨지만 끝내지 못했어요'],
+  rejected: ['gray', '거절했어요'],
+  expired: ['gray', '시간이 지나 닫혔어요. 필요하면 다시 말씀해 주세요'],
+}
+
+/** 남에게 닿는 일은 이 카드의 버튼을 눌러야만 실행된다. */
+export function ApprovalCard({ a, onChange }: { a: Json; onChange: () => void }) {
+  const [sent, setSent] = useState(false)
+  const act = async (what: 'approve' | 'reject') => {
+    setSent(true)
+    try { await send(`/api/approvals/${a.id}/${what}`) } catch (e) { console.warn(String(e)) }
+    setTimeout(() => { onChange(); setSent(false) }, 400)
+  }
+  const state = APPROVAL_STATE[a.status]
+  return (
+    <div className={`card approval ${a.status}`}>
+      <div className="card-title">
+        <span className="q">?</span>
+        <b>{a.title ?? '이대로 진행할까요?'}</b>
+      </div>
+      {a.rows?.length ? <Rows rows={a.rows} /> : <div className="card-body">{a.preview}</div>}
+      {a.note && a.status === 'pending' && <small className="muted">{a.note}</small>}
+      {a.tainted && a.status === 'pending' && <div className="warn-line">웹에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.</div>}
+      {a.status === 'pending' ? (
+        <>
+          <div className="card-actions">
+            <button type="button" className="pill white" disabled={sent} onClick={() => act('reject')}>거절</button>
+            <button type="button" className="pill black" disabled={sent} onClick={() => act('approve')}>승인</button>
+          </div>
+          <small className="muted center">{fmtClock(a.expires_at)}까지 눌러 주세요</small>
+        </>
+      ) : (
+        state && <div className={`state ${state[0]}`}>{state[0] === 'green' && <Icon name="check" size={14} />}{state[1]}</div>
+      )}
+    </div>
+  )
+}
+
+/** 몇 분 걸리는 조사. 진행 상황이 카드에서 바로 보인다. */
+export function TaskCard({ task, title, name, onChange, inChat }: { task?: Json; title: string; name: string; onChange: () => void; inChat?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const status = task?.status ?? 'queued'
+  const running = ['queued', 'running'].includes(status)
+  const steps: Json[] = task?.steps ?? []
+  const last = steps[steps.length - 1]?.text
+  const head = running ? `${name}가 알아보는 중…` : status === 'done' ? '다 알아봤어요' : status === 'cancelled' ? '그만뒀어요' : '끝까지 알아보지 못했어요'
+  return (
+    <div className={`card task-card ${status}`}>
+      <div className="card-title">
+        {running ? <span className="box"><Icon name="monitor" size={18} /></span> : <span className={`check ${status !== 'done' ? 'off' : ''}`}><Icon name={status === 'done' ? 'check' : 'close'} size={15} /></span>}
+        <div>
+          <b>{head}</b>
+          <small className={running ? 'blue' : 'muted'}>{running ? `${last ?? '곧 시작해요'} · ${task?.progress ?? 0}%` : `${task?.title ?? title}${inChat && status === 'done' ? ' · 결과는 아래에 있어요' : ''}`}</small>
+        </div>
+      </div>
+      {running && (
+        <>
+          <div className="card-body">{task?.title ?? title}</div>
+          <div className="bar"><div style={{ width: `${task?.progress ?? 3}%` }} /></div>
+        </>
+      )}
+      {open && task?.result && <div className="card-detail"><Markdown>{task.result}</Markdown></div>}
+      <div className="card-actions">
+        {running && task && <button type="button" className="pill white" onClick={() => send(`/api/tasks/${task.id}/cancel`).then(onChange)}>그만하기</button>}
+        {task?.result && !inChat && <button type="button" className="pill black" onClick={() => setOpen(!open)}>{open ? '접기' : '결과 보기'}</button>}
+      </div>
+    </div>
+  )
+}
+
+/** 로그인·결제처럼 비서가 대신하지 않는 화면은 사용자에게 넘긴다. */
+export function HandoffCard({ h, onChange }: { h: Json; onChange: () => void }) {
+  const open = h.status === 'open'
+  return (
+    <div className={`card handoff ${open ? '' : 'closed'}`}>
+      <div className="card-title">
+        <span className="box"><Icon name="hand" size={18} /></span>
+        <div>
+          <b>{open ? '여기부터는 직접 해 주세요' : '직접 하셨다고 표시했어요'}</b>
+          <small className="muted">{h.reason}</small>
+        </div>
+      </div>
+      <div className="card-body url">{h.url}</div>
+      {open && (
+        <div className="card-actions">
+          <button type="button" className="pill white" onClick={() => send(`/api/handoffs/${h.id}/done`).then(onChange)}>다 했어요</button>
+          <a className="pill black" href={h.url} target="_blank" rel="noreferrer">페이지 열기</a>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** 앱이 대화에 남긴 알림: 승인 결과는 한 줄로, 끝난 조사는 말풍선과 카드로. */
+function EventMessage({ m, data }: { m: Msg; data: ChatData }) {
+  const kind: string | undefined = m.meta?.kind ?? (m.meta?.task_id ? 'task_done' : m.content.startsWith('승인한 작업을 실행') ? 'approval_done' : m.content.startsWith('승인을 거절') ? 'approval_rejected' : undefined)
+  const at = m.created_at ? ` · ${fmtClock(m.created_at)}` : ''
+  if (kind === 'approval_done') return <div className="line green"><Icon name="check" size={14} />{m.meta?.done_text ?? '승인하신 일을 끝냈어요'}{at}</div>
+  if (kind === 'approval_rejected') return <div className="line gray">거절하셔서 하지 않았어요{at}</div>
+  if (kind === 'approval_failed') return <div className="line red">승인하신 일을 끝내지 못했어요{at}</div>
+  if (kind === 'task_done') {
+    const task = data.tasks.find((t) => t.id === m.meta?.task_id)
+    const headline: string = m.meta?.headline || '다 알아봤어요. 결과를 정리해 뒀어요.'
+    return (
+      <div className="msg assistant">
+        <div className="bubble"><p>{headline}</p></div>
+        <div className="cards"><ResultCard title={m.meta?.title ?? task?.title ?? '조사 결과'} result={task?.result ?? m.content} /></div>
+      </div>
+    )
+  }
+  return <div className="msg assistant"><div className="bubble soft"><Markdown>{m.content}</Markdown></div></div>
+}
+
+function ResultCard({ title, result }: { title: string; result: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="card done-card">
+      <div className="card-title"><span className="check"><Icon name="check" size={15} /></span><b>조사 끝!</b></div>
+      <div className="card-body">{title}</div>
+      {open && <div className="card-detail"><Markdown>{result}</Markdown></div>}
+      <div className="card-actions"><button type="button" className="pill black" onClick={() => setOpen(!open)}>{open ? '접기' : '결과 보기'}</button></div>
+    </div>
+  )
+}

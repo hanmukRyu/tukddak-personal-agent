@@ -1,0 +1,374 @@
+/** 나: 캐릭터, 기억, 연결, 루틴과 알림, 활동 기록, 데모 도구. 설정은 모두 여기 아래에 있다. */
+import { useEffect, useState } from 'react'
+import { fmtClock, fmtDay, get, send, type Json } from './api'
+import { THEMES, type ColorKey } from './theme'
+import { Empty, Icon, Mascot, SubPage, Switch } from './ui'
+import { usePoll } from './hooks'
+
+export type MePage = null | 'persona' | 'memory' | 'connections' | 'routines' | 'audit' | 'demo'
+
+type Props = {
+  page: MePage
+  setPage: (p: MePage) => void
+  settings: Json
+  status: Json
+  memories: Json[]
+  notifications: Json[]
+  reloadSettings: () => void
+  reloadMemories: () => void
+  reloadNotifications: () => void
+  onReset: () => void
+}
+
+export function Me(props: Props) {
+  const { page, setPage, settings, status, memories } = props
+  const [conn] = usePoll<Json>('/api/connections', 15000, null)
+  const [routines, reloadRoutines] = usePoll<Json[]>('/api/routines', 5000, [])
+  if (!settings) return null
+  const back = () => setPage(null)
+  if (page === 'persona') return <Persona settings={settings} defaults={status?.defaults} reload={props.reloadSettings} onBack={back} />
+  if (page === 'memory') return <Memories items={memories} enabled={settings.memory_enabled} reload={() => { props.reloadMemories(); props.reloadSettings() }} onBack={back} />
+  if (page === 'connections') return <Connections data={conn} onBack={back} />
+  if (page === 'routines') return <Routines settings={settings} routines={routines} notifications={props.notifications} reload={() => { reloadRoutines(); props.reloadSettings(); props.reloadNotifications() }} onBack={back} />
+  if (page === 'audit') return <Audit onBack={back} />
+  if (page === 'demo') return <DemoTools settings={settings} status={status} routine={routines[0]} reload={props.reloadSettings} onReset={props.onReset} onBack={back} />
+
+  const connected = conn?.items.filter((i: Json) => i.status === 'connected').length
+  const routine = routines[0]
+  const unread = props.notifications.filter((n) => !n.read_at).length
+  return (
+    <div className="page me">
+      <div className="page-head"><h1>나</h1></div>
+      <button type="button" className="profile" onClick={() => setPage('persona')}>
+        <span className="profile-face"><Mascot color={settings.persona_color} size={56} /></span>
+        <span className="text"><small>캐릭터 · 이름, 말투, 색</small><b>{settings.persona_name}</b><span>{settings.persona_tone}</span></span>
+        <Icon name="chevron" size={18} />
+      </button>
+      <ul className="menu">
+        <Row icon="brain" label="기억" value={settings.memory_enabled ? `${memories.length}개` : '꺼짐'} onClick={() => setPage('memory')} />
+        <Row icon="link" label="연결" value={connected != null ? `${connected}개 연결됨` : ''} onClick={() => setPage('connections')} />
+        <Row icon="bell" label="루틴과 알림" value={`${routine?.enabled ? `브리핑 ${routine.time_of_day}` : '브리핑 꺼짐'}${unread ? ` · 새 알림 ${unread}` : ''}`} onClick={() => setPage('routines')} />
+        <Row icon="shield" label="활동 기록" value="한 일 전부" onClick={() => setPage('audit')} />
+      </ul>
+      <ul className="menu">
+        <Row icon="wrench" label="데모 도구" value={settings.time_offset_minutes ? `시계 +${fmtOffset(settings.time_offset_minutes)}` : '시계 · 초기화'} onClick={() => setPage('demo')} />
+      </ul>
+      <p className="hint center">전화, 메일, 결제는 아직 준비 중이에요.</p>
+    </div>
+  )
+}
+
+function fmtOffset(min: number) {
+  const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60
+  return [d ? `${d}일` : '', h ? `${h}시간` : '', m ? `${m}분` : ''].filter(Boolean).join(' ')
+}
+
+function Row({ icon, label, value, onClick }: { icon: string; label: string; value?: string; onClick: () => void }) {
+  return (
+    <li>
+      <button type="button" onClick={onClick}>
+        <span className="box"><Icon name={icon} size={18} /></span>
+        <b>{label}</b>
+        <span className="value">{value}</span>
+        <Icon name="chevron" size={16} />
+      </button>
+    </li>
+  )
+}
+
+// ---------------------------------------------------------------- 캐릭터
+
+const TONE_PRESETS: { label: string; tone: string }[] = [
+  { label: '편한 반말 친구', tone: '친구처럼 편한 반말로 말한다. 다정하고 장난기가 조금 있다. 한두 문장씩 짧게 말하고, 결과부터 숫자와 함께 말한다. 먼저 챙길 때는 "~할까?"로 묻는다.' },
+  { label: '차분한 존댓말', tone: '차분하고 정중한 존댓말(합니다체와 해요체를 섞어)로 말한다. 군더더기 없이 두세 문장으로 말하고, 감탄이나 느낌표, 이모지는 쓰지 않는다. 결과와 근거를 먼저 말한다.' },
+]
+
+function Persona({ settings, defaults, reload, onBack }: { settings: Json; defaults?: Json; reload: () => void; onBack: () => void }) {
+  const [name, setName] = useState<string>(settings.persona_name)
+  const [tone, setTone] = useState<string>(settings.persona_tone)
+  const [saved, setSaved] = useState(false)
+  useEffect(() => { setName(settings.persona_name); setTone(settings.persona_tone) }, [settings.persona_name, settings.persona_tone])
+  const dirty = name.trim() !== settings.persona_name || tone.trim() !== settings.persona_tone
+  const save = async () => {
+    await send('/api/settings', 'PUT', { persona_name: name.trim() || settings.persona_name, persona_tone: tone.trim() || settings.persona_tone })
+    reload()
+    setSaved(true)
+    setTimeout(() => setSaved(false), 2000)
+  }
+  const presets = [...(defaults?.tone ? [{ label: '싹싹한 해요체', tone: defaults.tone as string }] : []), ...TONE_PRESETS]
+  return (
+    <SubPage title="캐릭터" onBack={onBack}>
+      <div className="persona-face">
+        <span className="profile-face big"><Mascot color={settings.persona_color} size={92} /></span>
+        <span className="name-tag">{name || '이름'}</span>
+      </div>
+      <label className="field"><span>이름</span><input value={name} maxLength={20} onChange={(e) => setName(e.target.value)} /></label>
+      <div className="field">
+        <span>색</span>
+        <div className="swatches">
+          {(Object.keys(THEMES) as ColorKey[]).map((k) => (
+            <button key={k} type="button" aria-label={THEMES[k].label} title={THEMES[k].label} className={settings.persona_color === k ? 'on' : ''} style={{ background: THEMES[k].main }}
+              onClick={() => send('/api/settings', 'PUT', { persona_color: k }).then(reload)} />
+          ))}
+        </div>
+        <small className="muted">색을 고르면 캐릭터와 내 말풍선, 배경이 함께 바뀌어요.</small>
+      </div>
+      <label className="field">
+        <span>말투</span>
+        <textarea value={tone} rows={5} maxLength={300} onChange={(e) => setTone(e.target.value)} />
+      </label>
+      <div className="chips wrap">
+        {presets.map((p) => <button key={p.label} type="button" className={tone.trim() === p.tone ? 'on' : ''} onClick={() => setTone(p.tone)}>{p.label}</button>)}
+      </div>
+      <small className="muted">대화에서 "이제 반말로 해 줘", "이름을 콩이로 바꿔 줘"라고 하셔도 바뀌어요.</small>
+      <div className="card-actions solo"><button type="button" className="pill black" disabled={!dirty} onClick={save}>{saved ? '저장했어요' : '저장'}</button></div>
+    </SubPage>
+  )
+}
+
+// ---------------------------------------------------------------- 기억
+
+const KIND: Record<string, string> = { profile: '나', person: '주변 사람', preference: '좋아하는 것·싫어하는 것', fact: '요즘 상황', goal: '목표', todo: '할 일', episode: '있었던 일·다가오는 일' }
+const KIND_ORDER = ['profile', 'person', 'preference', 'goal', 'todo', 'episode', 'fact']
+const PROV: Record<string, string> = { user_said: '직접 말씀하신 것', inferred: '대화에서 알게 된 것', user_edited: '직접 고치신 것' }
+
+function Memories({ items, enabled, reload, onBack }: { items: Json[]; enabled: boolean; reload: () => void; onBack: () => void }) {
+  const [edit, setEdit] = useState<{ id: number; text: string } | null>(null)
+  const [add, setAdd] = useState('')
+  const [showOld, setShowOld] = useState(false)
+  const [old, setOld] = useState<Json[]>([])
+  useEffect(() => { if (showOld) get<Json[]>('/api/memories?include_invalid=true').then((r) => setOld(r.filter((m) => m.invalidated_at))) }, [showOld, items])
+  const groups = KIND_ORDER.map((k) => [k, items.filter((m) => m.kind === k)] as const).filter(([, v]) => v.length)
+  const rest = items.filter((m) => !KIND_ORDER.includes(m.kind))
+  if (rest.length) groups.push(['etc', rest])
+  const meta = (m: Json) => [m.meta?.person, m.meta?.due ? `마감 ${m.meta.due}` : '', m.meta?.status === 'done' ? '끝냄' : '', m.meta?.event_on ? `${m.meta.event_on}` : '',
+    m.meta?.follow_up_on && !m.meta?.followed_up ? `${m.meta.follow_up_on} 이후에 여쭤볼게요` : '', PROV[m.provenance] ?? ''].filter(Boolean).join(' · ')
+  return (
+    <SubPage title="기억" onBack={onBack}>
+      <div className="setting-row">
+        <div><b>기억하기</b><small className="muted">{enabled ? '대화에서 알게 된 것을 기억해 뒀다가 챙겨요.' : '꺼 두셨어요. 새로 기억하지 않고, 기억을 꺼내 쓰지도 않아요.'}</small></div>
+        <Switch on={!!enabled} label="기억하기" onChange={(v) => send('/api/settings', 'PUT', { memory_enabled: v }).then(reload)} />
+      </div>
+      <form className="inline-form" onSubmit={(e) => { e.preventDefault(); if (add.trim()) send('/api/memories', 'POST', { content: add, kind: 'preference' }).then(() => { setAdd(''); reload() }) }}>
+        <input value={add} onChange={(e) => setAdd(e.target.value)} placeholder="직접 알려 주기 (예: 나는 고수를 못 먹어)" />
+        <button className="pill black" disabled={!add.trim()}>추가</button>
+      </form>
+      {items.length === 0 && <Empty>아직 기억하는 것이 없어요. 대화를 나누면 여기에 쌓여요.</Empty>}
+      {groups.map(([k, list]) => (
+        <section key={k}>
+          <h3 className="section">{KIND[k] ?? '그 밖에'}</h3>
+          <ul className="mem-list">
+            {list.map((m) => (
+              <li key={m.id}>
+                {edit?.id === m.id ? (
+                  <form className="inline-form" onSubmit={(e) => { e.preventDefault(); send(`/api/memories/${m.id}`, 'PATCH', { content: edit!.text, kind: m.kind }).then(() => { setEdit(null); reload() }) }}>
+                    <input value={edit!.text} onChange={(e) => setEdit({ id: m.id, text: e.target.value })} autoFocus />
+                    <button className="pill black">저장</button>
+                  </form>
+                ) : (
+                  <>
+                    <p>{m.content}</p>
+                    <div className="mem-meta">
+                      <small>{meta(m)}</small>
+                      <span>
+                        <button type="button" className="text-btn" onClick={() => setEdit({ id: m.id, text: m.content })}>고치기</button>
+                        <button type="button" className="text-btn danger" onClick={() => send(`/api/memories/${m.id}`, 'DELETE').then(reload)}>지우기</button>
+                      </span>
+                    </div>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <button type="button" className="text-btn section" onClick={() => setShowOld(!showOld)}>바뀌어서 더는 쓰지 않는 기억 {showOld ? '접기' : '보기'}</button>
+      {showOld && (old.length === 0 ? <Empty>없어요.</Empty> : <ul className="mem-list old">{old.map((m) => <li key={m.id}><p><s>{m.content}</s></p><small>{m.invalidated_reason}</small></li>)}</ul>)}
+    </SubPage>
+  )
+}
+
+// ---------------------------------------------------------------- 연결
+
+function Connections({ data, onBack }: { data: Json; onBack: () => void }) {
+  const [cat, setCat] = useState('전체')
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState<string | null>(null)
+  const items: Json[] = (data?.items ?? []).filter((i: Json) => (cat === '전체' || i.category === cat) && (!q.trim() || `${i.name} ${i.desc}`.toLowerCase().includes(q.trim().toLowerCase())))
+  const used = new Set((data?.items ?? []).map((i: Json) => i.category))
+  const cats: string[] = (data?.categories ?? ['전체']).filter((c: string) => c === '전체' || used.has(c))
+  return (
+    <SubPage
+      title="앱 및 서비스 연결하기"
+      onBack={onBack}
+      footer={<div className="search-bar"><Icon name="search" size={18} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="앱 또는 서비스 검색" /></div>}
+    >
+      <div className="chips scroll">
+        {cats.map((c) => <button key={c} type="button" className={cat === c ? 'on' : ''} onClick={() => setCat(c)}>{c}</button>)}
+      </div>
+      <ul className="services">
+        {items.map((i) => {
+          const body = (
+            <>
+              <span className="tile" style={{ background: i.tile }}>{i.mark}</span>
+              <span className="text"><b>{i.name}</b><span>{i.desc}</span></span>
+              {i.status === 'connected' && <span className="ok" aria-label="연결됨"><Icon name="check" size={14} /></span>}
+              {i.status === 'soon' && <span className="soon">준비 중</span>}
+            </>
+          )
+          return (
+            <li key={i.id} className={`st-${i.status}`}>
+              {i.status === 'connected' ? (
+                <button type="button" className="service" onClick={() => setOpen(open === i.id ? null : i.id)}>{body}</button>
+              ) : i.status === 'available' ? (
+                <a className="service" href={i.connect_url}>{body}<span className="add" aria-label="연결하기"><Icon name="plus" size={18} /></span></a>
+              ) : (
+                <div className="service">{body}</div>
+              )}
+              {open === i.id && i.note && <p className="service-note">{i.note}</p>}
+            </li>
+          )
+        })}
+      </ul>
+      {items.length === 0 && <Empty>찾으시는 서비스가 없어요.</Empty>}
+      <p className="hint center">체크 표시가 있는 것만 지금 쓸 수 있어요. '준비 중'인 서비스는 아직 연결할 수 없어요.</p>
+    </SubPage>
+  )
+}
+
+// ---------------------------------------------------------------- 루틴과 알림
+
+function Routines({ settings, routines, notifications, reload, onBack }: { settings: Json; routines: Json[]; notifications: Json[]; reload: () => void; onBack: () => void }) {
+  const r = routines[0]
+  const unread = notifications.filter((n) => !n.read_at).length
+  const cap = settings.proactive_daily_cap as number
+  const setCap = (n: number) => send('/api/settings', 'PUT', { proactive_daily_cap: Math.max(0, Math.min(10, n)) }).then(reload)
+  return (
+    <SubPage title="루틴과 알림" onBack={onBack}>
+      <h3 className="section">아침 브리핑</h3>
+      {r && (
+        <>
+          <div className="setting-row">
+            <div><b>매일 아침 브리핑 받기</b><small className="muted">{r.enabled ? `매일 ${r.time_of_day}에 오늘 일정과 챙길 점을 보내 드려요.` : '켜 두시면 정한 시각에 오늘 일정과 챙길 점을 보내 드려요.'}</small></div>
+            <Switch on={r.enabled} label="아침 브리핑" onChange={(v) => send(`/api/routines/${r.id}`, 'PUT', { enabled: v }).then(reload)} />
+          </div>
+          <div className="setting-row">
+            <div><b>보내는 시각</b><small className="muted">마지막으로 보낸 날: {r.last_run_date ?? '아직 없어요'}</small></div>
+            <input type="time" value={r.time_of_day} onChange={(e) => e.target.value && send(`/api/routines/${r.id}`, 'PUT', { time_of_day: e.target.value }).then(reload)} />
+          </div>
+        </>
+      )}
+      <h3 className="section">먼저 건네는 제안</h3>
+      <div className="setting-row">
+        <div><b>하루에 최대 {cap}개</b><small className="muted">{cap === 0 ? '먼저 제안하지 않아요.' : '정말 도움이 될 때만 둘러보기에 올려요.'}</small></div>
+        <div className="stepper">
+          <button type="button" aria-label="줄이기" disabled={cap <= 0} onClick={() => setCap(cap - 1)}>−</button>
+          <span>{cap}</span>
+          <button type="button" aria-label="늘리기" disabled={cap >= 10} onClick={() => setCap(cap + 1)}>+</button>
+        </div>
+      </div>
+      <div className="section-head">
+        <h3 className="section">알림</h3>
+        {unread > 0 && <button type="button" className="text-btn" onClick={() => send('/api/notifications/read').then(reload)}>모두 읽음으로</button>}
+      </div>
+      {notifications.length === 0 && <Empty>아직 보낸 알림이 없어요.</Empty>}
+      <ul className="notis">
+        {notifications.slice(0, 20).map((n) => (
+          <li key={n.id} className={n.read_at ? '' : 'new'}>
+            <b>{n.title}</b>
+            <span>{n.body}</span>
+            <small>{fmtDay(n.created_at)} {fmtClock(n.created_at)}</small>
+          </li>
+        ))}
+      </ul>
+    </SubPage>
+  )
+}
+
+// ---------------------------------------------------------------- 활동 기록
+
+const TIER_KO: Record<string, string> = { T0: '조회', T1: '내 것 바꾸기', T2: '확인받는 일', T3: '확인받는 일' }
+const OUTCOME_KO: Record<string, string> = {
+  ok: '했어요', approval_required: '확인을 요청했어요', approved_done: '승인받고 했어요', approved_failed: '승인받았지만 못 했어요', rejected: '거절하셨어요',
+  error: '오류가 났어요', invalid_args: '다시 시도했어요', undone: '되돌렸어요', undo_failed: '되돌리지 못했어요',
+}
+const TOOL_KO: Record<string, string> = {
+  memory_remember: '기억하기', memory_update: '기억 고치기', memory_forget: '기억 지우기', persona_update: '캐릭터 바꾸기', calendar_list: '일정 보기',
+  calendar_add_event: '일정 넣기', calendar_update_event: '일정 바꾸기', calendar_invite: '초대 보내기', calendar_cancel_event: '일정 지우기', web_search: '웹 검색',
+  web_fetch: '웹페이지 읽기', task_start_research: '조사 맡기', note_save: '메모 저장', note_get: '메모 꺼내기', routine_morning_briefing: '아침 브리핑 설정', briefing_today: '오늘 일정 모으기',
+}
+
+function Audit({ onBack }: { onBack: () => void }) {
+  const [rows] = usePoll<Json[]>('/api/audit', 4000, [])
+  return (
+    <SubPage title="활동 기록" onBack={onBack}>
+      <p className="hint">{`제가 한 일은 하나도 빠짐없이 여기 남아요. 이 기록은 고치거나 지울 수 없어요.`}</p>
+      {rows.length === 0 && <Empty>아직 한 일이 없어요.</Empty>}
+      <ul className="audit">
+        {rows.map((r) => (
+          <li key={r.id}>
+            <div><b>{TOOL_KO[r.tool] ?? r.tool}</b><span className={`o-${r.outcome}`}>{OUTCOME_KO[r.outcome] ?? r.outcome}</span></div>
+            <small>{fmtDay(r.created_at)} {fmtClock(r.created_at)} · {TIER_KO[r.tier] ?? r.tier}{r.tainted ? ' · 웹 내용을 읽은 대화' : ''}</small>
+          </li>
+        ))}
+      </ul>
+    </SubPage>
+  )
+}
+
+// ---------------------------------------------------------------- 데모 도구
+
+function DemoTools({ settings, status, routine, reload, onReset, onBack }: { settings: Json; status: Json; routine?: Json; reload: () => void; onReset: () => void; onBack: () => void }) {
+  const [confirm, setConfirm] = useState(false)
+  const [msg, setMsg] = useState('')
+  const say = (t: string) => { setMsg(t); setTimeout(() => setMsg(''), 3500) }
+  const advance = (q: string, label: string) => send(`/api/demo/advance?${q}`).then(() => { reload(); say(`시계를 ${label} 뒤로 옮겼어요.`) })
+  const offset = settings.time_offset_minutes as number
+  const hhmm = routine?.time_of_day ?? '08:00'
+  return (
+    <SubPage title="데모 도구" onBack={onBack}>
+      <p className="hint">시연할 때만 쓰는 도구예요. 실제 제품에는 없는 화면이에요.</p>
+      <h3 className="section">데모 시계</h3>
+      <div className="setting-row">
+        <div><b>{status ? `${fmtDay(status.now_kst)} ${fmtClock(status.now_kst)}` : ''}</b><small className="muted">{offset ? `실제보다 ${fmtOffset(offset)} 앞서 있어요.` : '실제 시각과 같아요.'}</small></div>
+      </div>
+      <div className="chips wrap">
+        <button type="button" onClick={() => send(`/api/demo/jump-to/${hhmm}`).then(() => { reload(); say(`브리핑 시각(${hhmm}) 30초 전으로 옮겼어요. 브리핑이 켜져 있으면 곧 도착해요.`) })}>브리핑 시각 직전으로</button>
+        <button type="button" onClick={() => advance('days=1', '하루')}>하루 뒤로</button>
+        <button type="button" onClick={() => advance('days=3', '사흘')}>사흘 뒤로</button>
+        <button type="button" disabled={!offset} onClick={() => send('/api/demo/reset-clock').then(() => { reload(); say('시계를 되돌렸어요.') })}>시계 되돌리기</button>
+      </div>
+      {routine && <div className="chips wrap"><button type="button" onClick={() => send(`/api/routines/${routine.id}/run-now`).then(() => say('아침 브리핑을 쓰고 있어요. 곧 대화 목록에 도착해요.'))}>지금 아침 브리핑 받기</button></div>}
+      {msg && <p className="hint ok-text">{msg}</p>}
+
+      <h3 className="section">지금 이어져 있는 것</h3>
+      {status && (
+        <ul className="plain">
+          <li><b>대화 모델</b><span>{status.llm.fake ? '가짜(규칙 몇 개짜리 시험용)' : status.llm.name}</span></li>
+          <li><b>캘린더</b><span>{status.calendar.fake ? '가짜(이 기기의 데모용)' : status.calendar.name}</span></li>
+          <li><b>웹 조회</b><span>{status.browser.fake ? '가짜(시험용)' : '실제 웹'}</span></li>
+        </ul>
+      )}
+
+      <h3 className="section">처음부터 다시</h3>
+      <p className="hint">대화, 기억, 일정, 맡긴 일, 활동 기록을 모두 지우고 처음 상태로 돌려요. 되돌릴 수 없어요.</p>
+      <div className="card-actions solo">
+        {confirm ? (
+          <>
+            <button type="button" className="pill white" onClick={() => setConfirm(false)}>그만두기</button>
+            <button type="button" className="pill danger" onClick={() => send('/api/demo/reset', 'POST', {}).then(() => { setConfirm(false); onReset(); say('처음 상태로 돌렸어요.') })}>네, 모두 지워 주세요</button>
+          </>
+        ) : (
+          <button type="button" className="pill white" onClick={() => setConfirm(true)}>모두 지우고 처음부터</button>
+        )}
+      </div>
+
+      <details className="registry">
+        <summary>도구 등록부 (개발자용)</summary>
+        <ul className="plain small">
+          {status?.tools.map((t: Json) => <li key={t.name}><b>{t.name}@{t.version}</b><span>{t.tier} · {t.tier_label} · {t.hash}</span></li>)}
+        </ul>
+      </details>
+    </SubPage>
+  )
+}

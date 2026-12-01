@@ -1,0 +1,120 @@
+"""화면이 기대는 약속: 대화 속 카드 데이터, 확인 카드의 질문과 항목, 연결 목록, 캐릭터 색, 기본 말투 옮기기."""
+
+from app import agent, db, gateway, main, workflows
+from tests.conftest import new_thread, wait_for
+
+ADD = {"summary": "치과", "start": "2030-01-02T15:00:00+09:00", "end": "2030-01-02T16:00:00+09:00"}
+INVITE = {**ADD, "summary": "저녁", "attendees": ["friend@example.com"]}
+
+
+def test_write_tools_return_a_card_and_the_model_never_sees_it():
+    ctx = gateway.Ctx(thread_id=new_thread(), call_id="c1")
+    out, ui = gateway.call(ctx, "calendar_add_event", ADD)
+    assert ui["card"]["kind"] == "calendar" and ui["card"]["title"] == "캘린더에 넣었어요"
+    assert ["일정", "치과"] in ui["card"]["rows"] and ["시간", "1/2(수) 15:00–16:00"] in ui["card"]["rows"]
+    assert "ui_card" not in out and "ui_summary" not in out
+    # 조회는 카드 없이 한 줄로만 보인다
+    _, ui = gateway.call(gateway.Ctx(thread_id=ctx.thread_id, call_id="c2"), "calendar_list", {})
+    assert ui["card"] is None and ui["summary"]
+
+
+def test_approval_card_has_question_rows_and_demo_note():
+    ctx = gateway.Ctx(thread_id=new_thread(), call_id="c1")
+    _, ui = gateway.call(ctx, "calendar_invite", INVITE)
+    a = ui["approval"]
+    assert a["title"] == "초대를 보낼까요?" and a["done_text"] == "초대를 보냈어요"
+    assert ["받는 사람", "friend@example.com"] in a["rows"]
+    assert "실제 초대 메일은 나가지 않아요" in a["note"]   # 가짜 캘린더에서는 메일이 안 나간다는 것을 숨기지 않는다
+
+
+def test_approval_result_is_recorded_with_kind_and_done_text():
+    tid = new_thread()
+    out, _ = gateway.call(gateway.Ctx(thread_id=tid, call_id="c1"), "calendar_invite", INVITE)
+    workflows.approve(out["approval_id"])
+    msg = wait_for(lambda: db.one("select meta from messages where thread_id=:t and role='event'", t=tid))
+    assert msg["meta"]["kind"] == "approval_done" and msg["meta"]["done_text"] == "초대를 보냈어요"
+    note = db.one("select ref from notifications where kind='approval_done'")
+    assert note["ref"]["thread_id"] == tid
+
+
+def test_connections_mark_only_working_services_as_connected():
+    data = main.connections()
+    by = {i["id"]: i for i in data["items"]}
+    assert {i for i, v in by.items() if v["status"] == "connected"} == {"calendar", "web", "notes"}
+    assert by["calendar"]["name"] == "데모 캘린더" and "이어져 있지 않" in by["calendar"]["note"]
+    assert by["gmail"]["status"] == "soon" and by["phone"]["status"] == "soon"
+    assert all(i["category"] in data["categories"] for i in data["items"])
+
+
+def test_persona_color_changes_by_tool_and_setting():
+    ctx = gateway.Ctx(thread_id=new_thread(), call_id="c1")
+    out, _ = gateway.call(ctx, "persona_update", {"color": "pink"})
+    assert out["status"] == "ok" and agent.persona()["persona_color"] == "pink"
+    main.put_settings(main.SettingsIn(persona_color="blue"))
+    assert agent.persona()["persona_color"] == "blue"
+    try:
+        main.put_settings(main.SettingsIn(persona_color="rainbow"))
+        raise AssertionError("없는 색이 저장됐어요")
+    except Exception as e:  # noqa: BLE001
+        assert getattr(e, "status_code", None) == 400
+    db.q("update settings set persona_color='green'")
+
+
+def test_old_default_tone_is_replaced_but_custom_tone_is_kept():
+    db.q("update settings set persona_tone=:t", t=agent.OLD_DEFAULT_TONES[-1])
+    agent.migrate_default_tone()
+    assert agent.persona()["persona_tone"] == agent.DEFAULT_TONE
+    db.q("update settings set persona_tone='친구처럼 반말로'")
+    agent.migrate_default_tone()
+    assert agent.persona()["persona_tone"] == "친구처럼 반말로"
+    db.q("update settings set persona_tone=:t", t=agent.DEFAULT_TONE)
+
+
+def test_briefing_list_does_not_swallow_the_sentence_after_it():
+    text = workflows.tidy_lines("좋은 아침이에요!\n- 09:00 회의\n- 12:30 점심\n치과는 캘린더에 없어요. 넣어 둘까요?")
+    assert text.split("\n") == ["좋은 아침이에요!", "", "- 09:00 회의", "- 12:30 점심", "", "치과는 캘린더에 없어요. 넣어 둘까요?"]
+
+
+def test_stalled_model_stream_is_cut_instead_of_hanging():
+    import threading
+    import time
+    from contextlib import contextmanager
+
+    import pytest
+
+    from app.llm import watched
+
+    closed = threading.Event()
+
+    class Stalled:
+        def __iter__(self):
+            yield "첫 이벤트"
+            closed.wait(5)          # 연결은 살아 있지만 아무것도 오지 않는다
+
+        def close(self):
+            closed.set()
+
+    @contextmanager
+    def open_stream():
+        yield Stalled()
+
+    events = watched(open_stream, gap=0.3)
+    assert next(events) == "첫 이벤트"
+    t = time.time()
+    with pytest.raises(TimeoutError, match="timed out"):   # agent.run_turn 이 이 말을 보고 다시 시도한다
+        next(events)
+    assert time.time() - t < 2 and closed.is_set()
+
+    @contextmanager
+    def ok_stream():
+        yield iter([1, 2])
+
+    out = watched(ok_stream, finish=lambda s: "끝")
+    got = []
+    while True:
+        try:
+            got.append(next(out))
+        except StopIteration as done:
+            assert done.value == "끝"
+            break
+    assert got == [1, 2]

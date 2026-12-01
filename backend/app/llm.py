@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
+import queue
 import re
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Protocol
 
@@ -72,6 +75,57 @@ def _strip_fence(text: str) -> str:
     return m.group(0) if m else text
 
 
+STREAM_GAP_SEC = float(os.getenv("LLM_STREAM_GAP_SEC", "45"))        # 이벤트와 이벤트 사이
+STREAM_FIRST_SEC = float(os.getenv("LLM_STREAM_FIRST_SEC", "15"))    # 첫 이벤트까지(Responses API 는 보통 1초 안에 온다)
+
+
+def watched(open_stream: Callable[[], Any], finish: Callable[[Any], Any] | None = None, gap: float | None = None,
+            first: float | None = None) -> Iterator[Any]:
+    """스트림을 다른 스레드에서 읽으며, 정한 시간 동안 이벤트가 하나도 없으면 끊고 TimeoutError 를 낸다.
+
+    게이트웨이는 동시 요청이 6개쯤을 넘으면 넘친 요청을 응답 없이 붙잡아 둔다(2026-12-01 확인: 첫 이벤트도 오지 않고,
+    연결은 살아 있어 소켓 읽기 제한 시간에도 걸리지 않는다). 그대로 두면 사용자가 답 없는 화면을 몇 분씩 보게 되고,
+    붙잡힌 연결이 자리를 차지해 다음 요청도 막힌다. 이벤트를 차례로 내고, 끝나면 finish(stream) 의 값을 돌려준다(generator return).
+    """
+    gap = gap or STREAM_GAP_SEC
+    wait = first or gap
+    q: queue.Queue = queue.Queue()
+    box: dict[str, Any] = {}
+    stop = threading.Event()
+
+    def pump() -> None:
+        try:
+            with open_stream() as s:
+                box["s"] = s
+                for ev in s:
+                    if stop.is_set():
+                        return
+                    q.put(("ev", ev))
+                q.put(("end", finish(s) if finish else None))
+        except Exception as e:  # noqa: BLE001
+            if not stop.is_set():
+                q.put(("err", e))
+
+    threading.Thread(target=pump, name="llm-stream", daemon=True).start()
+    while True:
+        try:
+            kind, val = q.get(timeout=wait)
+        except queue.Empty:
+            stop.set()
+            try:
+                box["s"].close()
+            except Exception:  # noqa: BLE001
+                pass
+            raise TimeoutError(f"모델 응답이 {wait:.0f}초 동안 멈췄어요 (timed out)") from None
+        wait = gap
+        if kind == "ev":
+            yield val
+        elif kind == "err":
+            raise val
+        else:
+            return val
+
+
 class OpenAILLM:
     """게이트웨이(또는 OpenAI) 어댑터. OpenAI 모델은 Responses API, 그 밖(Claude, Gemini 등)은
     Chat Completions 로 부른다. 게이트웨이에서 비 OpenAI 모델은 Responses 스트리밍이 깨진다(2026-12-01 확인)."""
@@ -80,6 +134,11 @@ class OpenAILLM:
 
     def __init__(self) -> None:
         self.client = openai_client(timeout=180)
+        # 대화 스트리밍용. 게이트웨이가 응답 도중 멈추면 75초 뒤 시간 초과로 끊고, 다시 시도할지는 agent.run_turn 이 정한다.
+        # (기본 설정으로는 멈춘 연결을 3분씩 세 번 기다려, 사용자가 답 없는 화면을 몇 분씩 보게 된다.)
+        import httpx
+
+        self.stream_client = openai_client(timeout=httpx.Timeout(180, read=75, connect=15), max_retries=0)
         via = "OpenGateway" if settings.llm_base_url else "OpenAI"
         self.name = f"{settings.llm_model} ({via})"
 
@@ -96,11 +155,16 @@ class OpenAILLM:
             kwargs["tools"] = tools
         if settings.llm_effort:
             kwargs["reasoning"] = {"effort": settings.llm_effort}
-        with self.client.responses.stream(**kwargs) as s:
-            for ev in s:
-                if ev.type == "response.output_text.delta":
-                    yield ("text", ev.delta)
-            resp = s.get_final_response()
+        events = watched(lambda: self.stream_client.responses.stream(**kwargs), lambda s: s.get_final_response(),
+                         first=STREAM_FIRST_SEC)
+        while True:
+            try:
+                ev = next(events)
+            except StopIteration as done:
+                resp = done.value
+                break
+            if ev.type == "response.output_text.delta":
+                yield ("text", ev.delta)
         calls = []
         for item in resp.output:
             if item.type == "function_call":
@@ -115,7 +179,7 @@ class OpenAILLM:
             kwargs["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                                  "parameters": t["parameters"]}} for t in tools]
         text, acc = "", {}
-        for chunk in self.client.chat.completions.create(**kwargs):
+        for chunk in watched(lambda: self.stream_client.chat.completions.create(**kwargs)):
             if not chunk.choices:
                 continue
             d = chunk.choices[0].delta
@@ -140,11 +204,20 @@ class OpenAILLM:
     def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None) -> dict:
         model = model or (settings.llm_small_model if small else settings.llm_model)
         if _is_openai_model(model):
-            resp = self.client.responses.create(
-                model=wire_model(model), instructions=instructions, input=input,
-                text={"format": {"type": "json_schema", "name": "out", "strict": True, "schema": schema}},
-            )
-            return json.loads(resp.output_text)
+            # 스트리밍으로 받아 멈춘 응답을 일찍 끊는다(기억 정리·제안·브리핑이 몇 분씩 걸려 있지 않게). 한 번 더 시도한다.
+            kwargs = dict(model=wire_model(model), instructions=instructions, input=input,
+                          text={"format": {"type": "json_schema", "name": "out", "strict": True, "schema": schema}})
+            for attempt in range(3):
+                events = watched(lambda: self.stream_client.responses.stream(**kwargs), lambda s: s.get_final_response(),
+                                 gap=90, first=STREAM_FIRST_SEC)
+                try:
+                    while True:
+                        next(events)
+                except StopIteration as done:
+                    return json.loads(done.value.output_text)
+                except TimeoutError:
+                    if attempt == 2:
+                        raise
         r = self.client.chat.completions.create(
             model=model, max_tokens=4000,
             messages=[{"role": "system", "content": instructions + "\nJSON 만 출력한다."}, {"role": "user", "content": input}],
