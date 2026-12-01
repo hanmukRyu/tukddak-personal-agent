@@ -1,0 +1,572 @@
+{
+ "taxonomy": "naesin-v3-2026-07-26",
+ "open_ended_taxonomy": "openended-prod-v1-2026-07-26",
+ "types": [
+  {
+   "type_id": 1,
+   "l1": "purpose",
+   "l2": "standard",
+   "label": "글의 목적",
+   "category": "글의 목적",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 목적으로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 92,
+   "l1": "purpose",
+   "l2": "ko_choices",
+   "label": "글의 목적(한글 선지형)",
+   "category": "글의 목적",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 목적으로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 27,
+   "l1": "mood_atmosphere",
+   "l2": "mood_change",
+   "label": "심경·분위기 › 심경 변화",
+   "category": "심경·분위기",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글에 드러난 'I'의 심경 변화로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 3,
+   "l1": "claim",
+   "l2": "standard",
+   "label": "필자 주장",
+   "category": "필자 주장",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글에서 필자가 주장하는 바로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 93,
+   "l1": "claim",
+   "l2": "ko_choices",
+   "label": "필자 주장(한글 선지형)",
+   "category": "필자 주장",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글에서 필자가 주장하는 바로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 5,
+   "l1": "main_point",
+   "l2": "standard",
+   "label": "글의 요지",
+   "category": "글의 요지",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 요지로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 94,
+   "l1": "main_point",
+   "l2": "ko_choices",
+   "label": "글의 요지(한글 선지형)",
+   "category": "글의 요지",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 요지로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 6,
+   "l1": "topic",
+   "l2": "standard",
+   "label": "글의 주제",
+   "category": "글의 주제",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 주제로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 7,
+   "l1": "title",
+   "l2": "standard",
+   "label": "글의 제목",
+   "category": "글의 제목",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 제목으로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 9,
+   "l1": "content_match",
+   "l2": "standard",
+   "axes": {
+    "polarity": "mismatch"
+   },
+   "label": "내용 일치(불일치형)",
+   "category": "내용 일치",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 내용과 일치하지 않는 것은?"
+  },
+  {
+   "type_id": 8,
+   "l1": "content_match",
+   "l2": "match",
+   "label": "내용 일치(일치형)",
+   "category": "내용 일치",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 내용과 일치하는 것은?"
+  },
+  {
+   "type_id": 95,
+   "l1": "content_match",
+   "l2": "ko_choices",
+   "axes": {
+    "polarity": "mismatch"
+   },
+   "label": "내용 일치 › 불일치(한글 선지)",
+   "category": "내용 일치",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 내용과 일치하지 않는 것은?"
+  },
+  {
+   "type_id": 98,
+   "l1": "content_match",
+   "l2": "ko_choices_match",
+   "label": "내용 일치 › 일치(한글 선지)",
+   "category": "내용 일치",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 내용과 일치하는 것은?"
+  },
+  {
+   "type_id": 4,
+   "l1": "inference",
+   "l2": "implication",
+   "label": "추론 › 함축 의미",
+   "category": "추론",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 밑줄 친 (A)가 의미하는 바로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 35,
+   "l1": "inference",
+   "l2": "content_inference",
+   "label": "추론 › 내용 추론",
+   "category": "추론",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글을 읽고 추론할 수 없는 것은?"
+  },
+  {
+   "type_id": 10,
+   "l1": "grammar",
+   "l2": "underline_standard",
+   "label": "어법 › 밑줄 판별(틀린 것)",
+   "category": "어법",
+   "format": "mcq",
+   "fixed_choice": true,
+   "stem": "다음 글의 밑줄 친 부분 중, 어법상 틀린 것은?"
+  },
+  {
+   "type_id": 97,
+   "l1": "grammar",
+   "l2": "underline_correct",
+   "label": "어법 › 밑줄 판별(옳은 것)",
+   "category": "어법",
+   "format": "mcq",
+   "fixed_choice": true,
+   "stem": "다음 글의 밑줄 친 부분 중, 어법상 옳은 것은?"
+  },
+  {
+   "type_id": 37,
+   "l1": "grammar",
+   "l2": "combination",
+   "label": "어법 › 조합형",
+   "category": "어법",
+   "format": "mcq",
+   "fixed_choice": true,
+   "stem": "다음 글의 밑줄 친 부분 중 어법상 옳은 낱말만을 있는 대로 고른 것은?"
+  },
+  {
+   "type_id": 38,
+   "l1": "grammar",
+   "l2": "count",
+   "label": "어법 › 틀린 개수",
+   "category": "어법",
+   "format": "mcq",
+   "fixed_choice": true,
+   "stem": "다음 글의 밑줄 친 부분 중 어법상 어색한 것의 개수는?"
+  },
+  {
+   "type_id": 39,
+   "l1": "grammar",
+   "l2": "boxed",
+   "label": "어법 › 네모 선택",
+   "category": "어법",
+   "format": "mcq",
+   "fixed_choice": true,
+   "stem": "다음 글의 괄호 (A), (B), (C) 안에서 어법에 맞는 표현으로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 11,
+   "l1": "vocabulary",
+   "l2": "underline_standard",
+   "label": "어휘 › 밑줄 판별",
+   "category": "어휘",
+   "format": "mcq",
+   "fixed_choice": true,
+   "stem": "다음 글의 밑줄 친 부분 중, 문맥상 낱말의 쓰임이 적절하지 않은 것은?"
+  },
+  {
+   "type_id": 40,
+   "l1": "vocabulary",
+   "l2": "boxed_choice",
+   "label": "어휘 › 네모 선택",
+   "category": "어휘",
+   "format": "mcq",
+   "fixed_choice": true,
+   "stem": "(A), (B), (C)의 각 네모에서 문맥에 맞는 낱말로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 42,
+   "l1": "vocabulary",
+   "l2": "combination",
+   "label": "어휘 › 조합형",
+   "category": "어휘",
+   "format": "mcq",
+   "fixed_choice": true,
+   "stem": "다음 글에서 문맥상 어색한 표현만을 있는 대로 고른 것은?"
+  },
+  {
+   "type_id": 43,
+   "l1": "vocabulary",
+   "l2": "synonym_replace",
+   "label": "어휘 › 유의어 대체",
+   "category": "어휘",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 밑줄 친 표현과 바꿔 쓸 수 없는 표현은?"
+  },
+  {
+   "type_id": 12,
+   "l1": "blank",
+   "l2": "word",
+   "label": "빈칸 추론 › 낱말",
+   "category": "빈칸 추론",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "문맥상 빈칸에 들어갈 말로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 13,
+   "l1": "blank",
+   "l2": "sentence",
+   "label": "빈칸 추론 › 문장",
+   "category": "빈칸 추론",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 빈칸에 들어갈 말로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 96,
+   "l1": "blank",
+   "l2": "clause",
+   "label": "빈칸 추론 › 서술어",
+   "category": "빈칸 추론",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 빈칸에 들어갈 말로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 46,
+   "l1": "blank",
+   "l2": "pair",
+   "label": "빈칸 추론 › (A)(B) 쌍",
+   "category": "빈칸 추론",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 빈칸 (A), (B)에 들어갈 말로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 47,
+   "l1": "blank",
+   "l2": "common_word",
+   "label": "빈칸 추론 › 공통 낱말",
+   "category": "빈칸 추론",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 빈칸에 공통으로 들어갈 말로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 14,
+   "l1": "flow",
+   "l2": "standard",
+   "label": "무관한 문장",
+   "category": "무관한 문장",
+   "format": "mcq",
+   "fixed_choice": true,
+   "stem": "다음 글에서 전체 흐름과 관계 없는 문장은?"
+  },
+  {
+   "type_id": 15,
+   "l1": "order",
+   "l2": "standard_3",
+   "label": "글의 순서 › 세 단락",
+   "category": "글의 순서",
+   "format": "mcq",
+   "fixed_choice": true,
+   "stem": "주어진 글 다음에 이어질 글의 순서로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 49,
+   "l1": "order",
+   "l2": "pieces_4_6",
+   "label": "글의 순서 › 4~6단락",
+   "category": "글의 순서",
+   "format": "mcq",
+   "fixed_choice": true,
+   "stem": "주어진 글 다음에 이어질 글의 순서로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 16,
+   "l1": "insertion",
+   "l2": "standard",
+   "label": "문장 삽입",
+   "category": "문장 삽입",
+   "format": "mcq",
+   "fixed_choice": true,
+   "stem": "다음 글의 흐름으로 보아, 주어진 문장이 들어가기에 가장 적절한 곳은?"
+  },
+  {
+   "type_id": 17,
+   "l1": "summary",
+   "l2": "two_blank",
+   "label": "요약문 완성 › 빈칸 (A)(B)",
+   "category": "요약문 완성",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 내용을 한 문장으로 요약하고자 한다. 빈칸 (A), (B)에 들어갈 말로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 53,
+   "l1": "summary",
+   "l2": "multi_blank",
+   "label": "요약문 완성 › 빈칸 셋 이상",
+   "category": "요약문 완성",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "다음 글의 내용을 한 문장으로 요약하고자 한다. 빈칸 (A), (B), (C)에 들어갈 말로 가장 적절한 것은?"
+  },
+  {
+   "type_id": 18,
+   "l1": "referent",
+   "l2": "standard",
+   "label": "지칭 추론",
+   "category": "지칭 추론",
+   "format": "mcq",
+   "fixed_choice": true,
+   "stem": "밑줄 친 (a)~(e) 중에서 가리키는 대상이 나머지 넷과 다른 것은?"
+  },
+  {
+   "type_id": 55,
+   "l1": "reading_qa",
+   "l2": "standard",
+   "label": "답할 수 없는 질문",
+   "category": "답할 수 없는 질문",
+   "format": "mcq",
+   "fixed_choice": false,
+   "stem": "윗글을 읽고 대답할 수 없는 질문은?"
+  },
+  {
+   "type_id": 19,
+   "l1": "oe_word_completion",
+   "l2": "context_spelling",
+   "label": "단어 완성 › 문맥 단서",
+   "category": "단어 완성",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "다음 글의 우리말 해석에 일치하도록 빈칸에 알맞은 말을 주어진 철자로 시작하여 각각 1단어로 쓰시오."
+  },
+  {
+   "type_id": 20,
+   "l1": "oe_reading_qa",
+   "l2": "free_sentence_answer",
+   "label": "영어 질문 답변 › 자유 문장 답",
+   "category": "영어 질문 답변",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "Why do floating bladderworts feed on small creatures like water fleas? (영어 질문 직접 제시)"
+  },
+  {
+   "type_id": 21,
+   "l1": "oe_error_correction",
+   "l2": "grammar_error",
+   "label": "오류 수정 › 어법 오류",
+   "category": "오류 수정",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "밑줄 친 (1)~(6) 중 어법상 바르지 않은 것 2개를 찾아 번호를 쓰고 조건에 맞추어 바르게 고쳐 쓰시오."
+  },
+  {
+   "type_id": 22,
+   "l1": "oe_arrangement",
+   "l2": "fixed_arrangement",
+   "label": "어순 배열 › 변형 금지",
+   "category": "어순 배열",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "다음 글의 빈칸에 들어갈 말을 〈보기〉의 단어들을 모두, 한 번씩만 사용하여 문맥과 어법에 맞게 완성하시오."
+  },
+  {
+   "type_id": 99,
+   "l1": "oe_arrangement",
+   "l2": "fixed_arrangement_ko",
+   "label": "어순 배열 › 변형 금지(해석 제공)",
+   "category": "어순 배열",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "다음 글의 빈칸에 들어갈 말을 아래 [우리말]과 같은 뜻이 되도록 〈보기〉의 단어들을 모두, 한 번씩만 사용하여 배열하시오."
+  },
+  {
+   "type_id": 65,
+   "l1": "oe_arrangement",
+   "l2": "flexible_arrangement",
+   "label": "어순 배열 › 변형 허용",
+   "category": "어순 배열",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "윗글의 밑줄 친 (A)와 같은 의미가 되도록 주어진 조건에 맞게 빈칸을 완성하시오. (필요시 어법에 맞게 변형할 것)"
+  },
+  {
+   "type_id": 66,
+   "l1": "oe_form_change",
+   "l2": "syntax_conversion",
+   "label": "형태·구조 변형 › 문장 구조 변형",
+   "category": "형태·구조 변형",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "위 글의 밑줄 친 (B)와 같은 의미가 되도록 주어진 단어를 반드시 사용하되, 필요한 경우 단어를 추가하여 완전한 영어 문장으로 작성하시오."
+  },
+  {
+   "type_id": 23,
+   "l1": "oe_form_change",
+   "l2": "word_transformation",
+   "label": "형태·구조 변형 › 단어 형태 변형",
+   "category": "형태·구조 변형",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "ⓐ~ⓔ 각 동사를 활용하여 어법에 맞게 고치시오."
+  },
+  {
+   "type_id": 24,
+   "l1": "oe_summary_blank",
+   "l2": "excerpt_fill",
+   "label": "요약문 빈칸 › 본문 낱말",
+   "category": "요약문 빈칸",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "윗글의 내용을 한 문장으로 요약하고자 한다. 빈칸 (A), (B)에 들어갈 한 단어를 본문에서 찾아 그대로 쓰시오."
+  },
+  {
+   "type_id": 68,
+   "l1": "oe_summary_blank",
+   "l2": "word_bank_writing",
+   "label": "요약문 빈칸 › 〈보기〉로 영작",
+   "category": "요약문 빈칸",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "다음 글의 내용을 아래와 같이 요약하고자 할 때 빈칸에 들어갈 알맞은 말을 〈조건〉에 맞게 〈보기〉의 어휘를 활용하여 완성하시오."
+  },
+  {
+   "type_id": 25,
+   "l1": "oe_korean_translation",
+   "l2": "basic",
+   "label": "우리말 영작",
+   "category": "우리말 영작",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "다음 <보기>의 단어를 활용해서, 해석에 맞추어 빈칸 (A)를 완성하시오."
+  },
+  {
+   "type_id": 76,
+   "l1": "oe_guided_writing",
+   "l2": "qa_answer_writing",
+   "label": "조건 영작 › 질문 답변 영작",
+   "category": "조건 영작",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "다음 질문에 대한 답을 <조건>에 맞게 영어로 완성하시오."
+  },
+  {
+   "type_id": 78,
+   "l1": "oe_passage_blank",
+   "l2": "excerpt_based",
+   "label": "본문 빈칸 완성 › 본문에 나온 낱말",
+   "category": "본문 빈칸 완성",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "다음 글의 빈칸 (A)~(E)에 들어갈 말로 가장 적절한 낱말을 본문에서 찾아 적으시오. (필요하면 문맥에 맞게 고쳐 쓰시오.)"
+  },
+  {
+   "type_id": 80,
+   "l1": "oe_passage_blank",
+   "l2": "word_bank_choice",
+   "label": "본문 빈칸 완성 › 〈보기〉 선택",
+   "category": "본문 빈칸 완성",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "글의 흐름상, 윗글의 빈칸 Ⓐ~Ⓒ에 들어갈 말로 가장 적절한 것을 <보기>에서 찾아서 쓰시오."
+  },
+  {
+   "type_id": 81,
+   "l1": "oe_excerpt_response",
+   "l2": "content_excerpt",
+   "label": "본문 그대로 답변 › 질문 답변",
+   "category": "본문 그대로 답변",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "윗글의 내용을 참고하여 아래 (가)~(라)가 각각 설명하는 것을 본문에서 찾아 영어로 쓰시오."
+  },
+  {
+   "type_id": 86,
+   "l1": "oe_korean_explanation",
+   "l2": "underline_translation",
+   "label": "우리말 설명 › 밑줄 해석",
+   "category": "우리말 설명",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "다음 글의 ⑭ 문장 전체를 우리말로 해석하시오."
+  },
+  {
+   "type_id": 87,
+   "l1": "oe_korean_explanation",
+   "l2": "referent_content",
+   "label": "우리말 설명 › 지칭 대상 설명",
+   "category": "우리말 설명",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "다음 글의 밑줄 친 (A)~(D)가 가리키는 바를 각각 지문에서 찾아 <조건>에 맞게 쓰시오."
+  },
+  {
+   "type_id": 88,
+   "l1": "oe_korean_explanation",
+   "l2": "content_explanation_char_limit",
+   "label": "우리말 설명 › 글자 수 제한",
+   "category": "우리말 설명",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "다음 글의 밑줄 친 (A)가 무엇인지 우리말 30자 이내로 설명하시오."
+  },
+  {
+   "type_id": 90,
+   "l1": "oe_discourse",
+   "l2": "ordering",
+   "label": "순서·삽입 위치 › 단락 순서",
+   "category": "순서·삽입 위치",
+   "format": "open_ended",
+   "fixed_choice": true,
+   "stem": "위 글을 읽고 <보기>의 내용을 시간 순서대로 배열하시오."
+  }
+ ]
+}

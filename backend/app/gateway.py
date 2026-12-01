@@ -56,6 +56,11 @@ class ToolSpec:
     done: str | None = None      # 승인받아 끝낸 뒤 대화에 남기는 한 줄("초대를 보냈어요")
     note: Callable[[], str | None] | None = None   # 확인 카드 아래에 붙는 한마디(예: 데모 캘린더라 메일은 안 나감)
     rows: Callable[[dict[str, Any]], list[list[str]]] | None = None
+    # 확인 카드를 만들기 전에 서버가 인자를 확인하고 채운다(예: 크레딧과 잔액처럼 모델이 정하면 안 되는 값).
+    # 여기서 Refused 를 내면 확인 카드 없이 그 이유를 모델에게 돌려준다(재료를 못 찾음, 잔액 부족).
+    prepare: Callable[["Ctx", dict[str, Any]], dict[str, Any]] | None = None
+    ask_fn: Callable[[dict[str, Any]], str] | None = None      # 인자에 따라 달라지는 질문("450크레딧으로 만들까요?")
+    labels: tuple[str, str] | None = None                      # 확인 카드의 버튼 글자 (거절, 승인). 없으면 '거절', '승인'
 
     def definition_hash(self) -> str:
         blob = json.dumps([self.name, self.version, self.description, self.parameters], ensure_ascii=False, sort_keys=True)
@@ -64,6 +69,14 @@ class ToolSpec:
     def openai_tool(self) -> dict[str, Any]:
         return {"type": "function", "name": self.name, "description": self.description,
                 "parameters": self.parameters, "strict": False}
+
+
+class Refused(Exception):
+    """도구가 요청을 받아들이지 못했다. 메시지는 모델이 사용자에게 원인과 다음에 할 일을 말하는 데 쓴다."""
+
+    def __init__(self, message: str, **extra: Any) -> None:
+        super().__init__(message)
+        self.extra = extra
 
 
 REGISTRY: dict[str, ToolSpec] = {}
@@ -144,6 +157,18 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
         audit(spec.name, spec.version, spec.tier, args, "invalid_args", ctx)
         return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
 
+    if spec.prepare is not None:
+        try:
+            args = spec.prepare(ctx, args)
+        except Refused as e:
+            audit(spec.name, spec.version, spec.tier, args, "refused", ctx, detail={"reason": str(e)[:200]})
+            out = {"status": "error", "message": str(e), **e.extra}
+            return out, {"type": "tool", "name": name, "status": "error", "summary": str(e)}
+        except Exception as e:  # noqa: BLE001
+            audit(spec.name, spec.version, spec.tier, args, "error", ctx, detail={"error": str(e)[:200]})
+            traceback.print_exc()
+            out = {"status": "error", "message": f"요청을 확인하지 못했어요: {e}"}
+            return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
     try:
         tier = effective_tier(spec, ctx.tainted, ctx, args)
     except Exception as e:  # noqa: BLE001
@@ -174,6 +199,10 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
     if spec.untrusted_output:
         mark_tainted(ctx.thread_id)
         ctx.tainted = True
+    if res.get("status") == "error":      # 도구가 스스로 못 했다고 답했다(예: 뚝딱 로그인 만료). 화면에도 한 것처럼 보이지 않게 한다
+        audit(spec.name, spec.version, tier, args, "error", ctx, detail={"error": str(res.get("message") or "")[:200]})
+        out = {k: v for k, v in res.items() if k not in ("ui_summary", "ui_card", "ui_steps")}
+        return out, {"type": "tool", "name": name, "status": "error", "summary": res.get("ui_summary") or res.get("message") or "하지 못했어요"}
     audit(spec.name, spec.version, tier, args, "ok", ctx, detail={"url": args["url"]} if "url" in args else None)
     ui = {"type": "tool", "name": name, "status": "ok", "tier": tier,
           "summary": res.get("ui_summary") or spec.preview(args), "undo": res.get("undo"), "card": res.get("ui_card")}
@@ -194,8 +223,17 @@ def create_approval(ctx: Ctx, spec: ToolSpec, args: dict, tier: str) -> dict[str
         u=db.uid(), t=ctx.thread_id, tool=spec.name, v=spec.version, a=args, tier=tier,
         p=spec.preview(args), tn=ctx.tainted, exp=db.now() + APPROVAL_TTL,
     )
-    db.notify("approval", spec.ask or "확인이 필요해요", row["preview"], {"approval_id": row["id"], "thread_id": ctx.thread_id})
+    db.notify("approval", _ask(spec, args), row["preview"], {"approval_id": row["id"], "thread_id": ctx.thread_id})
     return approval_view(row)
+
+
+def _ask(spec: ToolSpec | None, args: dict) -> str:
+    if spec and spec.ask_fn:
+        try:
+            return spec.ask_fn(args)
+        except Exception:  # noqa: BLE001
+            pass
+    return spec.ask if spec and spec.ask else "이대로 진행할까요?"
 
 
 def approval_view(row: dict) -> dict[str, Any]:
@@ -208,7 +246,8 @@ def approval_view(row: dict) -> dict[str, Any]:
             rows = []
     return {
         "id": row["id"], "tool": row["tool"], "tier": row["tier"], "tier_label": TIER_LABEL[row["tier"]],
-        "title": (spec.ask if spec and spec.ask else "이대로 진행할까요?"), "rows": rows,
+        "title": _ask(spec, row["args"]), "rows": rows,
+        "labels": list(spec.labels) if spec and spec.labels else None,
         "done_text": (spec.done if spec and spec.done else "승인하신 일을 끝냈어요"),
         "note": (spec.note() if spec and spec.note else None),
         "preview": row["preview"], "tainted": row["tainted"], "status": row["status"],

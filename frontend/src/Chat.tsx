@@ -333,8 +333,8 @@ export function ApprovalCard({ a, onChange }: { a: Json; onChange: () => void })
       {a.status === 'pending' ? (
         <>
           <div className="card-actions">
-            <button type="button" className="pill white" disabled={sent} onClick={() => act('reject')}>거절</button>
-            <button type="button" className="pill black" disabled={sent} onClick={() => act('approve')}>승인</button>
+            <button type="button" className="pill white" disabled={sent} onClick={() => act('reject')}>{a.labels?.[0] ?? '거절'}</button>
+            <button type="button" className="pill black" disabled={sent} onClick={() => act('approve')}>{a.labels?.[1] ?? '승인'}</button>
           </div>
           <small className="muted center">{fmtClock(a.expires_at)}까지 눌러 주세요</small>
         </>
