@@ -226,3 +226,32 @@ def test_similar_inferred_memory_is_not_duplicated_and_upcoming_events_surface()
     memory.remember("대학 동기 현우의 결혼식이 있다", "episode", "inferred", None, event_on=soon)
     text, _ = memory.context_block()
     assert "다가오는 일" in text and "3일 뒤" in text
+
+
+def test_routine_enabled_after_its_time_waits_until_tomorrow():
+    """낮에 '매일 아침 8시'를 켜면 오늘은 건너뛰고 내일 아침에 처음 보낸다. 켜자마자 보내지 않는다."""
+    from datetime import timedelta
+
+    started = []
+    orig = workflows.start_briefing
+    workflows.start_briefing = lambda key: started.append(key)
+    try:
+        db.q("update routines set enabled=false, last_run_date=null, time_of_day='08:00'")
+        db.q("update settings set time_offset_minutes=0")
+        now = db.now_kst()
+        noon = now.replace(hour=12, minute=0, second=0, microsecond=0)
+        db.q("update settings set time_offset_minutes=:o", o=int((noon - now).total_seconds() // 60))
+        r = workflows.set_routine(time_of_day="08:00", enabled=True)
+        assert r["first_run"] == "내일"
+        workflows.scheduler_tick()
+        assert started == []                                   # 오늘 정오에는 보내지 않는다
+        db.q("update settings set time_offset_minutes = time_offset_minutes + :m", m=int(timedelta(hours=20, minutes=1).total_seconds() // 60))
+        workflows.scheduler_tick()
+        assert len(started) == 1                               # 내일 08:01 에 보낸다
+        # 시각이 아직 안 지났으면 오늘 보낸다
+        db.q("update routines set enabled=false")
+        assert workflows.set_routine(time_of_day="23:59", enabled=True)["first_run"] == "오늘"
+    finally:
+        workflows.start_briefing = orig
+        db.q("update settings set time_offset_minutes=0")
+        db.q("update routines set enabled=false, last_run_date=null, time_of_day='08:00'")

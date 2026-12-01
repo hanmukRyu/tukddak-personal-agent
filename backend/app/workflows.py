@@ -303,17 +303,17 @@ MAX_PREVIEWS = 2
 def _preview_links(message_id: int) -> list[dict]:
     """답에 들어간 링크 가운데 사용자가 준 주소나 검색 결과에 나온 주소만 미리보기를 받아 온다."""
     from . import preview
-    from .tools import _norm_url, allowed_urls
+    from .tools import _norm_url, allowed_urls, url_key
 
     msg = db.one("select thread_id, content from messages where id=:i", i=message_id)
     if not msg:
         return []
-    ok = allowed_urls(msg["thread_id"])
+    ok = {url_key(u) for u in allowed_urls(msg["thread_id"])}
     tainted = bool((db.one("select tainted from threads where id=:t", t=msg["thread_id"]) or {}).get("tainted"))
     urls: list[str] = []
     for u in LINK_RE.findall(msg["content"]):
         u = _norm_url(u)
-        if u in ok and u not in urls:
+        if url_key(u) in ok and u not in urls:
             urls.append(u)
     out = []
     for u in urls[:MAX_PREVIEWS]:
@@ -482,6 +482,15 @@ def _make_cards(data: dict) -> list[dict]:
     return out["cards"]
 
 
+def _cut_at_sentence(text: str, limit: int) -> str:
+    """limit 글자 안에서 마지막으로 끝난 문장까지만 남긴다(글이 낱말 중간에서 끊기지 않게)."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind("요. "), cut.rfind("다. "), cut.rfind(".\n"), cut.rfind(")  \n"))
+    return cut[:end + 2].rstrip() if end > limit // 3 else cut.rstrip() + "…"
+
+
 @DBOS.step()
 def _enrich_cards(cards: list[dict]) -> list[dict]:
     """찾아볼 것이 있는 카드는 미리 찾아서 내용을 붙인다(먼저 건네는 '선물'이 빈말이 되지 않게)."""
@@ -491,7 +500,7 @@ def _enrich_cards(cards: list[dict]) -> list[dict]:
                 res = get_browser().search_with_summary(c["search_query"], limit=4)
                 links = "\n".join(f"- [{r['title'] or r['url']}]({r['url']})" for r in res.get("results", [])[:4])
                 if res.get("summary"):
-                    c["detail"] = f"{res['summary'][:1500]}\n\n{links}"
+                    c["detail"] = f"{_cut_at_sentence(res['summary'], 1200)}\n\n{links}"
             except Exception:  # noqa: BLE001
                 pass
     return cards
@@ -529,6 +538,26 @@ def proactive_wf() -> int:
 def start_proactive(key: str) -> None:
     with SetWorkflowID(f"{db.install_id()}-proactive-{key}"):
         DBOS.start_workflow(proactive_wf)
+
+
+# ---------------------------------------------------------------- 루틴 설정
+
+def set_routine(routine_id: int | None = None, *, time_of_day: str | None = None, enabled: bool | None = None) -> dict:
+    """아침 브리핑 루틴의 시각이나 켜짐 여부를 바꾼다. 처음 보내는 날이 언제인지('오늘'·'내일')를 함께 돌려준다.
+
+    오늘 그 시각이 이미 지났으면 오늘은 보낸 것으로 쳐서 내일부터 보낸다. 그러지 않으면 낮에 "매일 아침 8시에 브리핑해 줘"라고
+    하자마자 '아침' 브리핑이 오후에 와 버린다(스케줄러는 '시각이 지났고 오늘 아직 안 보냈으면 보낸다'로 동작한다).
+    """
+    where = "id=:i" if routine_id else "user_id=:u and kind='morning_briefing'"
+    r = db.one(f"select * from routines where {where}", i=routine_id, u=USER_ID)
+    t = time_of_day or r["time_of_day"]
+    on = r["enabled"] if enabled is None else enabled
+    now = db.now_kst()
+    passed = now.strftime("%H:%M") >= t
+    changed = t != r["time_of_day"] or (on and not r["enabled"])
+    last = (now.date() if passed else None) if changed else r["last_run_date"]
+    row = db.one("update routines set time_of_day=:t, enabled=:e, last_run_date=:l where id=:i returning *", t=t, e=on, l=last, i=r["id"])
+    return {**row, "first_run": "내일" if passed else "오늘"}
 
 
 # ---------------------------------------------------------------- 스케줄러

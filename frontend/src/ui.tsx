@@ -4,13 +4,19 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { themeOf } from './theme'
 
+function shortUrl(u: string) {
+  const s = u.replace(/^https?:\/\/(www\.)?/, '')
+  return s.length > 32 ? `${s.slice(0, 30)}…` : s
+}
+
 export const Markdown = ({ children }: { children: string }) => (
   <div className="md">
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
       components={{
         img: ({ alt }) => <span className="muted">[이미지: {alt}]</span>,
-        a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
+        // 주소를 그대로 적은 링크는 길어지면 말풍선을 여러 줄 차지하므로, 사이트 이름과 경로 앞부분만 보여 준다.
+        a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{typeof children === 'string' && /^https?:\/\//.test(children) ? shortUrl(children) : children}</a>,
       }}
     >
       {children}

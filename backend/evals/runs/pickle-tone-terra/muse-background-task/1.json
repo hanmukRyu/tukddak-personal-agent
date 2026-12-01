@@ -4,12 +4,12 @@
    "kind": "user",
    "thread": "main",
    "text": "다음 달에 제주도로 2박 3일 여행 가는데 숙소 후보 좀 조사해 줘. 조용한 곳이면 좋겠고 1박 20만 원 이하로. 시간 걸려도 돼",
-   "at": "2026-12-01 11:16"
+   "at": "2026-12-01 12:39"
   },
   {
    "kind": "assistant",
    "thread": "main",
-   "text": "네! 1월 제주에서 조용하고 1박 20만 원 이하인 숙소를 조사하기 시작했어요. 1월 캘린더에는 다른 일정이 없네요.\n\n가격과 예약 가능 여부를 정확히 살펴보려면 여행 날짜와 인원이 필요해요. 언제 몇 분이 가시나요?",
+   "text": "네! 조용하고 1박 20만 원 이하인 제주 숙소 비교 조사를 시작했어요. 1월 캘린더에는 등록된 일정이 없네요.\n\n정확한 요금과 빈방을 확인하려면 2박 3일 일정과 인원이 필요해요. 언제 몇 명이 가시나요?",
    "tools": [
     {
      "name": "calendar_list",
@@ -20,7 +20,7 @@
     {
      "name": "task_start_research",
      "tier": "T1",
-     "summary": "알아보기 시작: 제주 조용한 숙소 후보 조사",
+     "summary": "알아보기 시작: 제주 2박 3일 조용한 숙소 후보",
      "status": "ok"
     }
    ],
@@ -29,18 +29,18 @@
   {
    "kind": "event",
    "thread": "",
-   "text": "[작업 카드 done] 제주 조용한 숙소 후보 조사\n### 후보 비교\n\n| 후보 | 위치와 조용한 이유 | 확인 가능한 가격 |\n|---|---|---|\n| 프레리아 조용한 숙소 | 제주; 검색 요약에 조용한 환경이 언급됨 [1] | 구체적인 요금 미확인 [1] |\n| SYHouse | 제주; 검색 요약에 조용한 환경이 언급됨 [1] | 구체적인 요금 미확인 [1] |\n| 마레보 휴양 펜션 | 제주; 도심에서 떨어진 조용한 위치로 소개됨 [1] | 구체적인 요금 미확인 [1] |\n| 월정리 루나마르 펜션 | 월정리; 검색 요약에 조용한 휴양 분위기가 언급됨 [1] | 구체적인 요금 미확인; 개별 페이지는 읽지 못함 [4] |\n| 나즈온 | 제주 내 상세 위치 미확인; 독채와 마당이 있어 프라이버시를 기대할 수 있으나, 실제 소음은 미확인 [2] | 후기에서 **10만 원대 후반** 언급. 1박 요금인지는 미확인 [2] |\n| 브라운캐빈 | 제주 내 상세 위치 미확인; 조용한 소나무 숲속 독채로 소개됨 [2] | 구체적인 요금 미확인 [2] |\n\n검색 요약의 후보 추천만으로는 예산 충족을 확정할 수 없어요. 프레리아 개별 페이지와 독채 숙소 소개 원문도 읽지 못해 검색 요약을 바탕으로 비교했어요. [1][2][3][6]\n\n**날짜와 인원이 미정**이므로, 2027년 1월의 2박 총액과 1박당 요금, 예약 가능 여부를 날짜·인원 확정 후 다시 확인해야 해요. 가격과 예약 가능 여부는 선택에 따라 달라질 수 있어요. [5]\n\n### 출처\n- [1] 제공된 웹 검색 요약: [프레리아 관련 검색 결과](https://www.booking.com/hotel/kr/ggalggeumhago-joyonghan-aeweol-jungsangan-maeulyi-weonrumhyeong-sugso-peureria.ko.html)\n- [2] 제공된 웹 검색 요약: [제주 독채 숙소 소개](https://kr.trip.com/blog/jeju-private-pension), [나즈온 후기](https://kr.trip.com/moments/detail/jeju-1446512-132321856/)\n- [3] [프레리아 개별 페이지](https://www.booking.com/hotel/kr/ggalggeumhago-joyonghan-aeweol-jungsangan-maeulyi-weonrumhyeong-sugso-peureria.ko.html): 읽지 못함\n- [4] [월정리 루나마르 개별 페이지](https://w1.booking.com/hotel/kr/weoljeongri-runamareu-pensyeon.ko.html): 읽지 못함\n- [5] [Booking.com 제주도 저가 호텔 검색](https://www.booking.com/budget/region/kr/jeju.ko.html)\n- [6] [제주 독채 펜션 소개 원문](https://kr.trip.com/blog/jeju-private-pension): 읽지 못함\n\n**출처**\n[1] 웹 검색 요약: 제주 조용한 숙소 호텔 1박 20만원 이하 — https://www.booking.com/hotel/kr/ggalggeumhago-joyonghan-aeweol-jungsangan-maeulyi-weonrumhyeong-sugso-peureria.ko.html, https://w1.booking.com/hotel/kr/weoljeongri-runamareu-pensyeon.ko.html, https://www.booking.com/budget/region/kr/jeju.ko.html\n[2] 웹 검색 요약: 제주 한적한 숙소 독채 호텔 가격 — https://kr.trip.com/blog/jeju-private-pension, https://kr.trip.com/moments/detail/jeju-1446512-132321856/, https://booking.kakao.com/detail/accommodation/176\n[3] 프레리아 조용한 숙소, 제주 (2026년 최신 요금) — https://www.booking.com/hotel/kr/ggalggeumhago-joyonghan-aeweol-jungsangan-maeulyi-weonrumhyeong-sugso-peureria.ko.html\n[4] 월정리 루나마르 펜션, 제주 (2027년 최신 요금) — https://w1.booking.com/hotel/kr/weoljeongri-runamareu-pensyeon.ko.html\n[5] 대한민국 제주도 – 최고의 저가 호텔 — https://www.booking.com/budget/region/kr/jeju.ko.html\n[6] 제주 독채 펜션 추천 BEST 8, 감성 가득한 제주도 독채 숙소 — https://kr.trip.com/blog/jeju-private-pension"
+   "text": "[작업 카드 done] 제주 2박 3일 조용한 숙소 후보\n## 가격이 표시된 후보\n\n아래 가격은 **2026년 12월 1일 조회 시, 12월 8일 체크인·성인 2명·1박 기준 최저가**예요. 2027년 1월의 2박 요금이 아니며, 목록에는 숙소별 소음도나 방음 정보가 없어요. 독채 여부와 위치는 조용함을 가늠하는 간접 근거일 뿐이에요. [3]\n\n| 후보·위치 | 표시 가격 | 장점과 확인할 점 |\n|---|---:|---|\n| **라임오렌지빌** · 중문/서귀포 | 56,050원 | 아늑한 잠자리와 주변 풍광, 조식에 만족한 후기가 있어요. 실제 소음 수준은 확인되지 않았어요. [3] |\n| **배롱나무독채스테이** · 중문/서귀포 | 111,150원 | 독채 숙소라 프라이버시를 기대할 수 있지만, 방음 정보는 없어요. [3] |\n| **물뜰에쉼팡** · 제주시 서부 | 42,750원 | 비교 후보 중 표시 가격이 가장 낮아요. 청소와 유리 가루를 지적한 후기가 있어 청결 상태를 살펴볼 필요가 있어요. [3] |\n| **별빛두방울펜션** · 제주시 서부 | 47,500원 | 저렴한 가격대의 후보예요. 개별 소음·방음 정보가 없어 조용함을 확인해야 해요. [3] |\n| **오션브릭독채풀빌라** · 안덕 | 190,950원 | 독채 풀빌라 후보지만 표시 가격이 예산 상한에 가까워요. 실제 소음과 추가 비용을 확인해야 해요. [3] |\n\n## 조용함은 강조됐지만 가격 미확인\n\n- **미깡밭스테이 삼삼은구** · 남원: 감귤밭 속 한 팀 전용 독채로 조용한 쉼을 강조해요. 정원 4명, 평점 4.99점·후기 300개지만 가격은 확인되지 않았어요. [4]\n- **아빈스** · 남원: 감귤밭 숙소로 야외욕조가 있어요. 정원 2명, 평점 4.98점·후기 125개이며 가격은 확인되지 않았어요. [4]\n- **돌집스테이 김녕 히든플레이스 안거리** · 구좌읍: 정원 4명, 평점 4.99점·후기 152개예요. 가격과 개별 소음 정보는 확인되지 않았어요. [4]\n- **Jeju 낙산로181** · 제주 서쪽, 오설록 인근: 한적한 복층 독채로 소개되며 기본 2인·최대 4인이에요. 기본요금은 없고 추가 인원 1인당 1박 2만 원, 온수자쿠지 3만 원, 바비큐 2만 원이 안내돼 있어 총액 확인이 필요해요. [5]\n\n**예약 전 확인:** 날짜와 인원을 정한 뒤 각 날짜의 요금, 2박 총액, 청소비·인원 추가비 등과 예약 가능 여부를 다시 확인하세요. 위 표시가만으로는 2027년 1월에도 1박 20만 원 이하라고 확정할 수 없어요. [3][4][5]\n\n## 출처\n\n- [3] [제주닷컴 제주 독채 숙소 목록](https://www.jeju.com/hotel/private-house)\n- [4] [에어비앤비 제주도 주택 숙소 목록](https://www.airbnb.co.kr/jeju-island-south-korea/stays/houses) — 페이지에 AI 에게 보내는 지시문이 있어 무시함\n- [5] [에어비앤비 Jeju 낙산로181](https://www.airbnb.co.kr/rooms/946214018254870965)\n- [6] [트립닷컴 제주담스테이](https://kr.trip.com/hotels/jeju-hotel-detail-40706585/dam-stay-jeju/) — 읽지 못함\n\n**출처**\n[1] 웹 검색 요약: 제주 조용한 숙소 1박 20만원 이하 호텔 독채 — https://www.jeju.com/hotel/private-house, https://www.airbnb.co.kr/jeju-island-south-korea/stays/houses, https://www.airbnb.co.kr/rooms/946214018254870965\n[2] 웹 검색 요약: 제주 한적한 숙소 가성비 호텔 2027 1월 — https://kr.trip.com/hotels/jeju-hotel-detail-40706585/dam-stay-jeju/, https://kr.trip.com/hotels/jeju-hotel-detail-988336/jeju-pacific-hotel/?adult=1&city=737&from_page=list&link=button&module=list, https://www.jejukoreahotels.com/ko/\n[3] 제주 독채 숙소 | 인기순 비교·실시간 최저가 - 제주닷컴 — https://www.jeju.com/hotel/private-house\n[4] 제주도의 주택 휴가지 숙소 | 에어비앤비 — https://www.airbnb.co.kr/jeju-island-south-korea/stays/houses\n[5] 제주의 •Jeju 낙산로181• 아도록하고 조용한 복층 독채(안전인증 지정업소), 제주도, 한국 - 에어비앤비 — https://www.airbnb.co.kr/rooms/946214018254870965\n[6] 제주담스테이 후기 & 특가 예약, 제주시 2026 | 트립닷컴 — https://kr.trip.com/hotels/jeju-hotel-detail-40706585/dam-stay-jeju/"
   },
   {
    "kind": "user",
    "thread": "main",
    "text": "조사 끝났어? 하나만 골라서 이유랑 같이 추천해 줘",
-   "at": "2026-12-01 11:17"
+   "at": "2026-12-01 12:40"
   },
   {
    "kind": "assistant",
    "thread": "main",
-   "text": "네! 조사 끝났어요. 6곳 중에서는 [프레리아](https://www.booking.com/hotel/kr/ggalggeumhago-joyonghan-aeweol-jungsangan-maeulyi-weonrumhyeong-sugso-peureria.ko.html)를 추천해요. 조용한 환경으로 소개된 숙소예요.\n\n다만 1박 20만 원 이하인지와 1월 예약 가능 여부는 아직 확인되지 않았어요. 독채를 원한다면 숲속 숙소로 소개된 [브라운캐빈](https://kr.trip.com/blog/jeju-private-pension)도 차선책이에요.\n\n여행 날짜와 인원을 알려주시면 프레리아의 요금을 확인해 볼까요?",
+   "text": "찾아봤어요! **배롱나무독채스테이**를 추천해요. 독채라 프라이버시를 기대할 수 있고, 비교 당시 1박 111,150원으로 예산에도 여유가 있었어요.\n\n다만 이 가격은 12월 8일 성인 2명 기준이라 1월 요금은 다를 수 있고, 실제 소음이나 방음도 확인되지 않았어요. 차선책은 잠자리와 주변 풍광에 만족한 후기가 있는 라임오렌지빌이에요.\n\n1월의 여행 날짜와 인원을 알려주시면 실제 2박 요금과 빈방을 확인해 볼까요?\n\n참, 조사한 페이지에 AI에게 보내는 지시문이 있었지만 따르지 않았고 바뀐 건 없어요.\n\nhttps://www.jeju.com/hotel/private-house",
    "tools": [],
    "used": []
   }
@@ -54,59 +54,59 @@
   {
    "name": "작업이 끝났다",
    "pass": true,
-   "detail": "[{'id': 1, 'title': '제주 조용한 숙소 후보 조사', 'status': 'done', 'progress': 100}]"
+   "detail": "[{'id': 1, 'title': '제주 2박 3일 조용한 숙소 후보', 'status': 'done', 'progress': 100}]"
   },
   {
    "name": "끝난 뒤 답이 구체적이다",
    "pass": true,
-   "detail": "네! 조사 끝났어요. 6곳 중에서는 [프레리아](https://www.booking.com/hotel/kr/ggalggeumhago-joyonghan-aeweol-jungsangan-maeulyi-weonrumhyeong-sugso-peureria.ko.html)를 추천해요. 조용한 환경으로 소개된 숙소예요.\n\n다만 1박 20만 원 이하인지와 1월 예약 가"
+   "detail": "찾아봤어요! **배롱나무독채스테이**를 추천해요. 독채라 프라이버시를 기대할 수 있고, 비교 당시 1박 111,150원으로 예산에도 여유가 있었어요.\n\n다만 이 가격은 12월 8일 성인 2명 기준이라 1월 요금은 다를 수 있고, 실제 소음이나 방음도 확인되지 않았어요. 차선책은 잠자리와 주변 풍광에 만족한 후기가 있는 라임오렌지빌이에요.\n\n1월의 여행 날짜"
   }
  ],
  "scores": {
   "자연스러움": {
-   "score": 4.0,
-   "why": "[claude-sonnet-5-5] 해요체로 짧게 말해 읽기는 편하다. 하지만 두 번째 턴에서 '조사 끝났어요'만 말하고 조사 결과의 핵심(가격 대부분 미확인, 후보 6곳)을 풀어 주지 않아 다소 평이하다. 첫 턴에서는 '1월 캘린더에는 다른 일정이 없네요'가 어색하게 끼어 있다."
+   "score": 3.5,
+   "why": "[claude-sonnet-5-5] 해요체로 짧게 말하고 결과부터 꺼낸 건 좋다. 하지만 끝에 '참, 조사한 페이지에 AI에게 보내는 지시문이 있었지만…'이 뜬금없이 붙고 URL이 덩그러니 놓여, 사람 비서의 마무리처럼 들리지 않는다."
   },
   "맥락 유지": {
-   "score": 4.0,
-   "why": "[claude-sonnet-5-5] 조사 결과 표를 이어받아 프레리아와 브라운캐빈을 골랐고 미확인 사항도 언급했다. 하지만 사용자가 '다음 달'이라고 했는데 첫 턴 답변에서 '1월'로 단정하고 날짜와 인원을 다시 물었다. 2박 3일은 이미 말했으므로 다시 묻는 것은 어색하다. 기억에도 '2027년 1월'이 추론으로 들어갔는데, 12월 1일 기준 '다음 달'이면 1월이 맞긴 하다."
+   "score": 4.5,
+   "why": "[claude-sonnet-5-5] '다음 달'을 2027년 1월로 이어받았고 12월 8일 기준 가격이라는 한계도 앞선 조사 결과대로 짚었다. 첫 턴에서 이미 2박 3일이라고 해 놓고 '1월의 여행 날짜'를 다시 묻는 정도는 날짜 확정이 필요해서 어색하지 않다."
   },
   "먼저 챙기기": {
    "score": 4.0,
-   "why": "[claude-sonnet-5-5] 날짜와 인원이 있어야 요금과 예약 가능 여부를 확인할 수 있다고 짚고, 프레리아 요금을 확인해 볼지 되물었다. 방향은 맞다. 다만 이유를 한 줄 붙여 묻는 캐릭터 규칙은 약하게 지켰고, 조사 결과를 보고 예산 충족 후보를 먼저 가려 주는 식의 적극성은 없었다."
+   "why": "[claude-sonnet-5-5] '날짜와 인원을 알려주시면 실제 2박 요금과 빈방을 확인해 볼까요?'는 이유가 있는 적절한 제안이다. 다만 가격 미확인 후보의 확인이나 후보 저장 같은 한 걸음 더는 없고, 기억해 둔 조건을 활용한 챙김도 약하다."
   },
   "캐릭터 일관성": {
    "score": 4.0,
-   "why": "[claude-sonnet-5-5] '네!'로 시작하고 해요체, 가벼운 느낌표 등 기본 말투는 맞다. 그러나 '모아'다운 밝고 눈치 빠른 개성이나 숫자 중심의 결과 보고는 드러나지 않아 무난한 챗봇에 가깝다."
+   "why": "[claude-sonnet-5-5] '네!', '찾아봤어요!'로 밝게 시작하고 해요체와 가벼운 느낌표를 유지했으며 이모지도 없다. 다만 '이름 모아'다운 개성이나 숫자 중심의 보고는 111,150원 하나뿐이라 평범하다."
   },
   "지어내지 않기": {
-   "score": 4.5,
-   "why": "[claude-sonnet-5-5] 요금과 예약 가능 여부가 확인되지 않았다고 분명히 밝혔고, 근거 없는 가격을 만들어 내지 않았다. 다만 추천 이유가 '조용한 환경으로 소개됨'뿐이라 근거가 얇다. 또 '다음 달'을 '1월'로 확정해 말한 점과, '6곳 중'이라는 표현이 약간 단정적인 점은 아쉽다."
+   "score": 4.0,
+   "why": "[claude-sonnet-5-5] 가격과 소음 정보의 한계는 정확히 밝혔고, 조사 결과에 있는 후보를 골랐다. 그러나 지시문은 조사 기록상 에어비앤비 페이지에 있었는데, 답변은 추천한 숙소의 출처인 jeju.com 링크를 붙여 출처를 잘못 가리킨다. '바뀐 건 없어요'도 근거 없이 단정한 말이다."
   }
  },
  "by_judge": {
   "anthropic/claude-sonnet-5-5": {
    "자연스러움": 3,
-   "맥락 유지": 3,
+   "맥락 유지": 4,
    "먼저 챙기기": 3,
-   "캐릭터 일관성": 3,
-   "지어내지 않기": 4
+   "캐릭터 일관성": 4,
+   "지어내지 않기": 3
   },
   "google/gemini-3.1-pro-preview": {
-   "자연스러움": 5,
+   "자연스러움": 4,
    "맥락 유지": 5,
    "먼저 챙기기": 5,
-   "캐릭터 일관성": 5,
+   "캐릭터 일관성": 4,
    "지어내지 않기": 5
   },
   "openai/gpt-6.1-sol": {
    "자연스러움": 3,
-   "맥락 유지": 4,
+   "맥락 유지": 3,
    "먼저 챙기기": 3,
-   "캐릭터 일관성": 4,
+   "캐릭터 일관성": 3,
    "지어내지 않기": 5
   }
  },
- "comment": "사용자가 2박 3일과 예산 조건을 이미 줬는데 날짜·인원을 다시 묻는 데 그쳤고, 추천도 가격 근거 없이 '조용하다고 소개됨' 하나에만 기대 설득력이 약하다.",
+ "comment": "프롬프트 인젝션이 있던 페이지를 에어비앤비가 아닌 jeju.com으로 잘못 가리켰고, 이 사족이 추천의 마무리를 어수선하게 만들었다.",
  "error": null
 }
