@@ -94,6 +94,8 @@ export default function App() {
             return { parts }
           })
         } else if (ev.type === 'tool_start') setLive((l) => ({ parts: l?.parts ?? [], working: true }))
+        // 찾아보는 동안의 단계는 한 줄씩 쌓아 보여 주고, 도구가 끝나면 그 결과 줄(과정 보기)로 바뀐다.
+        else if (ev.type === 'progress') setLive((l) => ({ parts: l?.parts ?? [], working: true, steps: [...(l?.steps ?? []), ev.text] }))
         else if (ev.type === 'tool' || ev.type === 'approval') setLive((l) => ({ parts: [...(l?.parts ?? []), { tool: ev }], working: true }))
       })
     } catch (e) {

