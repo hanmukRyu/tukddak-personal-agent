@@ -137,7 +137,7 @@ function Persona({ settings, defaults, reload, onBack }: { settings: Json; defau
 
 const KIND: Record<string, string> = { profile: '나', person: '주변 사람', preference: '좋아하는 것·싫어하는 것', fact: '요즘 상황', goal: '목표', todo: '할 일', episode: '있었던 일·다가오는 일' }
 const KIND_ORDER = ['profile', 'person', 'preference', 'goal', 'todo', 'episode', 'fact']
-const PROV: Record<string, string> = { user_said: '직접 말씀하신 것', inferred: '대화에서 알게 된 것', user_edited: '직접 고치신 것' }
+const PROV: Record<string, string> = { user_said: '직접 말씀하신 것', inferred: '대화에서 알게 된 것', user_edited: '직접 고치신 것', usage: '뚝딱 사용 기록에서 정리한 것' }
 
 function Memories({ items, enabled, reload, onBack }: { items: Json[]; enabled: boolean; reload: () => void; onBack: () => void }) {
   const [edit, setEdit] = useState<{ id: number; text: string } | null>(null)
@@ -145,9 +145,20 @@ function Memories({ items, enabled, reload, onBack }: { items: Json[]; enabled: 
   const [showOld, setShowOld] = useState(false)
   const [old, setOld] = useState<Json[]>([])
   useEffect(() => { if (showOld) get<Json[]>('/api/memories?include_invalid=true').then((r) => setOld(r.filter((m) => m.invalidated_at))) }, [showOld, items])
-  const groups = KIND_ORDER.map((k) => [k, items.filter((m) => m.kind === k)] as const).filter(([, v]) => v.length)
-  const rest = items.filter((m) => !KIND_ORDER.includes(m.kind))
+  // 뚝딱 담당이 사용 기록에서 정리한 줄은 대화에서 알게 된 기억과 섞지 않고 따로 모아 보여 준다.
+  const usage = items.filter((m) => m.provenance === 'usage')
+  const talk = items.filter((m) => m.provenance !== 'usage')
+  const groups: (readonly [string, Json[]])[] = KIND_ORDER.map((k) => [k, talk.filter((m) => m.kind === k)] as const).filter(([, v]) => v.length)
+  const rest = talk.filter((m) => !KIND_ORDER.includes(m.kind))
   if (rest.length) groups.push(['etc', rest])
+  if (usage.length) groups.push(['usage', usage])
+  const [tidying, setTidying] = useState(false)
+  const tidy = async () => {
+    setTidying(true)
+    await send('/api/usage/refresh').catch(() => {})
+    for (const ms of [3000, 7000, 12000]) setTimeout(reload, ms)
+    setTimeout(() => setTidying(false), 12000)
+  }
   const meta = (m: Json) => [m.meta?.person, m.meta?.due ? `마감 ${m.meta.due}` : '', m.meta?.status === 'done' ? '끝냄' : '', m.meta?.event_on ? `${m.meta.event_on}` : '',
     m.meta?.follow_up_on && !m.meta?.followed_up ? `${m.meta.follow_up_on} 이후에 여쭤볼게요` : '', PROV[m.provenance] ?? ''].filter(Boolean).join(' · ')
   return (
@@ -163,7 +174,11 @@ function Memories({ items, enabled, reload, onBack }: { items: Json[]; enabled: 
       {items.length === 0 && <Empty>아직 기억하는 것이 없어요. 대화를 나누면 여기에 쌓여요.</Empty>}
       {groups.map(([k, list]) => (
         <section key={k}>
-          <h3 className="section">{KIND[k] ?? '그 밖에'}</h3>
+          <h3 className="section">{k === 'usage' ? '뚝딱 사용 습관' : KIND[k] ?? '그 밖에'}</h3>
+          {k === 'usage' && (
+            <p className="hint">뚝딱에서 자료를 만드신 기록을 보고 정리한 거예요. 자료를 만드실 때 이 조합으로 먼저 잡아요. 다르면 고치거나 지워 주세요. 고치신 것은 다시 덮어쓰지 않아요.{' '}
+              <button type="button" className="text-btn" disabled={tidying} onClick={tidy}>{tidying ? '다시 정리하는 중…' : '지금 다시 정리'}</button></p>
+          )}
           <ul className="mem-list">
             {list.map((m) => (
               <li key={m.id}>

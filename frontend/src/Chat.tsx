@@ -1,6 +1,6 @@
 /** 대화 화면: 말풍선, 대화 속 카드(한 일·확인·진행 중인 일), 입력창. */
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { fmtClock, fmtStamp, josa, sameDay, send, stripMem, type Json } from './api'
+import { fmtClock, fmtDay, fmtStamp, josa, sameDay, send, stripMem, type Json } from './api'
 import { Icon, Markdown, Mascot, Rows } from './ui'
 import { GenResultCard } from './Generation'
 
@@ -17,6 +17,8 @@ type Props = {
   now?: string
   tainted?: boolean
   tukddak?: boolean      // 뚝딱에 이어져 있다(대화에서 변형문제와 워크북을 만들 수 있다)
+  // 첫 화면에 보여 줄 한 줄: 뚝딱 담당이 정리해 둔 것이 있을 때(누르면 열린다), 또는 지금 정리하는 중일 때(onOpen 이 없다)
+  note?: { title: string; sub?: string; onOpen?: () => void } | null
   msgs: Msg[]
   live: Live
   busy: boolean
@@ -33,7 +35,7 @@ const STARTERS = [
   '매일 아침 8시에 그날 일정 브리핑 해 줘',
 ]
 
-export function Chat({ name, color, now, tainted, tukddak, msgs, live, busy, empty, data, onSend, onChange }: Props) {
+export function Chat({ name, color, now, tainted, tukddak, note, msgs, live, busy, empty, data, onSend, onChange }: Props) {
   const [input, setInput] = useState('')
   const bottom = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
@@ -61,7 +63,7 @@ export function Chat({ name, color, now, tainted, tukddak, msgs, live, busy, emp
   return (
     <div className="chat">
       <div className="msgs">
-        {empty && <Welcome name={name} color={color} tukddak={tukddak} onPick={onSend} />}
+        {empty && <Welcome name={name} color={color} tukddak={tukddak} note={note} onPick={onSend} />}
         {tainted && !empty && (
           <div className="line gray">웹에서 읽은 내용이 섞인 대화예요. 남에게 닿는 일과 기억은 한 번 더 확인받아요.</div>
         )}
@@ -106,7 +108,7 @@ export function Chat({ name, color, now, tainted, tukddak, msgs, live, busy, emp
 /** 뚝딱에 이어져 있을 때 맨 위에 보여 주는 부탁. 저장해 둔 범위와 지난 유형 조합으로 짐작해 확인 카드를 띄운다. */
 const TUKDDAK_STARTERS = ['이번 시험 범위로 변형문제 20문제 만들어 줘', '저장해 둔 범위로 워크북 만들어 줘']
 
-function Welcome({ name, color, tukddak, onPick }: { name: string; color?: string; tukddak?: boolean; onPick: (t: string) => void }) {
+function Welcome({ name, color, tukddak, note, onPick }: { name: string; color?: string; tukddak?: boolean; note?: Props['note']; onPick: (t: string) => void }) {
   const starters = tukddak ? [...TUKDDAK_STARTERS, ...STARTERS.slice(0, 2)] : STARTERS
   return (
     <div className="welcome">
@@ -115,6 +117,19 @@ function Welcome({ name, color, tukddak, onPick }: { name: string; color?: strin
       <p>{tukddak
         ? '변형문제와 워크북 만들기, 일정 챙기기, 찾아보고 견주기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
         : '일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'}</p>
+      {note && note.onOpen && (
+        <button type="button" className="welcome-note" onClick={note.onOpen}>
+          <span className="box"><Icon name="note" size={18} /></span>
+          <span><b>{note.title}</b><small>눌러서 보기</small></span>
+          <Icon name="chevron" size={18} />
+        </button>
+      )}
+      {note && !note.onOpen && (
+        <div className="welcome-note pending" role="status">
+          <span className="box"><span className="spin" aria-hidden="true" /></span>
+          <span><b>{note.title}</b><small>{note.sub}</small></span>
+        </div>
+      )}
       <div className="starters">
         {starters.map((e) => <button key={e} type="button" onClick={() => onPick(e)}>{e}</button>)}
       </div>
@@ -352,7 +367,7 @@ export function ApprovalCard({ a, onChange }: { a: Json; onChange: () => void })
             <button type="button" className="pill white" disabled={sent} onClick={() => act('reject')}>{a.labels?.[0] ?? '거절'}</button>
             <button type="button" className="pill black" disabled={sent} onClick={() => act('approve')}>{a.labels?.[1] ?? '승인'}</button>
           </div>
-          <small className="muted center">{fmtClock(a.expires_at)}까지 눌러 주세요</small>
+          <small className="muted center">{new Date(a.expires_at).toDateString() === new Date().toDateString() ? '' : `${fmtDay(a.expires_at)} `}{fmtClock(a.expires_at)}까지 눌러 주세요</small>
         </>
       ) : (
         state && <div className={`state ${state[0]}`}>{state[0] === 'green' && <Icon name="check" size={14} />}{state[1]}</div>

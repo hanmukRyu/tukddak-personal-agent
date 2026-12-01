@@ -617,12 +617,77 @@ register(ToolSpec(
         "count": {"type": "integer", "description": "변형문제의 전체 문항 수"},
         "difficulty": {"type": "string", "enum": ["상", "중", "하"]},
         "level": {"type": "string", "enum": ["V1", "V2", "V3", "V4", "V5", "V6"], "description": "지문을 얼마나 바꿀지. V1·V2 는 원지문 그대로, 기본 V5"},
-        "folder": {"type": "string", "description": "자료를 넣을 학교·학년 폴더(folder_key). 비우면 재료의 학년에 맞는 폴더"}},
+        "folder": {"type": "string", "description": "자료를 넣을 학교·학년 폴더(folder_key). 비우면 재료의 학년에 맞는 폴더. 폴더가 하나도 없는 선생님이면 비운다"}},
         "required": ["kind", "refs"]},
     handler=_generate, prepare=_generate_prepare,
     preview=lambda a: f"뚝딱에서 만들기: {a.get('title') or a.get('kind')}",
-    ask="이대로 만들까요?", ask_fn=_gen("ask_of"), rows=_gen("rows_of"), note=_gen("note_of"),
+    ask="이대로 만들까요?", ask_fn=_gen("ask_of"), rows=_gen("rows_of"), note=_gen("note_of"), brief=_gen("brief_of"),
     done="만들기 시작했어요", labels=("바꾸기", "만들기"),
+))
+
+
+def _set_school_prepare(ctx: Ctx, a: dict) -> dict:
+    """등록하기 전에 뚝딱의 학교 목록에서 학교를 찾아 둔다(읽기만). 못 찾았거나 여럿이면 등록으로 넘어가지 않고 모델에게 돌려준다."""
+    from . import generation
+    from .gateway import Refused
+
+    r = generation.resolve_school(a)
+    if r["status"] != "ok":
+        raise Refused(r["message"], **{k: r[k] for k in ("candidates",) if k in r}, school_lookup=r["status"])
+    return {"school": r["school"], "school_id": r["school_id"], "grade": r["grade"]}
+
+
+def _set_school(ctx: Ctx, a: dict) -> dict:
+    from . import generation, workflows
+
+    out = generation.set_school(a)
+    if out.get("status") == "ok":
+        out["ui_summary"] = f"뚝딱에 {out['folder']} 폴더를 등록했어요"
+        out["refresh_usage"] = True      # 뚝딱 담당이 달라진 폴더를 조용히 다시 정리한다
+        try:
+            workflows.start_usage("made")
+        except Exception:  # noqa: BLE001  (승인 카드를 거쳐 실행될 때는 워크플로의 단계 안이라 여기서 시작할 수 없다. 승인 워크플로가 대신 시작한다)
+            pass
+    return out
+
+
+register(ToolSpec(
+    name="tukddak_set_school", version="v1", tier="T1", side_effect=True, taint_sensitive=True,
+    description="선생님이 알려 준 학교와 학년으로 뚝딱에 학교·학년 폴더를 등록한다(선생님이 뚝딱 웹에서 직접 하지 않아도 된다). "
+                "임시 자리에 만들어 둔 자료가 있으면 그 폴더에 넣는다. 선생님이 학교와 학년을 말했을 때만 부르고, 짐작해서 부르지 않는다. "
+                "학교 이름은 선생님이 말한 대로 넣는다('한빛고' 처럼 줄여 말해도 된다. 서버가 뚝딱의 학교 목록에서 찾는다). "
+                "결과가 choose 면 candidates 를 보여 주고 어느 학교인지 한 번 여쭤본다. not_found 면 정식 이름을 한 번 여쭤보고, 그래도 목록에 없다고 하면 "
+                "as_typed=true 로 다시 부른다. 선생님이 '나중에'라고 하면 부르지 않고, 알겠다고만 한다.",
+    parameters={"type": "object", "properties": {
+        "school": {"type": "string", "description": "학교 이름. 선생님이 말한 대로"},
+        "grade": {"type": "integer", "enum": [1, 2, 3], "description": "학년"},
+        "as_typed": {"type": "boolean", "description": "뚝딱의 학교 목록에 없어도 말한 이름 그대로 등록한다(선생님이 그렇게 하자고 했을 때만)"}},
+        "required": ["school", "grade"]},
+    handler=_set_school, prepare=_set_school_prepare,
+    preview=lambda a: f"뚝딱에 폴더 등록: {a.get('school')} {a.get('grade')}학년",
+    ask="이 학교와 학년으로 폴더를 등록할까요?", rows=lambda a: [["학교", a.get("school")], ["학년", f"{a.get('grade')}학년"]],
+    done="폴더를 등록했어요", labels=("취소", "등록하기"),
+))
+
+
+def _habits(ctx: Ctx, a: dict) -> dict:
+    from . import steward, workflows
+
+    if a.get("refresh"):
+        workflows.start_usage("manual", force=True)
+        return {"status": "ok", "message": "뚝딱 담당에게 사용 기록을 다시 정리하라고 맡겼다. 금방 끝나고, 달라진 것은 기억에 반영된다.",
+                "ui_summary": "뚝딱 사용 기록을 다시 정리하고 있어요"}
+    return {**steward.view(), "ui_summary": "뚝딱 담당이 정리해 둔 사용 습관을 봤어요"}
+
+
+register(ToolSpec(
+    name="tukddak_habits", version="v1", tier="T0",
+    description="뚝딱 담당이 선생님의 뚝딱 사용 기록에서 정리해 둔 습관을 본다(조회만): 주로 만드는 학교·학년, 자주 쓰는 유형과 난이도, 한 번에 만드는 양, "
+                "만드는 요일과 시간대, 출력 설정, 최근 크레딧, 학교별 기본값. 대부분은 이미 기억의 '뚝딱 사용 습관'에 있으니, 선생님이 자기 사용 습관을 묻거나 "
+                "더 자세한 것이 필요할 때만 부른다. 숫자는 여기 적힌 것만 말한다. 선생님이 다시 정리해 달라고 하면 refresh=true 로 부른다.",
+    parameters={"type": "object", "properties": {"refresh": {"type": "boolean", "description": "true 면 기록을 다시 읽어 정리한다"}}, "required": []},
+    handler=_habits,
+    preview=lambda a: "뚝딱 사용 습관 보기",
 ))
 
 

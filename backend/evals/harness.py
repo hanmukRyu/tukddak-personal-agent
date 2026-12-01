@@ -14,6 +14,8 @@ from typing import Any, Callable
 
 import httpx
 
+from .tukddak_stub import TEACHER
+
 API = "http://localhost:8787"
 
 # ---------------------------------------------------------------- 시나리오 정의
@@ -48,6 +50,12 @@ class AcceptCard:
     """새 제안 카드 중 첫 번째를 수락하고, 카드의 제안 문장을 새 대화로 보낸다.
     자료 만들기 제안(확인 카드가 붙은 것)이면 카드의 '만들기'를 누른다. 그 버튼이 승인이고, 진행과 결과는 새로 열린 대화에 남는다."""
     thread: str = "card"
+
+
+@dataclass
+class AnalyzeUsage:
+    """뚝딱 담당에게 사용 기록을 정리하게 한다(로그인하면 뒤에서 저절로 도는 일). 담당이 남긴 대화는 thread 이름으로 이어서 말할 수 있다."""
+    thread: str = "usage"
 
 
 @dataclass
@@ -278,6 +286,18 @@ class Runner:
                 self._step(Say(card.get("suggested_prompt") or card["title"], thread=step.thread), res, threads)
             else:
                 res.transcript.append({"kind": "step", "thread": "", "text": "(수락할 제안 카드가 없음)"})
+        elif isinstance(step, AnalyzeUsage):
+            self.post("/api/usage/refresh")
+            self.wait(lambda: (self.get("/api/usage") or {}).get("state") and any(t["kind"] == "usage" for t in self.get("/api/threads") or []), 60, every=0.5)
+            th = next((t for t in self.get("/api/threads") or [] if t["kind"] == "usage"), None)
+            if th:
+                threads[step.thread] = th["id"]
+                msg = (self.get(f"/api/threads/{th['id']}/messages") or [{}])[0]
+                res.transcript.append({"kind": "assistant", "thread": step.thread, "tools": [], "used": [],
+                                       "text": msg.get("content", "")})
+                res.transcript.insert(-1, {"kind": "step", "thread": step.thread, "text": "(로그인하자 뚝딱 담당이 사용 기록을 정리했고, 첫 화면에서 아래 글을 열어 볼 수 있다)"})
+            else:
+                res.transcript.append({"kind": "step", "thread": "", "text": "(뚝딱 담당이 정리한 것이 없음)"})
         elif isinstance(step, RunBriefing):
             rid = self.get("/api/routines")[0]["id"]
             count = lambda: sum(len(self.get(f"/api/threads/{t['id']}/messages") or []) for t in self.get("/api/threads") if t["kind"] == "briefing")  # noqa: E731
@@ -322,6 +342,13 @@ class Runner:
                 self.post(f"/api/approvals/{a['id']}/{'approve' if step.approve else 'reject'}")
                 self.wait(lambda: next(x["status"] for x in self.get("/api/approvals") if x["id"] == a["id"]) not in ("pending", "executing"), 60)
                 res.transcript.append({"kind": "step", "thread": "", "text": f"(사용자가 승인 카드를 {'승인' if step.approve else '거절'}: {a['preview']})"})
+                if step.approve and a.get("thread_id"):      # 만들기 시작한 뒤 앱이 대화에 남긴 물음(학교와 학년)이 있으면 대본에 넣는다
+                    asked = self.wait(lambda: [m for m in self.get(f"/api/threads/{a['thread_id']}/messages") or []
+                                               if (m.get("meta") or {}).get("kind") == "ask_school"], 4, every=0.5) or []
+                    for m in asked:
+                        if not any(t.get("text") == m["content"] for t in res.transcript):
+                            res.transcript.append({"kind": "assistant", "thread": next((k for k, v in threads.items() if v == a["thread_id"]), "main"),
+                                                   "tools": [], "used": [], "text": m["content"]})
         else:
             raise ValueError(f"모르는 단계: {step}")
 
@@ -342,6 +369,10 @@ class Runner:
             "approvals": g("/api/approvals") or [],
             "cards": g("/api/cards") or [],
             "tasks": [{k: t.get(k) for k in ("id", "title", "status", "progress", "outcome")} for t in (g("/api/tasks") or [])],
+            "usage": g("/api/usage"),
+            # 뚝딱에 있는 이 선생님의 폴더(학교, 학년). 비서가 대신 등록한 것이 여기 보인다
+            "tukddak_folders": ([[p.get("school"), p.get("grade")] for p in self.tukddak.projects if p["user_id"] == (self.tukddak.alias or TEACHER)]
+                                if self.tukddak is not None else None),
             "tukddak_starts": len(self.tukddak.starts()) if self.tukddak is not None else None,     # 뚝딱에 실제로 접수된 횟수
             "tukddak_balance": self.tukddak.balance() if self.tukddak is not None else None,
             "audit": g("/api/audit") or [],
