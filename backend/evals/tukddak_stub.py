@@ -293,7 +293,7 @@ def make_handler(world: World):
             body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0)) or 0) or b"{}")
             grant = parse_qs(u.query).get("grant_type", [""])[0]
             if u.path == "/auth/v1/token" and grant == "password":
-                if body.get("email") in EMAILS and body.get("password") == "right-password"      # 시험용으로 정해 둔 값(실제 계정이 아니다):
+                if body.get("email") in EMAILS and body.get("password") == "right-password":      # 시험용으로 정해 둔 값(실제 계정이 아니다)
                     return self._send(200, world.issue(EMAILS[body["email"]]))
                 return self._send(400, {"code": "invalid_credentials", "msg": "Invalid login credentials"})
             if u.path == "/auth/v1/token" and grant == "pkce":
