@@ -125,6 +125,21 @@ API_PORT=8788 WEB_PORT=5174 .venv/bin/python scripts/run_scenarios.py
 | 덤. 루틴(데모 시계 앞당김)으로 아침 브리핑, 선제 제안 카드 | 통과 |
 | 덤. 지운 기억이 백그라운드 추출로 되살아나지 않음 | 통과 |
 
+## Cloud Run 배포
+
+```bash
+ops/deploy-gcloud.sh          # 이미지 빌드(Cloud Build) → Cloud Run 배포. 6~7분
+ops/deploy-gcloud.sh setup    # 처음 한 번: DB 사용자·데이터베이스, 서비스 계정, 비밀값을 만들고 이어서 배포
+ops/deploy-gcloud.sh secrets  # .env 의 LLM 키가 바뀌었을 때
+```
+
+- 주소: https://tukddak-personal-agent-1090962180708.asia-northeast3.run.app (뚝딱 에이전트와 같은 프로젝트 `gen-lang-client-0669769536`, 서울). 뚝딱 계정 로그인이 켜져 있다.
+- DB 는 Cloud SQL `tukddak-personal-agent-db`(Postgres 16, db-f1-micro). 앱 DB `agent` 와 DBOS 시스템 DB `agent_dbos_sys` 를 쓴다. 인스턴스는 꺼 두지 않는 한 요금이 계속 나간다.
+- 키와 암호(LLM 키, DB 접속 주소, 세션 서명 키)는 Secret Manager 에 있고, 전용 서비스 계정 `tukddak-personal-agent@…` 만 읽는다.
+- 아무도 안 쓰면 인스턴스가 0대로 내려간다(첫 접속이 몇 초 느리다). 떠 있는 동안에는 CPU 를 계속 받아 기억 정리·조사 카드·아침 브리핑이 돈다. 최대 1대.
+- 컨테이너는 `backend/requirements.lock`(시험을 통과한 환경 그대로의 버전)으로 깐다. 패키지를 바꾸면 `uv pip freeze --python .venv/bin/python > requirements.lock` 으로 다시 만든다.
+- 소셜 로그인이 이 주소로 돌아오려면 뚝딱 Supabase 의 Redirect URLs 에 위 주소가 들어 있어야 한다. 들어올 계정을 좁히려면 `LOGIN_ALLOWED_EMAILS="@tukddak.com" ops/deploy-gcloud.sh`.
+
 ## 외부에서 접속하기 (휴대폰 시험)
 
 ```bash
