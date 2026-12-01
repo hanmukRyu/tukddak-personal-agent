@@ -7,6 +7,7 @@ import logging
 import secrets
 import threading
 from contextlib import asynccontextmanager
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -171,6 +172,8 @@ def status() -> dict:
         "calendar": {"name": c.name, "fake": c.is_fake, "google_configured": cal.google_configured()},
         "browser": {"name": b.name, "fake": b.is_fake},
         "tukddak": {"connected": vault.connected()},      # 뚝딱에 이어져 있으면 대화에서 변형문제와 워크북을 만들 수 있다
+        # 로그인 직후 뚝딱 담당이 처음으로 사용 기록을 정리하는 중이다(2분이 지나도 안 끝났으면 멈춘 것으로 본다)
+        "usage": {"running": 0 < time.time() - float(db.ukv_get("usage:running") or 0) < 120},
         "now_kst": db.now_kst().isoformat(),
         "defaults": {"name": agent.DEFAULT_NAME, "tone": agent.DEFAULT_TONE, "color": agent.DEFAULT_COLOR},
         "tools": [{"name": s.name, "version": s.version, "tier": s.tier, "tier_label": gateway.TIER_LABEL[s.tier],

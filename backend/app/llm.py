@@ -7,6 +7,7 @@ import os
 import queue
 import re
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Protocol
 
@@ -282,7 +283,7 @@ class FakeLLM:
         self.seen_inputs: list[list[dict]] = []   # 대본으로 답한 호출이 받은 입력
         self.seen_tools: list[list[str]] = []     # 그때 쓸 수 있던 도구 이름
         self.seen_json_inputs: list[str] = []
-        self.rules: list[Rule] = [_rule_tukddak, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
+        self.rules: list[Rule] = [_rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
         self._n = 0
 
     def _next_id(self) -> str:
@@ -309,7 +310,9 @@ class FakeLLM:
         last = input[-1] if input else {}
         if last.get("type") == "function_call_output":
             out = json.loads(last.get("output") or "{}")
-            follow = _chain_tukddak(next((m["content"] for m in reversed(input) if m.get("role") == "user"), ""), out)
+            follow = _chain_school(out)
+            if follow is None:
+                follow = _chain_tukddak(next((m["content"] for m in reversed(input) if m.get("role") == "user"), ""), out)
             if follow is not None:          # 뚝딱을 살펴본 결과를 받았으면 이어서 만들기 도구를 부른다
                 for tc in follow.tool_calls:
                     tc.call_id = self._next_id()
@@ -390,11 +393,37 @@ def _rule_tukddak(text: str, _input: list[dict]) -> LLMResult | None:
     return LLMResult("", [ToolCall("", "tukddak_overview", {})])
 
 
+def _rule_school(text: str, _input: list[dict]) -> LLMResult | None:
+    """학교와 학년을 알려 주면 뚝딱에 폴더를 등록한다(만들어 달라는 말과 함께가 아닐 때)."""
+    m = re.search(r"([가-힣]+고(?:등학교)?)\s*(\d)\s*학년", text)
+    if not m or re.search(r"만들", text):
+        return None
+    return LLMResult("", [ToolCall("", "tukddak_set_school", {"school": m.group(1), "grade": int(m.group(2)), **({"as_typed": True} if "그대로" in text else {})})])
+
+
+def _chain_school(out: dict) -> LLMResult | None:
+    if out.get("status") == "ok" and out.get("folder") and "moved_sheets_of" in out:
+        return LLMResult(f"{out['folder']} 폴더를 만들어 뒀어요." + (" 만들고 있는 문제지도 그 안에 넣어 둘게요." if out["moved_sheets_of"] else ""))
+    if out.get("status") == "choose":
+        return LLMResult("그 이름으로 찾아보니 " + ", ".join(out["candidates"]) + "가 있어요. 어느 학교인지 알려 주시겠어요?")
+    if out.get("status") == "not_found":
+        return LLMResult("뚝딱의 학교 목록에서 그 이름을 찾지 못했어요. 학교의 정식 이름을 한 번만 알려 주시겠어요?")
+    return None
+
+
 def _chain_tukddak(user_text: str, out: dict) -> LLMResult | None:
     """뚝딱을 살펴본 결과(저장해 둔 시험 범위)로 만들기 도구를 부른다. 실제 모델이 하는 짐작을 규칙 하나로 흉내 낸 것이다."""
     if "saved_ranges" not in out or not re.search(r"(변형\s*문제|워크북).*만들", user_text):
         return None
     ranges = out.get("saved_ranges") or []
+    mock = re.search(r"(\d+)월\s*고(\d)\s*모의고사\s*(\d+)\s*[~\-]\s*(\d+)번", user_text)
+    if not ranges and mock:      # 저장해 둔 범위가 없어도 모의고사를 콕 집어 말하면 그것으로 만든다
+        month, grade, lo, hi = (int(x) for x in mock.groups())
+        year = time.localtime().tm_year
+        count = re.search(r"(\d+)\s*(문제|문항)", user_text)
+        return LLMResult(f"{month}월 고{grade} 모의고사 {lo}~{hi}번으로 준비했어요. 아래 내용이 맞으면 '만들기'만 눌러 주세요.",
+                         [ToolCall("", "tukddak_generate", {"kind": "variant", "refs": [f"q:{grade}-{year}-{month}-{n}" for n in range(lo, hi + 1)],
+                                                           **({"count": int(count.group(1))} if count else {})})])
     if not ranges:
         return LLMResult("뚝딱에 저장해 두신 범위를 찾지 못했어요. 뚝딱 웹에서 지문을 등록해 주시면 여기서 바로 만들 수 있어요.")
     args: dict[str, Any] = {"kind": "workbook" if "워크북" in user_text else "variant", "refs": ranges[0]["refs"]}

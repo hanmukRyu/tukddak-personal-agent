@@ -53,6 +53,7 @@ class World:
 
     def __init__(self) -> None:
         self.lock = threading.RLock()
+        self.slow = 0.0          # 표를 읽을 때마다 이만큼 쉰다(기록을 읽는 데 시간이 걸리는 것을 흉내 낸다)
         self.off = False         # True 면 모든 요청을 거절한다(뚝딱에 이어져 있지 않은 것처럼)
         self.alias: str | None = None   # 평가용: 토큰의 주인 대신 이 선생님으로 본다(한 토큰으로 기록이 있는 선생님과 처음 온 선생님을 번갈아 본다)
         self.rest_down = False   # True 면 표 읽기가 500 을 낸다(뚝딱의 데이터베이스가 잠깐 답하지 않는 상황)
@@ -73,6 +74,8 @@ class World:
                                       "created_at": "2026-11-20T00:00:00Z"}]
         self.user_passages = [{"id": uid("bbbbbbbb", 10 + i), "user_id": TEACHER, "source_id": EXT_SOURCE, "passage_index": i, "question_number": str(i + 1),
                                "passage_text": passage(f"Lesson 3 paragraph {i + 1}"), "passage_text_2": None} for i in range(4)]
+        self.highschools = [{"id": 101, "name": "한빛고등학교"}, {"id": 102, "name": "한빛여자고등학교"}, {"id": 201, "name": "뚝딱고등학교"},
+                            {"id": 301, "name": "서울중앙고등학교"}, {"id": 302, "name": "대전중앙고등학교"}]
         self.original_exams = [{"exam_id": "2026-09-g2", "year": 2026, "month": 9, "grade": 2, "organization": "인천광역시교육청"}]
         self.original_questions = [{"question_id": uid("eeeeeeee", n), "exam_id": "2026-09-g2", "number": n, "instruction": "다음 글을 읽고 물음에 답하시오.",
                                     "passage_refined": passage(f"Mock exam question {n}"), "passage_raw": None, "passage_raw_1": None, "passage_raw_2": None,
@@ -103,6 +106,8 @@ class World:
         한빛고 2학년: 변형문제 6장 × 20문항(빈칸 낱말 8 · 어법 6 · 순서 3 · 삽입 3, 난이도 중 16 · 상 4, 지문 그대로 V1, 모의고사 15 · 등록 지문 5) + 워크북 2장(단어장 4 · 빈칸 채우기 4).
         한빛고 1학년: 변형문제 3장 × 10문항(주제 5 · 제목 5, 난이도 하, 지문 바꿔 쓰기 V5, 모두 등록 지문).
         작업 11건 가운데 7건은 일요일 21시 30분, 4건은 수요일 10시(한국 시간). 최근 30일 크레딧: 차감 6번 × 300, 환불 15."""
+        self.ledger.append({"id": str(uuid.uuid4()), "user_id": NEWBIE, "amount": 500, "type": "grant", "reference_id": None, "description": "가입 크레딧",
+                            "created_at": _now()})      # 처음 온 선생님: 학교도 만든 자료도 없고, 가입할 때 받은 크레딧만 있다
         self.ledger.append({"id": str(uuid.uuid4()), "user_id": VETERAN, "amount": 5000, "type": "grant", "reference_id": None, "description": "시험용",
                             "created_at": "2026-06-01T00:00:00Z"})
         for pid, grade in ((VET_A, "2"), (VET_B, "1")):
@@ -290,6 +295,10 @@ def invalid_variant_item(item: dict) -> str | None:
     return None
 
 
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
 def _match(row: dict, col: str, cond: str) -> bool:
     """PostgREST 의 필터 한 개: eq. / in.( ) / like. / ilike. / is.null"""
     op, _, val = cond.partition(".")
@@ -342,6 +351,8 @@ def make_handler(world: World):
                 table = u.path.split("/rest/v1/", 1)[1]
                 world.requests.append(("GET", u.path, q))
                 world.advance()
+                if world.slow:
+                    time.sleep(world.slow)
                 rows = getattr(world, table, None)
                 if world.rest_down:
                     return self._send(500, {"code": "XX000", "message": "database unavailable"})
@@ -357,6 +368,22 @@ def make_handler(world: World):
                     out = [{k: v for k, v in r.items() if not k.startswith("_")} for r in out[start: start + int(q.get("limit", 1000))]]
                 return self._send(200, out)
             self._send(404, {"msg": "not found"})
+
+        def do_PATCH(self):  # noqa: N802
+            u = urlparse(self.path)
+            q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0)) or 0) or b"{}")
+            user = self._user()
+            if not user:
+                return self._send(401, {"message": "JWT expired"})
+            world.requests.append(("PATCH", u.path, body))
+            if u.path != "/rest/v1/projects" or world.rest_down:
+                return self._send(500 if world.rest_down else 404, {"code": "XX000", "message": "not available"})
+            with world.lock:      # RLS 흉내: 자기 행만 고쳐진다(남의 행은 없는 것처럼 빈 목록)
+                hit = [p for p in world.projects if p["user_id"] == user and all(_match(p, c, v) for c, v in q.items())]
+                for p in hit:
+                    p.update({k: v for k, v in body.items() if k not in ("id", "user_id")}, updated_at=_now())
+            return self._send(200, hit)
 
         @staticmethod
         def _mine(table: str, r: dict, user: str) -> bool:
@@ -403,6 +430,15 @@ def make_handler(world: World):
             name = u.path.rsplit("/", 1)[-1]
             world.requests.append(("POST", u.path, body))
             world.advance()
+            if u.path == "/rest/v1/projects":      # 폴더(프로젝트) 만들기. RLS 흉내: 자기 이름으로만 만들 수 있다
+                if world.rest_down:
+                    return self._send(500, {"code": "XX000", "message": "database unavailable"})
+                if body.get("user_id") != user:
+                    return self._send(403, {"code": "42501", "message": "new row violates row-level security policy"})
+                with world.lock:
+                    row = {"id": str(uuid.uuid4()), "is_shared": False, "deleted_at": None, "updated_at": _now(), **body}
+                    world.projects.append(row)
+                return self._send(201, [row])
             handler = {"credit-balance": self.fn_balance, "data-query": self.fn_query, "variant-generate-starter": self.fn_variant,
                        "generate-starter": self.fn_workbook, "cancel-task": self.fn_cancel}.get(name)
             if not handler or not u.path.startswith("/functions/v1/"):
@@ -418,7 +454,7 @@ def make_handler(world: World):
 
         def fn_query(self, user: str, body: dict):
             rows = getattr(world, body.get("table", ""), None)
-            if rows is None or body.get("table") not in ("original_exams", "original_questions", "question_types", "supplementary_materials",
+            if rows is None or body.get("table") not in ("original_exams", "original_questions", "question_types", "supplementary_materials", "highschools",
                                                          "supplementary_lessons", "supplementary_passages"):
                 return 400, {"data": None, "error": {"code": "TABLE_NOT_ALLOWED", "message": "허용되지 않은 표예요."}}
             if "*" in body.get("select", "") or "(" in body.get("select", ""):

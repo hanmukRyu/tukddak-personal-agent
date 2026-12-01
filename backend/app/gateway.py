@@ -222,12 +222,12 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
 # 승인
 # ---------------------------------------------------------------------------
 
-def create_approval(ctx: Ctx, spec: ToolSpec, args: dict, tier: str) -> dict[str, Any]:
+def create_approval(ctx: Ctx, spec: ToolSpec, args: dict, tier: str, ttl: timedelta | None = None) -> dict[str, Any]:
     row = db.one(
         """insert into approvals (user_id, thread_id, tool, tool_version, args, tier, preview, tainted, expires_at)
            values (:u,:t,:tool,:v,cast(:a as jsonb),:tier,:p,:tn,:exp) returning *""",
         u=db.uid(), t=ctx.thread_id, tool=spec.name, v=spec.version, a=args, tier=tier,
-        p=spec.preview(args), tn=ctx.tainted, exp=db.now() + APPROVAL_TTL,
+        p=spec.preview(args), tn=ctx.tainted, exp=db.now() + (ttl or APPROVAL_TTL),
     )
     db.notify("approval", _ask(spec, args), row["preview"], {"approval_id": row["id"], "thread_id": ctx.thread_id})
     return approval_view(row)

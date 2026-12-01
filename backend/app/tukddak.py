@@ -85,6 +85,47 @@ def insert(table: str, row: dict) -> dict:
     return out[0] if isinstance(out, list) and out else (out or {})
 
 
+def update(table: str, row_id: str, changes: dict) -> dict:
+    """한 행을 고친다(id 로 고른다). 뚝딱의 RLS 가 선생님 자신의 행만 고치게 한다."""
+    r = _send("PATCH", f"/rest/v1/{table}", json=changes, params={"id": f"eq.{row_id}"}, headers={"prefer": "return=representation"})
+    out = _body(r)
+    if r.status_code >= 300 or not (isinstance(out, list) and out):
+        raise TukddakError(str((out or {}).get("code") if isinstance(out, dict) else r.status_code), f"뚝딱의 {table} 을(를) 고치지 못했어요", r.status_code)
+    return out[0]
+
+
+def _subject() -> str:
+    """지금 쓰는 뚝딱 토큰의 주인(뚝딱의 사용자 id). 새 행을 만들 때 주인을 적어야 한다."""
+    import base64
+    import json as _json
+
+    try:
+        body = vault.access_token().split(".")[1]
+        return str(_json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["sub"])
+    except (IndexError, KeyError, ValueError) as e:
+        raise TukddakError("BAD_TOKEN", "뚝딱 로그인 정보를 읽지 못했어요") from e
+
+
+# ---------------------------------------------------------------- 학교·학년 폴더 (뚝딱 웹이 폴더를 만드는 것과 같은 길)
+
+def schools(name: str) -> list[dict]:
+    """뚝딱의 학교 목록에서 이름으로 찾는다."""
+    return data_query("highschools", "id,name", [("name", "ilike", f"%{name}%")], order=("name", True), limit=6)
+
+
+def create_project(title: str, school: str | None = None, school_id: int | None = None, grade: str | None = None) -> dict:
+    """자료를 담을 프로젝트를 하나 만든다. 학교와 학년을 비우면 아직 어느 폴더에도 속하지 않은 임시 자리다."""
+    return insert("projects", {"user_id": _subject(), "title": title, "school": school, "school_id": school_id, "grade": grade,
+                               "semester": "기타" if school else None, "status": "draft",
+                               "description": f"{school} {grade}학년" if school and grade else None})
+
+
+def place_project(project_id: str, title: str, school: str, school_id: int | None, grade: str) -> dict:
+    """임시 자리에 있던 프로젝트를 학교·학년 폴더에 넣는다(학교와 학년을 채운다)."""
+    return update("projects", project_id, {"title": title, "school": school, "school_id": school_id, "grade": grade, "semester": "기타",
+                                           "description": f"{school} {grade}학년"})
+
+
 # ---------------------------------------------------------------- Edge Function
 
 def fn(name: str, body: dict | None = None, timeout: float = 60.0) -> dict:

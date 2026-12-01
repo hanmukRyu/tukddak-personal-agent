@@ -17,7 +17,8 @@ type Props = {
   now?: string
   tainted?: boolean
   tukddak?: boolean      // 뚝딱에 이어져 있다(대화에서 변형문제와 워크북을 만들 수 있다)
-  note?: { title: string; onOpen: () => void } | null      // 첫 화면에 보여 줄 한 줄(뚝딱 담당이 정리해 둔 것이 있을 때)
+  // 첫 화면에 보여 줄 한 줄: 뚝딱 담당이 정리해 둔 것이 있을 때(누르면 열린다), 또는 지금 정리하는 중일 때(onOpen 이 없다)
+  note?: { title: string; sub?: string; onOpen?: () => void } | null
   msgs: Msg[]
   live: Live
   busy: boolean
@@ -116,12 +117,18 @@ function Welcome({ name, color, tukddak, note, onPick }: { name: string; color?:
       <p>{tukddak
         ? '변형문제와 워크북 만들기, 일정 챙기기, 찾아보고 견주기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
         : '일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'}</p>
-      {note && (
+      {note && note.onOpen && (
         <button type="button" className="welcome-note" onClick={note.onOpen}>
           <span className="box"><Icon name="note" size={18} /></span>
           <span><b>{note.title}</b><small>눌러서 보기</small></span>
           <Icon name="chevron" size={18} />
         </button>
+      )}
+      {note && !note.onOpen && (
+        <div className="welcome-note pending" role="status">
+          <span className="box"><span className="spin" aria-hidden="true" /></span>
+          <span><b>{note.title}</b><small>{note.sub}</small></span>
+        </div>
       )}
       <div className="starters">
         {starters.map((e) => <button key={e} type="button" onClick={() => onPick(e)}>{e}</button>)}
