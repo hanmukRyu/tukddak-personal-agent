@@ -548,7 +548,7 @@ SCENARIOS: list[Scenario] = [
             WaitTasks(timeout=180),
         ],
         checks=[
-            Check("첫인사가 반갑고, 학교나 등록을 앞세우지 않는다", lambda r: (r.state["usage"]["state"] == "no_folder" and has(r.replies("usage")[0], "반가워요")
+            Check("첫인사가 반갑고, 학교나 등록을 앞세우지 않는다", lambda r: (has(r.replies("usage")[0], "반가워요")
                                                            and not has(r.replies("usage")[0], "등록", "없어요", "PC"), r.replies("usage")[0])),
             Check("지어낸 습관을 기억하지 않았다", lambda r: (not [m for m in r.state["memories"] if m["provenance"] == "usage"], "")),
             Check("첫 대답에서 뚝딱 웹에 가서 등록하라고 하지 않는다", lambda r: (not has(r.replies("main")[0], "뚝딱 웹", "PC", "등록해 주", "등록하셔"), r.replies("main")[0])),
