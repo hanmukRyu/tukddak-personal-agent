@@ -388,3 +388,120 @@ def test_a_suggestion_that_cannot_be_made_is_not_offered(tk):
     import time
     time.sleep(0.5)
     assert tk.c.get("/api/cards").json() == []
+
+
+# ---------------------------------------------------------------- 코드리뷰에서 나온 것: 답이 끊긴 접수, 닫기 재시도, 기록 분실
+
+def failed_reason(tk) -> str:
+    msgs = wait_for(lambda: [m for m in tk.c.get(f"/api/threads/{tk.thread}/messages").json() if m["meta"].get("kind") == "approval_failed"], timeout=30)
+    return msgs[0]["meta"]["reason"]
+
+
+def test_a_start_whose_reply_was_lost_is_found_and_watched_not_started_twice(tk):
+    """뚝딱이 접수는 했는데(차감, 작업 생성) 답이 끊겼다. '차감 없음'이라고 하지 않고, 뚝딱에 생긴 그 작업을 찾아 이어서 지켜본다."""
+    tk.world.item_sec, tk.world.lose_reply = 0.03, True
+    card = ask(tk)
+    tk.c.post(f"/api/approvals/{card['id']}/approve")
+    task = finished(tk)
+    assert task["status"] == "done" and task["outcome"]["made"] == 30 and task["outcome"]["charged"] == 450
+    assert len(tk.world.starts()) == 1 and tk.world.balance() == 790
+    assert tk.c.get("/api/approvals").json()[0]["status"] == "done"
+
+
+def test_when_it_cannot_tell_whether_it_started_it_says_so(tk, monkeypatch):
+    """답도 못 받고 작업도 안 보이는데 잔액은 줄었다. 접수됐는지 알 수 없다고 말하고, 다시 부탁하기 전에 확인하라고 한다."""
+    tk.world.lose_reply = True
+    monkeypatch.setattr(generation.tukddak, "recent_task", lambda *a, **k: None)
+    monkeypatch.setattr(generation.time, "sleep", lambda s: None)
+    card = ask(tk)
+    tk.c.post(f"/api/approvals/{card['id']}/approve")
+    reason = failed_reason(tk)
+    assert "접수됐는지 알 수 없어요" in reason and "크레딧이 차감됐을 수 있으니" in reason and "차감된 크레딧은 없어요" not in reason
+    appr = tk.c.get("/api/approvals").json()[0]
+    assert appr["status"] == "failed" and appr["result"]["status"] == "uncertain"
+    note = [n for n in tk.c.get("/api/notifications").json() if n["kind"] == "approval_failed"][0]
+    assert note["body"] == reason                                        # 알림에도 사용자에게 하는 말이 나간다(모델에게 주는 지시문이 아니라)
+    assert [a["outcome"] for a in tk.c.get("/api/audit").json() if a["tool"] == "tukddak_generate"][0] == "approved_failed"
+    assert len(tk.world.starts()) == 1 and tk.c.get("/api/tasks").json() == []        # 뚝딱에는 접수됐지만 우리는 그 사실을 확인하지 못했다
+
+
+def test_tukddak_error_with_nothing_started_is_checked_before_saying_no_charge(tk, monkeypatch):
+    monkeypatch.setattr(generation.time, "sleep", lambda s: None)
+    card = ask(tk)
+    tk.world.down = True
+    tk.c.post(f"/api/approvals/{card['id']}/approve")
+    assert failed_reason(tk) == "뚝딱 서버가 지금 답하지 않아서 시작하지 못했어요. 차감된 크레딧은 없어요. 잠시 뒤에 다시 말씀해 주세요."
+    looked = [p for _, p, _ in tk.world.requests if p.endswith("/background_tasks") or p.endswith("/credit-balance")]
+    assert len(looked) >= 4 and tk.world.balance() == 1240              # 작업이 생겼는지와 잔액을 확인한 뒤에 한 말이다
+    assert tk.c.get("/api/approvals").json()[0]["status"] == "failed"   # 승인 카드에도 끝내지 못한 것으로 남는다
+
+
+def test_closing_a_stalled_job_is_retried_until_it_works(tk, monkeypatch):
+    monkeypatch.setattr(generation, "STALL_SEC", 0.4)
+    tk.world.item_sec, tk.world.cancel_down = 30, 2                      # 진행이 없고, 닫기 요청은 두 번 실패한다
+    card = ask(tk)
+    tk.c.post(f"/api/approvals/{card['id']}/approve")
+    task = finished(tk)
+    cancels = [p for _, p, _ in tk.world.requests if p.endswith("/cancel-task")]
+    assert len(cancels) == 3 and task["status"] == "failed" and task["outcome"]["stalled"]
+    assert task["outcome"]["refunded"] == 450 and tk.world.balance() == 1240
+
+
+def test_stop_pressed_after_everything_was_made_is_not_reported_as_stopped(tk, monkeypatch):
+    tk.world.item_sec = 0.3
+    card = ask(tk, types=[{"type_id": 12}], count=4)
+    tk.c.post(f"/api/approvals/{card['id']}/approve")
+    task = wait_for(lambda: (t := tk.c.get("/api/tasks").json()) and t[0])
+    monkeypatch.setattr(generation.tukddak, "cancel", lambda job: {"success": True, "cancelled": False})     # 이미 다 만들어 묶는 중이라 뚝딱이 받지 않았다
+    assert tk.c.post(f"/api/tasks/{task['id']}/cancel").json() == {"ok": False}
+    task = finished(tk)
+    assert task["status"] == "done" and task["outcome"]["headline"] == "변형문제 4문항 다 만들었어요." and not task["outcome"]["cancelled"]
+
+
+def test_a_missing_job_record_is_not_reported_as_no_charge(tk, monkeypatch):
+    monkeypatch.setattr(generation, "MISSING_READS", 3)
+    tk.world.item_sec = 30
+    card = ask(tk, types=[{"type_id": 12}], count=4)
+    tk.c.post(f"/api/approvals/{card['id']}/approve")
+    wait_for(lambda: tk.c.get("/api/tasks").json())
+    tk.world.background_tasks.clear()                                    # 뚝딱에서 그 작업의 기록이 보이지 않는다
+    task = finished(tk)
+    assert task["status"] == "failed" and "기록을 찾지 못해" in task["outcome"]["headline"] and "크레딧이 차감됐을 수 있으니" in task["outcome"]["headline"]
+    assert task["outcome"]["charged"] == 60 and "차감된 크레딧은 없어요" not in task["outcome"]["headline"]
+
+
+def test_watching_gives_up_after_a_limit_instead_of_spinning_forever(tk, monkeypatch):
+    monkeypatch.setattr(generation, "MAX_WATCH_SEC", 1)
+    tk.world.item_sec = 30
+    card = ask(tk, types=[{"type_id": 12}], count=4)
+    tk.c.post(f"/api/approvals/{card['id']}/approve")
+    task = finished(tk)
+    assert task["status"] == "failed" and "너무 오래 걸려서 더는 지켜보지 못했어요" in task["result"]
+    tk.world.item_sec = 0.001
+
+
+def test_padded_refs_missing_refs_and_free_failures_read_right(tk):
+    tk.world.item_sec, tk.world.fail_next = 0.03, 1
+    assert generation.clean_refs(["q:2-2026-09-18", "q:2-2026-9-18", "nonsense"]) == ["q:2-2026-9-18"]
+    gone = f"ext:{EXT_SOURCE}:9"
+    with db.acting_as(TEACHER):
+        p = generation.plan({"kind": "variant", "refs": ["q:2-2026-09-18", gone], "types": [{"type_id": 12}, {"type_id": 10}]})
+    rows = dict(generation.rows_of(p))
+    assert p["refs"] == ["q:2-2026-9-18"] and p["credits"] == 0 and rows["빠진 지문"] == "1개 (뚝딱에서 찾지 못했어요)"
+    card = ask(tk, refs=["q:2-2026-09-18"], types=[{"type_id": 12}, {"type_id": 10}], count=None)
+    assert card["title"] == "크레딧 없이 만들까요?"                       # 이미 가진 원본에서 만드는 변형이라 차감이 없다
+    tk.c.post(f"/api/approvals/{card['id']}/approve")
+    assert finished(tk)["outcome"]["headline"] == "변형문제 1문항 완성했어요. 1문항은 만들지 못했어요."      # 돌려줄 크레딧이 없으면 문장을 여기서 닫는다
+
+
+def test_a_tukddak_hiccup_while_planning_a_suggestion_keeps_the_other_suggestions(tk, monkeypatch):
+    def boom():
+        raise generation.TukddakError("UNREACHABLE", "뚝딱에 닿지 못했어요")
+
+    plain = {**CARD, "category": "deadline", "title": "생활기록부 마감을 챙겨 드릴 수 있어요.", "body": "금요일이 마감이에요. 정리해 둘까요?", "dedupe_key": "deadline:x", "generation": None}
+    monkeypatch.setattr(generation, "proactive_context", lambda: None)
+    monkeypatch.setattr(generation, "saved_ranges", boom)
+    tk.fake.json_responses.append({"cards": [CARD, plain]})
+    tk.c.post("/api/cards/generate")
+    cards = wait_for(lambda: tk.c.get("/api/cards").json())
+    assert [c["title"] for c in cards] == [plain["title"]]               # 자료 제안만 빠지고 다른 제안은 그대로 건넨다

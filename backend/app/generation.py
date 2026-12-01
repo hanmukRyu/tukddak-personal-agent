@@ -47,6 +47,8 @@ UNIT = {"variant": "문항", "workbook": "개"}
 POLL_SEC = float(os.getenv("GENERATION_POLL_SEC", "5"))
 STALL_SEC = float(os.getenv("GENERATION_STALL_SEC", "1500"))     # 이만큼 진행이 없으면 닫고 남은 몫을 환불받는다(뚝딱의 정리는 24시간 뒤에야 돈다)
 REFUND_WAIT_SEC = float(os.getenv("GENERATION_REFUND_WAIT_SEC", "20"))
+MAX_WATCH_SEC = float(os.getenv("GENERATION_MAX_WATCH_SEC", "10800"))   # 지켜보기의 끝(3시간). 이 뒤에는 뚝딱에서 확인하도록 알리고 놓는다
+MISSING_READS = 6                                                        # 작업 기록이 이만큼 연달아 안 보이면 없는 것으로 본다
 REF_RE = re.compile(r"^(q:[1-3]-\d{4}-\d{1,2}-\d{1,2}|sup:[0-9a-f-]{36}|ext:[0-9a-f-]{36}:\d+)$")
 
 
@@ -103,7 +105,11 @@ def clean_refs(refs: Any) -> list[str]:
     out: list[str] = []
     for r in refs if isinstance(refs, list) else []:
         r = str(r).strip()
-        if REF_RE.match(r) and r not in out:
+        if not REF_RE.match(r):
+            continue
+        if r.startswith("q:"):      # 'q:2-2026-09-18' 처럼 0 이 붙어 와도 같은 문항이다. 한 모양으로 맞춘다
+            r = "q:" + "-".join(str(int(x)) for x in r[2:].split("-"))
+        if r not in out:
             out.append(r)
     return out
 
@@ -167,9 +173,8 @@ def resolve(refs: list[str], with_text: bool = True) -> list[dict]:
     if ext:
         source_ids = sorted({s for s, _ in ext})
         names = {s["id"]: s["source_name"] for s in tukddak.ext_sources(ids=source_ids)}
-        for p in tukddak.ext_passages(source_ids, with_text=with_text):
-            if p["source_id"] not in names:
-                continue
+        rows = [p for sid in source_ids if sid in names for p in tukddak.ext_passages(sid, [i for s, i in ext if s == sid], with_text=with_text)]
+        for p in rows:
             number = p.get("question_number") or str(int(p["passage_index"]) + 1)
             label = f"{names[p['source_id']]} {number}번"
             text = (p.get("passage_text") or "").strip()
@@ -372,11 +377,8 @@ def find_material(a: dict) -> dict:
         sources = hit or ([] if name else sources)
     sources = sources[:8]
     if sources:
-        by_source: dict[str, list[dict]] = {}
-        for p in tukddak.ext_passages([s["id"] for s in sources]):
-            by_source.setdefault(p["source_id"], []).append(p)
         for s in sources:
-            ps = by_source.get(s["id"]) or []
+            ps = tukddak.ext_passages(s["id"], limit=80)
             if ps:
                 out.append({"kind": "등록한 외부 지문", "label": s["source_name"], "passages": len(ps), "registered_on": str(s["created_at"])[:10],
                             "refs": [f"ext:{s['id']}:{p['passage_index']}" for p in ps][:80]})
@@ -478,6 +480,8 @@ def plan(a: dict) -> dict:
     text_key = "text" if kind == "variant" else "workbook_text"
     passages = [p for p in found if lo <= len(p[text_key]) <= hi]
     skipped = [{"label": p["label"], "reason": "지문이 너무 짧아요" if len(p[text_key]) < lo else "지문이 너무 길어요"} for p in found if p not in passages]
+    known = {p["ref"] for p in found} | {f"q:{p['exam']['grade']}-{p['exam']['year']}-{p['exam']['month']}-{n}" for p in found if p["kind"] == "mock" for n in p["numbers"]}
+    skipped += [{"label": r, "reason": "뚝딱에서 찾지 못했어요"} for r in refs if r not in known]
     if not passages:
         raise Refused("그 범위에서 쓸 수 있는 지문을 뚝딱에서 찾지 못했다" + (f"({len(skipped)}개는 길이가 맞지 않는다)" if skipped else "")
                       + ". 사용자에게 그렇다고 말하고, 뚝딱 웹에서 지문을 등록하거나 다른 범위를 알려 달라고 한다.")
@@ -592,6 +596,8 @@ def rows_of(a: dict) -> list[list[str]]:
     out = [["자료", f"{KIND_LABEL[kind]} {a.get('total')}{UNIT[kind]}"], ["범위", a.get("scope", "")], ["유형", "\n".join(lines)]]
     if kind == "variant":
         out.append(["난이도", a.get("difficulty", "")])
+    if a.get("skipped"):      # 고른 범위 가운데 쓰지 못한 지문이 있으면 카드에서 알 수 있어야 한다
+        out.append(["빠진 지문", f"{len(a['skipped'])}개 ({', '.join(dict.fromkeys(s['reason'] for s in a['skipped']))})"])
     out += [["넣을 곳", (a.get("folder") or {}).get("label", "")], ["크레딧", credit]]
     return out
 
@@ -691,11 +697,20 @@ def submit(ctx: gateway.Ctx, a: dict) -> dict:
             return {"status": "error", "message": f"확인 카드를 띄운 뒤에 잔액이 줄어 크레딧이 모자라다(필요 {a['credits']}, 잔액 {bal['balance']}). 아무것도 만들지 않았고 차감된 것도 없다.",
                     "user_message": f"확인 카드를 띄운 뒤에 잔액이 줄어서 시작하지 못했어요. 필요한 크레딧은 {a['credits']:,}, 지금 잔액은 {bal['balance']:,}이에요. 차감된 크레딧은 없어요."}
         name = _task_name(a["folder"]["project_id"], kind)
-        if kind == "variant":
-            res = tukddak.start_variant(a["folder"]["project_id"], name, _variant_items(a, passages))
-        else:
-            items, source, sections = _workbook_request(a, passages)
-            res = tukddak.start_workbook(a["folder"]["project_id"], name, items, source, sections)
+        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 5))
+        try:
+            if kind == "variant":
+                res = tukddak.start_variant(a["folder"]["project_id"], name, _variant_items(a, passages))
+            else:
+                items, source, sections = _workbook_request(a, passages)
+                res = tukddak.start_workbook(a["folder"]["project_id"], name, items, source, sections)
+        except TukddakError as e:
+            if e.code != "NO_REPLY" and e.status < 500:
+                raise
+            # 요청은 나갔는데 답을 받지 못했거나 뚝딱이 오류로 답했다. 접수가 됐을 수도(크레딧이 나갔을 수도) 있으니, 됐는지부터 확인한다.
+            res = _after_no_reply(a, name, since, bal)
+            if "job_id" not in res:
+                return res
     except (NotConnected, LoginExpired, TukddakError) as e:
         return {"status": "error", "message": explain(e), "user_message": tell(e)}
     t = db.one(
@@ -711,6 +726,28 @@ def submit(ctx: gateway.Ctx, a: dict) -> dict:
             "message": f"뚝딱에 접수했다. {a['total']}{UNIT[kind]}을 만들기 시작했고 보통 3~5분 걸린다. 진행 상황은 카드에 보이고, 끝나면 결과가 이 대화에 남는다."}
 
 
+def _after_no_reply(a: dict, name: str, since: str, before: dict) -> dict:
+    """접수 요청의 답을 받지 못했을 때: 뚝딱에 그 작업이 생겼으면 이어서 지켜보고, 없고 잔액도 그대로면 차감이 없었다고 말한다.
+    어느 쪽인지 가릴 수 없으면 '알 수 없다'고 말한다. 차감이 없었다고 지어내면 다시 부탁해 두 번 만들고 두 번 차감될 수 있다."""
+    unsure = {"status": "uncertain",
+              "message": "뚝딱의 답을 받지 못해 접수됐는지 알 수 없다. 크레딧이 차감됐을 수 있다. 다시 만들기 전에 뚝딱의 진행 중인 작업과 크레딧 내역을 확인해 달라고 한다.",
+              "user_message": "뚝딱의 답을 받지 못해서 접수됐는지 알 수 없어요. 크레딧이 차감됐을 수 있으니, 다시 부탁하시기 전에 뚝딱의 진행 중인 작업과 크레딧 내역을 먼저 확인해 주세요."}
+    task_type = "VARIATION_VARIANT" if a["kind"] == "variant" else "WORKBOOK"
+    try:
+        for wait in (0, 3, 6):
+            time.sleep(wait)
+            found = tukddak.recent_task(task_type, name, a["total"], since)
+            if found:
+                return {"job_id": found["id"], "total_count": found["total_count"]}
+        after = tukddak.balance()
+    except Exception:  # noqa: BLE001
+        return unsure
+    if before["exempt"] or after["balance"] < before["balance"]:      # 작업은 안 보이는데 잔액이 줄었거나(면제 계정이면 잔액으로 가릴 수 없다) → 모른다
+        return unsure
+    e = TukddakError("UNREACHABLE", "뚝딱 서버가 답하지 않았어요", 503)
+    return {"status": "error", "message": explain(e) + " (접수된 작업이 없고 잔액도 그대로인 것을 확인했다.)", "user_message": tell(e)}
+
+
 # ---------------------------------------------------------------- 진행 지켜보기와 결과
 
 def poll(task_id: int) -> dict:
@@ -720,8 +757,12 @@ def poll(task_id: int) -> dict:
         return {"done": True, "gone": True}
     inp = row["input"]
     remote = tukddak.task(inp["job_id"])
-    if not remote:
-        return {"done": True, "status": "error", "remote": None}
+    if not remote:      # 한 번 안 보였다고 없는 것으로 치지 않는다. 연달아 안 보일 때만 닫는다
+        misses = int(inp.get("missing_reads") or 0) + 1
+        db.q("update tasks set input = input || cast(:x as jsonb) where id=:i", x={"missing_reads": misses}, i=task_id)
+        return {"done": True, "status": "error", "remote": None} if misses >= MISSING_READS else {"done": False}
+    if inp.get("missing_reads"):
+        db.q("update tasks set input = input || cast(:x as jsonb) where id=:i", x={"missing_reads": 0}, i=task_id)
     total = int(remote.get("total_count") or inp["total"])
     finished = int(remote.get("completed_count") or 0) + int(remote.get("failed_count") or 0)
     text = f"{total}{inp['unit']} 중 {finished}{inp['unit']}"
@@ -737,8 +778,9 @@ def poll(task_id: int) -> dict:
     stalled = (db.one("select extract(epoch from now() - updated_at) as s from tasks where id=:i", i=task_id) or {}).get("s") or 0
     if float(stalled) > STALL_SEC and not inp.get("cancel_requested"):
         # 오래 멈춘 작업은 닫는다. 그때까지 만든 문항은 문제지로 남고 나머지는 환불된다.
-        db.q("update tasks set input = input || cast(:x as jsonb) where id=:i", x={"cancel_requested": True, "stalled": True}, i=task_id)
-        tukddak.cancel(inp["job_id"])
+        # 닫기가 받아들여진 뒤에만 적는다. 실패하면 다음 번에 다시 닫아 본다.
+        if tukddak.cancel(inp["job_id"]).get("cancelled"):
+            db.q("update tasks set input = input || cast(:x as jsonb) where id=:i", x={"cancel_requested": True, "stalled": True}, i=task_id)
     return {"done": False}
 
 
@@ -748,7 +790,8 @@ def request_cancel(task_id: int) -> bool:
     if not row:
         return False
     try:
-        tukddak.cancel(row["input"]["job_id"])
+        if not tukddak.cancel(row["input"]["job_id"]).get("cancelled"):
+            return False      # 이미 다 만들어 문제지로 묶는 중이다. 그만둔 것이 아니니 그대로 끝까지 간다
     except (NotConnected, LoginExpired, TukddakError):     # 뚝딱이 받아 주지 않았으면 그만둔 것으로 치지 않는다(계속 만들어지고 있다)
         return False
     db.q("update tasks set input = input || cast(:x as jsonb), steps = steps || cast(:s as jsonb) where id=:i", x={"cancel_requested": True},
@@ -776,15 +819,16 @@ def finish(task_id: int, remote: dict | None) -> dict:
     row = db.one("select thread_id, title, input from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
     inp = row["input"]
     kind, unit, total = inp["kind"], inp["unit"], int(inp["total"])
+    lost = not remote      # 뚝딱에서 이 작업의 기록을 찾지 못했다
     remote = remote or {}
     sheet_id = remote.get("target_id") if remote.get("status") in ("done", "error") else None
     items = tukddak.sheet_items(sheet_id, kind) if sheet_id else []
     if kind == "workbook":
         items = [x for x in items if x.get("generation_status") == "success"]
     made = len(items)
-    cancelled = bool(inp.get("cancel_requested"))
+    cancelled = bool(inp.get("cancel_requested")) and made < total      # 다 만들어졌으면 그만둔 것이 아니다
     try:
-        money = _money(remote, expect_refund=made < total) if remote else {"charged": 0, "refunded": 0, "refund_seen": True}
+        money = _money(remote, expect_refund=made < total) if remote else {"charged": int(inp.get("credits") or 0), "refunded": 0, "refund_seen": True}
     except Exception:  # noqa: BLE001  (원장을 못 읽어도 결과는 알린다. 차감은 확인 카드의 값으로, 환불은 뚝딱에서 확인하도록 말한다)
         money = {"charged": int(inp.get("credits") or 0), "refunded": 0, "refund_seen": made >= total}
     try:
@@ -803,7 +847,10 @@ def finish(task_id: int, remote: dict | None) -> dict:
     name = KIND_LABEL[kind]
     refund = (f"{money['refunded']:,}크레딧은 돌려드렸어요." if money["refunded"] else
               "환불은 조금 뒤에 뚝딱에 반영돼요." if not money["refund_seen"] else "")
-    if made == 0:
+    if lost:
+        status = "failed"
+        headline = ("뚝딱에서 이 작업의 기록을 찾지 못해 결과를 확인하지 못했어요. 크레딧이 차감됐을 수 있으니, 다시 부탁하시기 전에 뚝딱 자료함과 크레딧 내역을 확인해 주세요.")
+    elif made == 0:
         status = "cancelled" if cancelled and not inp.get("stalled") else "failed"
         headline = (("그만뒀어요. 만들어진 것은 없고, " if status == "cancelled" else "이번에는 만들지 못했어요. ")
                     + (f"쓴 {money['charged']:,}크레딧은 모두 돌려드렸어요." if money["charged"] and money["refunded"] >= money["charged"] else refund or "차감된 크레딧은 없어요.")
@@ -811,10 +858,10 @@ def finish(task_id: int, remote: dict | None) -> dict:
     elif cancelled:
         status = "cancelled"
         why = "오래 멈춰 있어서 여기서 닫았어요. " if inp.get("stalled") else "그만뒀어요. "
-        headline = f"{why}그때까지 만든 {made}{unit}은 뚝딱에 남아 있고, {refund}".rstrip(", ")
+        headline = f"{why}그때까지 만든 {made}{unit}은 뚝딱에 남아 있" + (f"고, {refund}" if refund else "어요.")
     elif made < total:
         status = "done"
-        headline = f"{name} {made}{unit} 완성했어요. {total - made}{unit}은 만들지 못했고, {refund}".rstrip(", ")
+        headline = f"{name} {made}{unit} 완성했어요. {total - made}{unit}은 만들지 못했" + (f"고, {refund}" if refund else "어요.")
     else:
         status = "done"
         headline = f"{name} {made}{unit} 다 만들었어요."
@@ -953,7 +1000,10 @@ def propose(gen: dict | None) -> dict | None:
     """제안 카드에 붙일 만들기 계획. 저장해 둔 시험 범위로 서버가 계획과 크레딧을 계산한다. 만들 수 없으면 None."""
     if not gen or gen.get("kind") not in KIND_LABEL:
         return None
-    rng = next((r for r in saved_ranges() if r["key"] == gen.get("range_key")), None)
+    try:
+        rng = next((r for r in saved_ranges() if r["key"] == gen.get("range_key")), None)
+    except (NotConnected, LoginExpired, TukddakError):
+        return None
     if not rng:
         return None
     try:

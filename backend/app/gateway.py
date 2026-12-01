@@ -276,7 +276,7 @@ def execute_approved(row: dict) -> dict[str, Any]:
     ctx = Ctx(thread_id=row["thread_id"], tainted=row["tainted"], call_id=f"approval-{row['id']}")
     try:
         res = run_once(f"approval:{row['id']}", spec.name, lambda: spec.handler(ctx, row["args"]))
-        status = "done" if res.get("status") != "uncertain" else "failed"
+        status = "failed" if res.get("status") in ("uncertain", "error") else "done"      # 도구가 못 했다고 답했으면 승인 카드와 감사 기록에도 실패로 남긴다
     except Exception as e:  # noqa: BLE001
         res, status = {"status": "error", "message": str(e)}, "failed"
     db.q("update approvals set status=:s, result=cast(:r as jsonb) where id=:i", s=status, r=res, i=row["id"])

@@ -44,8 +44,10 @@ def _send(method: str, path: str, *, json: Any = None, params: dict | None = Non
         try:
             r = httpx.request(method, f"{_base()}{path}", json=json, params=params, timeout=timeout,
                               headers={"apikey": auth.cfg.supabase_key, "authorization": f"Bearer {token}", **(headers or {})})
-        except httpx.HTTPError as e:
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:      # 요청이 뚝딱에 닿지 않았다. 뚝딱 쪽에서는 아무 일도 일어나지 않았다
             raise TukddakError("UNREACHABLE", "뚝딱에 닿지 못했어요") from e
+        except httpx.HTTPError as e:      # 요청은 나갔는데 답을 받지 못했다(시간 초과, 연결 끊김). 뚝딱이 그 일을 했는지 알 수 없다
+            raise TukddakError("NO_REPLY", "뚝딱의 답을 받지 못했어요") from e
         if r.status_code != 401:
             return r
     raise LoginExpired("뚝딱 로그인이 만료됐어요")
@@ -208,11 +210,20 @@ def ext_sources(name: str | None = None, ids: list[str] | None = None) -> list[d
     return rows("user_passage_sources", **params)
 
 
-def ext_passages(source_ids: list[str], with_text: bool = False) -> list[dict]:
-    if not source_ids:
-        return []
+def ext_passages(source_id: str, indices: list[int] | None = None, with_text: bool = False, limit: int = 400) -> list[dict]:
+    """등록한 지문 묶음 하나의 지문들. 묶음마다 따로 읽어서, 한 묶음이 길어도 다른 묶음의 지문이 잘리지 않는다."""
     cols = "id,source_id,passage_index,question_number" + (",passage_text,passage_text_2" if with_text else "")
-    return rows("user_passages", select=cols, source_id=f"in.({','.join(source_ids)})", order="passage_index.asc", limit="400")
+    params = {"select": cols, "source_id": f"eq.{source_id}", "order": "passage_index.asc", "limit": str(limit)}
+    if indices:
+        params["passage_index"] = f"in.({','.join(str(i) for i in sorted(set(indices)))})"
+    return rows("user_passages", **params)
+
+
+def recent_task(task_type: str, task_name: str, total: int, since_iso: str) -> dict | None:
+    """방금 접수한 작업이 뚝딱에 생겼는지 찾는다. 접수 요청의 답을 받지 못했을 때, 접수가 됐는지 가리는 데 쓴다."""
+    got = rows("background_tasks", select="id,task_name,total_count,status,created_at", task_type=f"eq.{task_type}", task_name=f"eq.{task_name}",
+               total_count=f"eq.{total}", created_at=f"gte.{since_iso}", order="created_at.desc", limit="1")
+    return got[0] if got else None
 
 
 # ---------------------------------------------------------------- 접수: 뚝딱 웹과 같은 요청 모양
