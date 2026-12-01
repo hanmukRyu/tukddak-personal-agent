@@ -1,9 +1,9 @@
 /** 둘러보기: 비서가 먼저 건네는 제안과, 맡겨 볼 만한 일. */
 import { useState } from 'react'
 import { send, type Json } from './api'
-import { Empty, Icon, Markdown } from './ui'
+import { Empty, Icon, Markdown, Rows } from './ui'
 
-const CATEGORY_EMOJI: Record<string, string> = { follow_up: '💬', preparation: '🎒', schedule_conflict: '⏰', deadline: '📌', goal: '🎯', idea: '💡' }
+const CATEGORY_EMOJI: Record<string, string> = { follow_up: '💬', preparation: '🎒', schedule_conflict: '⏰', deadline: '📌', goal: '🎯', idea: '💡', material: '📝' }
 
 const IDEAS: { emoji: string; title: string; body: string; prompt: string }[] = [
   { emoji: '📅', title: '일정을 대신 잡아 드릴 수 있어요.', body: '말씀만 하시면 캘린더에 넣고, 겹치는 일정이 있으면 먼저 알려 드려요. 치과부터 잡아 볼까요?', prompt: '내일 오후 3시에 치과 잡아줘' },
@@ -13,13 +13,23 @@ const IDEAS: { emoji: string; title: string; body: string; prompt: string }[] = 
   { emoji: '🏃', title: '세워 둔 목표를 같이 챙겨 드릴 수 있어요.', body: '목표를 말씀해 주시면 기억해 뒀다가 중간중간 어떻게 되어 가는지 여쭤볼게요.', prompt: '올해 안에 10km 마라톤 완주가 목표야' },
 ]
 
-export function Explore({ cards, reload, onAsk }: { cards: Json[]; reload: () => void; onAsk: (prompt: string) => void }) {
+export function Explore({ cards, reload, onAsk, onOpenThread }: { cards: Json[]; reload: () => void; onAsk: (prompt: string) => void; onOpenThread: (id: number) => void }) {
   const [openId, setOpenId] = useState<number | null>(null)
   const [looking, setLooking] = useState(false)
   const [showOld, setShowOld] = useState(false)
   const fresh = cards.filter((c) => c.status === 'new')
   const old = cards.filter((c) => c.status !== 'new')
+  const [starting, setStarting] = useState<number | null>(null)
   const act = (id: number, a: string) => send(`/api/cards/${id}/${a}`).then(reload)
+  /** 자료 만들기 제안의 '만들기'. 이 버튼이 곧 승인이고, 진행과 결과는 새로 열린 대화에 남는다. */
+  const make = async (id: number) => {
+    setStarting(id)
+    try {
+      const r = await send(`/api/cards/${id}/accept`)
+      reload()
+      if (r.generation?.thread_id) onOpenThread(r.generation.thread_id)
+    } finally { setStarting(null) }
+  }
   const look = async () => {
     setLooking(true)
     await send('/api/cards/generate').catch(() => {})
@@ -47,10 +57,23 @@ export function Explore({ cards, reload, onAsk }: { cards: Json[]; reload: () =>
               {open && (
                 <div className="suggest-more">
                   {c.detail && <div className="card"><div className="card-title"><span className="box"><Icon name="globe" size={18} /></span><b>미리 찾아봤어요</b></div><div className="card-detail"><Markdown>{c.detail}</Markdown></div></div>}
-                  <div className="card-actions">
-                    <button type="button" className="pill white" onClick={() => act(c.id, 'dismiss')}>괜찮아요</button>
-                    <button type="button" className="pill black" onClick={() => { act(c.id, 'accept'); if (c.suggested_prompt) onAsk(c.suggested_prompt) }}>좋아요, 해 주세요</button>
-                  </div>
+                  {c.action ? (
+                    // 자료 만들기 제안: 제안 카드가 곧 확인 카드다. 크레딧과 남는 크레딧은 서버가 계산한 값이다.
+                    <div className="card approval pending">
+                      <div className="card-title"><span className="q">?</span><b>{c.action.ask}</b></div>
+                      <Rows rows={c.action.rows} />
+                      {c.action.note && <small className="muted">{c.action.note}</small>}
+                      <div className="card-actions">
+                        <button type="button" className="pill white" disabled={starting !== null} onClick={() => act(c.id, 'dismiss')}>괜찮아요</button>
+                        <button type="button" className="pill black" disabled={starting !== null} onClick={() => make(c.id)}>{starting === c.id ? '시작하는 중…' : '만들기'}</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="card-actions">
+                      <button type="button" className="pill white" onClick={() => act(c.id, 'dismiss')}>괜찮아요</button>
+                      <button type="button" className="pill black" onClick={() => { act(c.id, 'accept'); if (c.suggested_prompt) onAsk(c.suggested_prompt) }}>좋아요, 해 주세요</button>
+                    </div>
+                  )}
                   <button type="button" className="text-btn" onClick={() => act(c.id, 'stop')}>이런 제안은 그만 받을게요</button>
                 </div>
               )}

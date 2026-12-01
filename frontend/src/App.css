@@ -199,7 +199,7 @@ a { color: inherit; }
 .rows { display: flex; flex-direction: column; gap: 7px; }
 .rows div { display: flex; justify-content: space-between; gap: 16px; font-size: 14.5px; }
 .rows dt { color: var(--sub); flex: none; }
-.rows dd { text-align: right; overflow-wrap: anywhere; }
+.rows dd { text-align: right; overflow-wrap: anywhere; white-space: pre-line; word-break: keep-all; }   /* 유형처럼 여러 줄인 값은 줄바꿈을 살린다 */
 .warn-line { font-size: 13px; color: #a15c07; background: #fff4de; border-radius: 12px; padding: 8px 10px; line-height: 1.4; }
 .state { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px; }
 .state.green { color: var(--green); }
@@ -375,3 +375,28 @@ a { color: inherit; }
 .login-composer { align-items: center; margin-bottom: calc(18px + env(safe-area-inset-bottom)); }
 .login-composer > span:first-child { flex: 1; padding: 9px 0; color: var(--faint); }
 .login-composer .send { background: #d7d7dc; }
+
+/* ---------------------------------------------------------------- 뚝딱에서 만든 자료: 문항과 넘겨 보는 화면 */
+.question { display: flex; flex-direction: column; gap: 9px; font-size: 15px; line-height: 1.55; text-align: left; }
+.question p { margin: 0; overflow-wrap: anywhere; }
+.q-head { font-weight: 500; word-break: keep-all; }
+.q-passage { white-space: pre-wrap; }
+.q-passage.sub, .q-box { background: var(--fill); border-radius: 12px; padding: 9px 11px; font-size: 14.5px; }
+.card-detail .q-passage.sub, .card-detail .q-box { background: #f6f6f8; }
+.q-choices { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.q-choices li { display: flex; gap: 7px; }
+.q-choices li span { flex: none; }
+.q-lines { display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.q-lines li { white-space: pre-line; overflow-wrap: anywhere; }
+.q-answer { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; font-size: 14.5px; color: var(--sub); }
+.q-answer b { color: var(--ink); margin-right: 4px; }
+.gen-result > small { font-size: 13px; }
+.viewer { position: absolute; inset: 0; z-index: 40; background: #fff; display: flex; flex-direction: column; animation: fade .18s; }
+.viewer header { display: flex; align-items: center; gap: 10px; padding: calc(12px + env(safe-area-inset-top)) 16px 10px; }
+.viewer header > div { display: flex; flex-direction: column; min-width: 0; }
+.viewer header b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer header small { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 20px 20px; display: flex; flex-direction: column; gap: 14px; align-items: stretch; }
+.viewer-body .text-btn { align-self: center; }
+.viewer footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.viewer footer .pill { min-width: 96px; }
