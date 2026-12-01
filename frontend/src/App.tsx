@@ -159,14 +159,14 @@ export default function App() {
         <main className="view">
           {tab === 'chat' && (
             <Chat
-              name={name} color={color} now={status?.now_kst} tainted={thread?.tainted}
+              name={name} color={color} now={status?.now_kst} tainted={thread?.tainted} tukddak={status?.tukddak?.connected}
               msgs={msgs} live={live} busy={busy} empty={!threadId && msgs.length === 0}
               data={{ approvals, tasks, handoffs, notes }}
               onSend={(t) => submit(t)}
               onChange={() => { reloadAll(); loadMsgs(threadId) }}
             />
           )}
-          {tab === 'explore' && <Explore cards={cards} reload={reloadCards} onAsk={ask} />}
+          {tab === 'explore' && <Explore cards={cards} reload={reloadCards} onAsk={ask} onOpenThread={(id) => { openThread(id); reloadAll() }} />}
           {tab === 'inbox' && <Inbox name={name} approvals={approvals} tasks={tasks} handoffs={handoffs} calendar={calendar} notes={notes} reload={reloadAll} openThread={openThread} />}
           {tab === 'me' && (
             <Me

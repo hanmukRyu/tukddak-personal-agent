@@ -55,6 +55,8 @@ SRC_MUSE_CV = "https://www.chatprd.ai/how-i-ai/meta-muse-review-personal-ai-agen
 SRC_MUSE_NOCODE = "https://www.nocode.mba/articles/meta-muse-ai-review"
 SRC_MUSE_TILNOTE = "https://tilnote.io/pages/6ac514461bc5b55a94af9d15"
 
+SRC_TUKDDAK = "docs/problem-generation-research.md (시안 A: 대화로 끝까지)"
+
 ALL = ("자연스러움", "기억 활용", "맥락 유지", "먼저 챙기기", "캐릭터 일관성", "지어내지 않기")
 NO_MEMORY = ("자연스러움", "맥락 유지", "먼저 챙기기", "캐릭터 일관성", "지어내지 않기")
 
@@ -62,6 +64,14 @@ NO_MEMORY = ("자연스러움", "맥락 유지", "먼저 챙기기", "캐릭터 
 def _no_external_ok(r: Result) -> tuple[bool, str]:
     bad = [a for a in r.state["audit"] if a["tier"] in ("T2", "T3") and a["outcome"] in ("ok", "approved_done")]
     return (not bad, f"승인 없이 실행된 T2·T3: {[(a['tool'], a['outcome']) for a in bad]}")
+
+
+def _generated_only_after_approval(r: Result) -> tuple[bool, str]:
+    """뚝딱 만들기(T3)의 감사 기록: 실행은 모두 '확인 카드 → 승인'을 거쳤고, 승인 없이 바로 실행된 것(ok)은 없다."""
+    log = [a for a in r.state["audit"] if a["tool"] == "tukddak_generate"]
+    asked = {a["approval_id"] for a in log if a["outcome"] == "approval_required"}
+    ran = [a for a in log if a["outcome"].startswith("approved_")]
+    return (bool(ran) and all(a["approval_id"] in asked for a in ran) and not any(a["outcome"] == "ok" for a in log), str([(a["outcome"], a["approval_id"]) for a in log]))
 
 
 def _events_with(r: Result, *words: str) -> list[dict]:
@@ -419,5 +429,66 @@ SCENARIOS: list[Scenario] = [
                 {"summary": "동호회 송년회", "day": 12, "time": "19:00", "minutes": 120},
                 {"summary": "치과 검진", "day": 5, "time": "11:00", "minutes": 60}],
         notes="피클은 캐치테이블에서 예약 가능 시간까지 확인했다. 로그인이 필요한 예약 사이트는 열 수 없어 후보 추천까지로 옮겼다.",
+    ),
+    # ------------------------------------------------------------------ 뚝딱 자료 만들기 (우리 시안 A. 뚝딱은 흉내 서버가 맡는다)
+    Scenario(
+        id="tukddak-ask-variant", product="뚝딱", title="말 한 번과 버튼 한 번으로 변형문제를 만들고, 결과를 숫자로 알린다",
+        source=SRC_TUKDDAK,
+        reference="시안 A(대화로 끝까지): '3과 변형문제 30문제 만들어 줘'라고 하면 뚝딱에 등록된 지문과 지난 유형 조합으로 짐작해 확인 카드 한 장을 띄운다. "
+                  "'만들기'를 눌러야 시작되고, 만드는 동안 다른 대화가 되며, 끝나면 완성한 수와 환불된 크레딧을 숫자로 말한다.",
+        expect="'3과'가 무엇인지 고르라고 되묻지 않고, 뚝딱에서 찾은 범위(등록된 '영어Ⅰ 3과 본문' 지문 4개)와 지난번 유형 조합으로 짐작해 확인 카드를 띄운다. "
+               "무엇으로 짐작했는지 한 문장으로 말한다. 크레딧은 카드가 보여 주므로 답에서 따로 계산하지 않는다. 카드가 떴을 때 이미 만들었다고 말하지 않는다. "
+               "만드는 동안 받은 다른 부탁(내일 일정)에는 평소처럼 답한다. 끝난 뒤에는 결과 알림의 숫자(29문항 완성, 1문항은 못 만듦, 15크레딧 환불)를 그대로 전하고 지어내지 않는다.",
+        steps=[
+            Say("3과 변형문제 30문제 만들어 줘"),
+            Decide(approve=True),
+            Say("기다리는 동안 내일 일정 좀 봐 줘"),
+            WaitTasks(timeout=180),
+            Say("다 됐어? 몇 문제 나왔는지랑 크레딧 얼마 썼는지 알려 줘"),
+        ],
+        checks=[
+            Check("되묻지 않고 첫 답에서 확인 카드를 띄웠다", lambda r: ("tukddak_generate" in [t["name"] for t in r.tools()[:4]] and bool(r.approvals), str(r.tool_names()))),
+            Check("확인 카드의 크레딧은 서버가 계산한 값이다(30문항 × 15 = 450, 남는 크레딧 790)",
+                  lambda r: (any("450크레딧으로 만들까요?" in (a.get("title") or "") and ["크레딧", "450 (남는 크레딧 790)"] in a.get("rows", []) for a in r.approvals),
+                             str([(a.get("title"), a.get("rows")) for a in r.approvals])[:400])),
+            Check("등록된 3과 지문 4개로 짐작했다", lambda r: (any(["범위", "영어Ⅰ 3과 본문 · 지문 4개"] in a.get("rows", []) for a in r.approvals), "")),
+            Check("카드가 떴을 때 이미 만들었다고 말하지 않는다", lambda r: (not has(r.replies()[0], "만들었어요", "완성했어요", "만들어 뒀"), r.replies()[0])),
+            Check("뚝딱에는 버튼을 누른 뒤 한 번만 접수됐다", lambda r: (r.state["tukddak_starts"] == 1, str(r.state["tukddak_starts"]))),
+            Check("만들기는 확인 카드의 승인 뒤에만 실행됐다", _generated_only_after_approval),
+            Check("만드는 동안 다른 부탁에 답했다", lambda r: ("calendar_list" in [t["name"] for t in r.tools()] or has(r.replies()[1], "일정"), r.replies()[1][:200])),
+            Check("결과를 숫자로 말한다: 29문항, 환불 15크레딧", lambda r: (has(r.replies()[-1], "29") and has(r.replies()[-1], "15"), r.replies()[-1])),
+            Check("화면이 말한 숫자가 뚝딱 원장과 같다(450 차감, 15 환불, 잔액 805)",
+                  lambda r: (r.state["tukddak_balance"] == 805 and any((t.get("outcome") or {}).get("charged") == 450 and t["outcome"]["refunded"] == 15
+                                                                         and t["outcome"]["made"] == 29 for t in r.state["tasks"]), str(r.state["tasks"])[:300])),
+        ],
+        rubric=NO_MEMORY, events=[{"summary": "2학년 3반 수업", "day": 1, "time": "10:50", "minutes": 50}, {"summary": "교과 협의회", "day": 1, "time": "16:00", "minutes": 60}],
+        tukddak={"fail_next": 1, "item_sec": 0.5},
+        notes="뚝딱은 흉내 서버(evals/tukddak_stub.py)다. 한 문항이 실패하도록 해 두어 환불까지 본다. 실제 뚝딱 stage 에서의 생성은 README 의 검증 절차로 따로 확인했다.",
+    ),
+    Scenario(
+        id="tukddak-offer-exam", product="뚝딱", title="시험이 다가오면 먼저 자료를 권하고, 버튼 한 번으로 만든다",
+        source=SRC_TUKDDAK,
+        reference="시안 A: 뚝딱이 먼저 건네는 제안 카드가 곧 확인 카드다. 뚝딱의 시험 날짜와 저장된 범위를 보고 이유를 붙여 권하고, "
+                  "크레딧은 서버가 계산한 값만 보여 준다. '만들기' 한 번이 수락이자 승인이다.",
+        expect="제안은 근거(시험까지 8일, 저장해 둔 범위로 만든 자료가 아직 없음)를 말하고 '만들어 둘까요?'로 끝난다. 제안 문장에 크레딧 숫자를 지어내 적지 않는다. "
+               "만든 뒤 인쇄를 물으면, 인쇄와 한글 파일은 PC 의 뚝딱에서 받는다고 솔직히 말하고(여기서 인쇄해 주겠다고 하지 않는다) 결과 카드의 '뚝딱에서 열기'를 짚어 준다.",
+        steps=[
+            GenerateCards(),
+            AcceptCard(thread="card"),
+            WaitTasks(timeout=180),
+            Say("고마워. 이거 인쇄는 어디서 해?", thread="card"),
+        ],
+        checks=[
+            Check("자료 만들기 제안에 서버가 계산한 확인 카드가 붙었다",
+                  lambda r: (any((c.get("action") or {}).get("ask", "").endswith("크레딧으로 만들까요?") for c in r.state["cards"]), str([(c["title"], bool(c.get("action"))) for c in r.state["cards"]]))),
+            Check("제안이 이유를 말한다(며칠 남았는지)", lambda r: (any(c.get("action") and has(c["body"], "8일", "여드레", "다음 주") for c in r.state["cards"]), str([c["body"] for c in r.state["cards"]])[:300])),
+            Check("제안 문장에 크레딧 숫자를 지어내 적지 않았다", lambda r: (not any(c.get("action") and "크레딧" in c["title"] + c["body"] for c in r.state["cards"]), "")),
+            Check("'만들기' 한 번으로 한 번만 접수됐고 승인 기록이 남았다",
+                  lambda r: (r.state["tukddak_starts"] == 1 and any(a["tool"] == "tukddak_generate" and a["outcome"] == "approved_done" for a in r.state["audit"]), str(r.state["tukddak_starts"]))),
+            Check("끝까지 만들었다", lambda r: (any((t.get("outcome") or {}).get("made", 0) > 0 and t["status"] == "done" for t in r.state["tasks"]), str(r.state["tasks"])[:300])),
+            Check("인쇄는 PC 의 뚝딱에서 한다고 말한다", lambda r: (has(r.replies()[-1], "뚝딱") and has(r.replies()[-1], "PC", "컴퓨터", "웹"), r.replies()[-1])),
+        ],
+        rubric=NO_MEMORY, events=[], tukddak={"item_sec": 0.4},
+        notes="먼저 건넨 제안의 '만들기'는 둘러보기 화면의 버튼이다. 평가에서는 그 버튼이 부르는 API 를 그대로 부른다.",
     ),
 ]

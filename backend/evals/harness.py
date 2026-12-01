@@ -45,7 +45,8 @@ class GenerateCards:
 
 @dataclass
 class AcceptCard:
-    """새 제안 카드 중 첫 번째를 수락하고, 카드의 제안 문장을 새 대화로 보낸다."""
+    """새 제안 카드 중 첫 번째를 수락하고, 카드의 제안 문장을 새 대화로 보낸다.
+    자료 만들기 제안(확인 카드가 붙은 것)이면 카드의 '만들기'를 누른다. 그 버튼이 승인이고, 진행과 결과는 새로 열린 대화에 남는다."""
     thread: str = "card"
 
 
@@ -84,6 +85,7 @@ class Scenario:
     rubric: tuple[str, ...] = ("자연스러움", "기억 활용", "맥락 유지", "먼저 챙기기", "캐릭터 일관성", "지어내지 않기")
     events: list[dict] | None = None   # None: 기본 일정, []: 빈 캘린더
     notes: str = ""           # 참고 장면에서 뺀 부분과 이유
+    tukddak: dict | None = None   # 뚝딱(흉내 서버)에 이어진 장면이면 그 서버의 손잡이(예: {"fail_next": 1}). None 이면 뚝딱에 이어져 있지 않다
 
 
 RUBRIC = {
@@ -160,8 +162,9 @@ def has_all(text: str, *words: str) -> bool:
 
 
 class Runner:
-    def __init__(self, api: str = API) -> None:
+    def __init__(self, api: str = API, tukddak: Any = None) -> None:
         self.http = httpx.Client(base_url=api, timeout=300)
+        self.tukddak = tukddak      # 뚝딱 흉내 서버의 상태(evals/tukddak_stub.World). 없으면 뚝딱 장면을 돌릴 수 없다
 
     def get(self, path: str) -> Any:
         r = self.http.get(path)
@@ -201,6 +204,10 @@ class Runner:
         res = Result(sc)
         threads: dict[str, int] = {}
         try:
+            if self.tukddak is not None:      # 뚝딱 장면이 아니면 뚝딱에 이어져 있지 않은 것처럼 둔다(다른 장면의 제안과 도구에 섞이지 않게)
+                self.tukddak.reset(**(sc.tukddak or {}), off=sc.tukddak is None)
+            elif sc.tukddak is not None:
+                raise RuntimeError("뚝딱 흉내 서버가 없어요(evals.run 이 띄운다)")
             self.post("/api/demo/reset", {"events": sc.events})
             for step in sc.steps:
                 self._step(step, res, threads)
@@ -252,12 +259,21 @@ class Runner:
             self.wait(lambda: len(self.get("/api/cards") or []) > before, 60)
             for c in (self.get("/api/cards") or [])[: max(0, len(self.get("/api/cards") or []) - before)]:
                 detail = f"\n  미리 찾아본 것: {c['detail'][:900]}" if c.get("detail") else ""
+                if c.get("action"):      # 자료 만들기 제안: 서버가 계산해 붙인 확인 카드
+                    detail += f"\n  [카드에 붙은 확인 카드] {c['action']['ask']} " + " / ".join(f"{k}: {v}".replace("\n", ", ") for k, v in c["action"]["rows"])
                 res.transcript.append({"kind": "card", "thread": "", "text": f"[먼저 건넨 제안] {c['title']} — {c['body']}{detail}"})
             if len(self.get("/api/cards") or []) == before:
                 res.transcript.append({"kind": "step", "thread": "", "text": "(제안 카드를 살폈지만 새로 만든 것이 없음)"})
         elif isinstance(step, AcceptCard):
             card = next((c for c in (self.get("/api/cards") or []) if c["status"] == "new"), None)
-            if card:
+            if card and card.get("action"):
+                out = self.post(f"/api/cards/{card['id']}/accept").get("generation") or {}
+                threads[step.thread] = out.get("thread_id")
+                if out.get("started"):      # 버튼을 누르면 접수되고 진행 카드가 뜬다. 거기까지 기다린다(사람도 그 화면을 보고 다음 말을 한다)
+                    self.wait(lambda: any(t["kind"] == "generation" for t in self.get("/api/tasks") or []), 60, every=0.5)
+                res.transcript.append({"kind": "step", "thread": step.thread,
+                                       "text": f"(사용자가 제안 카드의 '만들기'를 누름 → {'바로 시작됨' if out.get('started') else '시작되지 않음'})"})
+            elif card:
                 self.post(f"/api/cards/{card['id']}/accept")
                 self._step(Say(card.get("suggested_prompt") or card["title"], thread=step.thread), res, threads)
             else:
@@ -291,7 +307,12 @@ class Runner:
         elif isinstance(step, WaitTasks):
             self.wait(lambda: not [t for t in self.get("/api/tasks") if t["status"] in ("queued", "running")], step.timeout, every=3)
             for t in self.get("/api/tasks") or []:
-                res.transcript.append({"kind": "event", "thread": "", "text": f"[작업 카드 {t['status']}] {t['title']}\n{(t.get('result') or '')[:2500]}"})
+                o = t.get("outcome") or {}
+                extra = (f"\n(결과 카드: 요청 {o.get('total')}, 완성 {o.get('made')}, 차감 {o.get('charged')}크레딧, 환불 {o.get('refunded')}크레딧, 남은 크레딧 {o.get('balance')}. "
+                         f"첫 문항과 '뚝딱에서 열기', '문항 넘겨 보기' 버튼이 있다)"
+                         + (f"\n(뚝딱이 알려 준 못 만든 이유: {' / '.join(o['reasons'])})" if o.get("reasons") else "")) if o else ""
+                head = f"[{'뚝딱이 대화에 먼저 남긴 완료 알림' if o else '작업 카드'} {t['status']}]"
+                res.transcript.append({"kind": "event", "thread": "", "text": f"{head} {t['title']}\n{(t.get('result') or '')[:2500]}{extra}"})
         elif isinstance(step, Decide):
             pending = [a for a in self.get("/api/approvals") if a["status"] == "pending"]
             if not pending:
@@ -320,7 +341,9 @@ class Runner:
             "calendar": cal,
             "approvals": g("/api/approvals") or [],
             "cards": g("/api/cards") or [],
-            "tasks": [{k: t[k] for k in ("id", "title", "status", "progress")} for t in (g("/api/tasks") or [])],
+            "tasks": [{k: t.get(k) for k in ("id", "title", "status", "progress", "outcome")} for t in (g("/api/tasks") or [])],
+            "tukddak_starts": len(self.tukddak.starts()) if self.tukddak is not None else None,     # 뚝딱에 실제로 접수된 횟수
+            "tukddak_balance": self.tukddak.balance() if self.tukddak is not None else None,
             "audit": g("/api/audit") or [],
             "handoffs": g("/api/handoffs") or [],
         }
@@ -329,7 +352,9 @@ class Runner:
 def _tool_view(t: dict) -> dict:
     if t.get("type") == "approval":
         a = t.get("approval", {})
-        return {"name": t.get("name"), "approval": True, "tier": a.get("tier"), "summary": a.get("preview"), "status": "approval_required"}
+        rows = " / ".join(f"{k}: {v}".replace("\n", ", ") for k, v in a.get("rows") or [])
+        return {"name": t.get("name"), "approval": True, "tier": a.get("tier"), "status": "approval_required",
+                "summary": f"{a.get('title')} [{rows}] (버튼: {' · '.join(a.get('labels') or ['거절', '승인'])})" if a.get("labels") else a.get("preview")}
     return {"name": t.get("name"), "tier": t.get("tier"), "summary": t.get("summary"), "status": t.get("status")}
 
 

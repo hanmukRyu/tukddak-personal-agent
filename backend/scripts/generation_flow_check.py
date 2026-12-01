@@ -1,0 +1,286 @@
+"""채팅에서 뚝딱 자료 만들기를 실제 브라우저(휴대폰 크기)로 처음부터 끝까지 확인한다.
+
+뚝딱 대신 이 스크립트가 띄운 흉내 서버(evals/tukddak_stub.py)를 쓰므로 실제 계정이 필요 없고 크레딧이 나가지 않는다.
+대화 모델도 가짜(규칙)라서, 여기서 보는 것은 말솜씨가 아니라 흐름이다: 부탁 또는 제안 → 확인 카드 → 버튼 → 진행 → 결과.
+
+    .venv/bin/python scripts/generation_flow_check.py        # 화면은 frontend/dist 를 쓴다(먼저 npm run build)
+    PA_CHECK_PORT=8797 PA_CHECK_STUB_PORT=8798 .venv/bin/python scripts/generation_flow_check.py
+확인하는 것: 직접 부탁, 만드는 동안 다른 대화, 결과 카드와 문항 넘겨 보기, 일부 실패와 환불, 그만하기, 바꾸기, 잔액 부족,
+토큰 만료와 갱신, 먼저 건넨 제안을 버튼 한 번으로 시작하기, 로그인 만료, 다른 선생님에게 보이지 않는 것.
+화면은 docs/demo/generation/ 에 남는다.
+"""
+
+from __future__ import annotations
+
+import base64
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+from playwright.sync_api import Page, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from evals.tukddak_stub import serve  # noqa: E402
+
+APP, STUB = int(os.getenv("PA_CHECK_PORT", "8797")), int(os.getenv("PA_CHECK_STUB_PORT", "8798"))
+PG = "agent@localhost:55432"
+BASE = f"http://localhost:{APP}"
+SHOTS = ROOT.parent / "docs" / "demo" / "generation"
+results: list[tuple[str, bool, str]] = []
+
+
+def ok(name: str, cond, detail: str = "") -> None:
+    results.append((name, bool(cond), detail))
+    print(("PASS " if cond else "FAIL ") + name + (f" — {detail}" if detail and not cond else ""), flush=True)
+
+
+def start_app() -> subprocess.Popen:
+    for pid in subprocess.run(["lsof", "-ti", f"tcp:{APP}"], capture_output=True, text=True).stdout.split():
+        subprocess.run(["kill", "-9", pid], check=False)       # 이 포트의 서버만 내린다
+    db = f"agent_eval_{APP}"
+    from sqlalchemy import create_engine, text
+
+    with create_engine(f"postgresql+psycopg://{PG}/postgres", isolation_level="AUTOCOMMIT").connect() as c:
+        for name in (db, f"{db}_dbos"):
+            c.execute(text(f'drop database if exists "{name}" with (force)'))     # 매번 빈 DB 에서 시작한다
+        c.execute(text(f'create database "{db}"'))
+    env = {**os.environ, "REQUIRE_LOGIN": "1", "SUPABASE_URL": f"http://localhost:{STUB}", "SUPABASE_PUBLISHABLE_KEY": "stub-key",
+           "LOGIN_ALLOWED_EMAILS": "", "LLM_PROVIDER": "fake", "BROWSER_MODE": "fake", "PUBLIC_BASE_URL": BASE,
+           "TOKEN_ENCRYPTION_KEY": base64.urlsafe_b64encode(os.urandom(32)).decode(), "TUKDDAK_WEB_URL": "https://tukddak.example",
+           "GENERATION_POLL_SEC": "0.5", "GENERATION_REFUND_WAIT_SEC": "3", "TUKDDAK_DEV_TOKEN": "",
+           "DATABASE_URL": f"postgresql+psycopg://{PG}/{db}", "DBOS_SYSTEM_DATABASE_URL": f"postgresql://{PG}/{db}_dbos"}
+    p = subprocess.Popen([str(ROOT / ".venv/bin/uvicorn"), "app.main:app", "--port", str(APP)], cwd=ROOT, env=env,
+                         stdout=open("/tmp/pa-generation-check.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
+    for _ in range(80):
+        try:
+            if httpx.get(f"{BASE}/api/auth/config", timeout=2).status_code == 200:
+                return p
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(0.5)
+    raise RuntimeError("서버가 뜨지 않았어요 (/tmp/pa-generation-check.log)")
+
+
+def login(page: Page, email: str) -> None:
+    page.goto(BASE, wait_until="networkidle")
+    page.get_by_role("button", name="이메일로 로그인").click()
+    page.fill("#login-email", email)
+    page.fill("#login-password", "right-password")
+    page.get_by_role("button", name="로그인", exact=True).click()
+    page.locator(".welcome h2").wait_for()
+
+
+def say(page: Page, text: str) -> None:
+    page.locator("textarea").fill(text)
+    page.locator("textarea").press("Enter")
+    page.locator(".composer[data-busy='1']").wait_for(timeout=5000)
+    page.locator(".composer[data-busy='0']").wait_for(timeout=60000)
+
+
+def reply(page: Page, contains: str) -> str:
+    """마지막 답에 그 말이 나올 때까지 기다렸다가 답 전체를 돌려준다(없으면 지금 보이는 마지막 답)."""
+    try:
+        page.wait_for_function("(w) => [...document.querySelectorAll('.msg.assistant')].at(-1)?.innerText.includes(w)", arg=contains, timeout=15000)
+    except Exception:  # noqa: BLE001
+        pass
+    return page.locator(".msg.assistant").last.inner_text()
+
+
+def tab(page: Page, label: str) -> None:
+    page.get_by_role("navigation", name="화면 이동").get_by_role("button", name=label).click()
+
+
+def tasks(page: Page) -> list[dict]:
+    return page.request.get(f"{BASE}/api/tasks").json()
+
+
+def wait_done(page: Page, n: int, timeout: float = 90) -> dict:
+    """n 번째로 맡긴 자료가 끝날 때까지 기다린다."""
+    end = time.time() + timeout
+    while time.time() < end:
+        ts = [t for t in tasks(page) if t["kind"] == "generation"]
+        if len(ts) >= n and ts[0]["status"] not in ("queued", "running"):
+            page.wait_for_timeout(3500)      # 화면이 결과 카드를 그릴 시간(대화는 3초마다 새로 읽는다)
+            return ts[0]
+        time.sleep(0.4)
+    raise AssertionError("만들기가 시간 안에 끝나지 않았어요")
+
+
+def main() -> None:
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    stub, world = serve(STUB)
+    world.item_sec = 0.6      # 문항 하나에 0.6초: 진행 카드가 올라가는 것과, 그 사이의 다른 대화를 볼 수 있게
+    app = start_app()
+    try:
+        with sync_playwright() as pw:
+            b = pw.chromium.launch()
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, locale="ko-KR")
+            page = ctx.new_page()
+            login(page, "teacher@example.com")
+            pending = page.locator(".card.approval.pending")
+
+            # ---------------------------------------------------------------- 직접 부탁
+            starter = page.get_by_role("button", name="이번 시험 범위로 변형문제 20문제 만들어 줘")
+            try:
+                starter.wait_for(timeout=20000)      # 서버 상태를 읽어 온 뒤에 바뀐다
+            except Exception:  # noqa: BLE001
+                pass
+            ok("뚝딱에 이어져 있으면 첫 화면에 자료 만들기 부탁이 보인다", starter.count() == 1)
+            page.get_by_role("button", name="이번 시험 범위로 변형문제 20문제 만들어 줘").click()
+            pending.wait_for(timeout=30000)
+            card = pending.inner_text()
+            ok("부탁하면 확인 카드가 뜬다: 자료, 범위, 유형, 난이도, 넣을 곳", all(w in card for w in ("변형문제 20문항", "2026년 9월 고2 모의고사 20-24번", "영어Ⅰ 3과 본문 · 지문 4개", "난이도", "뚝딱고등학교 2학년")), card)
+            ok("크레딧과 남는 크레딧은 서버가 계산한 값이다(모의고사 12문항 × 5 + 등록 지문 8문항 × 15)", "180크레딧으로 만들까요?" in card and "180 (남는 크레딧 1,060)" in card, card)
+            ok("버튼은 '바꾸기'와 '만들기'이고, 환불 안내가 붙는다", pending.get_by_role("button", name="바꾸기").count() == 1 and "못 만든 문항은 끝난 뒤 자동으로 환불돼요." in card)
+            ok("버튼을 누르기 전에는 뚝딱에 접수 요청이 나가지 않고 크레딧도 그대로다", world.starts() == [] and world.balance() == 1240)
+            page.wait_for_timeout(600)
+            page.screenshot(path=str(SHOTS / "1-confirm.png"))
+
+            pending.get_by_role("button", name="만들기").click()
+            running = page.locator(".card.task-card.running")
+            running.wait_for(timeout=20000)
+            page.wait_for_function("() => /20문항 중 [1-9]/.test(document.querySelector('.task-card')?.innerText ?? '')", timeout=30000)
+            text = running.inner_text()
+            ok("진행 카드가 몇 문항까지 됐는지 보여 준다", "만드는 중" in text and re.search(r"20문항 중 \d+문항 · \d+%", text) and "그만하기" in text, text)
+            page.screenshot(path=str(SHOTS / "2-progress.png"))
+            say(page, "기다리는 동안 다른 이야기 하나 할게")
+            ok("만드는 동안에도 다른 대화가 된다", "알겠어요" in reply(page, "알겠어요") and tasks(page)[0]["status"] == "running")
+
+            t = wait_done(page, 1)
+            result = page.locator(".gen-result").last
+            result.wait_for(timeout=15000)
+            body = page.locator(".msgs").inner_text()
+            ok("끝나면 완료 한 줄과 결과 카드가 남는다", "다 만들었어요" in body and "변형문제 20문항 다 만들었어요." in body and "20문항 · 정답과 해설 포함" in result.inner_text(), result.inner_text())
+            ok("결과 카드에 첫 문항과 '뚝딱에서 열기', '문항 넘겨 보기'가 있다",
+               "다음 글의 빈칸" in result.inner_text() and result.get_by_role("link", name="뚝딱에서 열기").get_attribute("href").startswith("https://tukddak.example/worksheet?project=")
+               and result.get_by_role("button", name="문항 넘겨 보기").count() == 1)
+            ok("화면의 크레딧이 뚝딱 원장과 같다(180 차감, 남은 1,060)", "크레딧 180 사용" in result.inner_text() and "남은 크레딧 1,060" in result.inner_text() and world.balance() == 1060
+               and t["outcome"]["charged"] == 180, result.inner_text())
+            ok("뚝딱 웹과 같은 모양으로 한 번만 접수됐다", len(world.starts()) == 1 and len(world.starts()[0]["items"]) == 20 and world.starts()[0]["taskName"] == "변형 문제")
+            page.screenshot(path=str(SHOTS / "3-result.png"))
+
+            result.get_by_role("button", name="문항 넘겨 보기").click()
+            viewer = page.locator(".viewer")
+            viewer.wait_for()
+            viewer.get_by_text("1 / 20").wait_for(timeout=10000)
+            viewer.get_by_role("button", name="다음").click()
+            viewer.get_by_role("button", name="정답과 해설 보기").click()
+            ok("문항을 넘겨 보고 정답과 해설을 펼칠 수 있다", "2 / 20" in viewer.inner_text() and "정답 ②" in viewer.inner_text().replace("\n", " "), viewer.inner_text()[:200])
+            page.screenshot(path=str(SHOTS / "4-viewer.png"))
+            viewer.get_by_role("button", name="닫기").click()
+
+            # ---------------------------------------------------------------- 일부 실패와 환불
+            world.fail_next, world.item_sec = 2, 0.15
+            page.get_by_role("button", name="새 대화").click()
+            say(page, "저장해 둔 범위로 변형문제 10문제 만들어 줘")
+            pending.get_by_role("button", name="만들기").click()
+            t = wait_done(page, 2)
+            o, body = t["outcome"], page.locator(".msgs").inner_text()
+            ok("못 만든 문항과 환불된 크레딧을 숫자로 말한다", o["made"] == 8 and o["refunded"] > 0 and f"변형문제 8문항 완성했어요. 2문항은 만들지 못했고, {o['refunded']}크레딧은 돌려드렸어요." in body, body[-300:])
+            ok("환불까지 반영된 잔액이 뚝딱 원장과 같다", world.balance() == o["balance"] == 1060 - o["charged"] + o["refunded"], f"{world.balance()} {o}")
+            page.screenshot(path=str(SHOTS / "5-partial-refund.png"))
+
+            # ---------------------------------------------------------------- 그만하기
+            world.item_sec = 1.5
+            before = world.balance()
+            page.get_by_role("button", name="새 대화").click()
+            say(page, "저장해 둔 범위로 변형문제 20문제 만들어 줘")
+            pending.get_by_role("button", name="만들기").click()
+            page.wait_for_function("() => /20문항 중 [1-9]/.test(document.querySelector('.task-card')?.innerText ?? '')", timeout=40000)
+            page.locator(".card.task-card.running").get_by_role("button", name="그만하기").click()
+            t = wait_done(page, 3)
+            o, body = t["outcome"], page.locator(".msgs").inner_text()
+            ok("그만하면 그때까지 만든 문항은 남고 나머지는 환불된다", t["status"] == "cancelled" and 0 < o["made"] < 20 and world.balance() == before - o["net"]
+               and f"그만뒀어요. 그때까지 만든 {o['made']}문항은 뚝딱에 남아 있고, {o['refunded']}크레딧은 돌려드렸어요." in body, body[-300:])
+            world.item_sec = 0.15
+
+            # ---------------------------------------------------------------- 바꾸기, 잔액 부족
+            page.get_by_role("button", name="새 대화").click()
+            n = len(world.starts())
+            say(page, "저장해 둔 범위로 변형문제 12문제 만들어 줘")
+            pending.get_by_role("button", name="바꾸기").click()
+            page.get_by_text("바꿀 곳(범위, 유형, 문항 수, 난이도)을 말씀해 주시면").wait_for(timeout=10000)
+            ok("'바꾸기'를 누르면 아무것도 만들지 않고 무엇을 바꿀지 묻는다", len(world.starts()) == n and pending.count() == 0 and "바꾸려고 닫았어요" in page.locator(".msgs").inner_text())
+            say(page, "그럼 변형문제 200문제 만들어 줘")
+            body = reply(page, "크레딧이 모자라")
+            ok("크레딧이 모자라면 확인 카드 없이 필요한 크레딧과 잔액을 말한다", pending.count() == 0 and "크레딧이 모자라" in body and "크레딧이 필요하고 지금 잔액은" in body and len(world.starts()) == n, body)
+
+            # ---------------------------------------------------------------- 토큰 만료 → 갱신
+            world.expire_tokens()
+            page.get_by_role("button", name="새 대화").click()
+            say(page, "저장해 둔 범위로 워크북 만들어 줘")
+            pending.wait_for(timeout=20000)
+            card = pending.inner_text()
+            ok("접근 토큰이 만료돼도 새로 받아 이어 간다", any(p == "/auth/v1/token" and body.get("grant_type") == "refresh_token" for _, p, body in world.requests) and "워크북 4개" in card, card)
+            ok("워크북은 지문 하나에 유형 하나씩이고 하나에 10크레딧이다", "40크레딧으로 만들까요?" in card and "단어장 2 · 빈칸 채우기 2" in card, card)
+            pending.get_by_role("button", name="만들기").click()
+            t = wait_done(page, 4)
+            ok("워크북도 끝까지 만들어 결과 카드를 남긴다", t["outcome"]["headline"] == "워크북 4개 다 만들었어요." and "워크북 4개 다 만들었어요." in page.locator(".msgs").inner_text()
+               and world.starts()[-1]["taskType"] == "WORKBOOK")
+
+            # ---------------------------------------------------------------- 뚝딱이 먼저 제안했을 때
+            tab(page, "둘러보기")
+            suggestion = page.locator(".suggest li", has_text="기말 대비 변형문제를 만들어 둘까요?").first
+            if suggestion.count() == 0:
+                page.get_by_role("button", name="지금 살펴보기").click()
+            suggestion.wait_for(timeout=40000)
+            suggestion.locator(".suggest-main").click()
+            offer = suggestion.locator(".card.approval")
+            offer.wait_for()
+            text, n, before = suggestion.inner_text(), len(world.starts()), world.balance()
+            m = re.search(r"([\d,]+)크레딧으로 만들까요\?", text)
+            ok("제안 카드가 곧 확인 카드다: 이유, 범위, 유형, 서버가 계산한 크레딧과 남는 크레딧", bool(m) and "8일 남았어요" in text and "변형문제 20문항" in text and "남는 크레딧" in text
+               and offer.get_by_role("button", name="만들기").count() == 1 and "이런 제안은 그만 받을게요" in text, text)
+            ok("제안을 보여 주기만 했을 때는 아무것도 나가지 않는다", len(world.starts()) == n)
+            page.screenshot(path=str(SHOTS / "6-suggestion.png"))
+            offer.get_by_role("button", name="만들기").click()
+            page.locator(".chat").wait_for(timeout=15000)
+            t = wait_done(page, 5)
+            body = page.locator(".msgs").inner_text()
+            credits = int(m.group(1).replace(",", "")) if m else -1
+            ok("'만들기' 한 번이 수락이자 승인이다: 대화가 열리고 진행과 결과가 남는다", len(world.starts()) == n + 1 and "변형문제 20문항 다 만들었어요." in body and "8일 남았어요" in body
+               and t["outcome"]["charged"] == credits and world.balance() == before - credits, body[-300:])
+            page.screenshot(path=str(SHOTS / "7-suggestion-result.png"))
+
+            # ---------------------------------------------------------------- 맡긴 일, 감사 기록
+            tab(page, "맡긴 일")
+            page.locator(".gen-result").first.wait_for(timeout=10000)
+            ok("맡긴 일에도 만든 자료가 결과 카드로 모인다", page.locator(".gen-result").count() >= 4)
+            audit = page.request.get(f"{BASE}/api/audit").json()
+            gen = [a["outcome"] for a in audit if a["tool"] == "tukddak_generate"]
+            ok("만들기는 모두 승인 기록과 짝을 이룬다(승인 없이 실행된 것이 없다)", gen.count("approved_done") == len(world.starts()) and "ok" not in gen, str(gen))
+
+            # ---------------------------------------------------------------- 로그인 만료(갱신도 안 됨)
+            world.expire_tokens()
+            world.revoke_refresh()
+            tab(page, "대화")
+            page.get_by_role("button", name="새 대화").click()
+            n = len(world.starts())
+            say(page, "저장해 둔 범위로 변형문제 5문제 만들어 줘")
+            body = reply(page, "로그인이 만료")
+            ok("뚝딱 로그인이 끝났으면 원인과 다음에 할 일(다시 로그인)을 말하고 아무것도 하지 않는다", "로그인이 만료" in body and "다시 로그인" in body and len(world.starts()) == n and pending.count() == 0, body)
+            world.refresh_ok = True
+
+            # ---------------------------------------------------------------- 다른 선생님
+            other = b.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR").new_page()
+            login(other, "other@example.com")
+            ok("다른 선생님에게는 이 선생님의 대화, 맡긴 일, 제안이 보이지 않는다",
+               all(other.request.get(f"{BASE}{p}").json() == [] for p in ("/api/threads", "/api/tasks", "/api/approvals", "/api/cards")))
+            ok("남의 자료 번호로 문항을 읽을 수 없다", other.request.get(f"{BASE}/api/generations/{t['id']}/items").status == 404)
+            b.close()
+    finally:
+        os.killpg(app.pid, 15)
+        stub.shutdown()
+    failed = [n for n, p, _ in results if not p]
+    print(f"\n{len(results) - len(failed)}/{len(results)} 통과" + (f" · 실패: {failed}" if failed else ""))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

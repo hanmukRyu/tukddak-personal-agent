@@ -1,0 +1,475 @@
+"""뚝딱을 흉내 내는 서버. 자동 검증과 평가에서 진짜 뚝딱 대신 쓴다(크레딧이 나가지 않고 계정이 필요 없다).
+
+흉내 내는 것: 로그인(Supabase Auth 의 user·token·logout), 표 읽기(PostgREST 의 필터 일부), 그리고 뚝딱 웹이 부르는 함수들
+(credit-balance, data-query, variant-generate-starter, generate-starter, cancel-task).
+접수 함수는 진짜와 같은 검사를 한다(필수 값, 지문 길이, 학년·난이도 값, 폴더 주인, 250개 상한, 종류별 단가로 선차감).
+그래서 이 서버를 통과한 요청은 진짜 뚝딱의 사전 검사도 통과하는 모양이다(tests/test_tukddak_contract.py 가 진짜 코드와 견준다).
+
+만들기는 시간이 지나면 저절로 진행된다(문항 하나에 item_sec 초). 시험에서는 world 의 손잡이로 상황을 만든다:
+  fail_next = n      다음 작업에서 n 문항이 실패한다(끝나면 그만큼 환불된다)
+  item_sec = 0.2     문항 하나가 만들어지는 시간
+  expire_tokens()    지금까지 내준 접근 토큰을 모두 만료시킨다(갱신 토큰으로 새로 받아야 한다)
+  revoke_refresh()   갱신 토큰도 못 쓰게 한다(다시 로그인해야 한다)
+  down = True        접수 함수가 500 을 낸다(아무것도 하지 않고)
+  lose_reply = True  접수 함수가 일을 다 하고(차감, 작업 생성) 답만 500 으로 준다
+  cancel_down = n    cancel-task 가 n 번 500 을 낸다
+
+    .venv/bin/python -m evals.tukddak_stub 8799      # 따로 띄워 볼 때
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+RATE = {"mock": 5, "external": 15, "supplementary": 15, "workbook": 10, "webtoon": 50}
+TEACHER, OTHER = "11111111-aaaa-4bbb-8ccc-000000000001", "22222222-aaaa-4bbb-8ccc-000000000002"
+EMAILS = {"teacher@example.com": TEACHER, "other@example.com": OTHER}
+PROJECT, EXT_SOURCE, MATERIAL, LESSON = (f"{p}-0000-4000-8000-000000000001" for p in ("aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd"))
+SENTENCE = ("People often assume that a new idea arrives in a flash, but most of them grow slowly out of repeated attempts, "
+            "small failures, and conversations that seemed unimportant at the time. ")
+
+
+def passage(topic: str, n: int = 3) -> str:
+    return f"{topic}. " + SENTENCE * n
+
+
+def uid(prefix: str, i: int) -> str:
+    return f"{prefix}-0000-4000-8000-{i:012d}"
+
+
+class World:
+    """가짜 뚝딱의 상태 전부. 시험이 직접 들여다보고 바꾼다."""
+
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+        self.off = False         # True 면 모든 요청을 거절한다(뚝딱에 이어져 있지 않은 것처럼)
+        self.item_sec, self.fail_next, self.down = 0.15, 0, False
+        self.lose_reply = False  # True 면 접수는 하고(차감, 작업 생성) 답은 500 으로 준다. 요청이 처리된 뒤 답이 끊긴 상황이다
+        self.cancel_down = 0     # 이만큼의 cancel-task 요청에 500 을 준다
+        self.requests: list[tuple[str, str, dict]] = []     # (method, path, body) — 무엇이 나갔는지 시험이 확인한다
+        self.token_serial, self.valid_after, self.refresh_ok = 0, 0, True
+        self.ended: set[int] = set()     # 로그아웃으로 끊긴 로그인(토큰 번호). 진짜 Supabase 처럼 그 접근 토큰과 갱신 토큰이 더는 통하지 않는다
+        self.ledger: list[dict] = [{"id": str(uuid.uuid4()), "user_id": TEACHER, "amount": 1240, "type": "grant", "reference_id": None, "description": "시험용"},
+                                   {"id": str(uuid.uuid4()), "user_id": OTHER, "amount": 100, "type": "grant", "reference_id": None, "description": "시험용"}]
+        self.credit_ledger = self.ledger      # 표 이름으로도 읽힌다
+        self.projects = [{"id": PROJECT, "user_id": TEACHER, "title": "뚝딱고등학교 2학년 대비", "school": "뚝딱고등학교", "grade": "2", "semester": "기타",
+                          "is_shared": False, "deleted_at": None, "updated_at": "2026-11-30T00:00:00Z"},
+                         {"id": uid("aaaaaaaa", 2), "user_id": OTHER, "title": "다른고등학교 1학년 대비", "school": "다른고등학교", "grade": "1", "semester": "기타",
+                          "is_shared": False, "deleted_at": None, "updated_at": "2026-11-30T00:00:00Z"}]
+        self.user_passage_sources = [{"id": EXT_SOURCE, "user_id": TEACHER, "source_name": "영어Ⅰ 3과 본문", "total_passages": 4, "deleted_at": None,
+                                      "created_at": "2026-11-20T00:00:00Z"}]
+        self.user_passages = [{"id": uid("bbbbbbbb", 10 + i), "user_id": TEACHER, "source_id": EXT_SOURCE, "passage_index": i, "question_number": str(i + 1),
+                               "passage_text": passage(f"Lesson 3 paragraph {i + 1}"), "passage_text_2": None} for i in range(4)]
+        self.original_exams = [{"exam_id": "2026-09-g2", "year": 2026, "month": 9, "grade": 2, "organization": "인천광역시교육청"}]
+        self.original_questions = [{"question_id": uid("eeeeeeee", n), "exam_id": "2026-09-g2", "number": n, "instruction": "다음 글을 읽고 물음에 답하시오.",
+                                    "passage_refined": passage(f"Mock exam question {n}"), "passage_raw": None, "passage_raw_1": None, "passage_raw_2": None,
+                                    "is_excluded": False} for n in range(18, 46)]
+        self.question_access = [{"user_id": TEACHER, "question_id": uid("eeeeeeee", 18), "is_free": False}]      # 18번 원본은 이미 가지고 있다
+        self.supplementary_materials = [{"id": MATERIAL, "material_name": "수능특강 영어", "publisher": "EBS", "series": "수능특강", "year": 2026, "grade_or_level": "고3"}]
+        self.supplementary_lessons = [{"id": LESSON, "material_id": MATERIAL, "lesson_order": 3, "lesson_title": "3강 빈칸 추론"}]
+        self.supplementary_passages = [{"id": uid("dddddddd", 10 + i), "material_id": MATERIAL, "lesson_id": LESSON, "passage_order": i + 1, "title": f"{i + 1}번",
+                                        "passage_raw": passage(f"Workbook lesson 3 passage {i + 1}"), "passage_refined": None} for i in range(2)]
+        ext_refs = [f"ext:{EXT_SOURCE}:{i}" for i in range(4)]
+        self.user_preferences = [
+            {"user_id": TEACHER, "key": "home_seasons:ranges:뚝딱고등학교_2|2026-s2final", "updated_at": "2026-11-28T00:00:00Z",
+             "value": {"refs": ["month:2-2026-9", *[f"q:2-2026-9-{n}" for n in range(20, 25)], *ext_refs], "sources": ["2026년 9월 모의고사", "영어Ⅰ 3과 본문"]}},
+            {"user_id": TEACHER, "key": "home_seasons:seasons:뚝딱고등학교_2|2026-s2final", "updated_at": "2026-11-28T00:00:00Z",
+             "value": {"name": "2학기 기말고사", "examDate": time.strftime("%Y-%m-%d", time.localtime(time.time() + 8 * 86400))}},
+            {"user_id": TEACHER, "key": "type_preset:exam", "updated_at": "2026-11-28T00:00:00Z",
+             "value": [{"id": "1", "label": "지난 중간고사", "typeIds": [12, 10, 15, 16, 11, 22], "typeNames": ["빈칸", "어법", "순서", "삽입", "어휘", "어순 배열"]}]},
+        ]
+        self.background_tasks: list[dict] = []
+        self.background_task_items: list[dict] = []
+        self.worksheet_sheets: list[dict] = []
+        self.worksheet_sheet_items: list[dict] = []
+        self.workbook_items: list[dict] = []
+
+    # ---- 손잡이
+    def expire_tokens(self) -> None:
+        with self.lock:
+            self.valid_after = self.token_serial
+
+    def revoke_refresh(self) -> None:
+        self.refresh_ok = False
+
+    def balance(self, user: str = TEACHER) -> int:
+        return int(sum(r["amount"] for r in self.ledger if r["user_id"] == user))
+
+    def starts(self) -> list[dict]:
+        """접수 함수로 들어온 요청들."""
+        return [b for m, p, b in self.requests if p.endswith(("variant-generate-starter", "/generate-starter"))]
+
+    # ---- 토큰
+    def reset(self, **knobs) -> None:
+        """처음 상태로 돌린다(평가에서 장면마다). 이미 내준 토큰은 그대로 통한다."""
+        serial, valid_after, ended = self.token_serial, self.valid_after, self.ended
+        self.__init__()
+        self.token_serial, self.valid_after, self.ended = serial, valid_after, ended
+        for k, v in knobs.items():
+            setattr(self, k, v)
+
+    def issue(self, user: str, ttl: int = 3600) -> dict:
+        with self.lock:
+            self.token_serial += 1
+            n = self.token_serial
+        part = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")  # noqa: E731
+        email = next(e for e, u in EMAILS.items() if u == user)
+        access = f"{part({'alg': 'none'})}.{part({'sub': user, 'email': email, 'exp': int(time.time()) + ttl, 'n': n})}.stub"
+        return {"access_token": access, "refresh_token": f"refresh.{user}.{n}", "token_type": "bearer", "expires_in": 3600,
+                "expires_at": int(time.time()) + 3600, "user": {"id": user, "email": email, "aud": "authenticated", "role": "authenticated",
+                                                             "app_metadata": {}, "user_metadata": {}, "created_at": "2026-01-01T00:00:00Z"}}
+
+    def who(self, header: str) -> str | None:
+        try:
+            body = header.split(" ", 1)[1].split(".")[1]
+            claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        except Exception:  # noqa: BLE001
+            return None
+        if (self.off or claims.get("n", 0) <= self.valid_after or claims.get("n") in self.ended or claims.get("exp", 0) < time.time()
+                or claims.get("sub") not in EMAILS.values()):
+            return None
+        return claims["sub"]
+
+    # ---- 만들기의 진행: 읽을 때마다 지난 시간만큼 문항을 끝낸다
+    def advance(self) -> None:
+        with self.lock:
+            for t in self.background_tasks:
+                if t["status"] != "loading":
+                    continue
+                items = [i for i in self.background_task_items if i["task_id"] == t["id"]]
+                due = int((time.time() - t["_started"]) / max(self.item_sec, 0.001))
+                for k, it in enumerate(items):
+                    if it["status"] == "pending" and k < due:
+                        it["status"] = "error" if k < t["_fail"] else "success"
+                        if it["status"] == "error":
+                            it["error_msg"] = "material_unrealizable"
+                            it["reason"] = "이 지문으로는 이 유형의 문항을 만들 수 없어요. 다른 유형을 고르거나 지문을 바꿔 보세요."
+                t["completed_count"] = sum(1 for i in items if i["status"] == "success")
+                t["failed_count"] = sum(1 for i in items if i["status"] == "error")
+                if t["completed_count"] + t["failed_count"] >= t["total_count"]:
+                    self.finalize(t)
+
+    def finalize(self, t: dict) -> None:
+        """끝난(또는 그만둔) 작업을 문제지로 묶고, 못 만든 몫을 환불한다. 진짜 뚝딱에서는 generate-callback 과 cancel-task 가 하는 일."""
+        items = [i for i in self.background_task_items if i["task_id"] == t["id"]]
+        ok = [i for i in items if i["status"] == "success"]
+        workbook = t["task_type"] == "WORKBOOK"
+        if ok or workbook:
+            sheet = {"id": str(uuid.uuid4()), "project_id": t["metadata"]["projectId"], "title": t["task_name"], "type": "workbook" if workbook else "variation",
+                     "section_types": t["metadata"].get("section_types"), "deleted_at": None, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+            self.worksheet_sheets.append(sheet)
+            t["target_id"], t["target_type"] = sheet["id"], "WORKBOOK" if workbook else "VARIATION"
+            for n, i in enumerate(ok):
+                item = i["metadata"]["item"]
+                if workbook:
+                    self.workbook_items.append({"id": str(uuid.uuid4()), "sheet_id": sheet["id"], "section_type": item["section_type"], "variant_id": item["variant_id"],
+                                                "display_order": n, "generation_status": "success", "content": self._workbook_content(item)})
+                else:
+                    self.worksheet_sheet_items.append({
+                        "id": str(uuid.uuid4()), "sheet_id": sheet["id"], "display_order": n, "type": f"유형 {item['question_type_id']}",
+                        "question_type_id": item["question_type_id"], "difficulty": 3, "instruction": "다음 글의 빈칸에 들어갈 말로 가장 적절한 것은?",
+                        "passage": item["passage"][:160] + " <u>________</u>.", "passage_sub": None,
+                        "choices": ["sudden luck", "repeated attempts", "natural talent", "strict rules", "quiet rooms"], "answer": "2",
+                        "full_details": "앞 문장에서 생각이 천천히 자란다고 했으므로 ②가 알맞다.", "word_bank": None, "condition_text": None, "answer_space": None,
+                        "answer_text": None, **(item.get("source") or {})})
+        t["status"] = "done" if ok or workbook else "error"
+        # 종류별로, 실제로 만든 수만큼만 남기고 나머지를 돌려준다.
+        for c in t["metadata"]["charges"]:
+            made = sum(1 for i in ok if i["metadata"]["billing_kind"] == c["charge_kind"] and i["metadata"].get("billable", True))
+            back = (c["expected_units"] - made) * RATE[c["charge_kind"]]
+            if back > 0:
+                self.ledger.append({"id": str(uuid.uuid4()), "user_id": t["user_id"], "amount": back, "type": "refund", "reference_id": c["charge_id"],
+                                    "description": f"{c['charge_kind']} 미생성분 환불 ({c['expected_units'] - made}개)"})
+
+    @staticmethod
+    def _workbook_content(item: dict) -> dict:
+        if item["variant_id"] == "vocabulary_list":
+            return {"type": "vocab_rich", "entries": [{"word": "assume", "meaning": "가정하다"}, {"word": "attempt", "meaning": "시도"}]}
+        if item["variant_id"] == "line_translation":
+            return {"type": "line_translation", "blocks": [{"questionNumber": 1, "sentences": [{"en": "People often assume that a new idea arrives in a flash.",
+                                                                                              "ko": "사람들은 흔히 새 생각이 번쩍 떠오른다고 여긴다."}]}]}
+        return {"type": "agent_question", "variantId": item["variant_id"], "sourcePassage": item["source_passage"][:200], "instructionKo": "빈칸에 알맞은 말을 쓰시오.",
+                "payload": {"items": [{"blank_id": "b1", "anchor": {"source_text": "repeated attempts"}, "hint_ko": "거듭된 시도"}]},
+                "answer": {"items": [{"blank_id": "b1", "answer_text": "repeated attempts"}]}, "explanation": "본문에 그대로 나온다."}
+
+
+GRADES, DIFFS, STEPS = {"고1", "고2", "고3"}, {"하", "중", "상"}, {"V1", "V2", "V3", "V4", "V5", "V6", "VC"}
+
+
+def invalid_variant_item(item: dict) -> str | None:
+    """진짜 접수 함수의 validateVariantItem 과 같은 검사."""
+    if not isinstance(item.get("passage"), str):
+        return "지문이 없어요"
+    n = len(item["passage"].strip())
+    if n < 200:
+        return f"지문이 너무 짧아요 ({n}자, 최소 200자)"
+    if n > 6000:
+        return f"지문이 너무 길어요 ({n}자, 최대 6000자)"
+    if not item.get("l1") or not item.get("l2"):
+        return "유형 주소(l1/l2)가 없어요"
+    q = item.get("question_type_id")
+    if q is not None and (not isinstance(q, int) or q <= 0):
+        return "유형 id 값이 올바르지 않아요"
+    if item.get("grade") not in GRADES:
+        return f"학년 값이 올바르지 않아요 ({item.get('grade')})"
+    if item.get("difficulty") not in DIFFS:
+        return f"난이도 값이 올바르지 않아요 ({item.get('difficulty')})"
+    if item.get("variation_step") is not None and item["variation_step"] not in STEPS:
+        return "변형 수준 값이 올바르지 않아요"
+    if item.get("variation_step") != "VC" and item.get("rewrite_ratio") is not None:
+        return "문장 비율은 직접 조절하는 수준에서만 쓸 수 있어요"
+    return None
+
+
+def _match(row: dict, col: str, cond: str) -> bool:
+    """PostgREST 의 필터 한 개: eq. / in.( ) / like. / ilike. / is.null"""
+    op, _, val = cond.partition(".")
+    cur = row.get(col)
+    if op == "eq":
+        return str(cur).lower() == val.lower() if isinstance(cur, bool) else str(cur) == val
+    if op == "in":
+        return str(cur) in [v.strip().strip('"') for v in val.strip("()").split(",")]
+    if op in ("like", "ilike"):
+        pat = re.escape(val).replace("%", ".*").replace(r"\*", ".*")
+        return bool(re.fullmatch(pat, str(cur or ""), re.I if op == "ilike" else 0))
+    if op == "is":
+        return cur is None if val == "null" else bool(cur) is (val == "true")
+    if op == "gte":
+        return str(cur) >= val
+    return True
+
+
+def make_handler(world: World):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):  # noqa: D401
+            pass
+
+        def _send(self, code: int, body=None, headers: dict | None = None) -> None:
+            data = json.dumps(body, ensure_ascii=False).encode() if body is not None else b""
+            self.send_response(code)
+            for k, v in {"access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET,POST,OPTIONS",
+                         "content-type": "application/json", "content-length": str(len(data)), **(headers or {})}.items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_OPTIONS(self):  # noqa: N802
+            self._send(204)
+
+        def _user(self) -> str | None:
+            return world.who(self.headers.get("authorization", ""))
+
+        def do_GET(self):  # noqa: N802
+            u = urlparse(self.path)
+            q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if u.path == "/auth/v1/authorize":
+                return self._send(302, None, {"location": f"{q['redirect_to']}?code=stub-code"})
+            user = self._user()
+            if u.path == "/auth/v1/user":
+                return self._send(200, world.issue(user)["user"]) if user else self._send(401, {"msg": "invalid JWT"})
+            if not user:
+                return self._send(401, {"message": "JWT expired"})
+            if u.path.startswith("/rest/v1/"):
+                table = u.path.split("/rest/v1/", 1)[1]
+                world.requests.append(("GET", u.path, q))
+                world.advance()
+                rows = getattr(world, table, None)
+                if rows is None:
+                    return self._send(404, {"code": "PGRST205", "message": f"no table {table}"})
+                with world.lock:
+                    out = [r for r in rows if self._mine(table, r, user)
+                           and all(_match(r, c, v) for c, v in q.items() if c not in ("select", "order", "limit"))]
+                    if q.get("order"):
+                        col, _, direction = q["order"].partition(".")
+                        out.sort(key=lambda r: str(r.get(col) or ""), reverse=direction == "desc")
+                    out = [{k: v for k, v in r.items() if not k.startswith("_")} for r in out[: int(q.get("limit", 1000))]]
+                return self._send(200, out)
+            self._send(404, {"msg": "not found"})
+
+        @staticmethod
+        def _mine(table: str, r: dict, user: str) -> bool:
+            """RLS 흉내: 자기 행만 보인다."""
+            if "user_id" in r:
+                return r["user_id"] == user
+            if table in ("worksheet_sheets",):
+                return any(p["id"] == r["project_id"] and p["user_id"] == user for p in world.projects)
+            if table in ("worksheet_sheet_items", "workbook_items"):
+                return any(s["id"] == r["sheet_id"] and any(p["id"] == s["project_id"] and p["user_id"] == user for p in world.projects) for s in world.worksheet_sheets)
+            if table == "background_task_items":
+                return any(t["id"] == r["task_id"] and t["user_id"] == user for t in world.background_tasks)
+            return True
+
+        def do_POST(self):  # noqa: N802
+            u = urlparse(self.path)
+            body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0)) or 0) or b"{}")
+            grant = parse_qs(u.query).get("grant_type", [""])[0]
+            if u.path == "/auth/v1/token" and grant == "password":
+                if body.get("email") in EMAILS and body.get("password") == "right-password":      # 시험용으로 정해 둔 값(실제 계정이 아니다)
+                    return self._send(200, world.issue(EMAILS[body["email"]]))
+                return self._send(400, {"code": "invalid_credentials", "msg": "Invalid login credentials"})
+            if u.path == "/auth/v1/token" and grant == "pkce":
+                return self._send(200, world.issue(TEACHER))
+            if u.path == "/auth/v1/token" and grant == "refresh_token":
+                world.requests.append(("POST", u.path, {"grant_type": grant}))
+                parts = str(body.get("refresh_token", "")).split(".")
+                if not world.refresh_ok or len(parts) != 3 or parts[1] not in EMAILS.values() or int(parts[2]) in world.ended:
+                    return self._send(400, {"error_code": "refresh_token_not_found", "msg": "Invalid Refresh Token"})
+                return self._send(200, world.issue(parts[1]))
+            if u.path == "/auth/v1/logout":      # 그 로그인을 끊는다(scope=local 이어도). 브라우저가 이것을 부르면 서버가 보관한 토큰이 죽는다
+                try:
+                    body_part = self.headers.get("authorization", "").split(" ", 1)[1].split(".")[1]
+                    world.ended.add(json.loads(base64.urlsafe_b64decode(body_part + "=" * (-len(body_part) % 4)))["n"])
+                except Exception:  # noqa: BLE001
+                    pass
+                world.requests.append(("POST", u.path, {}))
+                return self._send(204)
+            user = self._user()
+            if not user:
+                return self._send(401, {"success": False, "error": {"code": "UNAUTHORIZED", "message": "인증이 필요해요."}})
+            if self.headers.get("origin"):       # 서버끼리의 요청에는 Origin 이 없어야 한다(있으면 진짜 뚝딱은 허용 목록을 본다)
+                return self._send(403, {"success": False, "error": {"code": "FORBIDDEN", "message": "허용되지 않은 출처예요."}})
+            name = u.path.rsplit("/", 1)[-1]
+            world.requests.append(("POST", u.path, body))
+            world.advance()
+            handler = {"credit-balance": self.fn_balance, "data-query": self.fn_query, "variant-generate-starter": self.fn_variant,
+                       "generate-starter": self.fn_workbook, "cancel-task": self.fn_cancel}.get(name)
+            if not handler or not u.path.startswith("/functions/v1/"):
+                return self._send(404, {"msg": "not found"})
+            code, out = handler(user, body)
+            if world.lose_reply and name.endswith("generate-starter") and code == 200 and out.get("success"):
+                code, out = 500, {"success": False, "error": {"code": "INTERNAL_ERROR", "message": "생성 요청 처리 중 문제가 발생했어요."}}
+            self._send(code, out)
+
+        # ---- 함수들
+        def fn_balance(self, user: str, body: dict):
+            return 200, {"success": True, "balance": world.balance(user), "plan_tier": "free", "exempt_until": None}
+
+        def fn_query(self, user: str, body: dict):
+            rows = getattr(world, body.get("table", ""), None)
+            if rows is None or body.get("table") not in ("original_exams", "original_questions", "question_types", "supplementary_materials",
+                                                         "supplementary_lessons", "supplementary_passages"):
+                return 400, {"data": None, "error": {"code": "TABLE_NOT_ALLOWED", "message": "허용되지 않은 표예요."}}
+            if "*" in body.get("select", "") or "(" in body.get("select", ""):
+                return 400, {"data": None, "error": {"code": "INVALID_SELECT", "message": "select 가 올바르지 않아요."}}
+
+            def ok(r: dict, f: dict) -> bool:
+                cur, v = r.get(f["column"]), f["value"]
+                return {"eq": lambda: cur == v, "in": lambda: cur in v, "is": lambda: cur is v,
+                        "ilike": lambda: bool(re.fullmatch(re.escape(str(v)).replace("%", ".*"), str(cur or ""), re.I))}.get(f["op"], lambda: True)()
+            out = [r for r in rows if all(ok(r, f) for f in body.get("filters") or [])]
+            if body.get("order"):
+                out.sort(key=lambda r: r.get(body["order"]["column"]) or 0, reverse=not body["order"].get("ascending", True))
+            cols = [c.strip() for c in body["select"].split(",")]
+            return 200, {"data": [{c: r.get(c) for c in cols} for r in out[: body.get("limit", 500)]], "error": None}
+
+        def _start(self, user: str, body: dict, task_type: str, kinds: list[str], billable: list[bool]):
+            if world.down:
+                return 500, {"success": False, "error": {"code": "INTERNAL_ERROR", "message": "생성 요청 처리 중 문제가 발생했어요."}}
+            items = body["items"]
+            if not any(p["id"] == body["projectId"] and p["user_id"] == user for p in world.projects):
+                return (404, {"success": False, "error": {"code": "PROJECT_NOT_FOUND", "message": "자료를 찾지 못했어요."}}) if task_type != "WORKBOOK" else \
+                       (403, {"success": False, "error": {"code": "FORBIDDEN", "message": "권한이 없어요."}})
+            buckets: dict[str, int] = {}
+            for k, b in zip(kinds, billable):
+                if b:
+                    buckets[k] = buckets.get(k, 0) + 1
+            need = sum(RATE[k] * n for k, n in buckets.items())
+            with world.lock:
+                if need > world.balance(user):
+                    return 200, {"success": False, "error": {"code": "INSUFFICIENT_CREDITS", "message": "크레딧이 부족해요."}}
+                charges = []
+                for k, n in buckets.items():
+                    cid = str(uuid.uuid4())
+                    world.ledger.append({"id": cid, "user_id": user, "amount": -RATE[k] * n, "type": "use", "reference_id": cid, "description": f"{k} 생성 ({n}개)"})
+                    charges.append({"charge_id": cid, "charge_kind": k, "expected_units": n})
+                job = str(uuid.uuid4())
+                world.background_tasks.append({
+                    "id": job, "user_id": user, "task_type": task_type, "task_name": body["taskName"], "status": "loading", "total_count": len(items),
+                    "completed_count": 0, "failed_count": 0, "target_type": None, "target_id": None, "deleted_at": None,
+                    "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "metadata": {"projectId": body["projectId"], "charges": charges, "section_types": body.get("sectionTypes")},
+                    "_started": time.time(), "_fail": world.fail_next})
+                world.fail_next = 0
+                for item, k, b in zip(items, kinds, billable):
+                    world.background_task_items.append({"id": str(uuid.uuid4()), "task_id": job, "status": "pending", "error_msg": None,
+                                                        "metadata": {"item": item, "billing_kind": k, "billable": b}})
+            return 200, {"success": True, "job_id": job, "total_count": len(items), "dispatch_scheduled": True, "dispatch_concurrency": 8}
+
+        def fn_variant(self, user: str, body: dict):
+            items = body.get("items")
+            if not isinstance(body.get("projectId"), str) or not isinstance(body.get("taskName"), str) or not isinstance(items, list) or not items:
+                return 400, {"success": False, "error": {"code": "INVALID_PARAMS", "message": "생성 요청 파라미터가 올바르지 않아요."}}
+            if len(items) > 250:
+                return 200, {"success": False, "error": {"code": "GENERATION_LIMIT_EXCEEDED", "message": "한 번에 만들 수 있는 개수를 초과했어요.", "limit": 250}}
+            bad = [(i, invalid_variant_item(it)) for i, it in enumerate(items)]
+            bad = [(i, r) for i, r in bad if r]
+            if bad:
+                return 200, {"success": False, "error": {"code": "INVALID_ITEM", "message": f"만들 수 없는 항목이 {len(bad)}개 있어요. ({bad[0][1]})"}}
+            owned = {a["question_id"] for a in world.question_access if a["user_id"] == user and not a["is_free"]}
+            kinds = ["external" if it.get("passage_id") else "mock" if it.get("original_question_id") else "supplementary" for it in items]
+            billable = [not (k == "mock" and it.get("original_question_id") in owned) for k, it in zip(kinds, items)]
+            return self._start(user, body, "VARIATION_VARIANT", kinds, billable)
+
+        def fn_workbook(self, user: str, body: dict):
+            items = body.get("items")
+            if body.get("taskType") != "WORKBOOK":
+                return 400, {"success": False, "error": {"code": "UNSUPPORTED_TASK_TYPE", "message": "지원하지 않는 작업이에요."}}
+            if not isinstance(body.get("projectId"), str) or not isinstance(body.get("taskName"), str) or not isinstance(items, list) or not items:
+                return 400, {"success": False, "error": {"code": "INVALID_PARAMS", "message": "생성 요청 파라미터가 올바르지 않아요."}}
+            if len(items) > 250:
+                return 200, {"success": False, "error": {"code": "EXTERNAL_GENERATION_LIMIT_EXCEEDED", "message": "한 번에 만들 수 있는 개수를 초과했어요.", "limit": 250}}
+            if any(not it.get("section_type") or not it.get("variant_id") or not it.get("source_passage") for it in items):
+                return 400, {"success": False, "error": {"code": "INVALID_PARAMS", "message": "워크북 항목이 올바르지 않아요."}}
+            kinds = ["webtoon" if it["section_type"].startswith("webtoon") else "workbook" for it in items]
+            return self._start(user, body, "WORKBOOK", kinds, [True] * len(items))
+
+        def fn_cancel(self, user: str, body: dict):
+            if world.cancel_down > 0:
+                world.cancel_down -= 1
+                return 500, {"success": False, "error": {"code": "INTERNAL_ERROR", "message": "정지 처리 중 문제가 발생했어요."}}
+            with world.lock:
+                t = next((t for t in world.background_tasks if t["id"] == body.get("task_id")), None)
+                if not t:
+                    return 404, {"success": False, "error": {"code": "TASK_NOT_FOUND", "message": "작업을 찾지 못했어요."}}
+                if t["user_id"] != user:
+                    return 403, {"success": False, "error": {"code": "FORBIDDEN", "message": "권한이 없어요."}}
+                if t["status"] != "loading":
+                    return 200, {"success": True, "cancelled": False}
+                pending = [i for i in world.background_task_items if i["task_id"] == t["id"] and i["status"] == "pending"]
+                for i in pending:
+                    i["status"] = "error"
+                    i["error_msg"] = "cancelled"
+                t["failed_count"] += len(pending)
+                world.finalize(t)
+            return 200, {"success": True, "cancelled": True, "cancelled_count": len(pending), "refund": {}}
+
+    return Handler
+
+
+def serve(port: int, world: World | None = None) -> tuple[ThreadingHTTPServer, World]:
+    world = world or World()
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(world))
+    threading.Thread(target=server.serve_forever, name=f"tukddak-stub-{port}", daemon=True).start()
+    return server, world
+
+
+if __name__ == "__main__":
+    import sys
+
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8799
+    srv, w = serve(port)
+    if len(sys.argv) > 2:
+        w.item_sec = float(sys.argv[2])
+    print(f"가짜 뚝딱: http://localhost:{port}  (teacher@example.com 으로 로그인. 비밀번호는 이 파일의 do_POST 참고)", flush=True)
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        srv.shutdown()
