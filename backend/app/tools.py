@@ -536,6 +536,93 @@ register(ToolSpec(
 ))
 
 
+# ---------------------------------------------------------------- 뚝딱 자료 만들기 (변형문제, 워크북)
+
+def _tukddak_read(fn_name: str, summary: str):
+    def handler(ctx: Ctx, a: dict) -> dict:
+        from . import generation
+
+        try:
+            return {"status": "ok", **getattr(generation, fn_name)(*([a] if fn_name == "find_material" else [])), "ui_summary": summary}
+        except (generation.NotConnected, generation.LoginExpired, generation.TukddakError) as e:
+            return {"status": "error", "message": generation.explain(e), "ui_summary": "뚝딱을 읽지 못했어요"}
+    return handler
+
+
+register(ToolSpec(
+    name="tukddak_overview", version="v1", tier="T0",
+    description="선생님의 뚝딱 계정을 한눈에 본다(조회만): 크레딧 잔액, 담당 학교·학년 폴더, 적어 둔 시험 날짜, 저장해 둔 시험 범위(refs 포함), "
+                "지난번에 쓴 범위와 유형 조합, 최근에 만든 자료, 만드는 중인 것, 만들 수 있는 유형 목록(variant_types 의 type_id, workbook_types 의 section)과 단가. "
+                "변형문제나 워크북을 부탁받으면 가장 먼저 부른다. 잔액이나 최근 자료를 물을 때도 쓴다.",
+    parameters={"type": "object", "properties": {}, "required": []},
+    handler=_tukddak_read("overview", "뚝딱에 저장된 범위와 지난 유형 조합을 봤어요"),
+    preview=lambda a: "뚝딱 살펴보기",
+))
+
+register(ToolSpec(
+    name="tukddak_find_material", version="v1", tier="T0",
+    description="말로 가리킨 범위를 뚝딱에서 찾는다(조회만). 저장해 둔 시험 범위, 지난번에 쓴 범위, 등록한 외부 지문 묶음, 부교재의 강, 모의고사 문항을 "
+                "후보로 돌려준다. 후보마다 refs 가 있고, 그 refs 를 tukddak_generate 에 그대로 넣는다. "
+                "모의고사는 year·month·grade(와 numbers)를 준다(예: 2026년 9월 고2 18~24번). 교재나 묶음은 name 에 이름의 일부를, 강·과는 lesson 에 준다"
+                "(예: name='수능특강', lesson='3'). '3과'처럼 이름 없이 말하면 name 없이 lesson 만 줘도 저장된 범위와 등록한 지문에서 찾아본다. "
+                "후보가 없으면 지어내지 말고 찾지 못했다고 말한다.",
+    parameters={"type": "object", "properties": {
+        "name": {"type": "string", "description": "교재나 등록한 지문 묶음 이름의 일부"},
+        "lesson": {"type": "string", "description": "강·과·단원. 예: '3'"},
+        "year": {"type": "integer"}, "month": {"type": "integer"}, "grade": {"type": "integer", "description": "고1=1, 고2=2, 고3=3"},
+        "numbers": {"type": "array", "items": {"type": "integer"}, "description": "모의고사 문항 번호. 비우면 18번부터 전부"}},
+        "required": []},
+    handler=_tukddak_read("find_material", "뚝딱에서 범위를 찾아봤어요"),
+    preview=lambda a: "뚝딱에서 범위 찾기",
+))
+
+
+def _generate_prepare(ctx: Ctx, a: dict) -> dict:
+    from . import generation
+
+    return generation.plan({k: a.get(k) for k in ("kind", "refs", "types", "count", "difficulty", "level", "folder")})   # 그 밖의 값(크레딧 등)은 받지 않는다
+
+
+def _generate(ctx: Ctx, a: dict) -> dict:
+    from . import generation
+
+    return generation.submit(ctx, a)
+
+
+def _gen(name: str):
+    def call(*args):
+        from . import generation
+
+        return getattr(generation, name)(*args)
+    return call
+
+
+register(ToolSpec(
+    name="tukddak_generate", version="v1", tier="T3", side_effect=True,
+    description="뚝딱에서 변형문제나 워크북을 만든다. 크레딧이 드는 일이라 부르면 확인 카드가 뜨고, 사용자가 카드의 '만들기'를 눌러야 시작된다. "
+                "범위, 유형, 문항 수, 크레딧, 남는 크레딧은 서버가 계산해 카드에 적는다(크레딧을 직접 계산해 말하지 않는다). "
+                "refs 는 tukddak_find_material 이나 tukddak_overview 가 준 것만 넣는다. 범위가 모호하면('3과') 사용자에게 고르라고 묻지 말고 가장 그럴듯한 후보로 "
+                "바로 부른다. 확인은 카드가 받는다. "
+                "변형문제(kind=variant): types 는 [{type_id, count}] (count 를 빼면 고르게 나눈다). 사용자가 유형을 말하지 않았으면 types 를 비운다(지난번 조합을 쓴다). "
+                "count 는 전체 문항 수. '서술형'처럼 뭉뚱그려 말하면 format 이 서술형인 유형 가운데 지난번에 쓴 것이나 대표적인 것을 고른다. "
+                "워크북(kind=workbook): types 는 section 이름의 배열(예: ['vocab_test','fill_blank']). 지문마다 유형 하나씩 만들어진다. "
+                "결과가 error 이면 아무것도 만들어지지 않았고 차감도 없다. message 에 적힌 원인과 다음에 할 일을 사용자에게 그대로 전한다.",
+    parameters={"type": "object", "properties": {
+        "kind": {"type": "string", "enum": ["variant", "workbook"]},
+        "refs": {"type": "array", "items": {"type": "string"}, "description": "재료의 꼬리표. 찾기 도구가 준 값 그대로"},
+        "types": {"type": "array", "items": {}, "description": "변형문제: [{type_id, count?}], 워크북: ['section', ...]"},
+        "count": {"type": "integer", "description": "변형문제의 전체 문항 수"},
+        "difficulty": {"type": "string", "enum": ["상", "중", "하"]},
+        "level": {"type": "string", "enum": ["V1", "V2", "V3", "V4", "V5", "V6"], "description": "지문을 얼마나 바꿀지. V1·V2 는 원지문 그대로, 기본 V5"},
+        "folder": {"type": "string", "description": "자료를 넣을 학교·학년 폴더(folder_key). 비우면 재료의 학년에 맞는 폴더"}},
+        "required": ["kind", "refs"]},
+    handler=_generate, prepare=_generate_prepare,
+    preview=lambda a: f"뚝딱에서 만들기: {a.get('title') or a.get('kind')}",
+    ask="이대로 만들까요?", ask_fn=_gen("ask_of"), rows=_gen("rows_of"), note=_gen("note_of"),
+    done="만들기 시작했어요", labels=("바꾸기", "만들기"),
+))
+
+
 def tool_definitions() -> list[dict[str, Any]]:
     from .gateway import REGISTRY
 

@@ -1,0 +1,264 @@
+"""뚝딱을 부르는 곳. 이 서버에서 뚝딱(Supabase REST, Edge Function)으로 나가는 요청은 모두 이 파일을 지난다.
+
+- 선생님의 뚝딱 로그인 토큰(app/vault.py)으로 부른다. 그래서 뚝딱에서 직접 한 것과 똑같이 권한이 걸리고, 크레딧이 차감되고, 자료함에 남는다.
+- 나가는 곳은 로그인에 쓰는 바로 그 Supabase 주소(SUPABASE_URL) 하나뿐이다. 지문 본문과 선생님의 정보는 다른 곳으로 가지 않는다.
+- 토큰이 거절되면(401) 한 번 새로 받아 다시 부른다. 그래도 안 되면 LoginExpired.
+- 여기의 요청 모양은 뚝딱의 공개된 약속이 아니라 뚝딱 웹이 쓰는 내부 모양이다. 뚝딱이 바꾸면 여기가 깨진다.
+  모양을 한곳에 모아 두고(아래 '접수' 절), tests/test_tukddak_contract.py 가 뚝딱 저장소의 지금 코드와 맞는지 확인한다.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+from . import auth, vault
+from .vault import LoginExpired, NotConnected  # noqa: F401  (부르는 쪽이 여기서 가져다 쓴다)
+
+TIMEOUT = 30.0
+
+
+class TukddakError(Exception):
+    """뚝딱이 요청을 받아 주지 않았다. code 는 뚝딱이 준 오류 코드(없으면 HTTP 상태)."""
+
+    def __init__(self, code: str, message: str, status: int = 0) -> None:
+        super().__init__(message)
+        self.code, self.status = code, status
+
+
+def _base() -> str:
+    if not auth.cfg.supabase_url:
+        raise NotConnected("뚝딱 주소(SUPABASE_URL)가 없어요")
+    return auth.cfg.supabase_url
+
+
+def _send(method: str, path: str, *, json: Any = None, params: dict | None = None, headers: dict | None = None,
+          timeout: float = TIMEOUT) -> httpx.Response:
+    """선생님 토큰으로 한 번 부른다. 401 이면 토큰을 새로 받아 한 번 더."""
+    for attempt in (0, 1):
+        token = vault.access_token(force_refresh=attempt == 1)
+        try:
+            r = httpx.request(method, f"{_base()}{path}", json=json, params=params, timeout=timeout,
+                              headers={"apikey": auth.cfg.supabase_key, "authorization": f"Bearer {token}", **(headers or {})})
+        except httpx.HTTPError as e:
+            raise TukddakError("UNREACHABLE", "뚝딱에 닿지 못했어요") from e
+        if r.status_code != 401:
+            return r
+    raise LoginExpired("뚝딱 로그인이 만료됐어요")
+
+
+def _body(r: httpx.Response) -> Any:
+    try:
+        return r.json()
+    except ValueError:
+        return None
+
+
+# ---------------------------------------------------------------- 읽기 (PostgREST)
+
+def rows(table: str, **params: str) -> list[dict]:
+    """표를 읽는다. 뚝딱의 RLS 가 선생님 자신의 행만 내준다. params 는 PostgREST 문법(select, 필터, order, limit)."""
+    r = _send("GET", f"/rest/v1/{table}", params=params)
+    if r.status_code >= 300:
+        raise TukddakError(str((_body(r) or {}).get("code") or r.status_code), f"뚝딱에서 {table} 을(를) 읽지 못했어요", r.status_code)
+    return _body(r) or []
+
+
+def rpc(name: str, **args: Any) -> Any:
+    r = _send("POST", f"/rest/v1/rpc/{name}", json=args)
+    if r.status_code >= 300:
+        raise TukddakError(str((_body(r) or {}).get("code") or r.status_code), f"뚝딱의 {name} 을(를) 부르지 못했어요", r.status_code)
+    return _body(r)
+
+
+def insert(table: str, row: dict) -> dict:
+    r = _send("POST", f"/rest/v1/{table}", json=row, headers={"prefer": "return=representation"})
+    if r.status_code >= 300:
+        raise TukddakError(str((_body(r) or {}).get("code") or r.status_code), f"뚝딱의 {table} 에 쓰지 못했어요", r.status_code)
+    out = _body(r)
+    return out[0] if isinstance(out, list) and out else (out or {})
+
+
+# ---------------------------------------------------------------- Edge Function
+
+def fn(name: str, body: dict | None = None, timeout: float = 60.0) -> dict:
+    """Edge Function 을 부른다. 뚝딱의 함수들은 실패도 200 에 {success:false, error:{code,message}} 로 주는 일이 많아 함께 본다."""
+    r = _send("POST", f"/functions/v1/{name}", json=body or {}, timeout=timeout)
+    data = _body(r)
+    if isinstance(data, dict) and data.get("success") is False:
+        err = data.get("error") or {}
+        if isinstance(err, str):
+            err = {"code": err, "message": err}
+        raise TukddakError(str(err.get("code") or r.status_code), str(err.get("message") or "뚝딱이 요청을 받아 주지 않았어요"), r.status_code)
+    if r.status_code >= 300 or not isinstance(data, dict):
+        raise TukddakError(str(r.status_code), "뚝딱이 요청을 받아 주지 않았어요", r.status_code)
+    return data
+
+
+# ---------------------------------------------------------------- 읽기: 잔액, 폴더, 저장해 둔 것
+
+def balance() -> dict:
+    """잔액. 면제 계정이면 exempt 가 True(크레딧이 차감되지 않는다)."""
+    d = fn("credit-balance")
+    from datetime import datetime, timezone
+
+    exempt = False
+    if d.get("exempt_until"):
+        try:
+            exempt = datetime.fromisoformat(str(d["exempt_until"]).replace("Z", "+00:00")) > datetime.now(timezone.utc)
+        except ValueError:
+            exempt = False
+    return {"balance": int(float(d.get("balance") or 0)), "exempt": exempt}
+
+
+def data_query(table: str, select: str, filters: list[tuple[str, str, Any]] | None = None, order: tuple[str, bool] | None = None,
+               limit: int = 500) -> list[dict]:
+    """시험·참조 표(모의고사, 부교재, 유형)는 뚝딱 웹과 같은 길(data-query 함수)로 읽는다."""
+    body: dict[str, Any] = {"table": table, "select": select, "limit": limit,
+                            "filters": [{"column": c, "op": op, "value": v} for c, op, v in (filters or [])]}
+    if order:
+        body["order"] = {"column": order[0], "ascending": order[1]}
+    r = _send("POST", "/functions/v1/data-query", json=body)
+    data = _body(r) or {}
+    if r.status_code >= 300 or data.get("error"):
+        raise TukddakError(str((data.get("error") or {}).get("code") or r.status_code), f"뚝딱에서 {table} 을(를) 읽지 못했어요", r.status_code)
+    out = data.get("data")
+    return out if isinstance(out, list) else ([out] if out else [])
+
+
+def projects() -> list[dict]:
+    """선생님의 학교·학년 폴더(프로젝트). 최근에 쓴 것부터."""
+    return rows("projects", select="id,title,school,grade,semester,is_shared,updated_at", deleted_at="is.null",
+                order="updated_at.desc", limit="100")
+
+
+def prefs(key_like: str) -> list[dict]:
+    """뚝딱 웹이 저장해 둔 값(시험 범위, 지난 유형 조합, 초안). key_like 는 'home_seasons:ranges:%' 처럼."""
+    return rows("user_preferences", select="key,value,updated_at", key=f"like.{key_like}", order="updated_at.desc", limit="60")
+
+
+def sheets(project_ids: list[str] | None = None, limit: int = 12) -> list[dict]:
+    params = {"select": "id,project_id,title,type,section_types,created_at", "deleted_at": "is.null",
+              "order": "created_at.desc", "limit": str(limit)}
+    if project_ids:
+        params["project_id"] = f"in.({','.join(project_ids)})"
+    return rows("worksheet_sheets", **params)
+
+
+def running_tasks() -> list[dict]:
+    return rows("background_tasks", select="id,task_type,task_name,status,total_count,completed_count,failed_count,created_at",
+                status="in.(loading,finalizing)", deleted_at="is.null", order="created_at.desc", limit="10")
+
+
+def owned_originals(question_ids: list[str]) -> set[str]:
+    """이미 열람권을 가진 모의고사 원본. 여기서 만든 변형은 크레딧이 들지 않는다."""
+    if not question_ids:
+        return set()
+    got = rows("question_access", select="question_id", is_free="eq.false", question_id=f"in.({','.join(question_ids)})")
+    return {str(r["question_id"]) for r in got}
+
+
+# ---------------------------------------------------------------- 읽기: 재료(지문)
+
+def mock_exam(grade: int, year: int, month: int) -> dict | None:
+    got = data_query("original_exams", "exam_id,year,month,grade,organization",
+                     [("year", "eq", year), ("month", "eq", month), ("grade", "eq", grade)], limit=5)
+    return got[0] if got else None
+
+
+def mock_questions(exam_id: str, numbers: list[int] | None = None) -> list[dict]:
+    filters: list[tuple[str, str, Any]] = [("exam_id", "eq", exam_id)]
+    if numbers:
+        filters.append(("number", "in", numbers))
+    return data_query("original_questions", "question_id,exam_id,number,instruction,passage_refined,passage_raw,passage_raw_1,passage_raw_2,is_excluded",
+                      filters, order=("number", True), limit=60)
+
+
+def supp_materials(name: str) -> list[dict]:
+    return data_query("supplementary_materials", "id,material_name,publisher,series,year,grade_or_level",
+                      [("material_name", "ilike", f"%{name}%")], limit=8)
+
+
+def supp_materials_by_id(ids: list[str]) -> list[dict]:
+    return data_query("supplementary_materials", "id,material_name,publisher,series,year,grade_or_level", [("id", "in", ids)]) if ids else []
+
+
+def supp_lessons(material_ids: list[str] | None = None, ids: list[str] | None = None) -> list[dict]:
+    f: list[tuple[str, str, Any]] = [("material_id", "in", material_ids)] if material_ids else [("id", "in", ids or [])]
+    return data_query("supplementary_lessons", "id,material_id,lesson_order,lesson_title", f, order=("lesson_order", True), limit=300)
+
+
+def supp_passages(lesson_ids: list[str] | None = None, ids: list[str] | None = None, with_text: bool = False) -> list[dict]:
+    cols = "id,material_id,lesson_id,passage_order,title" + (",passage_raw,passage_refined" if with_text else "")
+    f: list[tuple[str, str, Any]] = [("lesson_id", "in", lesson_ids)] if lesson_ids else [("id", "in", ids or [])]
+    return data_query("supplementary_passages", cols, f, order=("passage_order", True), limit=300)
+
+
+def ext_sources(name: str | None = None, ids: list[str] | None = None) -> list[dict]:
+    """선생님이 뚝딱에 등록해 둔 외부 지문 묶음."""
+    params = {"select": "id,source_name,total_passages,created_at", "deleted_at": "is.null", "order": "created_at.desc", "limit": "40"}
+    if name:
+        params["source_name"] = f"ilike.*{name}*"
+    if ids:
+        params["id"] = f"in.({','.join(ids)})"
+    return rows("user_passage_sources", **params)
+
+
+def ext_passages(source_ids: list[str], with_text: bool = False) -> list[dict]:
+    if not source_ids:
+        return []
+    cols = "id,source_id,passage_index,question_number" + (",passage_text,passage_text_2" if with_text else "")
+    return rows("user_passages", select=cols, source_id=f"in.({','.join(source_ids)})", order="passage_index.asc", limit="400")
+
+
+# ---------------------------------------------------------------- 접수: 뚝딱 웹과 같은 요청 모양
+# 근거(뚝딱 저장소 whip-up): supabase/functions/variant-generate-starter/{index,build}.ts, generate-starter/{index,build}.ts,
+# cancel-task/index.ts, src/utils/backgroundGeneration.ts. 필드 이름은 tests/test_tukddak_contract.py 가 그 코드와 대조한다.
+
+VARIANT_STARTER = "variant-generate-starter"
+WORKBOOK_STARTER = "generate-starter"
+VARIANT_ITEM_KEYS = ("passage", "source_kind", "l1", "l2", "axes", "question_type_id", "grade", "difficulty", "variation_step", "seed",
+                     "sequence_index", "transform_type", "original_question_id", "supplementary_passage_id", "source")
+VARIANT_SOURCE_KEYS = ("source_year", "source_month", "source_grade", "source_organization", "source_question_number")
+WORKBOOK_ITEM_KEYS = ("section_type", "variant_id", "source_passage", "question_number", "source_title", "source_exam_id", "source_kind",
+                      "source_question_numbers", "grade", "difficulty", "sequence_index")
+
+
+def start_variant(project_id: str, task_name: str, items: list[dict]) -> dict:
+    """변형문제 접수. 크레딧 차감, 작업 기록, 생성 서버 호출은 뚝딱의 접수 기능이 한다. {job_id, total_count} 를 돌려준다."""
+    return fn(VARIANT_STARTER, {"projectId": project_id, "taskName": task_name, "items": items}, timeout=90)
+
+
+def start_workbook(project_id: str, task_name: str, items: list[dict], workbook_source: dict, section_types: list[str]) -> dict:
+    return fn(WORKBOOK_STARTER, {"projectId": project_id, "taskType": "WORKBOOK", "taskName": task_name,
+                                 "workbookSource": workbook_source, "sectionTypes": section_types, "items": items}, timeout=90)
+
+
+def cancel(job_id: str) -> dict:
+    """그만하기. 이미 만든 문항은 문제지로 남고, 아직 만들지 않은 몫은 환불된다."""
+    return fn("cancel-task", {"task_id": job_id})
+
+
+def task(job_id: str) -> dict | None:
+    got = rows("background_tasks", select="id,task_type,task_name,status,total_count,completed_count,failed_count,target_type,target_id,metadata",
+               id=f"eq.{job_id}")
+    return got[0] if got else None
+
+
+def sheet_items(sheet_id: str, kind: str) -> list[dict]:
+    """만든 문항. 변형문제는 worksheet_sheet_items, 워크북은 workbook_items."""
+    if kind == "workbook":
+        return rows("workbook_items", select="id,section_type,variant_id,display_order,content,generation_status", sheet_id=f"eq.{sheet_id}",
+                    order="display_order.asc", limit="300")
+    return rows("worksheet_sheet_items",
+                select="id,display_order,type,question_type_id,difficulty,instruction,passage,passage_sub,choices,answer,full_details,"
+                       "word_bank,condition_text,answer_space,answer_text,source_year,source_month,source_grade,source_organization,source_question_number",
+                sheet_id=f"eq.{sheet_id}", order="display_order.asc", limit="300")
+
+
+def ledger(charge_ids: list[str]) -> list[dict]:
+    """이 작업의 차감과 환불. 차감 행과 환불 행 모두 reference_id 가 차감 id 다."""
+    if not charge_ids:
+        return []
+    return rows("credit_ledger", select="amount,type,reference_id,description,created_at", reference_id=f"in.({','.join(charge_ids)})")

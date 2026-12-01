@@ -453,6 +453,21 @@ def cancel_task(task_id: int) -> dict:
     return {"ok": workflows.cancel_task(task_id)}
 
 
+@app.get("/api/generations/{task_id}/items")
+def generation_items(task_id: int) -> dict:
+    """뚝딱에서 만든 자료의 문항(휴대폰에서 넘겨 보는 화면용). 선생님의 뚝딱 로그인으로 지금 읽어 온다."""
+    from . import generation
+
+    if not db.one("select 1 as x from tasks where id=:i and user_id=:u and kind='generation'", i=task_id, u=db.uid()):
+        raise HTTPException(404)
+    try:
+        return generation.items_for(task_id)
+    except (generation.LoginExpired, generation.NotConnected):
+        raise HTTPException(409, "뚝딱 로그인이 만료됐어요. 로그아웃한 뒤 다시 로그인해 주세요.") from None
+    except generation.TukddakError:
+        raise HTTPException(502, "뚝딱에서 문항을 읽어 오지 못했어요. 잠시 뒤에 다시 열어 주세요.") from None
+
+
 # ---------------------------------------------------------------- 승인
 
 @app.get("/api/approvals")
@@ -477,9 +492,13 @@ def approve(aid: int) -> dict:
 def reject(aid: int) -> dict:
     ok = gateway.reject_approval(aid)
     if ok:
-        row = db.one("select thread_id, preview from approvals where id=:i and user_id=:u", i=aid, u=db.uid())
-        workflows.add_event_message(row["thread_id"], f"승인을 거절해서 실행하지 않았어요: {row['preview']}",
-                                    {"kind": "approval_rejected", "approval_id": aid})
+        row = db.one("select thread_id, preview, tool from approvals where id=:i and user_id=:u", i=aid, u=db.uid())
+        if row["tool"] == "tukddak_generate":      # 이 카드의 왼쪽 버튼은 '바꾸기'다. 닫고 무엇을 바꿀지 묻는다
+            workflows.add_event_message(row["thread_id"], "확인 카드를 닫았어요. 만든 것도 차감된 것도 없어요. 바꿀 곳(범위, 유형, 문항 수, 난이도)을 말씀해 주시면 다시 준비할게요.",
+                                        {"kind": "approval_changed", "approval_id": aid})
+        else:
+            workflows.add_event_message(row["thread_id"], f"승인을 거절해서 실행하지 않았어요: {row['preview']}",
+                                        {"kind": "approval_rejected", "approval_id": aid})
     return {"ok": ok}
 
 
@@ -573,8 +592,17 @@ def card_action(cid: int, action: str) -> dict:
     status = {"accept": "accepted", "dismiss": "dismissed", "stop": "stopped"}.get(action)
     if not status:
         raise HTTPException(400)
-    row = db.one("update proactive_cards set status=:s, decided_at=now() where id=:i and user_id=:u returning *", s=status, i=cid, u=db.uid())
-    return _iso(row) if row else {}
+    row = db.one("""update proactive_cards set status=:s, decided_at=now() where id=:i and user_id=:u
+                    and (:s <> 'accepted' or status = 'new') returning *""", s=status, i=cid, u=db.uid())
+    if not row:
+        return {}
+    out = _iso(row)
+    if status == "accepted" and row.get("action"):
+        # 자료 만들기 제안: '만들기' 버튼이 승인이다. 대화를 하나 열어 확인 카드와 진행을 거기에 남긴다.
+        from . import generation
+
+        out["generation"] = generation.accept_card(row)
+    return out
 
 
 @app.get("/api/notifications")
