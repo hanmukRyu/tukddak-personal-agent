@@ -142,6 +142,14 @@ a { color: inherit; }
 .tool-lines div { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--sub); }
 .tool-lines span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
 .tool-lines .err { color: var(--red); }
+.tool-lines.steps { gap: 4px; }
+.tool-lines.steps div { color: var(--faint); }
+.tool-lines.steps .now { color: var(--sub); }
+.tool-lines .pulse { flex: none; width: 7px; height: 7px; margin: 0 3px; border-radius: 50%; background: var(--c-main); animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { opacity: .35; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.15); } }
+.steps-toggle { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--sub); text-align: left; }
+.steps-toggle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 230px; }
+.steps-toggle small { flex: none; font-size: 12px; color: var(--faint); text-decoration: underline; text-underline-offset: 2px; }
 .used { padding-left: 6px; font-size: 13px; color: var(--sub); }
 .used button { display: inline-flex; align-items: center; gap: 4px; color: var(--sub); }
 .used ul { margin-top: 4px; padding-left: 18px; list-style: disc; }
