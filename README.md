@@ -37,6 +37,7 @@
   lookup.py    찾아보기 에이전트. 질의 다듬기(공식 표기·검색어 2개) → 동시에 찾기 → 후보 페이지 열어 확인 → 틀리면 사이트 안에서 다시 찾기 → 나눠서 보고.
                읽는 도구(검색, 페이지 열기)만 있고, 사용자의 기억·일정은 받지 않는다. 검색 결과와 연 페이지의 링크에 나온 주소만 연다.
                '확인한 사실'은 인용한 글자가 실제로 연 페이지에 있을 때만 인정한다. 밖으로 나간 접속은 감사 기록에 남는다
+  auth.py      뚝딱 계정 로그인: Supabase 토큰 확인, 서명한 세션 쿠키, 허용 목록. REQUIRE_LOGIN=1 일 때만 켜진다
   voice.py     뚝딱의 목소리: 기본 이름·기본 말투, 대화·브리핑·제안 카드 지시문이 함께 쓰는 말투 규칙, 합쇼체·ㅋㅋ·이름 호칭 검사
   memory.py    기억의 종류: 프로필·사람·선호·상황·목표·할 일(마감)·있었던 일(안부 물을 날)
                즉시 쓰기(명시적 요청) / 매 턴 뒤 백그라운드 추출(사용자의 말에서만, 추가·무효화·완료 표시만)
@@ -59,6 +60,7 @@
 | `Chat.tsx` | 문단별 말풍선(말하고 → 찾아보고 → 다시 말한 순서 그대로), 링크 미리보기 카드, 대화 속 카드(바로 한 일 · 확인 카드 · 조사 진행 카드 · 직접 해 주세요 카드), 입력창 |
 | `Explore.tsx` | 둘러보기: 제안 목록(이모지 · 제목 · 근거와 질문), 미리 찾아본 내용, 받기·넘기기 |
 | `Inbox.tsx` | 맡긴 일: 확인이 필요한 일 · 하는 중 · 끝난 일, 일정, 메모 |
+| `Login.tsx`, `auth.ts` | 로그인하지 않았을 때의 대화 화면(로그인 카드)과 뚝딱 계정 로그인 처리 |
 | `Me.tsx` | 나: 캐릭터(이름 · 말투 · 색), 기억, 연결, 루틴과 알림, 활동 기록, 데모 도구 |
 | `ui.tsx`, `theme.ts`, `hooks.ts` | 캐릭터 그림, 아이콘, 카드 부품, 캐릭터 색 여섯 가지 |
 
@@ -89,7 +91,8 @@ Homebrew `postgresql@17` 은 keg-only 라서 `initdb` 가 데이터 폴더를 �
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q             # 73개. 가짜 모델, 테스트 DB(agent_test)
+.venv/bin/python -m pytest -q             # 81개. 가짜 모델, 테스트 DB(agent_test)
+.venv/bin/python scripts/login_flow_check.py   # 로그인 흐름 11가지를 실제 브라우저로 확인(뚝딱 Supabase 대신 흉내 서버를 띄운다)
 .venv/bin/python -m evals.lookup --label try              # 조회 질문 16개를 실제 웹에서 돌려 사실·주소·시간을 잰다(docs/lookup-report.md)
 .venv/bin/python scripts/run_scenarios.py # 실제 모델·실제 브라우저(휴대폰 크기)로 화면 시나리오 6+2개. 프론트 dev 서버가 떠 있어야 함
 .venv/bin/python scripts/record_showcase.py   # 대표 대화 장면을 화면에서 돌려 녹화
@@ -125,13 +128,18 @@ API_PORT=8788 WEB_PORT=5174 .venv/bin/python scripts/run_scenarios.py
 ## 외부에서 접속하기 (휴대폰 시험)
 
 ```bash
-scripts/share.sh            # 화면을 빌드하고, 접속 암호를 건 서버와 ngrok 터널을 켠 뒤 주소·아이디·암호를 출력한다
-scripts/share.sh new-code   # 암호를 새로 만들어 켠다(평소에는 지난번 암호를 그대로 쓴다)
+scripts/share.sh            # 화면을 빌드하고, 뚝딱 계정 로그인을 건 서버와 ngrok 터널을 켠다
+scripts/share.sh password   # 예전 방식(아이디 demo + 접속 암호)으로 켠다
 scripts/share.sh stop       # 끄기
 ```
 
-- 접속 암호(HTTP Basic)가 걸리고, 이 모드에서는 비서의 웹 조회가 내부 주소(localhost, 사설망)를 열지 못한다.
-- 사용자 구분이 없다. 접속한 사람 모두가 같은 대화·기억·일정을 본다. 모델 호출 비용은 `.env` 의 키에서 나간다.
+- 로그인하지 않은 채로 열면 대화창에 로그인 카드가 뜬다. 뚝딱 계정(카카오·네이버·Google·이메일)으로 로그인한 사람만 쓸 수 있다.
+  화면이 뚝딱의 Supabase(`.env` 의 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`. 지금은 stage)에서 로그인해 받은 토큰을 서버에 건네면,
+  서버가 Supabase 에 물어 확인한 뒤 서명한 세션 쿠키(HttpOnly, 7일)를 내려 준다. 로그인 전에는 `/api` 가 아무것도 내주지 않는다(`backend/app/auth.py`).
+- 소셜 로그인이 이 주소로 돌아오려면 뚝딱 Supabase 의 Authentication > URL Configuration > Redirect URLs 에 외부 주소가 들어 있어야 한다.
+- `LOGIN_ALLOWED_EMAILS` 를 비워 두면 뚝딱 계정이면 누구나 들어온다. 뚝딱 stage 는 가입이 열려 있으니, 좁히려면 `a@b.com,@tukddak.com` 처럼 적는다.
+- 로그인은 아직 문지기 역할만 한다. 사용자 구분이 없어서 들어온 사람 모두가 같은 대화·기억·일정을 본다. 모델 호출 비용은 `.env` 의 키에서 나간다.
+- 이 모드에서는 비서의 웹 조회가 내부 주소(localhost, 사설망)를 열지 못한다.
 - 이 컴퓨터가 켜져 있는 동안만 접속된다.
 
 ## 데모 조작 팁

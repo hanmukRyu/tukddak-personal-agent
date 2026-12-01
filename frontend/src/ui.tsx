@@ -58,6 +58,8 @@ const P = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLineca
 
 const ICONS: Record<string, ReactNode> = {
   menu: <><path {...P} d="M6 9.5h12M6 14.5h12" /></>,
+  lock: <><rect {...P} x="5.5" y="11" width="13" height="8.5" rx="2.5" /><path {...P} d="M8.5 11V8.5a3.5 3.5 0 0 1 7 0V11" /></>,
+  logout: <><path {...P} d="M10 5.5H7a1.5 1.5 0 0 0-1.5 1.5v10A1.5 1.5 0 0 0 7 18.5h3" /><path {...P} d="M14 8.5l3.500 3.500-3.500 3.500M17.5 12H10" /></>,
   back: <path {...P} d="M14.5 5.5 8 12l6.5 6.5" />,
   plus: <path {...P} d="M12 5.5v13M5.5 12h13" />,
   close: <path {...P} d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,

@@ -10,6 +10,9 @@ export const THEMES: Record<ColorKey, { label: string; main: string; deep: strin
   orange: { label: '주황', main: '#f8994a', deep: '#d56f1b', bubble: '#fbd3ae', tint: '#fdecdb' },
 }
 
+/** 로그인 전 화면에 쓰는 기본 이름. 로그인 뒤에는 설정의 이름을 쓴다(백엔드 voice.py 의 DEFAULT_NAME 과 같다). */
+export const DEFAULT_NAME = '뚝딱'
+
 export const themeOf = (key?: string) => THEMES[(key as ColorKey) in THEMES ? (key as ColorKey) : 'green']
 
 export function themeVars(key?: string): React.CSSProperties {

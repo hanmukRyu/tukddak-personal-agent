@@ -349,3 +349,29 @@ a { color: inherit; }
 .end-chat { align-self: center; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes slide { from { transform: translateX(-30px); opacity: .4; } }
+
+/* ---------------------------------------------------------------- 로그인 (로그인하지 않았을 때의 대화 화면) */
+.login-top { justify-content: center; }
+.login-msgs { justify-content: flex-end; padding-bottom: 8px; }
+.login-msgs .msg { gap: 10px; }
+.login-card { gap: 11px; }
+.providers { display: flex; flex-direction: column; gap: 8px; }
+.providers input { height: 48px; border: 1px solid var(--fill-2); background: #fff; border-radius: 16px; padding: 0 15px; outline: none; width: 100%; }
+.providers input:focus { border-color: #111; }
+.providers input::placeholder { color: var(--faint); }
+.provider { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 48px; border-radius: 999px; font-size: 15.5px; font-weight: 600; }
+.provider:disabled { opacity: .55; }
+.provider:active:not(:disabled) { transform: scale(.98); }
+.provider .glyph { width: 20px; height: 20px; display: grid; place-items: center; font-weight: 800; font-size: 15.5px; }
+.provider.kakao { background: #fee500; color: #191600; }
+.provider.naver { background: #03c75a; color: #fff; }
+.provider.google { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1px var(--fill-2); }
+.provider.google .glyph { color: #4285f4; }
+.provider.email { background: #111; color: #fff; }
+.login-card .text-btn { align-self: center; }
+.login-error { background: #fff; border-radius: 14px; padding: 9px 12px; font-size: 14px; color: var(--red); word-break: keep-all; }
+.login-legal { font-size: 12px; line-height: 1.45; color: var(--faint); text-align: center; word-break: keep-all; }
+.login-legal a { color: var(--sub); text-underline-offset: 2px; }
+.login-composer { align-items: center; margin-bottom: calc(18px + env(safe-area-inset-bottom)); }
+.login-composer > span:first-child { flex: 1; padding: 9px 0; color: var(--faint); }
+.login-composer .send { background: #d7d7dc; }
