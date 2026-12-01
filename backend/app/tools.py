@@ -626,15 +626,28 @@ register(ToolSpec(
 ))
 
 
+def _set_school_prepare(ctx: Ctx, a: dict) -> dict:
+    """등록하기 전에 뚝딱의 학교 목록에서 학교를 찾아 둔다(읽기만). 못 찾았거나 여럿이면 등록으로 넘어가지 않고 모델에게 돌려준다."""
+    from . import generation
+    from .gateway import Refused
+
+    r = generation.resolve_school(a)
+    if r["status"] != "ok":
+        raise Refused(r["message"], **{k: r[k] for k in ("candidates",) if k in r}, school_lookup=r["status"])
+    return {"school": r["school"], "school_id": r["school_id"], "grade": r["grade"]}
+
+
 def _set_school(ctx: Ctx, a: dict) -> dict:
     from . import generation, workflows
 
     out = generation.set_school(a)
     if out.get("status") == "ok":
-        workflows.start_usage("made")      # 뚝딱 담당이 달라진 폴더를 조용히 다시 정리한다
         out["ui_summary"] = f"뚝딱에 {out['folder']} 폴더를 등록했어요"
-    elif out.get("status") in ("choose", "not_found"):
-        out["ui_summary"] = "뚝딱의 학교 목록을 찾아봤어요"
+        out["refresh_usage"] = True      # 뚝딱 담당이 달라진 폴더를 조용히 다시 정리한다
+        try:
+            workflows.start_usage("made")
+        except Exception:  # noqa: BLE001  (승인 카드를 거쳐 실행될 때는 워크플로의 단계 안이라 여기서 시작할 수 없다. 승인 워크플로가 대신 시작한다)
+            pass
     return out
 
 
@@ -650,8 +663,10 @@ register(ToolSpec(
         "grade": {"type": "integer", "enum": [1, 2, 3], "description": "학년"},
         "as_typed": {"type": "boolean", "description": "뚝딱의 학교 목록에 없어도 말한 이름 그대로 등록한다(선생님이 그렇게 하자고 했을 때만)"}},
         "required": ["school", "grade"]},
-    handler=_set_school,
+    handler=_set_school, prepare=_set_school_prepare,
     preview=lambda a: f"뚝딱에 폴더 등록: {a.get('school')} {a.get('grade')}학년",
+    ask="이 학교와 학년으로 폴더를 등록할까요?", rows=lambda a: [["학교", a.get("school")], ["학년", f"{a.get('grade')}학년"]],
+    done="폴더를 등록했어요", labels=("취소", "등록하기"),
 ))
 
 

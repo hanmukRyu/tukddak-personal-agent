@@ -355,6 +355,65 @@ def test_an_unclear_school_name_is_asked_about_and_nothing_is_registered_meanwhi
     assert mine == [("새로생긴고등학교", "3", None), ("한빛고등학교", "1", 101)]
 
 
+def test_a_full_name_is_not_swapped_for_a_similar_school_and_many_lookalikes_do_not_hide_the_exact_one(tk):
+    tk.world.highschools += [{"id": 400 + i, "name": f"{c}중앙고등학교"} for i, c in enumerate("가나다라마바사아자차카타파하")] + [{"id": 499, "name": "중앙고등학교"}]
+    c = tk.login(NEWBIE)
+    analyzed(c, "no_folder")
+    with db.acting_as(NEWBIE):
+        r = generation.resolve_school({"school": "중앙고등학교", "grade": 2})          # 비슷한 이름이 스무 개가 넘어도 정식 이름 그대로인 학교를 찾는다
+        assert r["status"] == "ok" and r["school_id"] == 499
+        assert generation.resolve_school({"school": "중앙고", "grade": 2})["school_id"] == 499      # 줄여 말해도 정식 이름으로 편 것이 있으면 그 학교다
+        r = generation.resolve_school({"school": "빛고등학교", "grade": 2})            # 정식 이름을 말했는데 없으면, 그 글자가 들어간 다른 학교로 넘겨짚지 않는다
+        assert r["status"] == "choose" and "한빛고등학교" in r["candidates"]
+        r = generation.resolve_school({"school": "빛고등학교", "grade": 2, "as_typed": True})      # 후보에 없다고 하시면 말씀하신 이름 그대로
+        assert r["status"] == "ok" and r["school"] == "빛고등학교" and r["school_id"] is None
+        assert generation.resolve_school({"school": "한빛여고", "grade": 1})["school"] == "한빛여자고등학교"
+    assert not any(p["user_id"] == NEWBIE for p in tk.world.projects)      # 찾기만 했다
+
+
+def test_registering_a_school_through_a_confirm_card_reports_what_really_happened(tk):
+    """웹 내용을 읽은 대화에서는 폴더 등록이 확인 카드를 거친다. 그때도 찾은 학교로만 카드가 뜨고, 승인하면 등록되고 정리가 다시 돈다."""
+    c = tk.login(NEWBIE)
+    analyzed(c, "no_folder")
+    th = wait_for(lambda: c.get("/api/threads").json())[0]["id"]
+    db.q("update threads set tainted=true where id=:t", t=th)
+    say(c, "중앙고 2학년", th)                                              # 여럿이 걸린다: 카드를 띄우지 않고 여쭤본다
+    assert not c.get("/api/approvals").json()
+    say(c, "한빛고 2학년", th)
+    a = wait_for(lambda: [x for x in c.get("/api/approvals").json() if x["status"] == "pending"])[0]
+    assert dict(a["rows"]) == {"학교": "한빛고등학교", "학년": "2학년"} and not any(p["user_id"] == NEWBIE for p in tk.world.projects)
+    assert c.post(f"/api/approvals/{a['id']}/approve").status_code == 200
+    wait_for(lambda: next(x["status"] for x in c.get("/api/approvals").json() if x["id"] == a["id"]) == "done", timeout=20)
+    assert [(p["school"], p["grade"]) for p in tk.world.projects if p["user_id"] == NEWBIE] == [("한빛고등학교", "2")]
+    with db.acting_as(NEWBIE):
+        wait_for(lambda: steward.profile()["state"] == "no_sheets", timeout=20)      # 뚝딱 담당이 달라진 폴더를 다시 정리했다
+
+
+def test_the_school_question_is_asked_again_only_after_some_days_without_an_answer(tk, monkeypatch):
+    tk.world.item_sec = 0.02
+    c = tk.login(NEWBIE)
+    analyzed(c, "no_folder")
+    th = wait_for(lambda: c.get("/api/threads").json())[0]["id"]
+
+    def make(thread: int | None) -> int:
+        out = say(c, "9월 고2 모의고사 20~24번으로 변형문제 5문항 만들어 줘", thread)
+        a = wait_for(lambda: [x for x in c.get("/api/approvals").json() if x["status"] == "pending"])[0]
+        c.post(f"/api/approvals/{a['id']}/approve")
+        wait_for(lambda: not [t for t in c.get("/api/tasks").json() if t["status"] in ("queued", "running")], timeout=30)
+        return a["thread_id"]
+
+    asks = lambda t: len([m for m in c.get(f"/api/threads/{t}/messages").json() if (m.get("meta") or {}).get("kind") == "ask_school"])  # noqa: E731
+    make(th)
+    assert wait_for(lambda: asks(th) == 1)
+    other = make(None)                                                      # 답하지 않고 새 대화에서 또 만든다: 곧바로 또 묻지 않는다
+    assert other != th and asks(other) == 0 and len([p for p in tk.world.projects if p["user_id"] == NEWBIE]) == 1      # 임시 자리는 하나를 계속 쓴다
+    monkeypatch.setattr(generation, "ASK_AGAIN_SEC", 0)                      # 며칠 뒤
+    third = make(None)
+    assert wait_for(lambda: asks(third) == 1)
+    with db.acting_as(NEWBIE):
+        assert "처음 온 사람처럼 대하지 않는다" in steward.context_note()      # 여기서 자료를 만들어 온 선생님을 처음 온 사람처럼 대하지 않는다
+
+
 def test_a_teacher_with_passages_but_nothing_made_is_greeted_with_a_first_material_ready(tk):
     tk.world.item_sec = 0.02
     c = tk.login(TEACHER)

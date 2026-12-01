@@ -72,7 +72,11 @@ def _report_approval(row: dict, res: dict) -> None:
 def _ask_school(thread_id: int | None) -> bool:
     from . import generation
 
-    return generation.ask_school(thread_id)
+    try:
+        return generation.ask_school(thread_id)
+    except Exception:  # noqa: BLE001  (묻지 못해도 만들기는 그대로 간다)
+        traceback.print_exc()
+        return False
 
 
 @DBOS.workflow()
@@ -83,10 +87,12 @@ def approval_wf(user_id: str, approval_id: int) -> dict:
             return {"status": "skipped"}
         res = _execute(row)
         _report_approval(row, res)
-        if res.get("ask_school"):            # 학교·학년 폴더 없이 만들기 시작했다. 기다리는 동안 한 번만 여쭤본다
-            _ask_school(row["thread_id"])
         if res.get("watch_generation"):      # 뚝딱에 접수했다. 이제부터 그 작업의 진행을 지켜본다
             start_generation_watch(int(res["watch_generation"]))
+        if res.get("ask_school"):            # 학교·학년 폴더 없이 만들기 시작했다. 기다리는 동안 학교와 학년을 여쭤본다
+            _ask_school(row["thread_id"])
+        if res.get("refresh_usage"):         # 폴더가 달라졌다. 뚝딱 담당이 조용히 다시 정리한다
+            start_usage("made")
         return res
 
 

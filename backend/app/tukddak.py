@@ -108,9 +108,9 @@ def _subject() -> str:
 
 # ---------------------------------------------------------------- 학교·학년 폴더 (뚝딱 웹이 폴더를 만드는 것과 같은 길)
 
-def schools(name: str) -> list[dict]:
-    """뚝딱의 학교 목록에서 이름으로 찾는다."""
-    return data_query("highschools", "id,name", [("name", "ilike", f"%{name}%")], order=("name", True), limit=6)
+def schools(name: str, exact: bool = False) -> list[dict]:
+    """뚝딱의 학교 목록에서 이름으로 찾는다. exact 면 그 이름 그대로인 학교만."""
+    return data_query("highschools", "id,name", [("name", "eq", name) if exact else ("name", "ilike", f"%{name}%")], order=("name", True), limit=20)
 
 
 def create_project(title: str, school: str | None = None, school_id: int | None = None, grade: str | None = None) -> dict:

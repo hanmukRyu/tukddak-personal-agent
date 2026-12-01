@@ -1,6 +1,6 @@
 /** 대화 화면: 말풍선, 대화 속 카드(한 일·확인·진행 중인 일), 입력창. */
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { fmtClock, fmtStamp, josa, sameDay, send, stripMem, type Json } from './api'
+import { fmtClock, fmtDay, fmtStamp, josa, sameDay, send, stripMem, type Json } from './api'
 import { Icon, Markdown, Mascot, Rows } from './ui'
 import { GenResultCard } from './Generation'
 
@@ -367,7 +367,7 @@ export function ApprovalCard({ a, onChange }: { a: Json; onChange: () => void })
             <button type="button" className="pill white" disabled={sent} onClick={() => act('reject')}>{a.labels?.[0] ?? '거절'}</button>
             <button type="button" className="pill black" disabled={sent} onClick={() => act('approve')}>{a.labels?.[1] ?? '승인'}</button>
           </div>
-          <small className="muted center">{fmtClock(a.expires_at)}까지 눌러 주세요</small>
+          <small className="muted center">{new Date(a.expires_at).toDateString() === new Date().toDateString() ? '' : `${fmtDay(a.expires_at)} `}{fmtClock(a.expires_at)}까지 눌러 주세요</small>
         </>
       ) : (
         state && <div className={`state ${state[0]}`}>{state[0] === 'green' && <Icon name="check" size={14} />}{state[1]}</div>
