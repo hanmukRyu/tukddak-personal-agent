@@ -47,6 +47,7 @@ cfg = Config()
 class User:
     id: str
     email: str
+    sid: str = ""      # 이 로그인(쿠키)의 번호. 같은 사람이 두 기기에서 들어와 있을 때 어느 로그인인지 가린다
 
 
 class NotAllowed(Exception):
@@ -98,7 +99,7 @@ def _sign(body: str) -> str:
 
 
 def make_cookie(user: User, now: float | None = None) -> str:
-    payload = {"sub": user.id, "email": user.email, "exp": int((now or time.time()) + SESSION_DAYS * 86400)}
+    payload = {"sub": user.id, "email": user.email, "sid": user.sid, "exp": int((now or time.time()) + SESSION_DAYS * 86400)}
     body = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode().rstrip("=")
     return f"{body}.{_sign(body)}"
 
@@ -116,7 +117,7 @@ def read_cookie(value: str | None, now: float | None = None) -> User | None:
         return None
     if not isinstance(payload, dict) or payload.get("exp", 0) < (now or time.time()) or not payload.get("sub"):
         return None
-    return User(id=str(payload["sub"]), email=str(payload.get("email") or ""))
+    return User(id=str(payload["sub"]), email=str(payload.get("email") or ""), sid=str(payload.get("sid") or ""))
 
 
 def mask(email: str) -> str:

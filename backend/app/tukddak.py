@@ -37,7 +37,10 @@ def _send(method: str, path: str, *, json: Any = None, params: dict | None = Non
           timeout: float = TIMEOUT) -> httpx.Response:
     """선생님 토큰으로 한 번 부른다. 401 이면 토큰을 새로 받아 한 번 더."""
     for attempt in (0, 1):
-        token = vault.access_token(force_refresh=attempt == 1)
+        try:
+            token = vault.access_token(force_refresh=attempt == 1)
+        except vault.Unavailable as e:      # 뚝딱의 로그인 서버가 잠깐 답하지 않는다. 다시 로그인할 일은 아니다
+            raise TukddakError("UNREACHABLE", "뚝딱에 닿지 못했어요") from e
         try:
             r = httpx.request(method, f"{_base()}{path}", json=json, params=params, timeout=timeout,
                               headers={"apikey": auth.cfg.supabase_key, "authorization": f"Bearer {token}", **(headers or {})})

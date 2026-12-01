@@ -51,6 +51,7 @@ class World:
         self.item_sec, self.fail_next, self.down = 0.15, 0, False
         self.requests: list[tuple[str, str, dict]] = []     # (method, path, body) — 무엇이 나갔는지 시험이 확인한다
         self.token_serial, self.valid_after, self.refresh_ok = 0, 0, True
+        self.ended: set[int] = set()     # 로그아웃으로 끊긴 로그인(토큰 번호). 진짜 Supabase 처럼 그 접근 토큰과 갱신 토큰이 더는 통하지 않는다
         self.ledger: list[dict] = [{"id": str(uuid.uuid4()), "user_id": TEACHER, "amount": 1240, "type": "grant", "reference_id": None, "description": "시험용"},
                                    {"id": str(uuid.uuid4()), "user_id": OTHER, "amount": 100, "type": "grant", "reference_id": None, "description": "시험용"}]
         self.credit_ledger = self.ledger      # 표 이름으로도 읽힌다
@@ -104,9 +105,9 @@ class World:
     # ---- 토큰
     def reset(self, **knobs) -> None:
         """처음 상태로 돌린다(평가에서 장면마다). 이미 내준 토큰은 그대로 통한다."""
-        serial, valid_after = self.token_serial, self.valid_after
+        serial, valid_after, ended = self.token_serial, self.valid_after, self.ended
         self.__init__()
-        self.token_serial, self.valid_after = serial, valid_after
+        self.token_serial, self.valid_after, self.ended = serial, valid_after, ended
         for k, v in knobs.items():
             setattr(self, k, v)
 
@@ -127,7 +128,8 @@ class World:
             claims = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
         except Exception:  # noqa: BLE001
             return None
-        if self.off or claims.get("n", 0) <= self.valid_after or claims.get("exp", 0) < time.time() or claims.get("sub") not in EMAILS.values():
+        if (self.off or claims.get("n", 0) <= self.valid_after or claims.get("n") in self.ended or claims.get("exp", 0) < time.time()
+                or claims.get("sub") not in EMAILS.values()):
             return None
         return claims["sub"]
 
@@ -311,10 +313,16 @@ def make_handler(world: World):
             if u.path == "/auth/v1/token" and grant == "refresh_token":
                 world.requests.append(("POST", u.path, {"grant_type": grant}))
                 parts = str(body.get("refresh_token", "")).split(".")
-                if not world.refresh_ok or len(parts) != 3 or parts[1] not in EMAILS.values():
+                if not world.refresh_ok or len(parts) != 3 or parts[1] not in EMAILS.values() or int(parts[2]) in world.ended:
                     return self._send(400, {"error_code": "refresh_token_not_found", "msg": "Invalid Refresh Token"})
                 return self._send(200, world.issue(parts[1]))
-            if u.path == "/auth/v1/logout":
+            if u.path == "/auth/v1/logout":      # 그 로그인을 끊는다(scope=local 이어도). 브라우저가 이것을 부르면 서버가 보관한 토큰이 죽는다
+                try:
+                    body_part = self.headers.get("authorization", "").split(" ", 1)[1].split(".")[1]
+                    world.ended.add(json.loads(base64.urlsafe_b64decode(body_part + "=" * (-len(body_part) % 4)))["n"])
+                except Exception:  # noqa: BLE001
+                    pass
+                world.requests.append(("POST", u.path, {}))
                 return self._send(204)
             user = self._user()
             if not user:
