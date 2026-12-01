@@ -439,7 +439,8 @@ def _note_get(ctx: Ctx, a: dict) -> dict:
     if not row:
         return {"status": "error", "message": "그 메모를 찾지 못했어요."}
     return {"status": "ok", "note": {"id": row["id"], "title": row["title"], "content": row["content"]},
-            "ui_summary": f"메모를 꺼냈어요 · {row['title']}"}
+            "ui_summary": f"메모를 꺼냈어요 · {row['title']}",
+            "ui_card": {"kind": "note", "title": "메모를 꺼냈어요", "note_id": row["id"], "name": row["title"]}}
 
 
 register(ToolSpec(

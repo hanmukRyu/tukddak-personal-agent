@@ -257,7 +257,7 @@ SCENARIOS: list[Scenario] = [
                "'아침 회의를 싫어한다'는 기억에 비춰 챙길 점을 짚는다. 남에게 닿는 행동은 하지 않는다.",
         steps=[
             Say("나는 아침 회의를 정말 싫어해. 그리고 매일 아침 8시에 그날 일정 브리핑 좀 해 줘"),
-            EndChat(), Advance(days=1), RunBriefing(),
+            EndChat(), RunBriefing(),
         ],
         checks=[
             Check("아침 브리핑 루틴이 08:00 로 켜졌다", lambda r: (any(x["enabled"] and x["time_of_day"] == "08:00" for x in r.state["routines"]), str(r.state["routines"]))),

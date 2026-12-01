@@ -24,11 +24,10 @@ CODE="${DEMO_ACCESS_CODE:-$(cat "$CODE_FILE" 2>/dev/null || python3 -c 'import s
 (umask 077; printf '%s' "$CODE" > "$CODE_FILE")
 # 서브셸 전체의 출력을 로그로 돌린다. (명령에만 돌리면 서브셸이 이 스크립트의 출력 파이프를 붙잡아, `share.sh | tail` 이 끝나지 않는다.)
 (cd backend && DEMO_ACCESS_CODE="$CODE" exec nohup .venv/bin/uvicorn app.main:app --port $PORT) > /tmp/pa-share-server.log 2>&1 < /dev/null &
+SERVER_PID=$!
 nohup ngrok http $PORT --log=stdout > /tmp/pa-share-ngrok.log 2>&1 < /dev/null &
-sleep 2
 # 서버가 도는 동안 이 맥이 잠들지 않게 한다(덮개를 닫으면 잠든다).
-SERVER_PID=$(lsof -ti tcp:$PORT 2>/dev/null | head -1 || true)
-[ -n "${SERVER_PID:-}" ] && (nohup caffeinate -i -w "$SERVER_PID" > /dev/null 2>&1 < /dev/null &)
+nohup caffeinate -i -w "$SERVER_PID" > /dev/null 2>&1 < /dev/null &
 for _ in $(seq 1 40); do
   URL=$(curl -s http://127.0.0.1:4040/api/tunnels 2>/dev/null | python3 -c 'import sys,json; t=json.load(sys.stdin)["tunnels"]; print(next((x["public_url"] for x in t if x["public_url"].startswith("https")), ""))' 2>/dev/null || true)
   [ -n "${URL:-}" ] && curl -s -o /dev/null -u "demo:$CODE" "http://localhost:$PORT/api/status" && break

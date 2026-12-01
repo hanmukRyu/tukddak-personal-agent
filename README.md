@@ -82,7 +82,7 @@ Homebrew `postgresql@17` 은 keg-only 라서 `initdb` 가 데이터 폴더를 �
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q             # 36개. 가짜 모델, 테스트 DB(agent_test)
+.venv/bin/python -m pytest -q             # 38개. 가짜 모델, 테스트 DB(agent_test)
 .venv/bin/python scripts/run_scenarios.py # 실제 모델·실제 브라우저(휴대폰 크기)로 화면 시나리오 6+2개. 프론트 dev 서버가 떠 있어야 함
 .venv/bin/python scripts/record_showcase.py   # 대표 대화 장면을 화면에서 돌려 녹화
 .venv/bin/python scripts/shoot_pickle_ui.py   # 새 화면 전체를 폭 390px 로 찍어 docs/demo/pickle-ui/ 에 남김
