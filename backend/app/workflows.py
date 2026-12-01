@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -309,6 +310,7 @@ def generation_wf(user_id: str, task_id: int) -> None:
             DBOS.sleep(generation.POLL_SEC)
         if not state.get("gone"):
             _gen_finish(task_id, state)
+            start_usage("made")      # 자료가 하나 늘었다. 뚝딱 담당이 조용히 다시 정리한다
 
 
 def start_generation_watch(task_id: int) -> None:
@@ -316,6 +318,36 @@ def start_generation_watch(task_id: int) -> None:
     db.q("update tasks set workflow_id=:w where id=:i", w=wf_id, i=task_id)
     with SetWorkflowID(wf_id):
         DBOS.start_workflow(generation_wf, db.uid(), task_id)
+
+
+# ---------------------------------------------------------------- 뚝딱 담당: 사용 기록 정리 (app/steward.py)
+
+@DBOS.step()
+def _usage_run(reason: str, force: bool) -> dict:
+    from . import steward
+
+    try:
+        return steward.run(reason, force)
+    except Exception:  # noqa: BLE001  (정리에 실패해도 로그인과 대화는 그대로 된다. 다음 기회에 다시 한다)
+        traceback.print_exc()
+        return {"ran": False, "why": "error"}
+
+
+@DBOS.workflow()
+def usage_wf(user_id: str, reason: str, force: bool = False) -> dict:
+    with db.acting_as(user_id):
+        return _usage_run(reason, force)
+
+
+def start_usage(reason: str, force: bool = False) -> None:
+    """뚝딱 담당에게 사용 기록을 살펴보라고 맡긴다(뒤에서 돈다). 같은 선생님 것은 10초 안에 한 번만 시작한다."""
+    from . import steward
+
+    if not steward.ENABLED:
+        return
+    who = hashlib.sha256(db.uid().encode()).hexdigest()[:10]
+    with SetWorkflowID(f"{db.install_id()}-usage-{who}-{db.epoch()}-{reason}-{int(time.time() // 10)}"):
+        DBOS.start_workflow(usage_wf, db.uid(), reason, force)
 
 
 # ---------------------------------------------------------------- 기억 추출
@@ -555,6 +587,8 @@ CARD_INSTRUCTIONS = """당신은 개인 비서다. 사용자가 묻지 않았지
 - dedupe_key: '종류:대상:날짜'. recent_keys 에 있는 것은 다시 만들지 않는다. stopped_categories 의 종류는 만들지 않는다.
 - score: 0~1. 지금 건넬 가치(긴급함 × 확신). 0.5 미만이면 아예 넣지 않는다.
 - search_query: 미리 찾아봐 두면 사용자가 바로 쓸 수 있는 제안(idea, preparation)이면 웹 검색어를 적는다. 사용자의 이름·연락처 같은 개인 정보는 넣지 않는다.
+  tukddak.habits 가 있으면 그것이 선생님의 평소 습관이다(뚝딱 담당이 사용 기록에서 정리한 것). 자료 제안은 habits.usual_time 의 요일과 시간대가 가까울 때 건네고,
+  문항 수는 habits.usual_variant_count 에 맞춘다. 근거로 삼았으면 body 에서 한마디로 밝힌다(예: "보통 일요일 저녁에 만드셔서 미리 준비해 뒀어요").
   찾아볼 것이 없으면 null. 검색 결과는 카드에 '미리 찾아본 것'으로 붙는다. 그러니 body 에서는 사용자가 한 말을 되풀이하지 말고, 왜 지금 이걸 찾아봤는지만 말한다.
 - generation: material 카드에서만 채우고 나머지는 null. material 카드의 search_query 는 null.
 최대 3개."""
@@ -718,6 +752,14 @@ def _tick_user(proactive: bool = True) -> None:
     for th in db.q("""select id, updated_at from threads where user_id=:u and kind='chat' and updated_at < :b
                       and (extracted_at is null or extracted_at < updated_at)""", u=db.uid(), b=idle_before):
         start_extract(th["id"], str(int(th["updated_at"].timestamp())))
+    # 뚝딱 담당: 이미 정리해 둔 선생님의 기록이 달라졌는지 몇 시간마다 들여다본다(처음 정리는 로그인할 때 한다).
+    from . import steward
+
+    seen = db.ukv_get("usage_checked")
+    if steward.ENABLED and (seen is None or time.time() - float(seen) > steward.CHECK_EVERY_SEC):
+        db.ukv_set("usage_checked", time.time())
+        if seen is not None and db.one("select 1 as x from usage_profiles where user_id=:u", u=db.uid()):
+            start_usage("tick")
     last = db.ukv_get("proactive_last")
     if proactive and (last is None or time.time() - float(last) > 3600):
         db.ukv_set("proactive_last", time.time())

@@ -459,8 +459,12 @@ def _pick_folder(wanted: str | None, passages: list[dict]) -> dict:
         for f in fs:
             if wanted in (f["key"], f["label"]) or wanted.replace(" ", "") in f["label"].replace(" ", ""):
                 return f
+    from . import steward
+
+    main = steward.main_folder()      # 뚝딱 담당이 정리해 둔, 가장 많이 쓰신 폴더
+    fs = sorted(fs, key=lambda f: f["key"] != main)
     grade = next((str(p["exam"]["grade"]) for p in passages if p["kind"] == "mock"), None)
-    return next((f for f in fs if f["grade"] == grade), fs[0])      # 재료의 학년과 같은 폴더, 없으면 가장 최근에 쓴 폴더
+    return next((f for f in fs if f["grade"] == grade), fs[0])      # 재료의 학년과 같은 폴더, 없으면 가장 많이(또는 최근에) 쓴 폴더
 
 
 def plan(a: dict) -> dict:
@@ -488,6 +492,9 @@ def plan(a: dict) -> dict:
     try:
         folder = _pick_folder(a.get("folder"), passages)
         recent = last_types()
+        from . import steward
+
+        usual = steward.defaults(folder["key"])      # 뚝딱 담당이 정리해 둔, 그 학교·학년에서 쓰시던 조합(없으면 빈 값)
         bal = tukddak.balance()
         owned = tukddak.owned_originals([p["original_question_id"] for p in passages if p["kind"] == "mock"]) if kind == "variant" else set()
     except (NotConnected, LoginExpired, TukddakError) as e:
@@ -503,11 +510,20 @@ def plan(a: dict) -> dict:
         if unknown:
             raise Refused(f"없는 유형 번호가 있다: {unknown}. tukddak_overview 의 variant_types 에 있는 type_id 만 쓴다.")
         if not asked:
-            asked = [(i, None) for i in (recent.get("variant_type_ids") or DEFAULT_TYPE_IDS)]
-            out["types_guessed"] = "지난번 조합" if recent.get("variant_type_ids") else "기본 조합"
+            asked = [(i, None) for i in (usual.get("type_ids") or recent.get("variant_type_ids") or DEFAULT_TYPE_IDS)]
+            out["types_guessed"] = "이 학교에서 자주 쓰신 조합" if usual.get("type_ids") else "지난번 조합" if recent.get("variant_type_ids") else "기본 조합"
         fixed = {i: c for i, c in asked if c}
         open_ids = [i for i, c in asked if not c]
-        total = int(a["count"]) if a.get("count") else (sum(fixed.values()) if fixed and not open_ids else len(passages) * len(asked))
+        if a.get("count"):
+            total = int(a["count"])
+        elif fixed and not open_ids:
+            total = sum(fixed.values())
+        elif usual.get("count"):      # 문항 수를 말하지 않았으면 평소 한 번에 만드시던 만큼. 잔액으로 만들 수 있는 만큼까지만 잡는다
+            rate = max(RATE["mock" if p["kind"] == "mock" else "supplementary"] for p in passages)
+            total = min(int(usual["count"]), MAX_ITEMS, max(len(asked), bal["balance"] // rate) if not bal["exempt"] else MAX_ITEMS)
+            out["count_guessed"] = "평소 한 번에 만드시던 양"
+        else:
+            total = len(passages) * len(asked)
         total = max(total, sum(fixed.values()))
         counts = {**fixed, **default_distribution(total - sum(fixed.values()), open_ids)}
         counts = {i: counts[i] for i, _ in asked if counts.get(i)}
@@ -516,10 +532,10 @@ def plan(a: dict) -> dict:
             raise Refused("만들 문항이 0개다. 문항 수(count)나 유형별 개수를 다시 정한다.")
         if total > MAX_ITEMS:
             raise Refused(f"한 번에 {MAX_ITEMS}문항까지만 만들 수 있다(요청 {total}문항). 사용자에게 그렇다고 말하고 나눠서 만들자고 한다.")
-        level = str(a.get("level") or "V5").upper()
+        level = str(a.get("level") or usual.get("level") or "V5").upper()
         if level not in ("V1", "V2", "V3", "V4", "V5", "V6"):
             raise Refused("level 은 V1~V6 가운데 하나다(V1·V2 는 지문을 그대로 둔다. 기본은 V5).")
-        difficulty = a.get("difficulty") or recent.get("difficulty") or "중"
+        difficulty = a.get("difficulty") or usual.get("difficulty") or recent.get("difficulty") or "중"
         if difficulty not in ("상", "중", "하"):
             raise Refused("difficulty 는 상, 중, 하 가운데 하나다.")
         slots = split(len(passages), counts, seed)
@@ -541,8 +557,8 @@ def plan(a: dict) -> dict:
         if unknown:
             raise Refused(f"없는 워크북 유형이 있다: {unknown}. tukddak_overview 의 workbook_types 에 있는 section 만 쓴다. 웹툰은 뚝딱 웹에서 만든다.")
         if not sections:
-            sections = recent.get("workbook_sections") or ["vocab_test", "line_translation", "fill_blank"]
-            out["types_guessed"] = "지난번 조합" if recent.get("workbook_sections") else "기본 조합"
+            sections = usual.get("workbook_sections") or recent.get("workbook_sections") or ["vocab_test", "line_translation", "fill_blank"]
+            out["types_guessed"] = ("이 학교에서 자주 쓰신 조합" if usual.get("workbook_sections") else "지난번 조합" if recent.get("workbook_sections") else "기본 조합")
         sections = list(dict.fromkeys(sections))
         total = len(passages) * len(sections)
         if total > MAX_ITEMS:
@@ -596,10 +612,22 @@ def rows_of(a: dict) -> list[list[str]]:
     out = [["자료", f"{KIND_LABEL[kind]} {a.get('total')}{UNIT[kind]}"], ["범위", a.get("scope", "")], ["유형", "\n".join(lines)]]
     if kind == "variant":
         out.append(["난이도", a.get("difficulty", "")])
+        lv = a.get("level") or "V5"
+        out.append(["지문", {"V1": "그대로", "V2": "그대로"}.get(lv, "조금 바꿔 쓰기" if lv == "V3" else "바꿔 쓰기") + f" ({lv})"])
     if a.get("skipped"):      # 고른 범위 가운데 쓰지 못한 지문이 있으면 카드에서 알 수 있어야 한다
         out.append(["빠진 지문", f"{len(a['skipped'])}개 ({', '.join(dict.fromkeys(s['reason'] for s in a['skipped']))})"])
     out += [["넣을 곳", (a.get("folder") or {}).get("label", "")], ["크레딧", credit]]
     return out
+
+
+def brief_of(a: dict) -> str:
+    """확인 카드를 띄운 뒤 모델에게 알려 주는 것: 서버가 무엇을 어떤 근거로 채웠는지. 모델은 이것으로 '무엇으로 짐작했는지'를 한 문장으로 말한다."""
+    parts = [f"넣을 곳은 {a['folder']['label']}"]
+    if a.get("types_guessed"):
+        parts.append(f"유형은 {a['types_guessed']}")
+    if a.get("count_guessed"):
+        parts.append(f"문항 수는 {a['count_guessed']}({a['total']}{UNIT[a['kind']]})")
+    return "서버가 채운 것: " + ", ".join(parts) + ". 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
 
 
 def ask_of(a: dict) -> str:
@@ -942,6 +970,15 @@ def items_for(task_id: int) -> dict:
 
 # ---------------------------------------------------------------- 먼저 건네는 제안
 
+def steward_habits() -> dict | None:
+    from . import steward
+
+    try:
+        return steward.habits()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def proactive_context() -> dict | None:
     """제안 카드를 만드는 모델에게 주는 뚝딱 쪽 재료. 뚝딱에 이어져 있지 않으면 None."""
     try:
@@ -958,6 +995,7 @@ def proactive_context() -> dict | None:
                 "recent_materials": [{"title": s["title"], "kind": {"workbook": "워크북", "mock": "동형모의고사"}.get(s.get("type") or "", "변형문제"),
                                       "made_on": str(s["created_at"])[:10]} for s in tukddak.sheets(limit=8)],
                 "unfinished_drafts": drafts, "last_variant_types": [TYPES[i]["label"] for i in lt.get("variant_type_ids", [])],
+                "habits": steward_habits(),
                 "prices": {"모의고사 변형 한 문항": 5, "부교재·외부지문 변형 한 문항": 15, "워크북 하나": 10}}
     except Exception:  # noqa: BLE001  (뚝딱을 못 읽어도 다른 제안은 만든다)
         return None

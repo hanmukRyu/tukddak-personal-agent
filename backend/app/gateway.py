@@ -61,6 +61,7 @@ class ToolSpec:
     prepare: Callable[["Ctx", dict[str, Any]], dict[str, Any]] | None = None
     ask_fn: Callable[[dict[str, Any]], str] | None = None      # 인자에 따라 달라지는 질문("450크레딧으로 만들까요?")
     labels: tuple[str, str] | None = None                      # 확인 카드의 버튼 글자 (거절, 승인). 없으면 '거절', '승인'
+    brief: Callable[[dict[str, Any]], str] | None = None       # 확인 카드를 띄운 뒤 모델에게 알려 줄 것(서버가 무엇을 채웠는지)
 
     def definition_hash(self) -> str:
         blob = json.dumps([self.name, self.version, self.description, self.parameters], ensure_ascii=False, sort_keys=True)
@@ -183,6 +184,11 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
         if ctx.tainted and tier != spec.tier:
             msg += " 이 대화는 외부(웹) 내용을 읽었기 때문에 이 행동은 사용자 확인이 필요하다."
         out = {"status": "approval_required", "approval_id": appr["id"], "message": msg}
+        if spec.brief is not None:
+            try:
+                out["prepared"] = spec.brief(args)
+            except Exception:  # noqa: BLE001
+                pass
         return out, {"type": "approval", "name": name, "approval": appr}
 
     try:

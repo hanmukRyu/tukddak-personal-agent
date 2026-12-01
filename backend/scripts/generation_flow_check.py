@@ -53,7 +53,8 @@ def start_app() -> subprocess.Popen:
     env = {**os.environ, "REQUIRE_LOGIN": "1", "SUPABASE_URL": f"http://localhost:{STUB}", "SUPABASE_PUBLISHABLE_KEY": "stub-key",
            "LOGIN_ALLOWED_EMAILS": "", "LLM_PROVIDER": "fake", "BROWSER_MODE": "fake", "PUBLIC_BASE_URL": BASE,
            "TOKEN_ENCRYPTION_KEY": base64.urlsafe_b64encode(os.urandom(32)).decode(), "TUKDDAK_WEB_URL": "https://tukddak.example",
-           "GENERATION_POLL_SEC": "0.5", "GENERATION_REFUND_WAIT_SEC": "3", "TUKDDAK_DEV_TOKEN": "",
+           "GENERATION_POLL_SEC": "0.5", "USAGE_ANALYSIS": "0",      # 사용 기록 정리는 usage_flow_check.py 가 따로 본다
+            "GENERATION_REFUND_WAIT_SEC": "3", "TUKDDAK_DEV_TOKEN": "",
            "DATABASE_URL": f"postgresql+psycopg://{PG}/{db}", "DBOS_SYSTEM_DATABASE_URL": f"postgresql://{PG}/{db}_dbos"}
     p = subprocess.Popen([str(ROOT / ".venv/bin/uvicorn"), "app.main:app", "--port", str(APP)], cwd=ROOT, env=env,
                          stdout=open("/tmp/pa-generation-check.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)

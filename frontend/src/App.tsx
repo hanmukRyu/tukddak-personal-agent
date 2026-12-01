@@ -119,7 +119,7 @@ export default function App() {
     setToast(null)
     if (!n) return
     const tid = n.ref?.thread_id
-    if (['approval', 'approval_done', 'approval_failed', 'task_done', 'briefing', 'handoff'].includes(n.kind) && tid) openThread(tid)
+    if (['approval', 'approval_done', 'approval_failed', 'task_done', 'briefing', 'handoff', 'usage'].includes(n.kind) && tid) openThread(tid)
     else if (['approval', 'task_done', 'handoff'].includes(n.kind)) setTab('inbox')
     else if (n.kind === 'card') setTab('explore')
     else if (n.kind === 'memory') { setTab('me'); setMePage('memory') }

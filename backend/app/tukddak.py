@@ -282,3 +282,48 @@ def ledger(charge_ids: list[str]) -> list[dict]:
     if not charge_ids:
         return []
     return rows("credit_ledger", select="amount,type,reference_id,description,created_at", reference_id=f"in.({','.join(charge_ids)})")
+
+
+# ---------------------------------------------------------------- 읽기: 사용 기록 (뚝딱 담당 app/steward.py 가 쓴다)
+
+def rows_all(table: str, cap: int = 6000, page: int = 1000, **params: str) -> list[dict]:
+    """여러 쪽에 걸친 표를 끝까지(또는 cap 까지) 읽는다."""
+    out: list[dict] = []
+    while len(out) < cap:
+        got = rows(table, **params, limit=str(page), offset=str(len(out)))
+        out += got
+        if len(got) < page:
+            break
+    return out[:cap]
+
+
+def usage_sheets(limit: int = 300) -> list[dict]:
+    """만든 문제지(최근 것부터). 출력 설정은 화면 설정(view)만 가져온다."""
+    return rows("worksheet_sheets", select="id,project_id,title,type,section_types,created_at,view:material_settings->view", deleted_at="is.null",
+                order="created_at.desc", limit=str(limit))
+
+
+def usage_items(sheet_ids: list[str]) -> list[dict]:
+    """변형문제 문항의 유형, 난이도, 변형 수준, 출처. 문항 내용은 읽지 않는다."""
+    out: list[dict] = []
+    for i in range(0, len(sheet_ids), 40):
+        out += rows_all("worksheet_sheet_items", select="sheet_id,question_type_id,difficulty,transform_type,source_year,source_month,source_grade",
+                        sheet_id=f"in.({','.join(sheet_ids[i:i + 40])})", order="sheet_id.asc")
+    return out
+
+
+def usage_workbook_items(sheet_ids: list[str]) -> list[dict]:
+    out: list[dict] = []
+    for i in range(0, len(sheet_ids), 40):
+        out += rows_all("workbook_items", select="sheet_id,section_type,generation_status", sheet_id=f"in.({','.join(sheet_ids[i:i + 40])})", order="sheet_id.asc")
+    return out
+
+
+def usage_tasks(limit: int = 500) -> list[dict]:
+    """만들기 작업 기록: 언제, 몇 개를 맡겼고 몇 개가 됐는지."""
+    return rows("background_tasks", select="id,task_type,status,total_count,completed_count,failed_count,created_at", deleted_at="is.null",
+                order="created_at.desc", limit=str(limit))
+
+
+def usage_ledger(since_iso: str) -> list[dict]:
+    return rows_all("credit_ledger", cap=3000, select="amount,type,created_at", created_at=f"gte.{since_iso}", order="created_at.desc")
