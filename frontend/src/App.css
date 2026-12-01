@@ -162,6 +162,7 @@ a { color: inherit; }
 
 .link-card { display: flex; flex-direction: column; width: min(84%, 330px); background: var(--fill); border-radius: 22px; padding: 5px; text-decoration: none; color: inherit; }
 .link-card img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 18px; display: block; background: #e3e3e8; }
+.link-card img.tall { aspect-ratio: 1 / 1; object-fit: contain; background: #e9e9ec; }
 .link-meta { display: flex; align-items: center; gap: 12px; padding: 12px 12px 11px; color: var(--faint); }
 .link-meta span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .link-meta b { font-size: 15.5px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

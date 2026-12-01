@@ -60,17 +60,22 @@ def _get(url: str, limit: int) -> tuple[httpx.Response, bytes]:
 
 
 class _Meta(HTMLParser):
-    """<head> 의 og:·twitter: 메타 태그와 <title> 만 모은다."""
+    """og:·twitter: 메타 태그, <title>, 그리고 JSON-LD(상품 정보)를 모은다."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.meta: dict[str, str] = {}
         self.title = ""
+        self.ld: list[str] = []
         self._in_title = False
+        self._in_ld = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "title":
             self._in_title = True
+        elif tag == "script" and dict(attrs).get("type") == "application/ld+json":
+            self._in_ld = True
+            self.ld.append("")
         elif tag == "meta":
             a = {k.lower(): (v or "") for k, v in attrs}
             key = (a.get("property") or a.get("name") or "").lower()
@@ -80,10 +85,46 @@ class _Meta(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
             self._in_title = False
+        elif tag == "script":
+            self._in_ld = False
 
     def handle_data(self, data: str) -> None:
         if self._in_title and len(self.title) < 300:
             self.title += data
+        elif self._in_ld and len(self.ld[-1]) < 200_000:
+            self.ld[-1] += data
+
+
+def _product(blocks: list[str]) -> dict[str, str] | None:
+    """JSON-LD 에서 상품(Product)의 이름과 사진을 찾는다. 쇼핑몰은 og:image 가 사이트 공통 그림인 경우가 많아, 상품 사진은 여기 있다."""
+    import json
+
+    found: list[dict] = []
+
+    def walk(x: Any) -> None:
+        if isinstance(x, list):
+            for i in x:
+                walk(i)
+        elif isinstance(x, dict):
+            walk(x.get("@graph"))
+            types = x.get("@type")
+            if "Product" in (types if isinstance(types, list) else [types]):
+                found.append(x)
+
+    for b in blocks:
+        try:
+            walk(json.loads(b))
+        except Exception:  # noqa: BLE001
+            continue
+    for p in found:
+        img = p.get("image")
+        if isinstance(img, dict):
+            img = img.get("url")
+        if isinstance(img, list):
+            img = next((i if isinstance(i, str) else (i or {}).get("url") for i in img if i), None)
+        if p.get("name"):
+            return {"name": str(p["name"]).strip()[:200], "image": img if isinstance(img, str) else None}
+    return None
 
 
 def parse_meta(html: str, url: str) -> dict[str, str | None]:
@@ -95,6 +136,9 @@ def parse_meta(html: str, url: str) -> dict[str, str | None]:
     m = p.meta
     image = m.get("og:image") or m.get("og:image:url") or m.get("twitter:image") or m.get("twitter:image:src")
     host = (urlparse(url).hostname or "").removeprefix("www.")
+    prod = _product(p.ld)
+    if prod:   # 상품 페이지면 상품 이름과 상품 사진을 쓴다
+        return {"title": prod["name"], "site": host, "image_url": urljoin(url, prod["image"]) if prod["image"] else (urljoin(url, image) if image else None)}
     return {
         "title": (m.get("og:title") or m.get("twitter:title") or p.title or "").strip()[:200] or None,
         "site": host,
@@ -104,9 +148,11 @@ def parse_meta(html: str, url: str) -> dict[str, str | None]:
 
 def fetch(url: str) -> dict[str, Any] | None:
     """미리보기를 받아 와 저장한다. 이미 받은 주소는 저장된 것을 쓴다. 받지 못하면 None(그 사실도 저장해 다시 시도하지 않는다)."""
-    row = db.one("select url, title, site, image_type, ok from link_previews where url=:u", u=url)
-    if row:
+    row = db.one("select url, title, site, image_type, ok, fetched_at > now() - interval '1 hour' as fresh from link_previews where url=:u", u=url)
+    if row and (row["ok"] or row["fresh"]):   # 받지 못한 주소는 한 시간 동안만 다시 시도하지 않는다
         return view(row) if row["ok"] else None
+    if row:
+        db.q("delete from link_previews where url=:u", u=url)
     title = site = image_type = None
     image: bytes | None = None
     ok = False

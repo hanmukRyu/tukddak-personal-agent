@@ -214,11 +214,7 @@ def routines() -> list[dict]:
 
 @app.put("/api/routines/{rid}")
 def put_routine(rid: int, body: RoutineIn) -> dict:
-    if body.time_of_day is not None:
-        db.q("update routines set time_of_day=:t, last_run_date=null where id=:i", t=body.time_of_day, i=rid)
-    if body.enabled is not None:
-        db.q("update routines set enabled=:e where id=:i", e=body.enabled, i=rid)
-    return _iso(db.one("select * from routines where id=:i", i=rid))
+    return _iso(workflows.set_routine(rid, time_of_day=body.time_of_day, enabled=body.enabled))
 
 
 @app.post("/api/routines/{rid}/run-now")

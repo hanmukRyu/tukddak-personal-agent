@@ -1,5 +1,5 @@
 /** 대화 화면: 말풍선, 대화 속 카드(한 일·확인·진행 중인 일), 입력창. */
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { fmtClock, fmtStamp, sameDay, send, stripMem, type Json } from './api'
 import { Icon, Markdown, Mascot, Rows } from './ui'
 
@@ -126,35 +126,56 @@ function Message({ m, name, data, onChange }: { m: Msg; name: string; data: Chat
     : [...tools.map((t) => ({ tool: t })), { text: m.content }]
   return (
     <div className="msg assistant">
-      <Parts parts={parts} name={name} data={data} onChange={onChange} />
-      {(m.meta?.links ?? []).map((l: Json) => <LinkCard key={l.url} link={l} />)}
+      <Parts parts={parts} links={m.meta?.links ?? []} name={name} data={data} onChange={onChange} />
       {used.length > 0 && <UsedMemories used={used} />}
     </div>
   )
 }
 
-/** 빈 줄로 나뉜 문단마다 말풍선 하나. 목록은 바로 앞 문단(안내하는 말)과 한 말풍선에 둔다. */
+const isBareUrl = (s: string) => /^https?:\/\/\S+$/.test(s)
+
+/** 빈 줄로 나뉜 문단마다 말풍선 하나. 목록은 바로 앞 문단(안내하는 말)과 한 말풍선에 둔다.
+    주소만 있는 줄은 따로 둔다: 미리보기 카드가 있으면 카드가 그 자리를 대신하고, 없으면 앞 말풍선에 붙는다. */
 function paragraphs(text: string): string[] {
   const isList = (s: string) => /^\s*([-*•]|\d+[.)]|[①-⑳])\s/.test(s)
   const out: string[] = []
   for (const chunk of stripMem(text).split(/\n{2,}/).map((c) => c.trim()).filter(Boolean)) {
-    // 주소만 있는 줄도 앞 문단에 붙인다(주소가 혼자 말풍선이 되지 않게).
-    if (out.length && (isList(chunk) || /^https?:\/\/\S+$/.test(chunk))) out[out.length - 1] += `\n\n${chunk}`
+    const lines = chunk.split('\n')
+    const tail = lines[lines.length - 1].trim()
+    if (lines.length > 1 && isBareUrl(tail)) {          // "…볼 수 있어요!\nhttps://…"처럼 주소가 문단 끝줄에 붙은 경우
+      out.push(lines.slice(0, -1).join('\n').trim(), tail)
+    } else if (out.length && isList(chunk) && !isBareUrl(out[out.length - 1])) out[out.length - 1] += `\n\n${chunk}`
     else out.push(chunk)
   }
   return out
 }
 
-/** 문단은 말풍선으로, 조회는 회색 한 줄로 말한 순서대로 놓고, 카드(한 일·확인·진행)는 맨 아래에 모은다. */
-function Parts({ parts, name, data, onChange }: { parts: Part[]; name: string; data: ChatData; onChange: () => void }) {
+/** 문단은 말풍선으로, 조회는 회색 한 줄로 말한 순서대로 놓는다. 링크 미리보기 카드는 그 링크가 나온 문단 바로 아래에 놓고,
+    한 일·확인·진행 카드는 맨 아래에 모은다. */
+function Parts({ parts, links = [], name, data, onChange }: { parts: Part[]; links?: Json[]; name: string; data: ChatData; onChange: () => void }) {
   const isCard = (t: Json) => t.type === 'approval' || t.card
   const cards = parts.filter((p): p is { tool: Json } => 'tool' in p && isCard(p.tool)).map((p) => p.tool)
+  const placed = new Set<string>()
+  const cardFor = (chunk: string) => links.filter((l) => chunk.includes(l.url) && !placed.has(l.url)).map((l) => { placed.add(l.url); return <LinkCard key={l.url} link={l} /> })
+  const body = parts.map((p, i) => {
+    if (!('text' in p)) return isCard(p.tool) ? null : <ToolLines key={i} tools={[p.tool]} />
+    const items: ReactNode[] = []
+    let bubbles: string[] = []
+    const flush = () => { if (bubbles.length) items.push(<div key={`b${items.length}`} className="bubbles">{bubbles.map((t, j) => <div key={j} className="bubble"><Markdown>{t}</Markdown></div>)}</div>); bubbles = [] }
+    for (const chunk of paragraphs(p.text)) {
+      const previewed = links.some((l) => chunk.includes(l.url))
+      if (isBareUrl(chunk) && previewed) { flush(); items.push(...cardFor(chunk)); continue }   // 카드가 주소 줄을 대신한다
+      if (isBareUrl(chunk) && bubbles.length) bubbles[bubbles.length - 1] += `\n\n${chunk}`
+      else bubbles.push(chunk)
+      if (previewed) { flush(); items.push(...cardFor(chunk)) }
+    }
+    flush()
+    return <Fragment key={i}>{items}</Fragment>
+  })
   return (
     <>
-      {parts.map((p, i) => {
-        if ('text' in p) return <div key={i} className="bubbles">{paragraphs(p.text).map((t, j) => <div key={j} className="bubble"><Markdown>{t}</Markdown></div>)}</div>
-        return isCard(p.tool) ? null : <ToolLines key={i} tools={[p.tool]} />
-      })}
+      {body}
+      {links.filter((l) => !placed.has(l.url)).map((l) => <LinkCard key={l.url} link={l} />)}
       <ToolCards tools={cards} name={name} data={data} onChange={onChange} />
     </>
   )
@@ -164,7 +185,16 @@ function Parts({ parts, name, data, onChange }: { parts: Part[]; name: string; d
 function LinkCard({ link }: { link: Json }) {
   return (
     <a className="link-card" href={link.url} target="_blank" rel="noreferrer">
-      {link.has_image && <img src={`/api/link-previews/image?url=${encodeURIComponent(link.url)}`} alt="" loading="lazy" />}
+      {link.has_image && (
+        <img src={`/api/link-previews/image?url=${encodeURIComponent(link.url)}`} alt="" loading="lazy"
+          // 상품 사진처럼 세로가 긴 그림은 잘리지 않게 정사각형 틀에 통째로 보여 준다.
+          onLoad={(e) => {
+            const i = e.currentTarget
+            if (i.naturalHeight >= i.naturalWidth * 0.9) i.classList.add('tall')
+            // 그림이 뜨면서 카드가 길어지므로, 마지막 답의 카드면 아래까지 다시 내려 준다.
+            if (!i.closest('.msg-wrap')?.nextElementSibling?.classList.contains('msg-wrap')) document.querySelector('.bottom-pad')?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+          }} />
+      )}
       <span className="link-meta">
         <Icon name="globe" size={22} />
         <span><b>{link.title}</b><small>{link.site}</small></span>
