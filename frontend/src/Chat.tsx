@@ -6,7 +6,7 @@ import { Icon, Markdown, Mascot, Rows } from './ui'
 export type Msg = { id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
 /** 답을 이루는 조각. 말한 순서대로 놓인다: 문단(말풍선) 또는 도구 호출. */
 export type Part = { text: string } | { tool: Json }
-export type Live = { parts: Part[]; working?: boolean } | null   // working: 도구를 부르는 중(글자가 아직 안 오는 동안)
+export type Live = { parts: Part[]; working?: boolean; steps?: string[] } | null   // working: 도구를 부르는 중(글자가 아직 안 오는 동안). steps: 그 도구가 알려 온 진행 상황
 
 export type ChatData = { approvals: Json[]; tasks: Json[]; handoffs: Json[]; notes: Json[] }
 
@@ -36,7 +36,7 @@ export function Chat({ name, color, now, tainted, msgs, live, busy, empty, data,
   const bottom = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
 
-  const liveSize = live ? live.parts.length + live.parts.reduce((n, p) => n + ('text' in p ? p.text.length : 0), 0) : 0
+  const liveSize = live ? live.parts.length + (live.steps?.length ?? 0) + live.parts.reduce((n, p) => n + ('text' in p ? p.text.length : 0), 0) : 0
   const cardCount = msgs.reduce((n, m) => n + (m.meta?.links?.length ?? 0), 0)
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
@@ -76,6 +76,7 @@ export function Chat({ name, color, now, tainted, msgs, live, busy, empty, data,
         {live && (
           <div className="msg assistant">
             <Parts parts={live.parts} name={name} data={data} onChange={onChange} />
+            {live.steps && live.steps.length > 0 && <Steps steps={live.steps} running />}
             {(live.parts.length === 0 || live.working || 'tool' in live.parts[live.parts.length - 1]) && (
               <div className="bubble typing" aria-label="답을 쓰는 중"><i /><i /><i /></div>
             )}
@@ -213,16 +214,40 @@ function UsedMemories({ used }: { used: Json[] }) {
   )
 }
 
-/** 카드가 없는 도구 호출(조회, 사소한 변경)은 말풍선 위에 회색 한 줄로 보여 준다. */
+/** 찾아보는 동안의 단계. 진행 중에는 한 줄씩 늘어나고 마지막 줄이 깜빡인다. */
+function Steps({ steps, running = false }: { steps: string[]; running?: boolean }) {
+  return (
+    <div className={`tool-lines steps ${running ? 'running' : ''}`}>
+      {steps.map((t, i) => (
+        <div key={i} className={running && i === steps.length - 1 ? 'now' : ''}>
+          {running && i === steps.length - 1 ? <i className="pulse" /> : <Icon name="check" size={13} />}<span>{t}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** 카드가 없는 도구 호출(조회, 사소한 변경)은 말풍선 위에 회색 한 줄로 보여 준다. 찾아본 과정이 있으면 눌러서 펼친다. */
 function ToolLines({ tools }: { tools: Json[] }) {
+  const [open, setOpen] = useState(false)
   const lines = tools.filter((t) => t.type === 'tool' && !t.card)
   if (!lines.length) return null
   const icon = (t: Json) => (t.status === 'error' ? 'close' : /^web_/.test(t.name) ? 'globe' : /^calendar_/.test(t.name) || t.name === 'briefing_today' ? 'calendar' : /^note_/.test(t.name) ? 'note' : /^memory_/.test(t.name) ? 'brain' : 'check')
   return (
     <div className="tool-lines">
-      {lines.map((t, i) => (
-        <div key={i} className={t.status === 'error' ? 'err' : ''}><Icon name={icon(t)} size={14} /><span>{t.status === 'error' ? `잘 안 됐어요: ${t.summary}` : t.summary}</span></div>
-      ))}
+      {lines.map((t, i) => {
+        const steps: string[] = t.steps ?? []
+        const text = t.status === 'error' ? `잘 안 됐어요: ${t.summary}` : t.summary
+        if (!steps.length) return <div key={i} className={t.status === 'error' ? 'err' : ''}><Icon name={icon(t)} size={14} /><span>{text}</span></div>
+        return (
+          <Fragment key={i}>
+            <button type="button" className="steps-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+              <Icon name={icon(t)} size={14} /><span>{text}</span><small>{open ? '접기' : '과정 보기'}</small>
+            </button>
+            {open && <Steps steps={steps} />}
+          </Fragment>
+        )
+      })}
     </div>
   )
 }

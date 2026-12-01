@@ -24,6 +24,7 @@ class Settings:
     llm_small_model: str
     llm_memory_model: str      # 기억 추출 모델. 비우면 대화 모델을 쓴다(작은 모델은 지시와 삶의 일을 잘 구분하지 못했다)
     llm_effort: str
+    llm_lookup_model: str      # 찾아보기 에이전트의 모델. 비우면 대화 모델(작은 모델은 한글 브랜드를 공식 표기로 잘 못 고쳤다)
     openai_api_key: str | None   # LLM 게이트웨이 키(LLM_API_KEY). 예전 이름을 그대로 쓴다
     llm_base_url: str | None
     judge_models: tuple[str, ...]   # 채점단. 시험 대상과 같은 계열의 채점은 평균에서 뺀다
@@ -50,6 +51,7 @@ def load() -> Settings:
         llm_small_model=os.getenv("LLM_SMALL_MODEL", "gpt-5.4-mini"),
         llm_memory_model=os.getenv("LLM_MEMORY_MODEL") or os.getenv("LLM_MODEL", "gpt-6.1-terra"),
         llm_effort=os.getenv("LLM_REASONING_EFFORT", "low"),
+        llm_lookup_model=os.getenv("LLM_LOOKUP_MODEL") or os.getenv("LLM_MODEL", "gpt-6.1-terra"),
         openai_api_key=openai_key,
         llm_base_url=base_url,
         judge_models=tuple(m.strip() for m in os.getenv(
