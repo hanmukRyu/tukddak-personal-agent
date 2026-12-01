@@ -4,6 +4,7 @@ import { fmtClock, fmtDay, get, send, type Json } from './api'
 import { THEMES, type ColorKey } from './theme'
 import { Empty, Icon, Mascot, SubPage, Switch } from './ui'
 import { usePoll } from './hooks'
+import { useAuth } from './Login'
 
 export type MePage = null | 'persona' | 'memory' | 'connections' | 'routines' | 'audit' | 'demo'
 
@@ -24,6 +25,7 @@ export function Me(props: Props) {
   const { page, setPage, settings, status, memories } = props
   const [conn] = usePoll<Json>('/api/connections', 15000, null)
   const [routines, reloadRoutines] = usePoll<Json[]>('/api/routines', 5000, [])
+  const { user, logout } = useAuth()
   if (!settings) return null
   const back = () => setPage(null)
   if (page === 'persona') return <Persona settings={settings} defaults={status?.defaults} reload={props.reloadSettings} onBack={back} />
@@ -53,6 +55,11 @@ export function Me(props: Props) {
       <ul className="menu">
         <Row icon="wrench" label="데모 도구" value={settings.time_offset_minutes ? `시계 +${fmtOffset(settings.time_offset_minutes)}` : '시계 · 초기화'} onClick={() => setPage('demo')} />
       </ul>
+      {user && (
+        <ul className="menu">
+          <Row icon="logout" label="로그아웃" value={user.email} onClick={logout} />
+        </ul>
+      )}
       <p className="hint center">전화, 메일, 결제는 아직 준비 중이에요.</p>
     </div>
   )

@@ -97,7 +97,7 @@ class Page:
 
 def assert_public_url(url: str) -> None:
     """공개 데모에서는 비서의 웹 조회가 이 컴퓨터나 내부망을 들여다보지 못하게 막는다."""
-    if not settings.access_code:
+    if not settings.public:
         return
     from .preview import assert_public
 

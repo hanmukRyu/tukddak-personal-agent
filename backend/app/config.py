@@ -36,6 +36,16 @@ class Settings:
     token_key: str | None
     public_base_url: str
     access_code: str | None     # 공개 데모용 접속 암호(HTTP Basic). 설정하면 내부 주소 조회도 막는다
+    require_login: bool         # 뚝딱 계정 로그인이 있어야 API 를 쓴다(외부에 여는 서버). app/auth.py
+    supabase_url: str | None    # 뚝딱의 Supabase 프로젝트 주소(로그인 확인용)
+    supabase_key: str | None    # 그 프로젝트의 공개(publishable) 키
+    login_allowed_emails: tuple[str, ...]   # 비어 있으면 뚝딱 계정이면 누구나. 'a@b.com' 또는 '@b.com'
+    session_secret: str | None  # 세션 쿠키 서명 키
+
+    @property
+    def public(self) -> bool:
+        """밖에 열어 둔 서버인가. 그렇다면 비서의 웹 조회가 이 컴퓨터와 내부망을 보지 못하게 막는다."""
+        return bool(self.access_code or self.require_login)
 
 
 def load() -> Settings:
@@ -64,6 +74,11 @@ def load() -> Settings:
         token_key=os.getenv("TOKEN_ENCRYPTION_KEY") or None,
         public_base_url=os.getenv("PUBLIC_BASE_URL", "http://localhost:8787"),
         access_code=os.getenv("DEMO_ACCESS_CODE") or None,
+        require_login=os.getenv("REQUIRE_LOGIN", "") in ("1", "true", "yes"),
+        supabase_url=os.getenv("SUPABASE_URL") or None,
+        supabase_key=os.getenv("SUPABASE_PUBLISHABLE_KEY") or None,
+        login_allowed_emails=tuple(e.strip().lower() for e in os.getenv("LOGIN_ALLOWED_EMAILS", "").split(",") if e.strip()),
+        session_secret=os.getenv("SESSION_SECRET") or None,
     )
 
 

@@ -1,7 +1,8 @@
 """찾아보기(검색 에이전트)가 화면에서 어떻게 보이는지 휴대폰 크기로 찍는다: 찾는 동안의 단계, 끝난 답, 펼친 과정.
 
     API_PORT=8788 WEB_PORT=5174 .venv/bin/python scripts/shoot_lookup.py                   # 로컬 dev 서버
-    BASE=https://<외부 주소> CODE_FILE=/tmp/pa-share-code.txt .venv/bin/python scripts/shoot_lookup.py  # 외부 데모(접속 암호는 파일에서 읽는다)
+    BASE=https://<외부 주소> SESSION_SECRET_FILE=/tmp/pa-session-secret.txt .venv/bin/python scripts/shoot_lookup.py  # 외부 데모(로그인으로 연 서버)
+    BASE=https://<외부 주소> CODE_FILE=/tmp/pa-share-code.txt .venv/bin/python scripts/shoot_lookup.py  # 외부 데모(예전 방식: 접속 암호)
 결과: docs/demo/lookup/<이름>-1-searching.png, -2-answer.png, -3-steps.png 와 걸린 시간.
 """
 
@@ -27,12 +28,20 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     prefix = os.getenv("PREFIX", "")
     extra: dict = {}
-    if os.getenv("CODE_FILE"):
+    if os.getenv("CODE_FILE"):       # 예전 방식(접속 암호)으로 연 서버
         extra["http_credentials"] = {"username": "demo", "password": Path(os.environ["CODE_FILE"]).read_text().strip()}
+    if os.getenv("CODE_FILE") or os.getenv("SESSION_SECRET_FILE"):
         extra["extra_http_headers"] = {"ngrok-skip-browser-warning": "1"}
     with sync_playwright() as p:
         b = p.chromium.launch(headless=True)
-        page = b.new_context(**MOBILE, **extra).new_page()
+        ctx = b.new_context(**MOBILE, **extra)
+        if os.getenv("SESSION_SECRET_FILE"):   # 로그인으로 연 서버: 서버의 서명 키로 점검용 세션을 만들어 들어간다(키를 가진 운영자만 가능)
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+            from app import auth
+
+            auth.cfg.secret = Path(os.environ["SESSION_SECRET_FILE"]).read_text().strip()
+            ctx.add_cookies([{"name": auth.COOKIE, "value": auth.make_cookie(auth.User(id="operator-check", email="operator-check@local")), "url": BASE}])
+        page = ctx.new_page()
         page.goto(BASE, wait_until="domcontentloaded")
         page.wait_for_selector(".composer textarea", timeout=20000)
         for name, q in QUESTIONS:
