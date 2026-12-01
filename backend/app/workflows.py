@@ -64,7 +64,7 @@ def _report_approval(row: dict, res: dict) -> None:
     add_event_message(row["thread_id"], text, {"kind": "approval_done" if ok else "approval_failed", "approval_id": row["id"], "ok": ok,
                                                "done_text": done_text, **({} if ok else {"reason": str(res.get("user_message") or res.get("message") or "")[:400]})})
     db.notify("approval_done" if ok else "approval_failed", done_text if ok else "승인하신 일을 끝내지 못했어요",
-              row["preview"] if ok else str(res.get("message")), {"approval_id": row["id"], "thread_id": row["thread_id"]})
+              row["preview"] if ok else str(res.get("user_message") or res.get("message")), {"approval_id": row["id"], "thread_id": row["thread_id"]})
 
 
 @DBOS.workflow()
@@ -261,6 +261,10 @@ def cancel_task(task_id: int) -> bool:
 def _gen_poll(task_id: int) -> dict:
     from . import generation, tukddak
 
+    # 지켜보기에는 끝이 있다. 뚝딱이 계속 답하지 않거나 작업이 끝나지 않아도 진행 카드가 '만드는 중'으로 영영 남지 않게 한다.
+    age = (db.one("select extract(epoch from now() - created_at) as s from tasks where id=:i and user_id=:u", i=task_id, u=db.uid()) or {}).get("s")
+    if age is not None and float(age) > generation.MAX_WATCH_SEC:
+        return {"done": True, "lost": True, "why": "timeout"}
     try:
         return generation.poll(task_id)
     except (tukddak.LoginExpired, tukddak.NotConnected):
@@ -277,7 +281,8 @@ def _gen_finish(task_id: int, state: dict) -> None:
     if state.get("lost"):
         # 로그인이 풀려 더는 볼 수 없다. 뚝딱 쪽 작업은 계속 돈다.
         row = db.one("select thread_id from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
-        text = "뚝딱 로그인이 만료돼 끝까지 지켜보지 못했어요. 자료는 뚝딱에서 계속 만들어지고 있어요. 다시 로그인하신 뒤 뚝딱 자료함에서 확인해 주세요."
+        text = ("너무 오래 걸려서 더는 지켜보지 못했어요. 만들어진 자료와 크레딧 내역은 뚝딱에서 확인해 주세요." if state.get("why") == "timeout" else
+                "뚝딱 로그인이 만료돼 끝까지 지켜보지 못했어요. 자료는 뚝딱에서 계속 만들어지고 있어요. 다시 로그인하신 뒤 뚝딱 자료함에서 확인해 주세요.")
         _task_update(task_id, status="failed", progress=100, step="끝까지 지켜보지 못했어요", result=text)
         add_event_message(row["thread_id"] if row else None, text, {"kind": "generation_lost", "task_id": task_id})
         db.notify("task_done", "끝까지 지켜보지 못했어요", text, {"task_id": task_id, "thread_id": row["thread_id"] if row else None})
@@ -599,7 +604,11 @@ def _plan_cards(cards: list[dict]) -> list[dict]:
     for c in cards:
         gen = c.pop("generation", None)
         if c.get("category") == "material" or gen:
-            action = generation.propose(gen)
+            try:
+                action = generation.propose(gen)
+            except Exception:  # noqa: BLE001  (뚝딱을 못 읽어도 이 카드만 버린다. 일정·목표 같은 다른 제안은 그대로 건넨다)
+                traceback.print_exc()
+                action = None
             if not action:
                 continue
             c["action"], c["search_query"] = action, None

@@ -10,7 +10,9 @@
   item_sec = 0.2     문항 하나가 만들어지는 시간
   expire_tokens()    지금까지 내준 접근 토큰을 모두 만료시킨다(갱신 토큰으로 새로 받아야 한다)
   revoke_refresh()   갱신 토큰도 못 쓰게 한다(다시 로그인해야 한다)
-  down = True        접수 함수가 500 을 낸다
+  down = True        접수 함수가 500 을 낸다(아무것도 하지 않고)
+  lose_reply = True  접수 함수가 일을 다 하고(차감, 작업 생성) 답만 500 으로 준다
+  cancel_down = n    cancel-task 가 n 번 500 을 낸다
 
     .venv/bin/python -m evals.tukddak_stub 8799      # 따로 띄워 볼 때
 """
@@ -49,6 +51,8 @@ class World:
         self.lock = threading.RLock()
         self.off = False         # True 면 모든 요청을 거절한다(뚝딱에 이어져 있지 않은 것처럼)
         self.item_sec, self.fail_next, self.down = 0.15, 0, False
+        self.lose_reply = False  # True 면 접수는 하고(차감, 작업 생성) 답은 500 으로 준다. 요청이 처리된 뒤 답이 끊긴 상황이다
+        self.cancel_down = 0     # 이만큼의 cancel-task 요청에 500 을 준다
         self.requests: list[tuple[str, str, dict]] = []     # (method, path, body) — 무엇이 나갔는지 시험이 확인한다
         self.token_serial, self.valid_after, self.refresh_ok = 0, 0, True
         self.ended: set[int] = set()     # 로그아웃으로 끊긴 로그인(토큰 번호). 진짜 Supabase 처럼 그 접근 토큰과 갱신 토큰이 더는 통하지 않는다
@@ -237,6 +241,8 @@ def _match(row: dict, col: str, cond: str) -> bool:
         return bool(re.fullmatch(pat, str(cur or ""), re.I if op == "ilike" else 0))
     if op == "is":
         return cur is None if val == "null" else bool(cur) is (val == "true")
+    if op == "gte":
+        return str(cur) >= val
     return True
 
 
@@ -337,6 +343,8 @@ def make_handler(world: World):
             if not handler or not u.path.startswith("/functions/v1/"):
                 return self._send(404, {"msg": "not found"})
             code, out = handler(user, body)
+            if world.lose_reply and name.endswith("generate-starter") and code == 200 and out.get("success"):
+                code, out = 500, {"success": False, "error": {"code": "INTERNAL_ERROR", "message": "생성 요청 처리 중 문제가 발생했어요."}}
             self._send(code, out)
 
         # ---- 함수들
@@ -423,6 +431,9 @@ def make_handler(world: World):
             return self._start(user, body, "WORKBOOK", kinds, [True] * len(items))
 
         def fn_cancel(self, user: str, body: dict):
+            if world.cancel_down > 0:
+                world.cancel_down -= 1
+                return 500, {"success": False, "error": {"code": "INTERNAL_ERROR", "message": "정지 처리 중 문제가 발생했어요."}}
             with world.lock:
                 t = next((t for t in world.background_tasks if t["id"] == body.get("task_id")), None)
                 if not t:
