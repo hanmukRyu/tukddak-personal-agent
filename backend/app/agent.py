@@ -5,13 +5,11 @@ from __future__ import annotations
 import json
 import queue
 import re
-import threading
 import time
 from datetime import timedelta
 from typing import Any, Iterator
 
 from . import db, gateway, memory
-from .config import USER_ID
 from .llm import get_llm
 from .tools import tool_definitions
 from .voice import DEFAULT_NAME, DEFAULT_TONE, OLD_DEFAULT_NAMES, OLD_DEFAULT_TONES, VOICE  # noqa: F401
@@ -154,16 +152,14 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
 
 
 def persona() -> dict:
-    return db.one("select persona_name, persona_tone, persona_color from settings where user_id=:u", u=USER_ID) or {
+    return db.one("select persona_name, persona_tone, persona_color from settings where user_id=:u", u=db.uid()) or {
         "persona_name": DEFAULT_NAME, "persona_tone": DEFAULT_TONE, "persona_color": DEFAULT_COLOR}
 
 
 def migrate_default_tone() -> None:
     """예전 기본 이름과 기본 말투가 그대로 남아 있는 설정을 새 기본값으로 바꾼다. 사용자가 고친 이름과 말투는 건드리지 않는다."""
-    db.q("update settings set persona_tone=:n where user_id=:u and persona_tone = any(:old)",
-         n=DEFAULT_TONE, u=USER_ID, old=list(OLD_DEFAULT_TONES))
-    db.q("update settings set persona_name=:n where user_id=:u and persona_name = any(:old)",
-         n=DEFAULT_NAME, u=USER_ID, old=list(OLD_DEFAULT_NAMES))
+    db.q("update settings set persona_tone=:n where persona_tone = any(:old)", n=DEFAULT_TONE, old=list(OLD_DEFAULT_TONES))
+    db.q("update settings set persona_name=:n where persona_name = any(:old)", n=DEFAULT_NAME, old=list(OLD_DEFAULT_NAMES))
 
 
 def _recent_other_threads(thread_id: int) -> str:
@@ -173,7 +169,7 @@ def _recent_other_threads(thread_id: int) -> str:
         """select id, title, summary, updated_at from threads
            where user_id=:u and kind='chat' and id<>:t and not private and updated_at > :s
            order by updated_at desc limit 4""",
-        u=USER_ID, t=thread_id, s=since,
+        u=db.uid(), t=thread_id, s=since,
     )
     if not rows:
         return "(없음)"
@@ -195,9 +191,9 @@ def build_instructions(thread_id: int | None = None) -> tuple[str, list[int]]:
     p = persona()
     mem_text, mem_ids = memory.context_block()
     tasks = db.q("select id, title, status, progress from tasks where user_id=:u and status in ('queued','running') order by id desc limit 5",
-                 u=USER_ID)
+                 u=db.uid())
     task_text = "\n".join(f"- #{t['id']} {t['title']} ({t['status']} {t['progress']}%)" for t in tasks) or "(없음)"
-    notes = db.q("select id, title, updated_at from notes where user_id=:u order by updated_at desc limit 12", u=USER_ID)
+    notes = db.q("select id, title, updated_at from notes where user_id=:u order by updated_at desc limit 12", u=db.uid())
     note_text = "\n".join(f"- [note:{n['id']}] {n['title']} ({db.fmt(n['updated_at'].astimezone(db.KST), '%m/%d')})" for n in notes) or "(없음)"
     text = SYSTEM.format(name=p["persona_name"], tone=p["persona_tone"], voice=VOICE,
                          now=db.fmt(db.now_kst(), "%Y-%m-%d %H:%M ({wd}요일)"),
@@ -237,12 +233,22 @@ def split_memory_marks(text: str) -> tuple[str, list[int]]:
     return MEM_MARK.sub("", text).rstrip(), ids
 
 
+class NotYours(Exception):
+    """다른 사람의 대화이거나 없는 대화."""
+
+
+def own_thread(thread_id: int) -> bool:
+    return bool(db.one("select 1 as x from threads where id=:t and user_id=:u", t=thread_id, u=db.uid()))
+
+
 def ensure_thread(thread_id: int | None, first_text: str) -> int:
     if thread_id:
+        if not own_thread(thread_id):
+            raise NotYours(thread_id)
         return thread_id
     title = first_text.strip().replace("\n", " ")[:30] or "새 대화"
     return db.one("insert into threads (user_id, title, created_at, updated_at) values (:u,:t,:n,:n) returning id",
-                  u=USER_ID, t=title, n=db.now())["id"]
+                  u=db.uid(), t=title, n=db.now())["id"]
 
 
 def _call_with_progress(ctx: gateway.Ctx, name: str, args: dict) -> Iterator[dict[str, Any]]:
@@ -257,8 +263,7 @@ def _call_with_progress(ctx: gateway.Ctx, name: str, args: dict) -> Iterator[dic
         except Exception as e:  # noqa: BLE001  (gateway.call 은 도구 오류를 스스로 잡는다. 여기까지 오면 그 밖의 오류다)
             box["err"] = e
 
-    t = threading.Thread(target=work, name=f"tool-{name}", daemon=True)
-    t.start()
+    t = db.spawn(work, f"tool-{name}")
     while t.is_alive() or not lines.empty():
         try:
             yield {"type": "progress", "name": name, "text": lines.get(timeout=0.2)}
@@ -347,7 +352,7 @@ def run_turn(thread_id: int, user_text: str) -> Iterator[dict[str, Any]]:
     parts = [p for p in parts if "tool" in p or p["text"].strip()]
     used_ids = [i for i in used_ids if i in injected_ids]
     memory.touch(used_ids)
-    used = db.q("select id, content from memories where id = any(:ids)", ids=used_ids) if used_ids else []
+    used = db.q("select id, content from memories where id = any(:ids) and user_id=:u", ids=used_ids, u=db.uid()) if used_ids else []
     msg = db.one(
         "insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n) returning id",
         t=thread_id, c=clean or "(응답 없음)", m={"tools": ui_events, "used_memories": used, "items": turn_items, "parts": parts}, n=db.now(),

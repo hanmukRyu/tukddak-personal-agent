@@ -74,11 +74,12 @@ def test_news_is_searched_two_ways_and_both_summaries_are_handed_over(clean, sho
     clean.json_responses = [{"kind": "fact", "query": "손흥민 현재 소속팀 2026년 12월", "restated": "손흥민의 현재 소속팀", "must": [], "site": ""}]
     steps: list[str] = []
     res = lookup.run("쏘니 요새 어느 팀에서 뛰어", emit=steps.append)
-    assert shop.searched == ["쏘니 요새 어느 팀에서 뛰어", "손흥민 현재 소속팀 2026년 12월"] and shop.styles == ["detail", "detail"] and shop.fetched == []
+    both = ["손흥민 현재 소속팀 2026년 12월", "쏘니 요새 어느 팀에서 뛰어"]      # 두 검색은 동시에 돌아서 어느 쪽이 먼저 적힐지는 정해져 있지 않다
+    assert sorted(shop.searched) == both and shop.styles == ["detail", "detail"] and shop.fetched == []
     # 받은 말로는 결과가 없었으니(빈 결과) 다듬은 검색까지 기다려 둘 다 넘긴다
-    assert res["refined"] == "손흥민의 현재 소속팀" and [s["query"] for s in res["from_search"]] == shop.searched
+    assert res["refined"] == "손흥민의 현재 소속팀" and sorted(s["query"] for s in res["from_search"]) == both
     assert res["verified"] == [] and res["pages"] == [] and "https://news.example.com/son" in res["seen_urls"]
-    assert steps == ["찾는 중 · 쏘니 요새 어느 팀에서 뛰어", "찾는 중 · 손흥민 현재 소속팀 2026년 12월", "확인 끝 · 검색 결과를 모았어요"]
+    assert sorted(steps[:2]) == [f"찾는 중 · {q}" for q in both] and steps[2:] == ["확인 끝 · 검색 결과를 모았어요"]
 
 
 def test_rewritten_search_starts_as_soon_as_the_query_is_written(clean, shop):
@@ -235,7 +236,8 @@ def test_lookup_runs_inside_a_turn_with_progress_audit_and_no_private_context(cl
     audit = [a["tool"] for a in db.q("select tool from audit_log where thread_id=:t order by id", t=tid)]
     assert sorted(t for t in audit if t.startswith("lookup_")) == ["lookup_open"] * 3 + ["lookup_search"] * 2
     assert db.one("select tainted from threads where id=:t", t=tid)["tainted"]       # 웹에서 온 내용을 읽은 대화로 표시된다
-    given = json.dumps(clean.seen_inputs[1:4], ensure_ascii=False) + " ".join(clean.seen_json_inputs)
+    # (답을 보낸 뒤 뒤에서 도는 기억 정리는 기억 목록을 받는 것이 맞다. 그 입력은 검색 담당의 것이 아니라서 뺀다.)
+    given = json.dumps(clean.seen_inputs[1:4], ensure_ascii=False) + " ".join(x for x in clean.seen_json_inputs if "현재 기억 목록" not in x)
     assert "청록" not in given and "비밀 프로젝트" not in given
     # 대화 모델이 받은 결과에는 확인한 사실과 그 주소가 구분돼 있다
     out = json.loads(clean.seen_inputs[4][-1]["output"])

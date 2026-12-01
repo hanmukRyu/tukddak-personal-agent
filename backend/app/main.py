@@ -16,10 +16,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import agent, auth, calendar as cal, db, gateway, memory, tools  # noqa: F401  (tools: 도구 등록)
+from . import agent, auth, calendar as cal, db, gateway, memory, tools, vault  # noqa: F401  (tools: 도구 등록)
 from . import workflows
 from .browser import get_browser
-from .config import USER_ID, settings
+from .config import settings
 from .llm import get_llm
 
 _stop = threading.Event()
@@ -28,7 +28,7 @@ log = logging.getLogger("uvicorn.error")
 
 def init_dbos() -> None:
     DBOS(config={"name": "personal-agent-demo", "system_database_url": settings.dbos_system_url,
-                 "application_version": "demo-1"})
+                 "application_version": "demo-2"})   # demo-2: 워크플로가 사용자 id 를 첫 인자로 받는다
 
 
 @asynccontextmanager
@@ -39,7 +39,8 @@ async def lifespan(_app: FastAPI):
 
     faulthandler.register(signal.SIGUSR1, all_threads=True)
     db.init_schema()
-    cal.seed_fake_calendar()
+    if not auth.cfg.required:      # 로그인한 선생님의 캘린더에는 데모용 일정을 심지 않는다
+        cal.seed_fake_calendar()
     init_dbos()
     DBOS.launch()
     _stop.clear()
@@ -57,11 +58,19 @@ async def access_gate(request, call_next):
     """밖에 연 서버의 문지기. 뚝딱 계정 로그인(REQUIRE_LOGIN)이 켜져 있으면 세션 쿠키를, 아니면 예전 방식의 접속 암호(HTTP Basic)를 본다.
     데모용 웹페이지(/demo/pages)는 비서가 밖에서 읽어야 하므로 열어 둔다."""
     if auth.cfg.required:
-        if auth.needs_login(request.url.path) and not auth.read_cookie(request.cookies.get(auth.COOKIE)):
+        user = auth.read_cookie(request.cookies.get(auth.COOKIE))
+        if auth.needs_login(request.url.path) and not user:
             from fastapi.responses import JSONResponse
 
             return JSONResponse({"detail": "로그인이 필요해요"}, status_code=401)
-        return await call_next(request)
+        if not user:
+            return await call_next(request)
+        # 이 요청이 닿는 모든 데이터는 로그인한 사람의 것이다. 요청을 처리하는 동안만 그 사람으로 돈다.
+        if user.id not in _known_users:
+            db.ensure_user(user.id)
+            _known_users.add(user.id)
+        with db.acting_as(user.id):
+            return await call_next(request)
     code = settings.access_code
     if not code or request.url.path.startswith("/demo/pages/"):
         return await call_next(request)
@@ -80,6 +89,8 @@ async def access_gate(request, call_next):
         return Response("접속 암호가 필요해요", status_code=401, headers={"WWW-Authenticate": 'Basic realm="personal-agent-demo"'})
     return await call_next(request)
 
+_known_users: set[str] = set()   # 이 서버가 뜬 뒤 설정 행을 확인한 사용자
+
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -92,6 +103,7 @@ def _iso(row: dict) -> dict:
 
 class SessionIn(BaseModel):
     access_token: str
+    refresh_token: str | None = None   # 있으면 서버가 보관해 두고, 접근 토큰이 만료될 때 새로 받는 데 쓴다
 
 
 def _secure(request: Request) -> bool:
@@ -118,6 +130,15 @@ def auth_session(body: SessionIn, request: Request, response: Response) -> dict:
     except auth.NotAllowed:
         log.info("login refused: %s", auth.mask(user.email))
         raise HTTPException(403, "이 계정으로는 아직 들어올 수 없어요.") from None
+    import dataclasses
+
+    user = dataclasses.replace(user, sid=secrets.token_urlsafe(9))
+    db.ensure_user(user.id)
+    _known_users.add(user.id)
+    try:
+        vault.save(user.id, body.access_token, body.refresh_token, user.sid)
+    except Exception:  # noqa: BLE001  (보관에 실패해도 로그인은 된다. 뚝딱에 닿는 기능만 다시 로그인을 청한다)
+        log.warning("tukddak token not stored for %s", auth.mask_id(user.id))
     response.set_cookie(auth.COOKIE, auth.make_cookie(user), max_age=auth.SESSION_DAYS * 86400, httponly=True,
                         samesite="lax", secure=_secure(request), path="/")
     log.info("login: %s", auth.mask(user.email))
@@ -125,7 +146,13 @@ def auth_session(body: SessionIn, request: Request, response: Response) -> dict:
 
 
 @app.post("/api/auth/logout")
-def auth_logout(response: Response) -> dict:
+def auth_logout(request: Request, response: Response) -> dict:
+    user = auth.read_cookie(request.cookies.get(auth.COOKIE)) if auth.cfg.required else None
+    if user:
+        try:
+            vault.forget(user.id, sid=user.sid)      # 다른 기기에서 다시 로그인해 맡긴 토큰은 건드리지 않는다
+        except Exception:  # noqa: BLE001
+            log.warning("tukddak token not removed for %s", auth.mask_id(user.id))
     response.delete_cookie(auth.COOKIE, path="/")
     return {"ok": True}
 
@@ -158,17 +185,24 @@ class ChatIn(BaseModel):
 @app.get("/api/threads")
 def threads() -> list[dict]:
     return [_iso(r) for r in db.q("select id, title, kind, tainted, updated_at, extracted_at from threads where user_id=:u order by updated_at desc limit 50",
-                                  u=USER_ID)]
+                                  u=db.uid())]
+
+
+def _own_thread(tid: int) -> None:
+    if not agent.own_thread(tid):
+        raise HTTPException(404)
 
 
 @app.get("/api/threads/{tid}/messages")
 def thread_messages(tid: int) -> list[dict]:
+    _own_thread(tid)
     return [_iso(r) for r in db.q("select id, role, content, meta, created_at from messages where thread_id=:t order by id", t=tid)]
 
 
 @app.post("/api/threads/{tid}/end")
 def end_thread(tid: int) -> dict:
     """대화 마치기: 바로 기억 추출을 시작한다(평소에는 10분 동안 조용하면 시작)."""
+    _own_thread(tid)
     db.q("update threads set ended_at=:n where id=:t", t=tid, n=db.now())
     workflows.wait_for_extractions(timeout=30)
     h = workflows.start_extract(tid, f"end-{secrets.token_hex(4)}")
@@ -183,11 +217,22 @@ def end_thread(tid: int) -> dict:
 def chat(body: ChatIn) -> StreamingResponse:
     if not body.text.strip():
         raise HTTPException(400, "빈 메시지")
-    tid = agent.ensure_thread(body.thread_id, body.text)
+    try:
+        tid = agent.ensure_thread(body.thread_id, body.text)
+    except agent.NotYours:
+        raise HTTPException(404) from None
+    user_id = db.uid()
 
     def gen():
+        # 답을 흘려보내는 동안에도 같은 사용자로 돈다. 조각마다 다른 스레드에서 이어질 수 있어서, 조각을 만들 때마다 사용자를 건다.
         yield f"data: {json.dumps({'type': 'thread', 'thread_id': tid})}\n\n"
-        for ev in agent.run_turn(tid, body.text):
+        turn = agent.run_turn(tid, body.text)
+        while True:
+            with db.acting_as(user_id):
+                try:
+                    ev = next(turn)
+                except StopIteration:
+                    return
             yield f"data: {json.dumps(ev, ensure_ascii=False, default=str)}\n\n"
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
@@ -205,7 +250,7 @@ class MemIn(BaseModel):
 @app.get("/api/memories")
 def memories(include_invalid: bool = False) -> list[dict]:
     sql = "select * from memories where user_id=:u" + ("" if include_invalid else " and invalidated_at is null") + " order by id desc"
-    return [_iso(r) for r in db.q(sql, u=USER_ID)]
+    return [_iso(r) for r in db.q(sql, u=db.uid())]
 
 
 @app.post("/api/memories")
@@ -239,7 +284,7 @@ class SettingsIn(BaseModel):
 
 @app.get("/api/settings")
 def get_settings() -> dict:
-    return _iso(db.one("select * from settings where user_id=:u", u=USER_ID))
+    return _iso(db.one("select * from settings where user_id=:u", u=db.uid()))
 
 
 @app.put("/api/settings")
@@ -247,7 +292,7 @@ def put_settings(body: SettingsIn) -> dict:
     if body.persona_color is not None and body.persona_color not in agent.COLORS:
         raise HTTPException(400, "없는 색입니다")
     for k, v in body.model_dump(exclude_none=True).items():
-        db.q(f"update settings set {k}=:v, updated_at=now() where user_id=:u", v=v, u=USER_ID)  # k 는 모델 필드명만
+        db.q(f"update settings set {k}=:v, updated_at=now() where user_id=:u", v=v, u=db.uid())  # k 는 모델 필드명만
     return get_settings()
 
 
@@ -258,16 +303,21 @@ class RoutineIn(BaseModel):
 
 @app.get("/api/routines")
 def routines() -> list[dict]:
-    return [_iso(r) for r in db.q("select * from routines where user_id=:u order by id", u=USER_ID)]
+    return [_iso(r) for r in db.q("select * from routines where user_id=:u order by id", u=db.uid())]
 
 
 @app.put("/api/routines/{rid}")
 def put_routine(rid: int, body: RoutineIn) -> dict:
-    return _iso(workflows.set_routine(rid, time_of_day=body.time_of_day, enabled=body.enabled))
+    try:
+        return _iso(workflows.set_routine(rid, time_of_day=body.time_of_day, enabled=body.enabled))
+    except LookupError:
+        raise HTTPException(404) from None
 
 
 @app.post("/api/routines/{rid}/run-now")
 def run_routine_now(rid: int) -> dict:
+    if not db.one("select 1 as x from routines where id=:i and user_id=:u", i=rid, u=db.uid()):
+        raise HTTPException(404)
     workflows.start_briefing(f"{rid}-manual-{secrets.token_hex(4)}")
     return {"ok": True}
 
@@ -281,7 +331,7 @@ def jump_to(hhmm: str) -> dict:
     if target < real:
         target += timedelta(days=1)
     offset = int((target - real).total_seconds() // 60)
-    db.q("update settings set time_offset_minutes=:o where user_id=:u", o=offset, u=USER_ID)
+    db.q("update settings set time_offset_minutes=:o where user_id=:u", o=offset, u=db.uid())
     return {"offset_minutes": offset, "now_kst": db.now_kst().isoformat()}
 
 
@@ -300,27 +350,33 @@ class ResetIn(BaseModel):
     persona_tone: str | None = None
 
 
-RESET_TABLES = ("messages, threads, memories, tasks, approvals, side_effect_ledger, proactive_cards, notifications, "
-                "handoffs, fake_calendar_events, kv, link_previews")
+RESET_TABLES = ("threads", "memories", "tasks", "approvals", "proactive_cards", "notifications", "handoffs",
+                "fake_calendar_events", "notes")   # messages 는 threads 를 지우면 함께 지워진다
 
 
 @app.post("/api/demo/reset")
 def demo_reset(body: ResetIn) -> dict:
-    """데모·평가용 초기화. 앱 DB 를 비우고 일정을 다시 심는다. 감사 기록도 이때만 비운다."""
-    with db.engine().begin() as c:
-        c.exec_driver_sql(f"truncate {RESET_TABLES} restart identity cascade")
-        for extra in ("people", "notes"):
-            c.exec_driver_sql(f"do $$ begin if to_regclass('{extra}') is not null then execute 'truncate {extra} restart identity cascade'; end if; end $$")
-        c.exec_driver_sql("alter table audit_log disable trigger audit_log_no_update")
-        c.exec_driver_sql("truncate audit_log restart identity")
-        c.exec_driver_sql("alter table audit_log enable trigger audit_log_no_update")
-    db.q("update settings set memory_enabled=true, time_offset_minutes=0, proactive_daily_cap=3 where user_id=:u", u=USER_ID)
-    db.q("update routines set enabled=false, last_run_date=null, time_of_day='08:00' where user_id=:u", u=USER_ID)
+    """데모·평가용 초기화. 지금 사용자의 데이터만 비우고 일정을 다시 심는다. 다른 사람의 데이터는 건드리지 않는다.
+    감사 기록은 로그인을 끈 서버(로컬 개발, 평가)에서만 함께 비운다. 여러 사람이 쓰는 서버에서는 남긴다."""
+    user_id = db.uid()
+    for t in RESET_TABLES:
+        db.q(f"delete from {t} where user_id=:u", u=user_id)   # 표 이름은 위 목록의 것만
+    db.q("delete from kv where key like :p", p=f"u:{user_id}:%")
+    db.bump_epoch()      # 초기화 전에 끝난 예약 워크플로(같은 날의 아침 브리핑)와 번호가 겹치지 않게
+    if not auth.cfg.required:
+        with db.engine().begin() as c:
+            c.exec_driver_sql("truncate side_effect_ledger, link_previews")
+            c.exec_driver_sql("alter table audit_log disable trigger audit_log_no_update")
+            c.exec_driver_sql("truncate audit_log restart identity")
+            c.exec_driver_sql("alter table audit_log enable trigger audit_log_no_update")
+    db.q("update settings set memory_enabled=true, time_offset_minutes=0, proactive_daily_cap=3 where user_id=:u", u=db.uid())
+    db.q("update routines set enabled=false, last_run_date=null, time_of_day='08:00' where user_id=:u", u=db.uid())
     db.q("update settings set persona_name=:n, persona_tone=:t, persona_color=:c where user_id=:u",
-         n=body.persona_name or agent.DEFAULT_NAME, t=body.persona_tone or agent.DEFAULT_TONE, c=agent.DEFAULT_COLOR, u=USER_ID)
-    db.kv_set("proactive_last", __import__("time").time())  # 초기화 직후 자동 제안이 끼어들지 않게
+         n=body.persona_name or agent.DEFAULT_NAME, t=body.persona_tone or agent.DEFAULT_TONE, c=agent.DEFAULT_COLOR, u=db.uid())
+    db.ukv_set("proactive_last", __import__("time").time())  # 초기화 직후 자동 제안이 끼어들지 않게
     if body.events is None:
-        cal.seed_fake_calendar()
+        if not auth.cfg.required:      # 로그인한 선생님의 캘린더에는 데모용 일정을 심지 않는다
+            cal.seed_fake_calendar()
     else:
         base = db.now_kst().replace(hour=0, minute=0, second=0, microsecond=0)
         for e in body.events:
@@ -328,7 +384,7 @@ def demo_reset(body: ResetIn) -> dict:
             st = base + timedelta(days=e.day, hours=h, minutes=m)
             db.q("""insert into fake_calendar_events (user_id, summary, start_at, end_at, location, attendees)
                     values (:u,:s,:st,:en,:l,cast(:a as jsonb))""",
-                 u=USER_ID, s=e.summary, st=st, en=st + timedelta(minutes=e.minutes), l=e.location, a=db.jsonb(e.attendees))
+                 u=db.uid(), s=e.summary, st=st, en=st + timedelta(minutes=e.minutes), l=e.location, a=db.jsonb(e.attendees))
     return {"ok": True, "now_kst": db.now_kst().isoformat()}
 
 
@@ -336,13 +392,13 @@ def demo_reset(body: ResetIn) -> dict:
 def demo_advance(days: int = 0, hours: int = 0, minutes: int = 0) -> dict:
     """데모 시계를 앞으로 민다(며칠에 걸친 시나리오용)."""
     add = days * 1440 + hours * 60 + minutes
-    db.q("update settings set time_offset_minutes = time_offset_minutes + :a where user_id=:u", a=add, u=USER_ID)
+    db.q("update settings set time_offset_minutes = time_offset_minutes + :a where user_id=:u", a=add, u=db.uid())
     return {"now_kst": db.now_kst().isoformat()}
 
 
 @app.post("/api/demo/reset-clock")
 def reset_clock() -> dict:
-    db.q("update settings set time_offset_minutes=0 where user_id=:u", u=USER_ID)
+    db.q("update settings set time_offset_minutes=0 where user_id=:u", u=db.uid())
     return {"now_kst": db.now_kst().isoformat()}
 
 
@@ -394,7 +450,7 @@ def connections() -> dict:
 
 @app.get("/api/tasks")
 def tasks_list() -> list[dict]:
-    return [_iso(r) for r in db.q("select * from tasks where user_id=:u order by id desc limit 30", u=USER_ID)]
+    return [_iso(r) for r in db.q("select * from tasks where user_id=:u order by id desc limit 30", u=db.uid())]
 
 
 @app.post("/api/tasks/{task_id}/cancel")
@@ -407,13 +463,13 @@ def cancel_task(task_id: int) -> dict:
 @app.get("/api/approvals")
 def approvals() -> list[dict]:
     gateway.expire_approvals()
-    return [gateway.approval_view(r) for r in db.q("select * from approvals where user_id=:u order by id desc limit 30", u=USER_ID)]
+    return [gateway.approval_view(r) for r in db.q("select * from approvals where user_id=:u order by id desc limit 30", u=db.uid())]
 
 
 @app.post("/api/approvals/{aid}/approve")
 def approve(aid: int) -> dict:
     gateway.expire_approvals()
-    row = db.one("select status from approvals where id=:i and user_id=:u", i=aid, u=USER_ID)
+    row = db.one("select status from approvals where id=:i and user_id=:u", i=aid, u=db.uid())
     if not row:
         raise HTTPException(404)
     if row["status"] != "pending":
@@ -426,7 +482,7 @@ def approve(aid: int) -> dict:
 def reject(aid: int) -> dict:
     ok = gateway.reject_approval(aid)
     if ok:
-        row = db.one("select thread_id, preview from approvals where id=:i", i=aid)
+        row = db.one("select thread_id, preview from approvals where id=:i and user_id=:u", i=aid, u=db.uid())
         workflows.add_event_message(row["thread_id"], f"승인을 거절해서 실행하지 않았어요: {row['preview']}",
                                     {"kind": "approval_rejected", "approval_id": aid})
     return {"ok": ok}
@@ -469,12 +525,12 @@ def link_preview_image(url: str):
 
 @app.get("/api/notes")
 def notes() -> list[dict]:
-    return [_iso(r) for r in db.q("select * from notes where user_id=:u order by updated_at desc limit 50", u=USER_ID)]
+    return [_iso(r) for r in db.q("select * from notes where user_id=:u order by updated_at desc limit 50", u=db.uid())]
 
 
 @app.delete("/api/notes/{nid}")
 def delete_note(nid: int) -> dict:
-    return {"ok": bool(db.q("delete from notes where id=:i and user_id=:u returning id", i=nid, u=USER_ID))}
+    return {"ok": bool(db.q("delete from notes where id=:i and user_id=:u returning id", i=nid, u=db.uid()))}
 
 
 @app.post("/api/notes/{nid}/undo")
@@ -492,13 +548,13 @@ def google_login() -> RedirectResponse:
     if not (settings.google_client_id and settings.google_client_secret):
         raise HTTPException(400, "GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET 가 없어요")
     state = secrets.token_urlsafe(16)
-    db.kv_set("google_oauth_state", state)
+    db.ukv_set("google_oauth_state", state)
     return RedirectResponse(cal.google_auth_url(state))
 
 
 @app.get("/api/google/callback")
 def google_callback(code: str, state: str) -> RedirectResponse:
-    if state != db.kv_get("google_oauth_state"):
+    if state != db.ukv_get("google_oauth_state"):
         raise HTTPException(400, "state 불일치")
     cal.google_exchange_code(code)
     return RedirectResponse("http://localhost:5173/?google=connected")
@@ -508,7 +564,7 @@ def google_callback(code: str, state: str) -> RedirectResponse:
 
 @app.get("/api/cards")
 def cards() -> list[dict]:
-    return [_iso(r) for r in db.q("select * from proactive_cards where user_id=:u order by id desc limit 30", u=USER_ID)]
+    return [_iso(r) for r in db.q("select * from proactive_cards where user_id=:u order by id desc limit 30", u=db.uid())]
 
 
 @app.post("/api/cards/generate")
@@ -522,35 +578,35 @@ def card_action(cid: int, action: str) -> dict:
     status = {"accept": "accepted", "dismiss": "dismissed", "stop": "stopped"}.get(action)
     if not status:
         raise HTTPException(400)
-    row = db.one("update proactive_cards set status=:s, decided_at=now() where id=:i and user_id=:u returning *", s=status, i=cid, u=USER_ID)
+    row = db.one("update proactive_cards set status=:s, decided_at=now() where id=:i and user_id=:u returning *", s=status, i=cid, u=db.uid())
     return _iso(row) if row else {}
 
 
 @app.get("/api/notifications")
 def notifications() -> list[dict]:
-    return [_iso(r) for r in db.q("select * from notifications where user_id=:u order by id desc limit 40", u=USER_ID)]
+    return [_iso(r) for r in db.q("select * from notifications where user_id=:u order by id desc limit 40", u=db.uid())]
 
 
 @app.post("/api/notifications/read")
 def read_notifications() -> dict:
-    db.q("update notifications set read_at=now() where user_id=:u and read_at is null", u=USER_ID)
+    db.q("update notifications set read_at=now() where user_id=:u and read_at is null", u=db.uid())
     return {"ok": True}
 
 
 @app.get("/api/handoffs")
 def handoffs() -> list[dict]:
-    return [_iso(r) for r in db.q("select * from handoffs where user_id=:u order by id desc limit 20", u=USER_ID)]
+    return [_iso(r) for r in db.q("select * from handoffs where user_id=:u order by id desc limit 20", u=db.uid())]
 
 
 @app.post("/api/handoffs/{hid}/done")
 def handoff_done(hid: int) -> dict:
-    db.q("update handoffs set status='done' where id=:i", i=hid)
+    db.q("update handoffs set status='done' where id=:i and user_id=:u", i=hid, u=db.uid())
     return {"ok": True}
 
 
 @app.get("/api/audit")
 def audit_log() -> list[dict]:
-    return [_iso(r) for r in db.q("select * from audit_log where user_id=:u order by id desc limit 100", u=USER_ID)]
+    return [_iso(r) for r in db.q("select * from audit_log where user_id=:u order by id desc limit 100", u=db.uid())]
 
 
 # ---------------------------------------------------------------- 데모용 웹페이지

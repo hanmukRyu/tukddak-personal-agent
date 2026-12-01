@@ -35,6 +35,13 @@ def clean():
         c.exec_driver_sql("alter table audit_log disable trigger audit_log_no_update")
         c.exec_driver_sql("truncate audit_log restart identity")
         c.exec_driver_sql("alter table audit_log enable trigger audit_log_no_update")
+    db.q("delete from settings where user_id <> 'demo'")    # 로그인 테스트가 만든 사용자
+    db.q("delete from routines where user_id <> 'demo'")
+    db.q("delete from connections")
+    db.ensure_user("demo")
+    from app import main
+
+    main._known_users.clear()
     db.q("update settings set memory_enabled=true, time_offset_minutes=0, proactive_daily_cap=3")
     fake = llm.FakeLLM()
     llm.set_llm(fake)
