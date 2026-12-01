@@ -153,11 +153,11 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
     if tier in ("T2", "T3"):
         appr = create_approval(ctx, spec, args, tier)
         audit(spec.name, spec.version, tier, args, "approval_required", ctx, approval_id=appr["id"])
-        msg = ("확인 카드를 띄웠어요. 사용자가 카드의 버튼을 눌러야 실행됩니다. "
-               "아직 실행되지 않았으니 실행했다고 말하지 마세요. 카드에 내용이 다 보이니, 무엇을 준비했는지와 "
-               "아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 하세요(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').")
+        msg = ("확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. "
+               "아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 "
+               "아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').")
         if ctx.tainted and tier != spec.tier:
-            msg += " 이 대화는 외부(웹) 내용을 읽었기 때문에 이 행동은 사용자 확인이 필요해요."
+            msg += " 이 대화는 외부(웹) 내용을 읽었기 때문에 이 행동은 사용자 확인이 필요하다."
         out = {"status": "approval_required", "approval_id": appr["id"], "message": msg}
         return out, {"type": "approval", "name": name, "approval": appr}
 

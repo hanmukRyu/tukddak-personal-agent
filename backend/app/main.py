@@ -70,7 +70,7 @@ async def access_gate(request, call_next):
         except Exception:  # noqa: BLE001
             ok = False
     if not ok:
-        return Response("접속 암호가 필요합니다", status_code=401, headers={"WWW-Authenticate": 'Basic realm="personal-agent-demo"'})
+        return Response("접속 암호가 필요해요", status_code=401, headers={"WWW-Authenticate": 'Basic realm="personal-agent-demo"'})
     return await call_next(request)
 
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -441,7 +441,7 @@ def undo_memory(mid: int) -> dict:
 @app.get("/api/google/login")
 def google_login() -> RedirectResponse:
     if not (settings.google_client_id and settings.google_client_secret):
-        raise HTTPException(400, "GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET 가 없습니다")
+        raise HTTPException(400, "GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET 가 없어요")
     state = secrets.token_urlsafe(16)
     db.kv_set("google_oauth_state", state)
     return RedirectResponse(cal.google_auth_url(state))

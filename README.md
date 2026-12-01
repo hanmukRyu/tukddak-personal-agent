@@ -37,6 +37,7 @@
   lookup.py    찾아보기 에이전트. 질의 다듬기(공식 표기·검색어 2개) → 동시에 찾기 → 후보 페이지 열어 확인 → 틀리면 사이트 안에서 다시 찾기 → 나눠서 보고.
                읽는 도구(검색, 페이지 열기)만 있고, 사용자의 기억·일정은 받지 않는다. 검색 결과와 연 페이지의 링크에 나온 주소만 연다.
                '확인한 사실'은 인용한 글자가 실제로 연 페이지에 있을 때만 인정한다. 밖으로 나간 접속은 감사 기록에 남는다
+  voice.py     뚝딱의 목소리: 기본 이름·기본 말투, 대화·브리핑·제안 카드 지시문이 함께 쓰는 말투 규칙, 합쇼체·ㅋㅋ·이름 호칭 검사
   memory.py    기억의 종류: 프로필·사람·선호·상황·목표·할 일(마감)·있었던 일(안부 물을 날)
                즉시 쓰기(명시적 요청) / 매 턴 뒤 백그라운드 추출(사용자의 말에서만, 추가·무효화·완료 표시만)
                잊어 달라는 것과 지운 기억은 다른 대화의 참고 자료에서도 빠진다
@@ -61,7 +62,7 @@
 | `Me.tsx` | 나: 캐릭터(이름 · 말투 · 색), 기억, 연결, 루틴과 알림, 활동 기록, 데모 도구 |
 | `ui.tsx`, `theme.ts`, `hooks.ts` | 캐릭터 그림, 아이콘, 카드 부품, 캐릭터 색 여섯 가지 |
 
-말투는 `backend/app/agent.py` 의 `DEFAULT_TONE`(기본 말투)과 `SYSTEM`(말하는 방식)에서 정한다. 사용자가 나 > 캐릭터에서 말투를 바꾸면 그쪽이 우선한다.
+기본 이름은 "뚝딱"이고, 말투는 뚝딱 조교의 목소리를 따른다(담백한 해요체, 호칭은 "선생님"). 규칙은 `backend/app/voice.py` 한 곳에 있고 대화, 아침 브리핑, 제안 카드의 지시문이 함께 쓴다. 정본은 뚝딱 채팅의 `tukddak_agent/app/agents/chat/persona/tukddak_voice.md` 이며, 옮겨 적은 기준 날짜와 다르게 둔 곳은 `voice.py` 머리말에 적어 두었다. 답의 순서와 도구 쓰는 법은 `backend/app/agent.py` 의 `SYSTEM`(말하는 방식)에서 정한다. 사용자가 나 > 캐릭터에서 이름이나 말투를 바꾸면 그쪽이 우선한다.
 제안 카드와 아침 브리핑의 문장은 `workflows.py` 의 `CARD_INSTRUCTIONS`, `_write_briefing` 에서, 카드 제목("캘린더에 넣었어요", "초대를 보낼까요?")은 `tools.py` 에서 정한다.
 
 ## 실행
@@ -88,7 +89,7 @@ Homebrew `postgresql@17` 은 keg-only 라서 `initdb` 가 데이터 폴더를 �
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q             # 67개. 가짜 모델, 테스트 DB(agent_test)
+.venv/bin/python -m pytest -q             # 73개. 가짜 모델, 테스트 DB(agent_test)
 .venv/bin/python -m evals.lookup --label try              # 조회 질문 16개를 실제 웹에서 돌려 사실·주소·시간을 잰다(docs/lookup-report.md)
 .venv/bin/python scripts/run_scenarios.py # 실제 모델·실제 브라우저(휴대폰 크기)로 화면 시나리오 6+2개. 프론트 dev 서버가 떠 있어야 함
 .venv/bin/python scripts/record_showcase.py   # 대표 대화 장면을 화면에서 돌려 녹화
@@ -102,6 +103,8 @@ API_PORT=8788 WEB_PORT=5174 .venv/bin/python scripts/run_scenarios.py
 .venv/bin/python -m evals.run --label my-run --model gpt-6.1-terra --runs 3 --port 8790
 .venv/bin/python -m evals.run --label opus --model anthropic/claude-opus-5-5 --runs 3 --port 8793   # 포트를 달리하면 동시에 돌릴 수 있다
 ```
+
+`.venv/bin/python -m evals.voice_check <label>` 은 그 대화 기록에서 합쇼체 문장, ㅋㅋ·ㅎㅎ, 호칭을 센다. `scripts/voice_samples.py` 는 말투를 견줄 때 쓰는 입력 여섯 개의 답을 모은다.
 
 평가 결과는 `backend/evals/runs/<label>/` 에 남는다(요약 `summary.md`, 회차별 대화 기록과 채점). 방법과 결과 해석은 `docs/quality-report.md` 에 있다.
 
