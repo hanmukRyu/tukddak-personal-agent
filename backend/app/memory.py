@@ -23,7 +23,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from . import db
-from .config import USER_ID, settings
+from .config import settings
 from .llm import get_llm
 
 KINDS = ("profile", "person", "preference", "fact", "goal", "todo", "episode")
@@ -33,7 +33,7 @@ CONTEXT_CHAR_BUDGET = 4500
 
 
 def enabled() -> bool:
-    row = db.one("select memory_enabled from settings where user_id=:u", u=USER_ID)
+    row = db.one("select memory_enabled from settings where user_id=:u", u=db.uid())
     return bool(row and row["memory_enabled"])
 
 
@@ -41,7 +41,7 @@ def active() -> list[dict[str, Any]]:
     return db.q(
         """select id, kind, scope, content, meta, provenance, confidence, created_at, last_used_at
            from memories where user_id=:u and invalidated_at is null order by id""",
-        u=USER_ID,
+        u=db.uid(),
     )
 
 
@@ -152,7 +152,7 @@ def remember(content: str, kind: str, provenance: str, thread_id: int | None, co
     return db.one(
         """insert into memories (user_id, kind, content, meta, provenance, confidence, source_thread_id, valid_from, created_at)
            values (:u,:k,:c,cast(:m as jsonb),:p,:cf,:t,:n,:n) returning id, kind, content, provenance""",
-        u=USER_ID, k=kind, c=content, m=meta, p=provenance, cf=confidence, t=thread_id, n=db.now(),
+        u=db.uid(), k=kind, c=content, m=meta, p=provenance, cf=confidence, t=thread_id, n=db.now(),
     )
 
 
@@ -160,13 +160,13 @@ def invalidate(memory_id: int, reason: str, superseded_by: int | None = None) ->
     rows = db.q(
         """update memories set invalidated_at=:n, invalidated_reason=:r, superseded_by=:s
            where id=:i and user_id=:u and invalidated_at is null returning id""",
-        i=memory_id, u=USER_ID, r=reason, s=superseded_by, n=db.now(),
+        i=memory_id, u=db.uid(), r=reason, s=superseded_by, n=db.now(),
     )
     return bool(rows)
 
 
 def set_meta(memory_id: int, **changes: Any) -> bool:
-    row = db.one("select meta from memories where id=:i and user_id=:u and invalidated_at is null", i=memory_id, u=USER_ID)
+    row = db.one("select meta from memories where id=:i and user_id=:u and invalidated_at is null", i=memory_id, u=db.uid())
     if not row:
         return False
     meta = {**(row["meta"] or {}), **{k: v for k, v in changes.items() if v is not None}}
@@ -179,7 +179,7 @@ def complete(memory_id: int) -> bool:
 
 
 def edit(memory_id: int, content: str) -> dict | None:
-    old = db.one("select * from memories where id=:i and user_id=:u and invalidated_at is null", i=memory_id, u=USER_ID)
+    old = db.one("select * from memories where id=:i and user_id=:u and invalidated_at is null", i=memory_id, u=db.uid())
     if not old:
         return None
     m = old["meta"] or {}
@@ -193,7 +193,7 @@ def edit(memory_id: int, content: str) -> dict | None:
 def hard_delete(memory_id: int) -> bool:
     """실제로 지운다. 지운 내용이 옛 대화에서 다시 추출되지 않도록, 그 기억이 나온 대화를
     '추출 완료'로 표시한다(지운 내용 자체는 어디에도 남기지 않는다)."""
-    row = db.one("delete from memories where id=:i and user_id=:u returning source_thread_id", i=memory_id, u=USER_ID)
+    row = db.one("delete from memories where id=:i and user_id=:u returning source_thread_id", i=memory_id, u=db.uid())
     if not row:
         return False
     # 그 기억이 나온 대화와 그 기억을 쓴 대화는 다른 대화의 참고 자료(최근 대화 발췌)에서도 뺀다.
@@ -208,7 +208,7 @@ def hard_delete(memory_id: int) -> bool:
 
 def rewrite(memory_id: int, content: str) -> dict | None:
     """기억 한 줄에서 잊을 부분만 빼고 다시 쓴다. 옛 문장은 흔적 없이 지운다."""
-    old = db.one("select * from memories where id=:i and user_id=:u", i=memory_id, u=USER_ID)
+    old = db.one("select * from memories where id=:i and user_id=:u", i=memory_id, u=db.uid())
     if not old:
         return None
     hard_delete(memory_id)
@@ -216,7 +216,7 @@ def rewrite(memory_id: int, content: str) -> dict | None:
     return db.one(
         """insert into memories (user_id, kind, content, meta, provenance, confidence, source_thread_id, valid_from, created_at)
            values (:u,:k,:c,cast(:m as jsonb),:p,:cf,:t,:n,:n) returning id, kind, content, provenance""",
-        u=USER_ID, k=old["kind"], c=content.strip(), m=m, p=old["provenance"], cf=old["confidence"], t=old["source_thread_id"], n=db.now(),
+        u=db.uid(), k=old["kind"], c=content.strip(), m=m, p=old["provenance"], cf=old["confidence"], t=old["source_thread_id"], n=db.now(),
     )
 
 
@@ -231,15 +231,15 @@ def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: li
         if r.get("memory_id") and (r.get("content") or "").strip() and rewrite(int(r["memory_id"]), r["content"]):
             n += 1
     for term in [t.strip() for t in (exact_terms or []) if len(t.strip()) >= 2]:
-        for m in db.q("select id from memories where user_id=:u and content ilike :p", u=USER_ID, p=f"%{term}%"):
+        for m in db.q("select id from memories where user_id=:u and content ilike :p", u=db.uid(), p=f"%{term}%"):
             n += 1 if hard_delete(m["id"]) else 0
-        db.q("update threads set summary=null where user_id=:u and summary ilike :p", u=USER_ID, p=f"%{term}%")
+        db.q("update threads set summary=null where user_id=:u and summary ilike :p", u=db.uid(), p=f"%{term}%")
         db.q("update threads set private=true where user_id=:u and id in (select thread_id from messages where content ilike :p)",
-             u=USER_ID, p=f"%{term}%")
+             u=db.uid(), p=f"%{term}%")
     n += sum(1 for i in memory_ids if hard_delete(int(i)))
-    reqs = db.kv_get("forget_requests", [])
+    reqs = db.ukv_get("forget_requests", [])
     reqs.append(what.strip()[:200])
-    db.kv_set("forget_requests", reqs[-20:])
+    db.ukv_set("forget_requests", reqs[-20:])
     if thread_id:
         db.q("update threads set private=true where id=:t", t=thread_id)
     return n
@@ -249,11 +249,11 @@ def touch(ids: list[int]) -> None:
     """답에 쓴 기억을 표시한다. 되물어 볼 일이었으면 물어본 것으로 친다."""
     if not ids:
         return
-    db.q("update memories set last_used_at=:n where id = any(:ids) and user_id=:u", ids=ids, u=USER_ID, n=db.now())
+    db.q("update memories set last_used_at=:n where id = any(:ids) and user_id=:u", ids=ids, u=db.uid(), n=db.now())
     db.q("""update memories set meta = meta || cast('{"followed_up": true}' as jsonb)
             where id = any(:ids) and user_id=:u and meta ? 'follow_up_on'
               and cast(meta->>'follow_up_on' as date) <= :today""",
-         ids=ids, u=USER_ID, today=db.now_kst().date())
+         ids=ids, u=db.uid(), today=db.now_kst().date())
 
 
 # ---------------------------------------------------------------- 백그라운드 추출
@@ -339,7 +339,7 @@ def extract_from_thread(thread_id: int) -> list[dict]:
     """대화에서 기억을 뽑아 적용한다. 적용한 작업 목록을 돌려준다."""
     if not enabled():
         return []
-    th = db.one("select extracted_at, tainted, private from threads where id=:i", i=thread_id)
+    th = db.one("select extracted_at, tainted, private from threads where id=:i and user_id=:u", i=thread_id, u=db.uid())
     if not th:
         return []
     th_private = bool(th["private"])
@@ -357,7 +357,7 @@ def extract_from_thread(thread_id: int) -> list[dict]:
         elif m["role"] == "assistant" and not th["tainted"]:
             lines.append(f"비서(재료 아님, 맥락 참고용): {m['content'][:400]}")
     now = db.now_kst()
-    forget_reqs = db.kv_get("forget_requests", [])
+    forget_reqs = db.ukv_get("forget_requests", [])
     out = get_llm().complete_json(
         instructions=EXTRACT_INSTRUCTIONS,
         input=(f"오늘: {now:%Y-%m-%d} ({db.WEEKDAYS[now.weekday()]}요일)\n\n현재 기억 목록:\n{_memory_listing()}\n\n"
@@ -371,7 +371,7 @@ def extract_from_thread(thread_id: int) -> list[dict]:
     window_start = min(m["created_at"] for m in new_user)
     protected = {r["id"] for r in db.q(
         """select id from memories where user_id=:u and provenance in ('user_said','user_edited') and created_at >= :s""",
-        u=USER_ID, s=window_start)}
+        u=db.uid(), s=window_start)}
     applied = []
     for op in out.get("ops", []):
         if op["op"] == "add" and op["content"].strip():

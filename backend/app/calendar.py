@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 import httpx
 
 from . import db
-from .config import USER_ID, settings
+from .config import settings
 
 
 class Calendar(Protocol):
@@ -46,7 +46,7 @@ class FakeCalendar:
         rows = db.q(
             """select * from fake_calendar_events where user_id=:u and start_at < :e and end_at > :s
                order by start_at""",
-            u=USER_ID, s=start, e=end,
+            u=db.uid(), s=start, e=end,
         )
         return [_ev(r) for r in rows]
 
@@ -54,18 +54,18 @@ class FakeCalendar:
         row = db.one(
             """insert into fake_calendar_events (user_id, summary, start_at, end_at, location, attendees, created_by_agent)
                values (:u,:s,:st,:en,:l,cast(:a as jsonb), true) returning *""",
-            u=USER_ID, s=summary, st=start, en=end, l=location, a=db.jsonb(attendees or []),
+            u=db.uid(), s=summary, st=start, en=end, l=location, a=db.jsonb(attendees or []),
         )
         return _ev(row)
 
     def delete(self, event_id: str) -> bool:
-        rows = db.q("delete from fake_calendar_events where id=:i and user_id=:u returning id", i=int(event_id), u=USER_ID)
+        rows = db.q("delete from fake_calendar_events where id=:i and user_id=:u returning id", i=int(event_id), u=db.uid())
         return bool(rows)
 
     def get(self, event_id: str) -> dict[str, Any] | None:
         if not str(event_id).isdigit():
             return None
-        row = db.one("select * from fake_calendar_events where id=:i and user_id=:u", i=int(event_id), u=USER_ID)
+        row = db.one("select * from fake_calendar_events where id=:i and user_id=:u", i=int(event_id), u=db.uid())
         return _ev(row) if row else None
 
     def update(self, event_id, summary=None, start=None, end=None, location=None) -> dict[str, Any] | None:
@@ -75,14 +75,14 @@ class FakeCalendar:
             """update fake_calendar_events set summary=coalesce(:s, summary), start_at=coalesce(:st, start_at),
                end_at=coalesce(:en, end_at), location=coalesce(:l, location)
                where id=:i and user_id=:u returning *""",
-            s=summary, st=start, en=end, l=location, i=int(event_id), u=USER_ID,
+            s=summary, st=start, en=end, l=location, i=int(event_id), u=db.uid(),
         )
         return _ev(row) if row else None
 
 
 def seed_fake_calendar() -> None:
     """데모 시나리오용 일정. 이미 있으면 넣지 않는다."""
-    if db.one("select 1 as x from fake_calendar_events where user_id=:u limit 1", u=USER_ID):
+    if db.one("select 1 as x from fake_calendar_events where user_id=:u limit 1", u=db.uid()):
         return
     base = db.now_kst().replace(hour=0, minute=0, second=0, microsecond=0)
     seeds = [
@@ -97,7 +97,7 @@ def seed_fake_calendar() -> None:
         db.q(
             """insert into fake_calendar_events (user_id, summary, start_at, end_at, location)
                values (:u,:s,:st,:en,:l)""",
-            u=USER_ID, s=summary, st=st, en=st + timedelta(minutes=dur), l=loc,
+            u=db.uid(), s=summary, st=st, en=st + timedelta(minutes=dur), l=loc,
         )
 
 
@@ -141,7 +141,7 @@ def google_exchange_code(code: str) -> None:
         """insert into connections (user_id, provider, token_ciphertext, scopes) values (:u,'google',:c,:s)
            on conflict (user_id, provider) do update set token_ciphertext=excluded.token_ciphertext,
            scopes=excluded.scopes, updated_at=now()""",
-        u=USER_ID, c=_fernet().encrypt(json.dumps(tok).encode()).decode(), s=GOOGLE_SCOPES,
+        u=db.uid(), c=_fernet().encrypt(json.dumps(tok).encode()).decode(), s=GOOGLE_SCOPES,
     )
 
 
@@ -150,7 +150,7 @@ class GoogleCalendar:
     is_fake = False
 
     def _token(self) -> str:
-        row = db.one("select token_ciphertext from connections where user_id=:u and provider='google'", u=USER_ID)
+        row = db.one("select token_ciphertext from connections where user_id=:u and provider='google'", u=db.uid())
         if not row:
             raise RuntimeError("구글 캘린더가 연결되지 않았어요. 설정에서 연결해 주세요.")
         tok = json.loads(_fernet().decrypt(row["token_ciphertext"].encode()))
@@ -162,7 +162,7 @@ class GoogleCalendar:
             tok.update(r.json())
             tok["obtained_at"] = db.now().timestamp()
             db.q("update connections set token_ciphertext=:c, updated_at=now() where user_id=:u and provider='google'",
-                 c=_fernet().encrypt(json.dumps(tok).encode()).decode(), u=USER_ID)
+                 c=_fernet().encrypt(json.dumps(tok).encode()).decode(), u=db.uid())
         return tok["access_token"]
 
     def _base(self) -> str:
@@ -225,7 +225,7 @@ def google_configured() -> bool:
 
 
 def get_calendar() -> Calendar:
-    if google_configured() and db.one("select 1 as x from connections where user_id=:u and provider='google'", u=USER_ID):
+    if google_configured() and db.one("select 1 as x from connections where user_id=:u and provider='google'", u=db.uid()):
         return GoogleCalendar()
     return FakeCalendar()
 

@@ -29,7 +29,10 @@ else
   # 세션 쿠키 서명 키도 저장해 두고 다시 쓴다(서버를 다시 켜도 로그인이 풀리지 않게). 저장소 밖에 둔다.
   SECRET_FILE=/tmp/pa-session-secret.txt
   [ -s "$SECRET_FILE" ] || (umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32), end="")' > "$SECRET_FILE")
-  export REQUIRE_LOGIN=1 SESSION_SECRET="$(cat "$SECRET_FILE")" DEMO_ACCESS_CODE=
+  # 선생님의 뚝딱 로그인 토큰을 DB 에 암호화해 둘 때 쓰는 키. 같은 이유로 저장해 두고 다시 쓴다.
+  TOKEN_KEY_FILE=/tmp/pa-token-key.txt
+  [ -s "$TOKEN_KEY_FILE" ] || (umask 077; python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end="")' > "$TOKEN_KEY_FILE")
+  export REQUIRE_LOGIN=1 SESSION_SECRET="$(cat "$SECRET_FILE")" TOKEN_ENCRYPTION_KEY="$(cat "$TOKEN_KEY_FILE")" DEMO_ACCESS_CODE=
 fi
 # 서브셸 전체의 출력을 로그로 돌린다. (명령에만 돌리면 서브셸이 이 스크립트의 출력 파이프를 붙잡아, `share.sh | tail` 이 끝나지 않는다.)
 (cd backend && exec nohup .venv/bin/uvicorn app.main:app --port $PORT) > /tmp/pa-share-server.log 2>&1 < /dev/null &

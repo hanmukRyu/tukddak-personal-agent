@@ -1,6 +1,7 @@
 """로그인 흐름을 처음부터 끝까지 확인한다. 뚝딱의 Supabase 대신 이 스크립트가 띄운 흉내 서버를 쓰므로 실제 계정이 필요 없다.
 
     .venv/bin/python scripts/login_flow_check.py        # 화면은 frontend/dist 를 쓴다(먼저 npm run build)
+    PA_CHECK_PORT=8797 PA_CHECK_STUB_PORT=8798 .venv/bin/python scripts/login_flow_check.py   # 8795 를 다른 서버가 쓰고 있을 때
 확인하는 것: 이메일 로그인 → 대화 화면, 로그아웃 → 다시 로그인 화면, 소셜 로그인으로 갔다 돌아오기(PKCE 코드),
 쓰는 도중 세션이 사라지면 로그인 화면으로 돌아오기, 허용 목록 밖 계정 거절.
 """
@@ -22,7 +23,7 @@ import httpx
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-APP, STUB = 8795, 8796
+APP, STUB = int(os.getenv("PA_CHECK_PORT", "8795")), int(os.getenv("PA_CHECK_STUB_PORT", "8796"))   # 다른 서버가 쓰는 포트면 바꿔서 돌린다
 PG = "agent@localhost:55432"
 USERS = {"teacher@example.com": "u-teacher", "outsider@elsewhere.com": "u-outsider", "kakao-teacher@example.com": "u-kakao"}
 
