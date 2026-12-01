@@ -61,11 +61,11 @@ def day_label(d: date, today: date) -> str:
 def context_block() -> tuple[str, list[int]]:
     """프롬프트에 넣을 기억. 종류별로 묶고, 할 일은 마감순, 되물어 볼 일은 따로 뽑는다."""
     if not enabled():
-        return "(사용자가 기억 기능을 꺼 두었습니다. 기억을 쓰거나 저장하지 마세요.)", []
+        return "(사용자가 기억 기능을 꺼 두었다. 기억을 쓰거나 저장하지 않는다.)", []
     today = db.now_kst().date()
     rows = active()
     if not rows:
-        return "(아직 기억이 없습니다. 대화하며 알아 가세요.)", []
+        return "(아직 기억이 없다. 대화하며 알아 간다.)", []
     ids: list[int] = []
     sections: list[str] = []
 

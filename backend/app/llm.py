@@ -330,7 +330,7 @@ class FakeLLM:
                 ]
                 yield ("done", res)
                 return
-        text = "(가짜 모델) 네, 알겠어요."
+        text = "(가짜 모델) 알겠어요."
         yield from _emit(text)
         yield ("done", LLMResult(text))
 

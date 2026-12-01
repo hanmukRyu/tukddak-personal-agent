@@ -217,7 +217,7 @@ def _event_rows(ev: dict, attendees: list[str] | None = None) -> list[list[str]]
 def _add(ctx: Ctx, a: dict) -> dict:
     ev = get_calendar().add(a["summary"], parse_dt(a["start"]), parse_dt(a["end"]), a.get("location"))
     return {"status": "ok", "event": ev,
-            "ui_summary": f"내 캘린더에 추가: {ev['summary']} {_fmt_range(ev['start'], ev['end'])}",
+            "ui_summary": f"캘린더에 넣었어요 · {ev['summary']} {_fmt_range(ev['start'], ev['end'])}",
             "ui_card": {"kind": "calendar", "title": "캘린더에 넣었어요", "rows": _event_rows(ev)},
             "undo": {"kind": "calendar_event", "id": ev["id"]}}
 
@@ -245,7 +245,7 @@ def _update(ctx: Ctx, a: dict) -> dict:
         end = start + (parse_dt(old["end"]) - parse_dt(old["start"]))
     ev = cal.update(str(a["event_id"]), a.get("summary"), start, end, a.get("location"))
     return {"status": "ok", "event": ev, "before": {k: old[k] for k in ("summary", "start", "end", "location")},
-            "ui_summary": f"일정 수정: {ev['summary']} {_fmt_range(ev['start'], ev['end'])}" + (f" · {ev['location']}" if ev.get("location") else ""),
+            "ui_summary": f"일정을 바꿨어요 · {ev['summary']} {_fmt_range(ev['start'], ev['end'])}" + (f" · {ev['location']}" if ev.get("location") else ""),
             "ui_card": {"kind": "calendar", "title": "일정을 바꿨어요",
                         "rows": _event_rows(ev) + [["바꾸기 전", _fmt_range(old["start"], old["end"])]]}}
 
@@ -283,7 +283,7 @@ register(ToolSpec(
 
 def _invite(ctx: Ctx, a: dict) -> dict:
     ev = get_calendar().add(a["summary"], parse_dt(a["start"]), parse_dt(a["end"]), a.get("location"), a["attendees"])
-    return {"status": "ok", "event": ev, "ui_summary": f"초대 일정 생성: {ev['summary']} ({', '.join(a['attendees'])})"}
+    return {"status": "ok", "event": ev, "ui_summary": f"초대를 보냈어요 · {ev['summary']} ({', '.join(a['attendees'])})"}
 
 
 register(ToolSpec(
@@ -310,7 +310,7 @@ def _cancel_rows(a: dict) -> list[list[str]]:
 
 def _cancel(ctx: Ctx, a: dict) -> dict:
     ok = get_calendar().delete(str(a["event_id"]))
-    return {"status": "ok" if ok else "error", "ui_summary": f"일정 #{a['event_id']} 삭제" if ok else "일정을 찾지 못했어요"}
+    return {"status": "ok" if ok else "error", "ui_summary": "일정을 지웠어요" if ok else "일정을 찾지 못했어요"}
 
 
 register(ToolSpec(
@@ -334,8 +334,8 @@ def _handoff(ctx: Ctx, url: str, reason: str) -> dict:
     return {"kind": "handoff", "title": "여기부터는 직접 해 주세요", "body": reason, "url": url, "handoff_id": h["id"]}
 
 
-HANDOFF_NOTE = ("로그인·결제·본인인증은 사용자가 직접 해야 합니다. 대신하지 않습니다. 이 답 아래에 '여기부터는 직접 해 주세요' 카드(페이지 열기 버튼)를 띄워 두었으니 "
-                "거기서 직접 로그인하면 된다고 알리고, 사용자가 로그인한 뒤에 당신이 도울 수 있는 일(일정 넣기, 확인할 것 정리)을 한 가지 제안하세요.")
+HANDOFF_NOTE = ("로그인·결제·본인인증은 사용자가 직접 해야 하고, 비서가 대신하지 않는다. 이 답 아래에 '여기부터는 직접 해 주세요' 카드(페이지 열기 버튼)를 띄워 두었으니 "
+                "거기서 직접 로그인하면 된다고 알리고, 사용자가 로그인한 뒤에 도울 수 있는 일(일정 넣기, 확인할 것 정리)을 한 가지 제안한다.")
 
 
 def _lookup(ctx: Ctx, a: dict) -> dict:
@@ -429,9 +429,9 @@ def _task(ctx: Ctx, a: dict) -> dict:
     from .workflows import start_research_task
 
     t = start_research_task(ctx.thread_id, a["title"], a["goal"], a.get("queries") or [], a.get("urls") or [])
-    return {"status": "ok", "task_id": t["id"], "ui_summary": f"알아보기 시작: {t['title']}",
+    return {"status": "ok", "task_id": t["id"], "ui_summary": f"알아보기 시작했어요 · {t['title']}",
             "ui_card": {"kind": "task", "task_id": t["id"], "title": t["title"]},
-            "message": "작업 카드를 시작했어요. 진행 상황이 이 답 아래 카드에 보이고, 결과는 끝나는 대로 이 대화에 남습니다. 지금 결과를 지어내지 마세요."}
+            "message": "작업 카드를 시작했다. 진행 상황이 이 답 아래 카드에 보이고, 결과는 끝나는 대로 이 대화에 남는다. 지금 결과를 지어내지 않는다."}
 
 
 register(ToolSpec(
@@ -457,11 +457,11 @@ def _note_save(ctx: Ctx, a: dict) -> dict:
                      t=a["title"], c=a["content"], n=db.now(), i=int(a["note_id"]), u=USER_ID)
         if not row:
             return {"status": "error", "message": "그 메모를 찾지 못했어요."}
-        return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모 고침: {row['title']}",
+        return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모를 고쳤어요 · {row['title']}",
                 "ui_card": {"kind": "note", "title": "메모를 고쳤어요", "note_id": row["id"], "name": row["title"]}}
     row = db.one("insert into notes (user_id, title, content, created_at, updated_at) values (:u,:t,:c,:n,:n) returning id, title",
                  u=USER_ID, t=a["title"], c=a["content"], n=db.now())
-    return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모 저장: {row['title']}",
+    return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모에 정리해 뒀어요 · {row['title']}",
             "ui_card": {"kind": "note", "title": "메모에 정리해 뒀어요", "note_id": row["id"], "name": row["title"]},
             "undo": {"kind": "note", "id": row["id"]}}
 
@@ -503,7 +503,7 @@ def _routine(ctx: Ctx, a: dict) -> dict:
 
     on = bool(a.get("enabled", True))
     r = set_routine(time_of_day=t, enabled=on)
-    out = {"status": "ok", "ui_summary": f"아침 브리핑 루틴 {'켬' if on else '끔'} ({t})",
+    out = {"status": "ok", "ui_summary": f"아침 브리핑을 {'켰어요' if on else '껐어요'} · {t}",
            "ui_card": {"kind": "routine", "title": "아침 브리핑을 켰어요" if on else "아침 브리핑을 껐어요",
                        "rows": [["시간", f"매일 {t}"], ["처음 보내는 날", r["first_run"]]] if on else []}}
     if on:

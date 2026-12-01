@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from app.voice import DEFAULT_NAME, DEFAULT_TONE  # noqa: E402
 from evals.harness import judge_panel  # noqa: E402
 from evals.run import write_md  # noqa: E402
 from evals.scenarios import SCENARIOS  # noqa: E402
@@ -23,7 +24,7 @@ from evals.scenarios import SCENARIOS  # noqa: E402
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--label", required=True)
-    ap.add_argument("--persona", default="이름 '모아'. 다정하고 간결한 존댓말. 필요한 것만 말한다.")
+    ap.add_argument("--persona", default=f"이름 '{DEFAULT_NAME}'. {DEFAULT_TONE}")
     args = ap.parse_args()
     from app.config import openai_client, settings
 
