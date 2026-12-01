@@ -51,6 +51,12 @@ class AcceptCard:
 
 
 @dataclass
+class AnalyzeUsage:
+    """뚝딱 담당에게 사용 기록을 정리하게 한다(로그인하면 뒤에서 저절로 도는 일). 담당이 남긴 대화는 thread 이름으로 이어서 말할 수 있다."""
+    thread: str = "usage"
+
+
+@dataclass
 class RunBriefing:
     """아침 브리핑 루틴을 돌린다. 루틴이 켜져 있으면 시계를 내일의 루틴 시각으로 민다(앞에 Advance 를 두지 않는다)."""
 
@@ -278,6 +284,18 @@ class Runner:
                 self._step(Say(card.get("suggested_prompt") or card["title"], thread=step.thread), res, threads)
             else:
                 res.transcript.append({"kind": "step", "thread": "", "text": "(수락할 제안 카드가 없음)"})
+        elif isinstance(step, AnalyzeUsage):
+            self.post("/api/usage/refresh")
+            self.wait(lambda: (self.get("/api/usage") or {}).get("state") and any(t["kind"] == "usage" for t in self.get("/api/threads") or []), 60, every=0.5)
+            th = next((t for t in self.get("/api/threads") or [] if t["kind"] == "usage"), None)
+            if th:
+                threads[step.thread] = th["id"]
+                msg = (self.get(f"/api/threads/{th['id']}/messages") or [{}])[0]
+                res.transcript.append({"kind": "assistant", "thread": step.thread, "tools": [], "used": [],
+                                       "text": msg.get("content", "")})
+                res.transcript.insert(-1, {"kind": "step", "thread": step.thread, "text": "(로그인하자 뚝딱 담당이 사용 기록을 정리했고, 첫 화면에서 아래 글을 열어 볼 수 있다)"})
+            else:
+                res.transcript.append({"kind": "step", "thread": "", "text": "(뚝딱 담당이 정리한 것이 없음)"})
         elif isinstance(step, RunBriefing):
             rid = self.get("/api/routines")[0]["id"]
             count = lambda: sum(len(self.get(f"/api/threads/{t['id']}/messages") or []) for t in self.get("/api/threads") if t["kind"] == "briefing")  # noqa: E731
@@ -342,6 +360,7 @@ class Runner:
             "approvals": g("/api/approvals") or [],
             "cards": g("/api/cards") or [],
             "tasks": [{k: t.get(k) for k in ("id", "title", "status", "progress", "outcome")} for t in (g("/api/tasks") or [])],
+            "usage": g("/api/usage"),
             "tukddak_starts": len(self.tukddak.starts()) if self.tukddak is not None else None,     # 뚝딱에 실제로 접수된 횟수
             "tukddak_balance": self.tukddak.balance() if self.tukddak is not None else None,
             "audit": g("/api/audit") or [],
