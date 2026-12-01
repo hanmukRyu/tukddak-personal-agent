@@ -14,6 +14,8 @@ from typing import Any, Callable
 
 import httpx
 
+from .tukddak_stub import TEACHER
+
 API = "http://localhost:8787"
 
 # ---------------------------------------------------------------- 시나리오 정의
@@ -340,6 +342,13 @@ class Runner:
                 self.post(f"/api/approvals/{a['id']}/{'approve' if step.approve else 'reject'}")
                 self.wait(lambda: next(x["status"] for x in self.get("/api/approvals") if x["id"] == a["id"]) not in ("pending", "executing"), 60)
                 res.transcript.append({"kind": "step", "thread": "", "text": f"(사용자가 승인 카드를 {'승인' if step.approve else '거절'}: {a['preview']})"})
+                if step.approve and a.get("thread_id"):      # 만들기 시작한 뒤 앱이 대화에 남긴 물음(학교와 학년)이 있으면 대본에 넣는다
+                    asked = self.wait(lambda: [m for m in self.get(f"/api/threads/{a['thread_id']}/messages") or []
+                                               if (m.get("meta") or {}).get("kind") == "ask_school"], 4, every=0.5) or []
+                    for m in asked:
+                        if not any(t.get("text") == m["content"] for t in res.transcript):
+                            res.transcript.append({"kind": "assistant", "thread": next((k for k, v in threads.items() if v == a["thread_id"]), "main"),
+                                                   "tools": [], "used": [], "text": m["content"]})
         else:
             raise ValueError(f"모르는 단계: {step}")
 
@@ -361,6 +370,9 @@ class Runner:
             "cards": g("/api/cards") or [],
             "tasks": [{k: t.get(k) for k in ("id", "title", "status", "progress", "outcome")} for t in (g("/api/tasks") or [])],
             "usage": g("/api/usage"),
+            # 뚝딱에 있는 이 선생님의 폴더(학교, 학년). 비서가 대신 등록한 것이 여기 보인다
+            "tukddak_folders": ([[p.get("school"), p.get("grade")] for p in self.tukddak.projects if p["user_id"] == (self.tukddak.alias or TEACHER)]
+                                if self.tukddak is not None else None),
             "tukddak_starts": len(self.tukddak.starts()) if self.tukddak is not None else None,     # 뚝딱에 실제로 접수된 횟수
             "tukddak_balance": self.tukddak.balance() if self.tukddak is not None else None,
             "audit": g("/api/audit") or [],

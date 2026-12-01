@@ -433,10 +433,10 @@ def make_handler(world: World):
             if u.path == "/rest/v1/projects":      # 폴더(프로젝트) 만들기. RLS 흉내: 자기 이름으로만 만들 수 있다
                 if world.rest_down:
                     return self._send(500, {"code": "XX000", "message": "database unavailable"})
-                if body.get("user_id") != user:
+                if body.get("user_id") != user and not world.alias:      # (평가에서 다른 선생님으로 볼 때는 토큰의 주인과 보이는 선생님이 다르다)
                     return self._send(403, {"code": "42501", "message": "new row violates row-level security policy"})
                 with world.lock:
-                    row = {"id": str(uuid.uuid4()), "is_shared": False, "deleted_at": None, "updated_at": _now(), **body}
+                    row = {"id": str(uuid.uuid4()), "is_shared": False, "deleted_at": None, "updated_at": _now(), **body, "user_id": user}
                     world.projects.append(row)
                 return self._send(201, [row])
             handler = {"credit-balance": self.fn_balance, "data-query": self.fn_query, "variant-generate-starter": self.fn_variant,

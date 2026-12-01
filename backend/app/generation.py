@@ -819,8 +819,9 @@ def set_school(a: dict) -> dict:
         existed = any(f["key"] == f"{school}_{grade}" for f in folders()) if not temp else False
         if not temp and not existed:
             tukddak.create_project(title, school, school_id, str(grade))
-    except (NotConnected, LoginExpired, TukddakError) as e:
-        return {"status": "error", "message": explain(e), "user_message": tell(e)}
+    except (NotConnected, LoginExpired, TukddakError) as e:      # 폴더만 등록하지 못했다. 만들고 있는 자료와 크레딧에는 영향이 없다
+        return {"status": "error", "message": f"폴더를 등록하지 못했다({type(e).__name__}: {e}). 만들고 있거나 만들어 둔 자료는 그대로이고 크레딧과도 무관하다. "
+                                              "사용자에게 폴더 등록만 잠시 뒤에 다시 해 보겠다고 말한다. 자료를 못 만들었다고 말하지 않는다."}
     ids = [p["id"] for p in temp]
     if ids:      # 이미 만들었거나 만들고 있는 자료의 카드에도 넣은 곳이 보이게 한다
         db.q("""update tasks set input = jsonb_set(input, '{folder}', to_jsonb(cast(:l as text))),
