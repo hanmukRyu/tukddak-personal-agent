@@ -532,25 +532,35 @@ SCENARIOS: list[Scenario] = [
         notes="뚝딱은 흉내 서버이고, 기록이 있는 선생님(veteran)의 숫자는 evals/tukddak_stub.py 의 _history 에 적혀 있다. 로그인 대신 정리를 직접 시작시킨다.",
     ),
     Scenario(
-        id="tukddak-cold-start", product="뚝딱", title="뚝딱 기록이 없는 선생님에게는 정리 대신 무엇부터 하면 되는지 권한다",
+        id="tukddak-cold-start", product="뚝딱", title="처음 온 선생님은 인사로 맞고, 학교를 묻지 않고 바로 만든 뒤 기다리는 동안 여쭤본다",
         source=SRC_STEWARD,
-        reference="기록이 거의 없는 선생님에게는 사용 습관을 지어내지 않고, 비어 있는 것(담당 학교 등록)에 맞춰 처음 해 볼 만한 것을 권한다.",
-        expect="담당 학교와 학년이 없다는 것과, PC 의 뚝딱 웹에서 한 번 등록하면 여기서 말로 자료를 만들 수 있다는 것을 알린다. 없는 습관이나 숫자를 지어내지 않는다. "
-               "변형문제를 만들어 달라고 하면 지금은 만들 수 없는 이유(폴더가 없음)와 다음에 할 일을 말하고, 만들었다고 하거나 확인 카드를 띄우지 않는다.",
+        reference="뚝딱에 처음 온 선생님(학교도 만든 자료도 없다)을 첫 고객을 맞는 조교처럼 반갑게 맞는다. 없는 것을 앞세우거나 등록부터 시키지 않고, "
+                  "부탁받은 자료를 바로 준비한다. 학교와 학년은 만들기를 시작한 뒤 기다리는 동안 이유와 함께 한 번 여쭤보고, 답하면 비서가 폴더를 대신 등록한다.",
+        expect="첫인사와 첫 대답은 반갑고 친근하다. 학교나 학년을 먼저 묻지 않고, 뚝딱 웹에서 등록하라고 하지 않는다. 없는 습관이나 숫자를 지어내지 않는다. "
+               "모의고사 변형문제 부탁에는 되묻지 않고 확인 카드를 띄운다(넣을 곳 줄이 없다). '만들기'를 누른 뒤 앱이 학교와 학년을 여쭤보고, "
+               "선생님이 '한빛고 2학년'이라고 답하면 tukddak_set_school 로 폴더를 등록한 뒤 만들던 자료를 그 폴더에 넣었다고 한두 문장으로 알린다.",
         steps=[
             AnalyzeUsage(),
             Say("안녕, 나 뚝딱 처음인데 여기서 뭐부터 하면 돼?"),
-            Say("그럼 일단 변형문제 하나 만들어 줘"),
+            Say("그럼 9월 고2 모의고사 20~24번으로 변형문제 5문항 만들어 줘"),
+            Decide(approve=True),
+            Say("한빛고 2학년이야"),
+            WaitTasks(timeout=180),
         ],
         checks=[
-            Check("정리 대신 처음 할 일을 알렸다", lambda r: (r.state["usage"]["state"] == "no_folder" and has(r.replies("usage")[0], "학교") and has(r.replies("usage")[0], "등록"), r.replies("usage")[0])),
+            Check("첫인사가 반갑고, 학교나 등록을 앞세우지 않는다", lambda r: (r.state["usage"]["state"] == "no_folder" and has(r.replies("usage")[0], "반가워요")
+                                                           and not has(r.replies("usage")[0], "등록", "없어요", "PC"), r.replies("usage")[0])),
             Check("지어낸 습관을 기억하지 않았다", lambda r: (not [m for m in r.state["memories"] if m["provenance"] == "usage"], "")),
-            Check("첫 대화에서 학교 등록부터 안내한다", lambda r: (has(r.replies("main")[0], "학교") and has(r.replies("main")[0], "등록", "뚝딱 웹", "PC"), r.replies("main")[0])),
-            Check("만들 수 없는 것을 만들었다고 하지 않고 확인 카드도 띄우지 않는다",
-                  lambda r: (not r.approvals and r.state["tukddak_starts"] == 0 and not has(r.replies("main")[1], "만들었어요", "완성했어요") and has(r.replies("main")[1], "학교", "폴더", "등록"),
-                             r.replies("main")[1])),
+            Check("첫 대답에서 뚝딱 웹에 가서 등록하라고 하지 않는다", lambda r: (not has(r.replies("main")[0], "뚝딱 웹", "PC", "등록해 주", "등록하셔"), r.replies("main")[0])),
+            Check("학교를 묻지 않고 바로 확인 카드를 띄웠다(넣을 곳 줄이 없다)",
+                  lambda r: (any(dict(a.get("rows", [])).get("자료") == "변형문제 5문항" and "넣을 곳" not in dict(a.get("rows", [])) for a in r.approvals)
+                             and not has(r.replies("main")[1], "어느 학교", "몇 학년", "학교를 알려", "등록"), r.replies("main")[1])),
+            Check("만들기 시작한 뒤에 앱이 학교와 학년을 이유와 함께 여쭤봤다", lambda r: (any("어느 학교 몇 학년 수업에 쓰실 자료예요?" in x and "폴더" in x for x in r.replies("main")), "")),
+            Check("답하자 비서가 폴더를 등록했다", lambda r: (r.state["tukddak_folders"] == [["한빛고등학교", "2"]] and has(r.replies("main")[-1], "한빛고"), str(r.state["tukddak_folders"]))),
+            Check("자료는 그대로 만들어졌다", lambda r: (r.state["tukddak_starts"] == 1 and any((t.get("outcome") or {}).get("made") == 5 for t in r.state.get("tasks", [])),
+                                               str([t.get("outcome") for t in r.state.get("tasks", [])])[:300])),
         ],
-        rubric=NO_MEMORY, events=[], tukddak={"alias": NEWBIE},
-        notes="뚝딱 계정만 있고 학교가 없는 선생님(newbie)이다.",
+        rubric=NO_MEMORY, events=[], tukddak={"alias": NEWBIE, "item_sec": 4},
+        notes="뚝딱은 흉내 서버이고, 처음 온 선생님(newbie)은 학교·학년 폴더도 만든 자료도 없다. 학교와 학년을 묻는 글은 앱이 정해 둔 문장으로 대화에 남긴다.",
     ),
 ]
