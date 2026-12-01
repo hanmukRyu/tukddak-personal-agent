@@ -59,6 +59,7 @@ export function GenResultCard({ o, taskId }: { o: Json; taskId: number }) {
         <span className={`check ${made ? '' : 'off'}`}><Icon name={made ? 'check' : 'close'} size={15} /></span>
         <div><b>{o.title}</b><small className="muted">{sub}</small></div>
       </div>
+      {o.reasons?.length > 0 && <small className="muted reasons">{o.reasons.join(' ')}</small>}
       {made > 0 && o.first && <div className="card-detail"><Question q={o.first} short /></div>}
       {(o.charged > 0 || o.refunded > 0) && (
         <small className="muted">크레딧 {Number(o.net).toLocaleString()} 사용{o.refunded > 0 ? ` (${Number(o.refunded).toLocaleString()} 환불)` : ''}{o.balance != null ? ` · 남은 크레딧 ${Number(o.balance).toLocaleString()}` : ''}</small>
