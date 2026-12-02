@@ -13,9 +13,10 @@ import tempfile
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
 _BACKEND = Path(__file__).resolve().parents[1]
+_PROC = Path("/proc")
 _BROWSER_ENV = {
     "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TZ",
     "BROWSER_NO_SANDBOX", "PLAYWRIGHT_BROWSERS_PATH", "PLAYWRIGHT_NODEJS_PATH",
@@ -23,22 +24,59 @@ _BROWSER_ENV = {
 }
 
 
-def _processes() -> list[tuple[int, int, int]]:
-    """Return PID, parent PID and process group (Linux container and macOS dev)."""
+class _Process(NamedTuple):
+    pid: int
+    parent: int
+    group: int
+    started: str
+    state: str
+    has_profile: bool = False
+
+    @property
+    def identity(self) -> tuple[int, str, int]:
+        return self.pid, self.started, self.group
+
+
+def _processes(profile_root: str | None = None) -> list[_Process]:
+    """Read process identities, optionally recognizing a reparented Chromium on Linux."""
     if sys.platform.startswith("linux"):
         result = []
-        for entry in Path("/proc").iterdir():
+        profile = os.fsencode(f"--user-data-dir={profile_root}/") if profile_root else None
+        for entry in _PROC.iterdir():
             if not entry.name.isdigit():
                 continue
             try:
-                # The executable name is parenthesized and may contain spaces.
-                _, parent, group, *_ = (entry / "stat").read_text().rsplit(")", 1)[1].split()
-                result.append((int(entry.name), int(parent), int(group)))
+                # stat starts with "(executable name)" then state, ppid, pgrp, ... starttime.
+                fields = (entry / "stat").read_text().rsplit(")", 1)[1].split()
+                state, parent, group, started = fields[0], fields[1], fields[2], fields[19]
             except (OSError, ValueError, IndexError):
-                pass  # exited while /proc was being read
+                continue  # exited while /proc was being read
+            owned = False
+            if profile is not None:
+                try:
+                    if entry.stat().st_uid == os.getuid():
+                        owned = any(arg.startswith(profile) for arg in (entry / "cmdline").read_bytes().split(b"\0"))
+                except OSError:
+                    pass
+            result.append(_Process(int(entry.name), int(parent), int(group), started, state, owned))
         return result
-    output = subprocess.check_output(["/bin/ps", "-axo", "pid=,ppid=,pgid="], text=True, timeout=1)
-    return [tuple(map(int, row.split())) for row in output.splitlines() if row.strip()]
+    output = subprocess.check_output(
+        ["/bin/ps", "-axo", "pid=,ppid=,pgid=,stat=,lstart="], text=True, timeout=1,
+    )
+    result = []
+    for row in output.splitlines():
+        if row.strip():
+            pid, parent, group, state, started = row.split(maxsplit=4)
+            result.append(_Process(int(pid), int(parent), int(group), started, state))
+    return result
+
+
+def _snapshot(profile_root: str | None = None) -> list[_Process]:
+    try:
+        return _processes(profile_root)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        logging.getLogger("uvicorn.error").warning("could not inspect export browser process tree")
+        return []
 
 
 def _signal_group(group: int, sig: signal.Signals) -> None:
@@ -48,46 +86,52 @@ def _signal_group(group: int, sig: signal.Signals) -> None:
         pass
 
 
-def _stop(proc: subprocess.Popen) -> None:
+def _owned_groups(rows: list[_Process], known: set[tuple[int, str, int]]) -> set[int]:
+    # Confirm a known member is still alive; a bare group number might have been reused.
+    return {p.group for p in rows if p.group > 1 and not p.state.startswith("Z") and (p.identity in known or p.has_profile)}
+
+
+def _descendants(rows: list[_Process], root: int) -> list[_Process]:
+    lineage = {root, *(p.pid for p in rows if p.has_profile)}
+    while children := {p.pid for p in rows if p.parent in lineage} - lineage:
+        lineage.update(children)
+    return [p for p in rows if p.pid in lineage and p.pid != root]
+
+
+def _stop(proc: subprocess.Popen, profile_root: str | None = None) -> None:
     """Terminate the worker and any Chromium groups Playwright detached from it."""
-    groups = {proc.pid}
-    try:
-        rows = _processes()
-    except (OSError, subprocess.SubprocessError):
-        rows = []
-    descendants = {proc.pid}
-    while children := {pid for pid, parent, _ in rows if parent in descendants} - descendants:
-        descendants.update(children)
-    detached = {group for pid, _, group in rows if pid in descendants and group > 1 and group != proc.pid}
-    if detached:
-        # Let the browser driver reap its children and the worker close its driver.
+    rows = _snapshot(profile_root)
+    # Do not trust the old worker PID's lineage once Popen has reaped it.
+    known = {p.identity for p in _descendants(rows, proc.pid)} if proc.returncode is None else set()
+    detached = _owned_groups(rows, known) - {proc.pid}
+    if proc.returncode is not None:
+        # A crashed worker can leave a browser with the private job-specific profile alive.
         for group in detached:
-            _signal_group(group, signal.SIGTERM)
+            _signal_group(group, signal.SIGKILL)
+        return
+    for group in detached:
+        _signal_group(group, signal.SIGTERM)
+    if detached:
+        # Let the browser driver reap children, but don't assume worker exit means all did.
         try:
             proc.wait(timeout=0.5)
-            return
         except subprocess.TimeoutExpired:
             pass
+        else:
+            for group in _owned_groups(_snapshot(profile_root), known) - {proc.pid}:
+                _signal_group(group, signal.SIGKILL)
+            return
+
     _signal_group(proc.pid, signal.SIGSTOP)
     try:
-        # Freeze descendants before walking deeper so a stopped driver/browser cannot
-        # open new sessions between discovery and termination.
-        seen = {proc.pid}
-        until = time.monotonic() + 0.5
-        while time.monotonic() < until:
-            children = [(pid, group) for pid, parent, group in _processes() if parent in seen and pid not in seen]
-            if not children:
-                break
-            seen.update(pid for pid, _ in children)
-            for _, group in children:
-                if group > 1 and group not in groups:
-                    groups.add(group)
-                    _signal_group(group, signal.SIGSTOP)
-    except (OSError, subprocess.SubprocessError):
-        logging.getLogger("uvicorn.error").warning("could not inspect export browser process tree")
-    finally:
-        for group in groups | detached:
+        # Freeze the worker before the last snapshot so its driver cannot launch another
+        # browser. Include any separate groups discovered before graceful shutdown.
+        rows = _snapshot(profile_root)
+        known.update(p.identity for p in _descendants(rows, proc.pid))
+        for group in _owned_groups(rows, known) - {proc.pid}:
             _signal_group(group, signal.SIGKILL)
+    finally:
+        _signal_group(proc.pid, signal.SIGKILL)
         proc.wait(timeout=2)
 
 
@@ -102,6 +146,7 @@ def run(
     result = None
     # Keep credentials out of argv, browser environment, logs and named files.
     with tempfile.TemporaryDirectory(prefix="pa-render-") as tmp, tempfile.TemporaryFile() as request:
+        tmp = str(Path(tmp).resolve())
         request.write(json.dumps({
             "url": url, "sheet_id": sheet_id, "token": token, "fmt": fmt, "options": options,
             "web": web, "api": api, "login_required": login_required, "timeout": timeout,
@@ -143,8 +188,8 @@ def run(
             raise ExportError("TIMEOUT", "뚝딱이 답하는 데 너무 오래 걸려서 그만뒀어요. 잠시 뒤에 다시 받아 주세요.") from None
         finally:
             try:
-                if proc.poll() is None:
-                    _stop(proc)
+                if proc.poll() != 0 or result is None:
+                    _stop(proc, tmp)
             finally:
                 proc.stdout.close()
 

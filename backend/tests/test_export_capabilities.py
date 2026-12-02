@@ -28,6 +28,17 @@ def test_hwpx_supports_columns_answer_endnotes_and_its_actual_type_sizes():
         export.validate_options("hwpx", {"answer_sheet": False, "explanation_sheet": True, "hwpx_endnotes": False})
 
 
+def test_hwpx_wont_guess_unobservable_switches_for_an_override(monkeypatch):
+    page = object()
+    monkeypatch.setattr(export, "_open_design", lambda _: None)
+    monkeypatch.setattr(export, "_states", lambda *_: {
+        "answer_sheet": True, "explanation_sheet": None, "hwpx_endnotes": False,
+    })
+    with pytest.raises(export.ExportError, match="설정을 확인하지 못해") as error:
+        export._expected_hwpx_content(page, {"answer_sheet": False})
+    assert error.value.code == "WEB"
+
+
 def test_latest_task_prefers_current_thread_even_with_many_newer_materials():
     here = db.one("insert into threads (user_id,title) values ('demo','old thread') returning id")["id"]
     elsewhere = db.one("insert into threads (user_id,title) values ('demo','new threads') returning id")["id"]

@@ -206,11 +206,11 @@ def main() -> None:
 
             # 파일 받기: 서버의 브라우저가 뚝딱 웹의 내보내기를 눌러 받아 온 파일이 내려온다(화면은 넘어가지 않는다)
             pdf, name, sec = download(page, result.get_by_role("button", name="PDF 받기"), "8-file-progress.png")
-            ok("결과 카드의 'PDF 받기'를 누르면 뚝딱의 인쇄본이 PDF 로 내려온다(표지 1 + 문항 4 + 정답 1 = 6쪽)", pdf.startswith(b"%PDF") and pdf_pages(pdf) == 6
+            ok("결과 카드의 'PDF 받기'를 누르면 뚝딱의 인쇄본이 PDF 로 내려온다(표지 1 + 문항 4 + 정답과 해설 2 = 7쪽)", pdf.startswith(b"%PDF") and pdf_pages(pdf) == 7
                and name.endswith("변형문제 20문항.pdf") and page.locator(".gen-result").count() >= 1, f"{name} {pdf_pages(pdf)}쪽 {sec}초")
             ok("만드는 동안 지금 하는 일과 걸린 시간이 보인다", re.search(r"PDF · .+ \(\d+초\)", seen[-1]), seen[-1])
             hw, name, sec = download(page, result.get_by_role("button", name="한글 파일 받기"))
-            ok("'한글 파일 받기'를 누르면 뚝딱이 내보낸 한글 파일(.hwpx)이 그 이름 그대로 내려온다", hwpx_paragraphs(hw) == 22 and name == "뚝딱고등학교_2학년_대비_변형_문제.hwpx",
+            ok("'한글 파일 받기'를 누르면 뚝딱이 내보낸 한글 파일(.hwpx)이 그 이름 그대로 내려온다", hwpx_paragraphs(hw) == 23 and name == "뚝딱고등학교_2학년_대비_변형_문제.hwpx",
                f"{name} 문단 {hwpx_paragraphs(hw)} {sec}초")
             ok("서버의 브라우저는 뚝딱에서 읽기만 했다(설정 저장, 최근 자료, 사용 기록, 로그인 갱신 같은 쓰기는 뚝딱에 닿지 않았다)",
                world.web_requests and {m for m, _ in world.web_requests} == {"GET"}, str(sorted(set(world.web_requests))))
@@ -225,7 +225,7 @@ def main() -> None:
             page.screenshot(path=str(SHOTS / "4-viewer.png"))
             pdf, name, _ = download(page, viewer.get_by_role("button", name="PDF 받기"))
             hw, hname, _ = download(page, viewer.get_by_role("button", name="한글 파일 받기"))
-            ok("문항 넘겨 보기에서도 PDF 와 한글 파일을 받을 수 있다", pdf_pages(pdf) == 6 and hwpx_paragraphs(hw) == 22 and name.endswith(".pdf") and hname.endswith(".hwpx"), f"{name} {hname}")
+            ok("문항 넘겨 보기에서도 PDF 와 한글 파일을 받을 수 있다", pdf_pages(pdf) == 7 and hwpx_paragraphs(hw) == 23 and name.endswith(".pdf") and hname.endswith(".hwpx"), f"{name} {hname}")
             viewer.get_by_role("button", name="닫기").click()
 
             # 대화에서 부탁하면 받기 카드가 붙고, 그 카드로 받는다
@@ -237,23 +237,23 @@ def main() -> None:
             say(page, "PDF 로도 줘")
             card = page.locator(".file-card").last
             pdf, pname, _ = download(page, card.get_by_role("button", name="PDF 받기"))
-            ok("'PDF 로 줘'라고 해도 받기 카드가 붙고, 두 카드 모두 파일이 내려온다", "PDF · 뚝딱 인쇄본 그대로" in card.inner_text() and pdf_pages(pdf) == 6 and hwpx_paragraphs(hw) == 22
+            ok("'PDF 로 줘'라고 해도 받기 카드가 붙고, 두 카드 모두 파일이 내려온다", "PDF · 뚝딱 인쇄본 그대로" in card.inner_text() and pdf_pages(pdf) == 7 and hwpx_paragraphs(hw) == 23
                and name.endswith(".hwpx") and pname.endswith(".pdf"), f"{name} {pname}")
             # 이번 파일만 다르게: "표지 빼고" 라고 하면 그 파일에서만 표지가 빠진다(뚝딱에 저장된 설정은 그대로)
             say(page, "표지 빼고 PDF 로 줘")
             card = page.locator(".file-card").last
             ok("\"표지 빼고 PDF 로 줘\"라고 하면 받기 카드에 그 부탁이 적힌다", "PDF · 표지 빼고" in card.inner_text(), card.inner_text())
             pdf, _, _ = download(page, card.get_by_role("button", name="PDF 받기"))
-            ok("그 카드로 받은 PDF 에는 표지가 없다(6쪽 → 5쪽). 만드는 동안 '설정 바꾸는 중'이 보인다", pdf_pages(pdf) == 5, f"{pdf_pages(pdf)}쪽")
+            ok("그 카드로 받은 PDF 에는 표지가 없다(7쪽 → 6쪽). 만드는 동안 '설정 바꾸는 중'이 보인다", pdf_pages(pdf) == 6, f"{pdf_pages(pdf)}쪽")
             pdf, _, _ = download(page, result.get_by_role("button", name="PDF 받기"))
-            ok("결과 카드의 버튼은 여전히 뚝딱이 쓰는 설정 그대로다(6쪽). 스위치를 바꾼 것이 뚝딱에 저장되지 않았다",
-               pdf_pages(pdf) == 6 and {m for m, _ in world.web_requests} == {"GET"}, f"{pdf_pages(pdf)}쪽")
+            ok("결과 카드의 버튼은 여전히 뚝딱이 쓰는 설정 그대로다(7쪽). 스위치를 바꾼 것이 뚝딱에 저장되지 않았다",
+               pdf_pages(pdf) == 7 and {m for m, _ in world.web_requests} == {"GET"}, f"{pdf_pages(pdf)}쪽")
             # 스위치가 아닌 설정도: 판형과 글자 크기, 표지 제목
             say(page, "표지 제목은 '기말 대비'로 하고 1단으로 글자 크기 12로 PDF 로 줘")
             card = page.locator(".file-card").last
             ok("판형, 글자 크기, 표지 제목을 말하면 받기 카드에 그대로 적힌다", "PDF · 표지 넣고 · 1단 · 글자 크기 12 · 표지 제목 '기말 대비'" in card.inner_text(), card.inner_text())
             pdf, _, _ = download(page, card.get_by_role("button", name="PDF 받기"))
-            ok("그 카드로 받은 PDF 는 1단에 큰 글자라 쪽수가 는다(한 쪽에 1문항: 표지 1 + 20 + 정답 1 = 22쪽)", pdf_pages(pdf) == 22, f"{pdf_pages(pdf)}쪽")
+            ok("그 카드로 받은 PDF 는 1단에 큰 글자라 쪽수가 는다(한 쪽에 1문항: 표지 1 + 20 + 정답과 해설 2 = 23쪽)", pdf_pages(pdf) == 23, f"{pdf_pages(pdf)}쪽")
             page.wait_for_timeout(400)
             page.screenshot(path=str(SHOTS / "9-file-card.png"))
 

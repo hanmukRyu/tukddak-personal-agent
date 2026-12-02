@@ -234,6 +234,10 @@ def test_export_waits_for_the_upstream_editor_design_contract():
     # A new sheet's autosave carries the committed inherited design; its inhibited
     # seed write is a different operation and cannot serve as that signal.
     assert "settingsLoadFailed || (sheetSettingsMissing && !inheritedDesignLoaded)" in page
+    assert "if (skipNextSettingsSaveRef.current)" in page and "if (!sheetSettingsMissing) return;" in page
+    assert "headerEnabled: true" in src("src/pages/material/materialViewSettings.ts")
+    assert "headerEnabled: z.boolean().catch(DEFAULT_VIEW.headerEnabled)" in src("src/pages/material/materialSheetSettings.ts")
+    assert 'label="머리말" checked={settings.headerEnabled} onChange={(v) => set(\'headerEnabled\', v)}' in src("src/pages/material/FirstMaterialDesignPanel.tsx")
     save = api.split("updateSheetMaterialSettings: async", 1)[1].split("\n  },", 1)[0]
     assert ".update({ material_settings: settings })" in save and ".eq('id', sheetId)" in save
     assert ("<" + export.PREVIEW.replace("[", " ").removesuffix("]")) in page
