@@ -347,6 +347,21 @@ def _memory_listing() -> str:
     return "\n".join(lines) or "(없음)"
 
 
+def pasted_attachment_id(message: dict) -> int | None:
+    """자료로 분류된 붙여넣기. 예전 메시지는 자동 첨부 칩과 당시의 분류 조건으로 확인한다."""
+    meta = message.get("meta") or {}
+    marked = meta.get("pasted_attachment_id")
+    if type(marked) is int:
+        return marked
+    for a in meta.get("attachments") or []:
+        if a.get("kind") == "text" and a.get("name") == "붙여 넣은 글" and type(a.get("id")) is int:
+            from . import materials
+
+            if materials.pasted_passage(message["content"]):
+                return a["id"]
+    return None
+
+
 def extract_from_thread(thread_id: int) -> list[dict]:
     """대화에서 기억을 뽑아 적용한다. 적용한 작업 목록을 돌려준다."""
     if not enabled():
@@ -355,15 +370,23 @@ def extract_from_thread(thread_id: int) -> list[dict]:
     if not th:
         return []
     th_private = bool(th["private"])
-    msgs = db.q("select id, role, content, created_at from messages where thread_id=:t order by id", t=thread_id)
+    msgs = db.q("select id, role, content, meta, created_at from messages where thread_id=:t order by id", t=thread_id)
     since = th["extracted_at"]
-    new_user = [m for m in msgs if m["role"] == "user" and (since is None or m["created_at"] > since)]
+    new_messages = [m for m in msgs if m["role"] == "user" and (since is None or m["created_at"] > since)]
+    if not new_messages:
+        return []
+    pasted_ids = {m["id"] for m in msgs if m["role"] == "user" and pasted_attachment_id(m) is not None}
+    new_user = [m for m in new_messages if m["id"] not in pasted_ids]
     if not new_user:
+        # 붙여 넣은 글만 있다면 추출 모델을 부르거나 기존 요약을 덮지 않는다.
+        db.q("update threads set extracted_at=:n where id=:i", i=thread_id, n=msgs[-1]["created_at"])
         return []
     new_ids = {m["id"] for m in new_user}
     lines = []
     for m in msgs[-16:]:
         if m["role"] == "user":
+            if m["id"] in pasted_ids:
+                continue
             mark = "사용자(새 메시지)" if m["id"] in new_ids else "사용자(이미 처리함)"
             lines.append(f"{mark}: {m['content']}")
         elif m["role"] == "assistant" and not th["tainted"]:
