@@ -283,7 +283,7 @@ class FakeLLM:
         self.seen_inputs: list[list[dict]] = []   # 대본으로 답한 호출이 받은 입력
         self.seen_tools: list[list[str]] = []     # 그때 쓸 수 있던 도구 이름
         self.seen_json_inputs: list[str] = []
-        self.rules: list[Rule] = [_rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
+        self.rules: list[Rule] = [_rule_export, _rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
         self._n = 0
 
     def _next_id(self) -> str:
@@ -391,6 +391,13 @@ def _rule_tukddak(text: str, _input: list[dict]) -> LLMResult | None:
     if not re.search(r"(변형\s*문제|워크북).*만들", text):
         return None
     return LLMResult("", [ToolCall("", "tukddak_overview", {})])
+
+
+def _rule_export(text: str, _input: list[dict]) -> LLMResult | None:
+    """만든 자료를 PDF 나 한글 파일로 달라고 하면 받기 카드를 붙인다."""
+    if not re.search(r"(PDF|한글\s*파일|hwpx).*(줘|주세요|받)", text, re.I):
+        return None
+    return LLMResult("", [ToolCall("", "tukddak_export_file", {"format": "hwpx" if re.search(r"한글\s*파일|hwpx", text, re.I) else "pdf"})])
 
 
 def _rule_school(text: str, _input: list[dict]) -> LLMResult | None:

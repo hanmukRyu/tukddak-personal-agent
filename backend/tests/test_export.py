@@ -1,0 +1,278 @@
+"""뚝딱에서 만든 자료를 파일(PDF, 한글 .hwpx)로 받기: 결과 카드의 버튼, 대화에서 부탁하기, 남의 자료와 만료된 로그인, 실패했을 때의 말.
+
+파일은 이 서버의 브라우저가 뚝딱 웹의 내보내기를 눌러 받아 온다(app/export.py). 뚝딱은 흉내 서버가 맡고, 그 서버가 가짜 뚝딱 웹 화면도 내준다
+(evals/tukddak_web_stub.py). 앞쪽 테스트는 브라우저를 가짜로 바꿔 빠르게 보고, 뒤쪽(real_)은 진짜 Chromium 으로 그 화면을 열어 끝까지 본다.
+실제 뚝딱 stage 에서 받은 파일을 뚝딱 웹에서 직접 내보낸 파일과 견준 결과는 README 에 있다.
+"""
+
+import dataclasses
+import io
+import json
+import os
+import re
+import zipfile
+
+import pytest
+
+from app import auth, db, export
+from app.llm import LLMResult
+from evals import tukddak_web_stub
+from evals.tukddak_stub import OTHER, TEACHER
+from tests.conftest import wait_for
+from tests.test_generation import ask, call, finished, say, tk  # noqa: F401  (tk 는 fixture)
+
+
+def chromium() -> bool:
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            return os.path.exists(p.chromium.executable_path)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def stream(r) -> list[dict]:
+    assert r.status_code == 200, r.text
+    return [json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: ")]
+
+
+@pytest.fixture
+def real(tk, monkeypatch, tmp_path):  # noqa: F811
+    """변형문제 30문항을 다 만들어 둔 상태. 뚝딱 웹은 흉내 서버가 내주는 가짜 화면이다."""
+    tk.world.item_sec = 0.02
+    tk.c.post(f"/api/approvals/{ask(tk)['id']}/approve")
+    tk.task = finished(tk)
+    monkeypatch.setattr(export, "_DIR", tmp_path / "exports")
+    monkeypatch.setattr(export, "settings", dataclasses.replace(export.settings, tukddak_web_url=auth.cfg.supabase_url))
+    return tk
+
+
+@pytest.fixture
+def made(real, monkeypatch):
+    """같은 상태에서 브라우저만 가짜로 바꾼다(무엇을 열라고 했는지 적어 두고, 정해 둔 파일을 돌려준다)."""
+    real.runs = []
+
+    def run(url, sheet_id, token, fmt, step):
+        real.runs.append({"url": url, "sheet": sheet_id, "token": token, "fmt": fmt})
+        step("뚝딱 여는 중")
+        step("문항 불러오는 중")
+        if fmt == "pdf":
+            return {"data": b"%PDF-1.7 (test)", "name": None, "pages": 7}
+        return {"data": tukddak_web_stub.hwpx("변형 문제", ["1. 문제"]), "name": "뚝딱고등학교_2학년_대비_변형_문제.hwpx", "pages": None}
+
+    monkeypatch.setattr(export, "_run", run)
+    return real
+
+
+# ---------------------------------------------------------------- 브라우저가 내보내는 요청을 가리는 규칙
+
+def test_the_browser_may_read_but_never_writes_refreshes_or_logs_out():
+    g = export._Guard("https://web.tukddak.example", "https://abc.supabase.co")
+    api, web = "https://abc.supabase.co", "https://web.tukddak.example"
+    for method, url in [("GET", f"{web}/worksheet?project=p&sheet=s"), ("GET", f"{web}/assets/main.js"), ("GET", f"{web}/fonts/Pretendard.woff2"),
+                        ("GET", f"{api}/rest/v1/worksheet_sheet_items?sheet_id=eq.s"), ("GET", f"{api}/rest/v1/profiles"), ("GET", f"{api}/auth/v1/user"),
+                        ("POST", f"{api}/rest/v1/rpc/get_sheet_item_counts"), ("POST", f"{api}/functions/v1/data-query"), ("POST", f"{api}/functions/v1/credit-balance"),
+                        ("GET", f"{api}/storage/v1/object/public/hwpx-templates/v1/template.hwpx"), ("GET", "blob:https://web.tukddak.example/1"), ("GET", "data:image/png;base64,AA")]:
+        assert g.allows(method, url), (method, url)
+    for method, url in [("PATCH", f"{api}/rest/v1/worksheet_sheets?id=eq.s"),               # 화면 설정 저장
+                        ("POST", f"{api}/rest/v1/user_preferences"),                         # '최근 자료' 표시
+                        ("DELETE", f"{api}/rest/v1/user_preferences?key=eq.draft"),
+                        ("POST", f"{api}/rest/v1/rpc/grant_welcome_credits"), ("POST", f"{api}/rest/v1/rpc/claim_comeback_credits"),
+                        ("POST", f"{api}/functions/v1/track-event"),                         # 사용 기록(분석 이벤트)
+                        ("POST", f"{api}/functions/v1/variant-generate-starter"),            # 크레딧이 나가는 일
+                        ("POST", f"{api}/storage/v1/object/sheet-thumbnails/u/s.webp"),      # 홈 썸네일
+                        ("POST", f"{api}/auth/v1/token?grant_type=refresh_token"),           # 로그인 갱신(서버가 보관한 갱신 토큰이 죽는다)
+                        ("POST", f"{api}/auth/v1/logout"),                                   # 선생님의 모든 기기가 끊긴다
+                        ("POST", f"{web}/anything"), ("GET", "https://us.i.posthog.com/array/x/config.js"), ("POST", "https://us.i.posthog.com/e/"),
+                        ("GET", "https://evil.example/")]:
+        assert not g.allows(method, url), (method, url)
+    # 흉내 서버처럼 웹과 API 가 한 주소여도 같은 규칙이다
+    one = export._Guard("http://127.0.0.1:9", "http://127.0.0.1:9")
+    assert one.allows("GET", "http://127.0.0.1:9/worksheet") and one.allows("GET", "http://127.0.0.1:9/rest/v1/worksheet_sheets")
+    assert not one.allows("POST", "http://127.0.0.1:9/auth/v1/token") and not one.allows("PATCH", "http://127.0.0.1:9/rest/v1/worksheet_sheets")
+
+
+def test_the_browser_gets_the_access_token_only():
+    token = "x." + __import__("base64").urlsafe_b64encode(json.dumps({"sub": "u-1", "email": "t@example.com", "exp": 4102444800}).encode()).decode().rstrip("=") + ".sig"
+    js = export._init_js(token, "sheet-1", "https://web.tukddak.example", "https://abcd.supabase.co")
+    assert '"sb-abcd-auth-token"' in js and token in js and "kept-on-server" in js and '"https://web.tukddak.example"' in js
+    assert "u-1" in js and export.TITLE_SEEN_KEY in js and "sheet-1" in js
+
+
+def test_a_hwpx_must_open_as_a_document():
+    assert export.check_hwpx(tukddak_web_stub.hwpx("제목", ["하나", "둘"])) == {"sections": 1, "paragraphs": 3, "files": 6}
+
+    def zipped(files: dict) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for name, body in files.items():
+                z.writestr(name, body)
+        return buf.getvalue()
+
+    good = {"mimetype": "application/hwp+zip", "Contents/content.hpf": "<a/>", "Contents/header.xml": "<a/>", "Contents/section0.xml": '<s xmlns:hp="p"><hp:p/></s>'}
+    assert export.check_hwpx(zipped(good))["paragraphs"] == 1
+    for broken in (b"not a zip", zipped({**good, "mimetype": "text/plain"}), zipped({k: v for k, v in good.items() if k != "Contents/section0.xml"}),
+                   zipped({**good, "Contents/section0.xml": "<s><unclosed></s>"}), zipped({**good, "Contents/section0.xml": "<s/>"})):
+        with pytest.raises(export.ExportError) as e:
+            export.check_hwpx(broken)
+        assert e.value.code == "WEB"
+
+
+# ---------------------------------------------------------------- 받기 버튼 (브라우저는 가짜)
+
+def test_the_button_exports_from_tukddak_and_serves_the_file(made):
+    tid = made.task["id"]
+    events = stream(made.c.post(f"/api/generations/{tid}/pdf"))
+    assert [e["step"] for e in events[:-1]] == ["뚝딱 여는 중", "문항 불러오는 중"]            # 만드는 동안 지금 하는 일이 흘러온다
+    done = events[-1]
+    assert done["done"] is True and done["url"] == f"/api/generations/{tid}/pdf" and done["pages"] == 7 and done["name"].endswith(".pdf") and done["sec"] >= 0
+    # 선생님의 뚝딱 로그인으로, 그 자료의 뚝딱 웹 주소를 열라고 했다
+    [run] = made.runs
+    out = made.task["outcome"]
+    assert run["url"] == f"{auth.cfg.supabase_url}/worksheet?project={made.world.starts()[0]['projectId']}&sheet={out['sheet_id']}" and run["sheet"] == out["sheet_id"]
+    assert export._claims(run["token"])["sub"] == TEACHER
+    got = made.c.get(done["url"])
+    assert got.status_code == 200 and got.headers["content-type"] == "application/pdf" and got.content == b"%PDF-1.7 (test)"
+    assert got.headers["content-disposition"].startswith('attachment; filename="tukddak.pdf"') and "filename*=UTF-8''" in got.headers["content-disposition"]
+    assert got.headers["cache-control"] == "private, no-store" and len(made.runs) == 1      # 받을 때는 다시 만들지 않는다
+    # 다시 누르면 뚝딱에서 새로 내보낸다(그사이 뚝딱에서 고친 것이 담기게)
+    assert stream(made.c.post(f"/api/generations/{tid}/pdf"))[-1]["done"] and len(made.runs) == 2
+    # 한글 파일: 이름은 뚝딱이 지은 그대로다
+    hw = stream(made.c.post(f"/api/generations/{tid}/hwpx"))[-1]
+    assert hw["done"] and hw["url"] == f"/api/generations/{tid}/hwpx" and hw["name"] == "뚝딱고등학교_2학년_대비_변형_문제.hwpx" and hw["pages"] is None
+    file = made.c.get(hw["url"])
+    assert file.headers["content-type"] == "application/hwp+zip" and export.check_hwpx(file.content)["paragraphs"] == 2
+    assert file.headers["content-disposition"].startswith('attachment; filename="tukddak.hwpx"') and "%EB%9A%9D%EB%94%B1" in file.headers["content-disposition"]
+    assert [r["fmt"] for r in made.runs] == ["pdf", "pdf", "hwpx"]
+    assert made.c.post(f"/api/generations/{tid}/docx").status_code == 422      # 그 밖의 형식은 없다
+
+
+def test_another_teacher_cannot_get_the_files(made):
+    tid = made.task["id"]
+    assert stream(made.c.post(f"/api/generations/{tid}/pdf"))[-1]["done"]      # 주인이 만들어 둔 파일이 서버에 있어도
+    other = made.login(OTHER)
+    for fmt in ("pdf", "hwpx"):
+        assert other.post(f"/api/generations/{tid}/{fmt}").status_code == 404 and other.get(f"/api/generations/{tid}/{fmt}").status_code == 404
+    assert len(made.runs) == 1
+    assert made.c.post("/api/generations/999999/pdf").status_code == 404 and made.c.get("/api/generations/999999/hwpx").status_code == 404
+
+
+def test_an_expired_tukddak_login_is_said_before_anything_starts(made):
+    tid = made.task["id"]
+    made.world.expire_tokens()      # 뚝딱이 그 로그인을 끊었다(다른 곳에서 로그아웃했다). 갱신도 되지 않는다
+    made.world.revoke_refresh()
+    r = made.c.post(f"/api/generations/{tid}/pdf")
+    assert r.status_code == 409 and "뚝딱 로그인이 만료" in r.json()["detail"] and "다시 로그인" in r.json()["detail"]
+    page = made.c.get(f"/api/generations/{tid}/hwpx")      # 주소로 바로 와도 같은 말을 화면에 보여 준다
+    assert page.status_code == 409 and "뚝딱 로그인이 만료" in page.text and page.headers["content-type"].startswith("text/html")
+    assert made.runs == []
+    made.fake.script = [call("tukddak_export_file"), LLMResult("뚝딱 로그인이 만료됐어요. 다시 로그인해 주세요.")]
+    [tool] = [e for e in say(made.c, "PDF 로 줘", made.thread) if e["type"] == "tool"]
+    assert tool["status"] == "error" and tool["summary"] == "뚝딱 로그인이 만료됐어요" and "card" not in tool
+
+
+def test_a_material_deleted_in_tukddak_is_said(made):
+    made.world.worksheet_sheets[:] = [s for s in made.world.worksheet_sheets if s["id"] != made.task["outcome"]["sheet_id"]]
+    r = made.c.post(f"/api/generations/{made.task['id']}/pdf")
+    assert r.status_code == 404 and "뚝딱에서 이 자료를 찾지 못했어요" in r.json()["detail"] and made.runs == []
+
+
+def test_a_failure_says_what_went_wrong(made, monkeypatch):
+    tid = made.task["id"]
+
+    def refuse(*a, **k):
+        raise export.ExportError("WEB", "뚝딱의 자료 화면이 열리지 않았어요. 잠시 뒤에 다시 받아 주세요.")
+
+    monkeypatch.setattr(export, "_run", refuse)
+    [ev] = stream(made.c.post(f"/api/generations/{tid}/pdf"))
+    assert ev == {"error": "뚝딱의 자료 화면이 열리지 않았어요. 잠시 뒤에 다시 받아 주세요.", "code": "WEB"}
+    assert made.c.get(f"/api/generations/{tid}/pdf").status_code == 502      # 만들어 둔 것이 없으니 내줄 파일도 없다
+
+    def crash(*a, **k):
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(export, "_run", crash)
+    [ev] = stream(made.c.post(f"/api/generations/{tid}/hwpx"))
+    assert ev["code"] == "ERROR" and "secret" not in ev["error"] and "만들지 못했어요" in ev["error"]
+
+
+def test_asking_in_chat_attaches_a_download_card(made):
+    made.fake.script = [call("tukddak_export_file"), LLMResult("아래 카드에서 받으시면 돼요.")]
+    events = say(made.c, "방금 만든 거 PDF 로 줘", made.thread)
+    [tool] = [e for e in events if e["type"] == "tool"]
+    assert tool["status"] == "ok" and tool["tier"] == "T0" and tool["summary"] == "PDF 받기 카드를 붙였어요"
+    assert tool["card"] == {"kind": "file", "format": "pdf", "title": made.task["outcome"]["title"], "task_id": made.task["id"], "sub": "PDF · 뚝딱 인쇄본 그대로"}
+    assert not [e for e in events if e["type"] == "approval"]      # 읽기라서 확인 카드가 없다
+    assert made.runs == []                                          # 파일은 카드의 버튼을 누를 때 만든다
+    made.fake.script = [call("tukddak_export_file", format="hwpx", task_id=made.task["id"]), LLMResult("한글 파일 카드를 붙였어요.")]
+    [tool] = [e for e in say(made.c, "한글 파일로 줘", made.thread) if e["type"] == "tool"]
+    assert tool["card"]["format"] == "hwpx" and tool["card"]["sub"] == "한글 파일(.hwpx) · 뚝딱에서 내보낸 그대로" and tool["summary"] == "한글 파일 받기 카드를 붙였어요"
+    # 가짜 모델의 규칙으로도 같은 카드가 붙는다(흐름 확인이 이 길로 간다)
+    made.fake.script = []
+    assert [e["card"]["format"] for e in say(made.c, "한글 파일로 줘", made.thread) if e["type"] == "tool"] == ["hwpx"]
+    assert [e["card"]["format"] for e in say(made.c, "PDF 로 줘", made.thread) if e["type"] == "tool"] == ["pdf"]
+
+
+def test_a_workbook_has_no_hwpx_because_tukddak_does_not_export_one(made):
+    from app import generation
+
+    made.world.item_sec = 0.02
+    with db.acting_as(TEACHER):
+        refs = generation.find_material({"name": "수능특강", "lesson": "3"})["candidates"][-1]["refs"]
+    made.fake.script = [call("tukddak_generate", kind="workbook", refs=refs, types=["vocab_test", "fill_blank"]), LLMResult("아래에서 확인해 주세요.")]
+    card = next(e["approval"] for e in say(made.c, "수능특강 3강 워크북 만들어 줘") if e["type"] == "approval")
+    made.c.post(f"/api/approvals/{card['id']}/approve")
+    book = wait_for(lambda: (t := made.c.get("/api/tasks").json()) and t[0]["input"]["kind"] == "workbook" and t[0]["status"] == "done" and t[0], timeout=30)
+    r = made.c.post(f"/api/generations/{book['id']}/hwpx")
+    assert r.status_code == 422 and r.json()["detail"] == "워크북은 아직 한글(.hwpx) 내보내기를 지원하지 않아요. PDF 로 받아 주세요." and made.runs == []
+    assert stream(made.c.post(f"/api/generations/{book['id']}/pdf"))[-1]["done"]      # PDF 는 된다
+    made.fake.script = [call("tukddak_export_file", format="hwpx", task_id=book["id"]), LLMResult("워크북은 한글 파일로 받을 수 없어요. PDF 로 받으시겠어요?")]
+    [tool] = [e for e in say(made.c, "워크북 한글 파일로 줘") if e["type"] == "tool"]
+    assert tool["status"] == "error" and tool["summary"] == "한글 파일로는 받을 수 없어요" and "card" not in tool
+
+
+def test_nothing_to_export_is_said_not_invented(tk):  # noqa: F811
+    tk.fake.script = [call("tukddak_export_file"), LLMResult("아직 받을 자료가 없어요.")]
+    [tool] = [e for e in say(tk.c, "PDF 로 줘") if e["type"] == "tool"]
+    assert tool["status"] == "error" and "card" not in tool and tool["summary"] == "받을 자료가 없어요"
+    with db.acting_as(TEACHER):
+        assert export.latest_task() is None
+
+
+# ---------------------------------------------------------------- 진짜 브라우저로 (뚝딱 웹은 가짜 화면)
+
+needs_chromium = pytest.mark.skipif(not chromium(), reason="Chromium 이 깔려 있지 않아요(playwright install chromium)")
+
+
+@needs_chromium
+def test_real_browser_presses_export_and_brings_back_both_files(real):
+    tid = real.task["id"]
+    real.world.web_ready_ms = 1500      # 화면이 준비되기 전에 누르게 된다. 뚝딱의 '준비 중' 안내를 보고 다시 눌러야 한다
+    events = stream(real.c.post(f"/api/generations/{tid}/pdf"))
+    done = events[-1]
+    assert done.get("done"), events
+    assert [e["step"] for e in events[:-1]] == ["뚝딱 여는 중", "문항 불러오는 중", "PDF 로 찍는 중"]
+    pdf = real.c.get(done["url"]).content
+    # 표지 1 + 문항 30개가 6개씩 5쪽 + 정답 1 = 7쪽. 화면(버튼, 제목)이 아니라 뚝딱의 인쇄 화면이 A4 로 찍혔다
+    assert pdf.startswith(b"%PDF") and done["pages"] == 7 and len(re.findall(rb"/Type\s*/Page(?![a-zA-Z])", pdf)) == 7
+    assert re.search(rb"/MediaBox\s*\[\s*0 0 59[45](\.\d+)? 84[12](\.\d+)?\s*\]", pdf)
+    hw = stream(real.c.post(f"/api/generations/{tid}/hwpx"))[-1]
+    assert hw.get("done"), hw
+    file = real.c.get(hw["url"])
+    assert export.check_hwpx(file.content) == {"sections": 1, "paragraphs": 31, "files": 6} and hw["name"] == "뚝딱고등학교_2학년_대비_변형_문제.hwpx"
+    # 화면이 보내려던 쓰기(설정 저장, 최근 자료, 환영 크레딧, 사용 기록, 썸네일, 로그인 갱신)는 하나도 뚝딱에 닿지 않았다
+    assert real.world.web_requests and {m for m, _ in real.world.web_requests} == {"GET"}
+    assert {p for _, p in real.world.web_requests} == {"/rest/v1/worksheet_sheets", "/rest/v1/worksheet_sheet_items", "/fake-web/hwpx"}
+    assert not [r for r in real.world.requests if r[1] in ("/auth/v1/token", "/auth/v1/logout")]
+    assert real.c.get(f"/api/generations/{tid}/items").status_code == 200      # 서버가 보관한 선생님의 로그인은 그대로 살아 있다
+
+
+@needs_chromium
+def test_real_browser_says_login_expired_when_tukddak_sends_it_to_the_login_page(real):
+    with db.acting_as(TEACHER):
+        t = export.target(real.task["id"])
+    dead = real.world.issue(TEACHER, ttl=-10)["access_token"]      # 뚝딱이 받아 주지 않는 토큰
+    with pytest.raises(export.ExportError) as e:
+        export._run(f"{auth.cfg.supabase_url}/worksheet?project={t['project_id']}&sheet={t['sheet_id']}", t["sheet_id"], dead, "pdf", lambda s: None)
+    assert e.value.code == "LOGIN"
