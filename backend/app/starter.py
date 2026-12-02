@@ -1,0 +1,948 @@
+"""첫 화면 담당: 선생님이 빈 대화를 열었을 때 입력창 위에 보일 부탁을 최대 세 개 골라 두는 에이전트.
+
+대화 비서가 선생님의 말에 답한다면, 이 담당은 말을 꺼내기 전의 첫 화면을 맡는다. 누르면 그 글이 선생님의 말로 그대로 보내진다.
+- 맡는 일: 선생님의 기억과 지금의 사정에서 "지금 누를 만한 부탁"을 고르고, 선생님이 그것을 보고 어떻게 했는지(눌렀다, 다른 것을 써서 보냈다, 보고 떠났다)를
+  유형별로 모아 다음에 무엇을 덜 권하고 무엇을 쉬게 할지 정한다. 가치 있는 것이 세 개가 안 되면 적게, 없으면 하나도 싣지 않는다.
+- 읽는 것: 기억(대화에서 알게 된 것과 뚝딱 담당이 정리한 사용 습관), 이레 안의 일정, 뚝딱의 시험 날짜·저장해 둔 범위·최근 자료(읽기만),
+  최근 대화의 한 줄 요약, 먼저 건네는 제안(proactive_cards), 그리고 자기 기록.
+- 쓰는 곳: 자기 표 셋뿐이다(starters 고른 부탁, starter_views 화면에 보인 한 번과 그 뒤의 일, starter_runs 고를 때마다의 기록). 기억을 쓰지 않고, 도구를 갖지 않고, 뚝딱에 쓰지 않는다.
+  하나 예외: 먼저 건네는 제안을 옮겨 실은 부탁을 선생님이 누르면 그 제안 카드를 '맡기셨어요'로 닫는다(같은 제안이 둘러보기에 새것으로 남지 않게).
+- 무엇을 싣고 뺄지는 여기 코드가 정한다. 모델은 근거를 읽고 후보의 글을 쓰는 데만 쓴다. 후보가 근거를 대지 못하거나, 근거에 없는 숫자를 쓰거나,
+  비서가 못 하는 일(전화, 메일, 결제)을 시키거나, 쉬는 유형이면 코드가 뺀다. 유형별 무시 점수와 문턱도 코드가 센다. 뺀 까닭은 starter_runs 에 남는다.
+- 첫 화면은 기다리지 않는다. 화면이 읽는 serve() 는 골라 둔 것을 DB 에서 꺼내기만 하고, 고르는 일(run)은 뒤에서 돈다:
+  로그인했을 때, 기억이 달라졌을 때, 선생님이 제안에 반응했을 때, 제안 카드가 생기거나 닫혔을 때, 날짜가 바뀌었을 때.
+- 기억 기능을 꺼 두었으면 고르지도 세지도 않고, 누구에게나 같은 기본 문구만 보여 준다. 기억이 거의 없는 새 선생님에게는 빈자리를 기본 문구로 채운다.
+
+반응을 세는 규칙 (standing)
+- 보였다: 제안이 화면에 2초 넘게 떠 있었을 때만 한 번으로 친다(화면이 알려 온다). 내려보내기만 하고 보이지 않은 것은 세지 않는다.
+- 무시 점수: 보고도 다른 것을 써서 보냈으면 그때 보인 유형마다 1점, 보기만 하고 10분 넘게 아무것도 안 했으면 0.5점. 하루에 여러 번 봐도 그날 가장 큰 것 한 번만 센다.
+  점수는 14일마다 절반으로 줄어든다(시간이 지나면 회복된다).
+- 누르면 그 유형의 무시 점수에서 2점을 덜고 쉼을 푼다. 버튼은 안 눌렀지만 같은 종류의 일을 직접 써서 부탁했으면 1점을 덜고 쉼을 푼다
+  (유형이 싫은 것이 아니라 글이 안 맞았던 것이다. 그 글은 다시 싣지 않는다). 하나를 눌렀을 때 함께 보였던 다른 유형은 세지 않는다(셋 가운데 하나만 누를 수 있다).
+- 2점 이상이면 덜 권한다(점수 ×0.8. 싣는 문턱이 0.7 이라 가치가 아주 높은 것만 실린다). 4점 이상이면 14일 쉰다(되풀이되면 28일, 56일).
+  쉬고 돌아오면 3점에서 다시 시작한다(덜 권함. 또 무시하면 곧 다시 쉰다).
+- 같은 제안은 서로 다른 이틀에 보이고도 눌리지 않으면 내린다(14일 동안 같은 글과 비슷한 글을 싣지 않는다).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import re
+import secrets
+import time
+import traceback
+from datetime import date, datetime, timedelta
+
+import httpx
+
+from . import db, generation, memory
+from .llm import get_llm
+
+log = logging.getLogger(__name__)
+
+ENABLED = os.getenv("STARTERS", "1") != "0"      # 끄면 고르지도 세지도 않고 기본 문구만 보여 준다(다른 기능만 따로 검증할 때)
+
+# 유형. 선생님의 반응은 유형별로 모은다. 값은 모델에게 주는 설명이다.
+TYPES = {
+    "variant": "변형문제 만들기. 저장해 둔 시험 범위, 등록해 둔 지문, 모의고사나 부교재로 만든다.",
+    "workbook": "워크북 만들기. 저장해 둔 시험 범위나 등록해 둔 지문으로 만든다.",
+    "deadline": "마감이 있는 할 일 챙기기: 남은 일 정리, 순서 잡기, 일정에 넣기, 필요한 것 메모.",
+    "schedule": "일정 보기·넣기·옮기기, 겹치거나 빠듯한 일정 정리.",
+    "prepare": "다가오는 일(행사, 여행, 모임, 공개 수업) 준비: 준비물 목록, 미리 찾아볼 것, 동선.",
+    "goal": "세워 둔 목표의 다음 걸음: 계획 세우기, 어디까지 왔는지 점검.",
+    "lookup": "관심사나 고민에 맞춰 웹에서 찾아보고 견주기.",
+}
+# 먼저 건네는 제안(proactive_cards)의 종류와 맞대는 표. 선생님이 거기서 '이런 제안은 그만'이라고 한 종류는 여기서도 싣지 않는다.
+TYPE_CATEGORY = {"variant": "material", "workbook": "material", "deadline": "deadline", "schedule": "schedule_conflict",
+                 "prepare": "preparation", "goal": "goal", "lookup": "idea"}
+CATEGORY_TYPE = {"deadline": "deadline", "schedule_conflict": "schedule", "preparation": "prepare", "goal": "goal", "idea": "lookup"}
+
+MAX_SHOWN = 3               # 첫 화면에 싣는 수의 상한
+MIN_SCORE = 0.7             # 이보다 낮은 후보는 싣지 않는다(자리를 채우려고 약한 제안을 넣지 않는다). 모델에게 준 눈금으로 0.7 은 '근거가 분명하고 누르면 일이 진행된다'이다
+SEEN_SEC = 2                # 화면이 '보였다'고 알리기까지 떠 있어야 하는 시간(frontend/src/Chat.tsx 의 SEEN_MS 와 같다)
+LEFT_AFTER = timedelta(minutes=10)      # 보인 뒤 이만큼 아무 일도 없으면 '보고 떠남'
+PASS_TYPED, PASS_LEFT = 1.0, 0.5        # 무시 점수: 다른 것을 써서 보냄, 보고 떠남
+MISS_HALF_LIFE_DAYS = 14    # 무시 점수가 절반이 되는 날 수
+LIKE_HALF_LIFE_DAYS = 30    # 누른 기록이 절반이 되는 날 수
+PICK_FORGIVES, OWN_FORGIVES = 2.0, 1.0  # 누르면, 같은 일을 직접 써서 부탁하면 덜어 주는 무시 점수
+LESS_AT, REST_AT, RETURN_AT = 2.0, 4.0, 3.0     # 덜 권하는 문턱, 쉬는 문턱, 쉬고 돌아왔을 때의 점수
+LESS_WEIGHT = 0.8           # 덜 권하는 유형에 곱하는 값. 가치가 0.9 쯤 되는 것(며칠 안 남은 일)만 문턱을 넘는다
+REST_DAYS, REST_MAX_DAYS = 14, 56
+LIKE_BONUS, LIKE_BONUS_MAX = 0.1, 0.25  # 누른 유형의 가산(한 번에 10%, 많아야 25%)
+WEAR_DAYS = 2               # 같은 제안이 이만큼의 날에 보이고도 안 눌리면 내린다
+REPEAT_WEIGHT = 0.9         # 어제까지 한 번 보이고 안 눌린 제안은 조금 낮춘다
+AVOID_DAYS, PICKED_AVOID_DAYS = 14, 3   # 내린 제안, 이미 누른 제안과 같은 것을 다시 싣지 않는 기간
+REFRESH_SEC = 6 * 3600      # 선생님이 첫 화면을 열었는데 고른 지 이만큼 지났으면 뒤에서 다시 고른다
+RETRY_GAP_SEC = 120         # 고르다 실패했으면(모델이 답하지 않았다) 이만큼 지난 뒤에야 스스로 다시 해 본다
+RUNNING_SEC = 90            # 고르기를 시작하고 이만큼은 '고르는 중'으로 보고 겹쳐 시작하지 않는다(그사이 생긴 일은 고르던 쪽이 이어서 다시 고른다)
+NEWCOMER_MEMORIES = 3       # 대화에서 알게 된 기억이 이보다 적고 뚝딱 기록도 없으면 '새 선생님'
+TEXT_MIN, TEXT_MAX, HINT_MAX = 6, 60, 18
+EVIDENCE_CHARS = 5000       # 모델에게 주는 근거의 글자 상한
+SIMILAR = 0.6               # 두 글을 같은 제안으로 보는 겹침 정도(memory.similar)
+
+CANNOT = re.compile(r"전화\s*(?:좀\s*)?(해|걸|넣)|(메일|문자|카톡|카카오톡|톡|메시지)[^.?!]*?(보내|발송|전송|답장)|결제|송금|이체|"
+                    r"주문해|예매해|예약\s*(해\s*줘|해\s*주|잡아|확정)|동형\s*모의고사.*(만들|제작|생성)")
+ASSISTANT_VOICE = re.compile(r"(까요|게요|드려요|습니다)[.!?~]*$")      # 비서나 안내문의 말투. 버튼의 글은 선생님이 하는 부탁이다
+# 선생님이 직접 써서 보낸 첫마디가 어느 유형인지(가릴 수 있을 때만). 위에서부터 먼저 맞는 것.
+KIND_WORDS = (("workbook", r"워크북"), ("variant", r"변형\s*문제|변형\s*문항|문제.*만들|문항.*만들"),
+              ("deadline", r"마감|할\s*일|해야\s*할"), ("schedule", r"일정|캘린더|스케줄|약속|잡아\s*줘|잡아줘"),
+              ("prepare", r"준비물|준비|챙길"), ("goal", r"목표|계획\s*세"), ("lookup", r"찾아|알아봐|알아\s*봐|조사|검색|추천|비교"))
+
+
+# ---------------------------------------------------------------- 반응 세기 (모델 없이. 같은 기록이면 늘 같은 결과가 나온다)
+
+def kind_of(text: str, shown: list[dict] | None = None) -> str | None:
+    """선생님이 직접 쓴 첫마디의 유형. 낱말로 가리고, 낱말로 못 가리면 그때 보인 제안의 글과 겹치는 정도로 가린다. 모르면 None."""
+    for kind, pattern in KIND_WORDS:
+        if re.search(pattern, text):
+            return kind
+    best = max(shown or [], key=lambda s: memory.similar(text, s.get("text") or ""), default=None)
+    if best and memory.similar(text, best.get("text") or "") >= 0.45:
+        return best["type"]
+    return None
+
+
+def _exposed_at(view: dict, item: dict) -> datetime:
+    at = item.get("seen_at")
+    return datetime.fromisoformat(at) if at else view["seen_at"]
+
+
+def _live_exposures(view: dict, now: datetime) -> list[dict]:
+    return [s for s in view["shown"] if _exposed_at(view, s) + LEFT_AFTER > now]
+
+
+def standing(views: list[dict], now: datetime) -> dict[str, dict]:
+    """화면에 보인 기록을 처음부터 다시 훑어 유형별 지금 상태를 낸다: ok(그대로) | less(덜 권함) | rest(쉼), 점수에 곱할 weight, 까닭."""
+    events: list[tuple[datetime, str, str, float]] = []
+    for v in views:
+        at = now if v["outcome"] == "open" else v["decided_at"]
+        # 버튼마다 자기 노출 시각을 기준으로 지나쳤는지 판정한다. 기본 문구는 무시로 세지 않는다.
+        shown = [s for s in v["shown"] if s.get("source") != "intro"]
+        expired = {s["type"]: _exposed_at(v, s) + LEFT_AFTER for s in shown if _exposed_at(v, s) + LEFT_AFTER <= at}
+        events += [(expired[t], t, "pass", PASS_LEFT) for t in sorted(expired)]
+        asked = v.get("asked_type")
+        if v["outcome"] == "picked":
+            if asked:
+                events.append((v["decided_at"], asked, "pick", 1.0))
+        elif v["outcome"] in ("typed_same", "typed_other"):
+            if asked:
+                events.append((v["decided_at"], asked, "own", 1.0))
+            live_types = {s["type"] for s in shown if _exposed_at(v, s) + LEFT_AFTER > at}
+            events += [(at, t, "pass", PASS_TYPED) for t in sorted(live_types - {asked})]
+    events.sort(key=lambda e: e[0])
+    states: dict[str, dict] = {}
+
+    def state(kind: str) -> dict:
+        return states.setdefault(kind, {"misses": 0.0, "likes": 0.0, "at": None, "rest_until": None, "rests": 0, "day": None, "day_amount": 0.0,
+                                        "passes": 0, "picks": 0})
+
+    def advance(s: dict, at: datetime) -> None:
+        """그 유형의 시계를 at 까지 돌린다: 점수가 줄고, 쉬는 기간이 끝났으면 돌아온다."""
+        if s["at"] is not None and at > s["at"]:
+            s["likes"] *= 0.5 ** ((at - s["at"]).total_seconds() / 86400 / LIKE_HALF_LIFE_DAYS)
+        if s["rest_until"] and at >= s["rest_until"]:
+            s["misses"], s["at"], s["rest_until"] = RETURN_AT, s["rest_until"], None
+        if s["at"] is not None and at > s["at"]:
+            s["misses"] *= 0.5 ** ((at - s["at"]).total_seconds() / 86400 / MISS_HALF_LIFE_DAYS)
+        s["at"] = max(at, s["at"]) if s["at"] else at
+
+    for at, kind, what, amount in events:
+        s = state(kind)
+        advance(s, at)
+        if what == "pick":
+            s["misses"], s["likes"], s["rest_until"], s["rests"], s["picks"] = max(0.0, s["misses"] - PICK_FORGIVES), s["likes"] + 1, None, 0, s["picks"] + 1
+        elif what == "own":
+            s["misses"], s["likes"], s["rest_until"] = max(0.0, s["misses"] - OWN_FORGIVES), s["likes"] + 0.5, None
+        elif not s["rest_until"]:      # 쉬는 동안에는 보이지 않으니 셀 것도 없다
+            day = at.astimezone(db.KST).date()
+            add = max(0.0, amount - s["day_amount"]) if s["day"] == day else amount      # 하루에 가장 큰 것 한 번만
+            s["day"], s["day_amount"] = day, max(amount, s["day_amount"]) if s["day"] == day else amount
+            s["misses"] += add
+            s["passes"] += 1
+            if s["misses"] >= REST_AT:
+                s["rest_until"] = at + timedelta(days=min(REST_MAX_DAYS, REST_DAYS * 2 ** s["rests"]))
+                s["rests"] += 1
+
+    out = {}
+    for kind in [*TYPES, *sorted(set(states) - set(TYPES))]:
+        s = state(kind)
+        advance(s, now)
+        misses, likes = round(s["misses"], 2), round(s["likes"], 2)
+        if s["rest_until"]:
+            until = s["rest_until"].astimezone(db.KST)
+            mode, weight = "rest", 0.0
+            why = f"보고도 고르지 않은 날이 쌓여서 {until.month}/{until.day}까지 쉰다({s['rests']}번째 쉼)"
+        elif misses >= LESS_AT:
+            mode, weight, why = "less", LESS_WEIGHT, f"무시 점수 {misses}점({LESS_AT:g}점 이상)이라 덜 권한다"
+        else:
+            bonus = min(LIKE_BONUS_MAX, LIKE_BONUS * likes)
+            mode, weight = "ok", round(1 + bonus, 3)
+            why = f"무시 점수 {misses}점" + (f", 누르거나 직접 부탁한 적이 있어 {round(bonus * 100)}% 더한다" if bonus >= 0.01 else "")
+        out[kind] = {"state": mode, "weight": weight, "misses": misses, "likes": likes, "passes": s["passes"], "picks": s["picks"], "rests": s["rests"],
+                     "rest_until": s["rest_until"].isoformat() if s["rest_until"] else None, "why": why}
+    return out
+
+
+def _views(days: int = 180) -> list[dict]:
+    return db.q("select * from starter_views where user_id=:u and seen_at > :s order by id", u=db.uid(), s=db.now() - timedelta(days=days))
+
+
+def _recent_misses(views: list[dict], now: datetime) -> dict[str, set[date]]:
+    """같은 제안의 최근 소진 주기만 센다. 노출 기록에는 ID만 있어 이력의 원본에서 키를 읽는다."""
+    recent = []
+    for v in views:
+        for s in v["shown"]:
+            since = _exposed_at(v, s)
+            if s.get("source") == "intro" or not now - timedelta(days=AVOID_DAYS) < since:
+                continue
+            at = now if v["outcome"] == "open" else v["decided_at"]
+            if v["outcome"] in ("typed_same", "typed_other") or since + LEFT_AFTER <= at:
+                recent.append((s["id"], since.astimezone(db.KST).date()))
+    ids = {i for i, _ in recent}
+    keys = {r["id"]: r["key"] for r in db.q("""select id, key from starters
+            where user_id=:u and id=any(:ids) and source <> 'intro'""", u=db.uid(), ids=list(ids))} if ids else {}
+    misses: dict[str, set[date]] = {}
+    for sid, day in recent:
+        if key := keys.get(sid):
+            misses.setdefault(key, set()).add(day)
+    return misses
+
+
+def _wear(misses: dict[str, set[date]], now: datetime) -> int:
+    """반응 판정이 끝난 노출이 여러 날 누적된 제안만 내린다."""
+    worn = [key for key, days in misses.items() if len(days) >= WEAR_DAYS]
+    if not worn:
+        return 0
+    return len(db.q("""update starters set status='worn', decided_at=:n
+                       where user_id=:u and status='ready' and source <> 'intro' and key=any(:k) returning id""",
+                    u=db.uid(), n=now, k=worn))
+
+
+# ---------------------------------------------------------------- 화면이 알려 오는 것
+
+def _shown(ids: list[int]) -> list[dict]:
+    rows = {r["id"]: r for r in db.q("select id, type, source, key, text from starters where user_id=:u and id = any(:i)", u=db.uid(), i=[int(i) for i in ids])}
+    return [rows[int(i)] for i in ids if int(i) in rows]
+
+
+def _recording() -> bool:
+    return ENABLED and memory.enabled()
+
+
+def _snapshot(rows: list[dict], now: datetime) -> list[dict]:
+    return [{k: r[k] for k in ("id", "type", "source")} | {"seen_at": now.isoformat()} for r in rows]
+
+
+def seen(ids: list[int], view: int | None = None) -> int | None:
+    """보였다고 확인된 버튼을 기록한다. 뒤늦게 보인 버튼은 열린 같은 노출에 합친다."""
+    with db.transaction():
+        state = privacy_state(lock=True)
+        if not ENABLED or not state or not state["memory_enabled"]:
+            return None
+        rows = _shown(list(dict.fromkeys(ids))[:MAX_SHOWN])
+        stopped = _stopped_categories()
+        now = db.now()
+        shown = _snapshot([r for r in rows if TYPE_CATEGORY.get(r["type"]) not in stopped], now)
+        if not shown:
+            return None
+        if view is not None:
+            prior = db.one("""select shown, seen_at from starter_views
+                              where id=:id and user_id=:u and outcome='open'""", id=view, u=db.uid())
+            if not prior:
+                return None
+            if _live_exposures(prior, now):
+                by_id = {s["id"]: s for s in prior["shown"]}
+                for s in shown:
+                    by_id.setdefault(s["id"], s)
+                if len(by_id) > MAX_SHOWN:
+                    return None
+                if len(by_id) != len(prior["shown"]):
+                    db.q("update starter_views set shown=cast(:s as jsonb) where id=:i and user_id=:u",
+                         s=db.jsonb(list(by_id.values())), i=view, u=db.uid())
+                    _feedback_changed()
+                return view
+            # 열린 버튼이 더 없으면 앞 노출은 그대로 두고 새로 확인된 버튼만 기록한다.
+        same = db.one("""select id from starter_views where user_id=:u and outcome='open' and seen_at > :oldest
+                          and exists (select 1 from jsonb_array_elements(shown) s
+                                       where coalesce((s->>'seen_at')::timestamptz, seen_at) > :t)
+                          and (select jsonb_agg(s->'id' order by n)
+                               from jsonb_array_elements(shown) with ordinality as x(s,n)) = cast(:ids as jsonb)
+                          order by id desc limit 1""", u=db.uid(), oldest=now - MAX_SHOWN * LEFT_AFTER, t=now - LEFT_AFTER,
+                       ids=db.jsonb([s["id"] for s in shown]))
+        if same:
+            return same["id"]
+        _feedback_changed()
+        return db.one("insert into starter_views (user_id, shown, seen_at) values (:u, cast(:s as jsonb), :n) returning id",
+                      u=db.uid(), s=db.jsonb(shown), n=now)["id"]
+
+
+def first_message(text: str, view: int | None = None, picked: int | None = None) -> str | None:
+    """새 대화의 첫마디가 첫 화면에서 왔다. 제안을 누른 것인지, 직접 쓴 것이면 어떤 종류의 일인지 적는다. 적은 결과(picked | typed_same | typed_other)를 돌려준다."""
+    with db.transaction():
+        state = privacy_state(lock=True)
+        if not ENABLED or not state or not state["memory_enabled"]:
+            return None
+        outcome = _first_message(text, view, picked)
+        if outcome:
+            _feedback_changed()
+    if outcome:
+        request("picked" if outcome == "picked" else "typed")
+    return outcome
+
+
+def _first_message(text: str, view: int | None, picked: int | None) -> str | None:
+    now = db.now()
+    v = db.one("""select * from starter_views where id=:i and user_id=:u and outcome='open'""",
+               i=view, u=db.uid()) if view else None
+    exposed = _live_exposures(v, now) if v else []
+    if v and not exposed:
+        v = None
+    rows = _shown([s["id"] for s in exposed])
+    hit = next(iter(_shown([picked])), None) if picked else None
+    kind = None if hit else kind_of(text, [r for r in rows if r["source"] != "intro"])
+    if not v and (hit or kind):      # 2초가 되기 전에 눌렀거나 써서 보냈다. 보였다는 기록 없이 선택만 남긴다(함께 있던 것을 안 누른 것으로 세지 않는다)
+        snap = _snapshot([hit], now) if hit else []
+        v = db.one("insert into starter_views (user_id, shown, seen_at) values (:u, cast(:s as jsonb), :n) returning *", u=db.uid(), s=db.jsonb(snap), n=now)
+    if not v:
+        return None
+    if hit:
+        db.q("update starter_views set outcome='picked', picked_id=:p, asked_type=:t, decided_at=:n where id=:i", p=hit["id"], t=hit["type"], n=now, i=v["id"])
+        if hit["source"] != "intro":
+            row = db.one("update starters set status='picked', decided_at=:n where id=:i and user_id=:u returning card_id", n=now, i=hit["id"], u=db.uid())
+            if row and row["card_id"]:      # 먼저 건네는 제안을 옮겨 실은 것이다. 같은 제안이 둘러보기에 새것으로 남지 않게 닫는다
+                db.q("update proactive_cards set status='accepted', decided_at=:n where id=:c and user_id=:u and status='new'", n=now, c=row["card_id"], u=db.uid())
+        return "picked"
+    live = [r for r in rows if r["source"] != "intro"]
+    same = bool(kind) and any(r["type"] == kind for r in live)
+    db.q("update starter_views set outcome=:o, asked_type=:t, decided_at=:n where id=:i", o="typed_same" if same else "typed_other", t=kind, n=now, i=v["id"])
+    if same:      # 같은 종류의 일을 선생님의 말로 부탁했다. 유형은 맞았고 글이 안 맞았다. 그 글은 내린다
+        db.q("update starters set status='missed', decided_at=:n where user_id=:u and status='ready' and id = any(:i)", n=now, u=db.uid(),
+             i=[r["id"] for r in live if r["type"] == kind])
+    return "typed_same" if same else "typed_other"
+
+
+def card_decided(card: dict) -> bool:
+    """둘러보기의 결정과 첫 화면의 반응 기준을 같은 잠금 안에서 바꾼다."""
+    if not _recording():
+        return False
+    closed = db.q("update starters set status='closed', decided_at=:n where user_id=:u and card_id=:c and status='ready' returning id",
+                  n=db.now(), u=db.uid(), c=card["id"])
+    _feedback_changed()
+    return bool(closed or card.get("status") == "stopped")
+
+
+def _feedback_changed() -> None:
+    db.q("update settings set starter_feedback_revision=starter_feedback_revision+1 where user_id=:u", u=db.uid())
+
+
+def privacy_state(*, lock: bool = False) -> dict | None:
+    sql = "select starter_revision, starter_feedback_revision, memory_enabled from settings where user_id=:u"
+    return db.one(sql + (" for update" if lock else ""), u=db.uid())
+
+
+def revoke_personal() -> None:
+    """기억 삭제 트랜잭션 안에서 선택 결과와 모든 복사본을 함께 지운다.
+
+    후보가 인용한 항목 외에도 이미 본 제안·카드가 모델 입력이라 배치 단위로도 안전하게
+    출처를 좁힐 수 없다. 사용자 한 명의 재생성 가능한 개인화 결과만 보수적으로 폐기한다.
+    """
+    u = db.uid()
+    db.q("update settings set starter_revision=starter_revision+1 where user_id=:u", u=u)
+    db.q("delete from starters where user_id=:u and source <> 'intro'", u=u)
+    db.q("delete from starter_runs where user_id=:u", u=u)
+    db.q("delete from starter_views where user_id=:u", u=u)
+    db.q("delete from kv where key in (:ran, :failed)", ran=f"u:{u}:starter:ran", failed=f"u:{u}:starter:failed")
+
+
+# ---------------------------------------------------------------- 근거 모으기
+
+def _item(ref: str, about: str, text: str, until: date | None = None) -> dict:
+    return {"id": ref, "about": about, "text": text, **({"until": until.isoformat()} if until else {})}
+
+
+def _memory_items(today: date) -> list[dict]:
+    """기억에서 지금도 유효한 것만. 끝낸 일, 지난 마감, 지나간 일은 뺀다(이미 한 일이나 늦은 일을 권하지 않게)."""
+    rank = {"todo": 0, "episode": 1, "goal": 2, "preference": 3, "fact": 4, "profile": 5, "person": 6}
+    out = []
+    for m in memory.active():
+        meta = m["meta"] or {}
+        due, event = memory._d(meta.get("due")), memory._d(meta.get("event_on"))
+        if meta.get("status") == "done" or (due and due < today) or (event and event < today):
+            continue
+        if m["kind"] == "episode" and not event and m["created_at"] < db.now() - timedelta(days=30):
+            continue
+        usage = m["provenance"] == "usage"
+        text = m["content"] + (f" (마감 {memory.day_label(due, today)})" if due else "") + (f" (그날은 {memory.day_label(event, today)})" if event else "")
+        if meta.get("person"):
+            text = f"{meta['person']}: {text}"
+        out.append((2.5 if usage else rank.get(m["kind"], 9), due or event or date.max,
+                    _item(f"mem:{m['id']}", "뚝딱 사용 습관(사용 기록에서 정리한 것)" if usage else "기억해 둔 할 일" if m["kind"] == "todo" else memory.KIND_LABEL.get(m["kind"], "기억"), text, due or event)))
+    return [x[2] for x in sorted(out, key=lambda x: (x[0], x[1]))]
+
+
+def _tukddak_items(tk: dict | None, today: date) -> list[dict]:
+    if not tk:
+        return []
+    out = []
+    for e in tk.get("exam_dates") or []:
+        if e["days_left"] >= 0:
+            out.append(_item(f"exam:{e['key']}", "뚝딱에 적어 둔 시험 날짜", f"{e['folder']} {e['season']} 시험일 {e['exam_date']} ({e['days_left']}일 남음)", memory._d(e["exam_date"])))
+    for r in tk.get("saved_ranges") or []:
+        out.append(_item(f"range:{r['range_key']}", "뚝딱에 저장해 둔 시험 범위", f"{r['folder']} {r['season']} 범위: {', '.join(r['sources']) or '지문'} (지문 {r['passages']}개)"))
+    for i, s in enumerate(tk.get("recent_materials") or []):
+        out.append(_item(f"made:{i}", "뚝딱에서 최근에 만든 자료(이미 만든 것)", f"{s['title']} ({s['kind']}, {s['made_on']}에 만듦)"))
+    for i, d in enumerate(tk.get("unfinished_drafts") or []):
+        out.append(_item(f"draft:{i}", "뚝딱에서 만들다 만 초안", f"{d['folder']} {d['kind']} 초안 ({d['saved_on']}에 저장)"))
+    out.append(_item("credit", "뚝딱 크레딧", f"잔액 {tk.get('balance', 0)}크레딧"))
+    return out
+
+
+def gather() -> dict:
+    """고르는 데 쓸 근거를 모은다. 근거마다 번호(id)가 있고, 후보는 그 번호를 대야 실린다."""
+    from . import vault
+    from .calendar import get_calendar
+
+    now = db.now_kst()
+    today = now.date()
+    connected = vault.connected()
+    tk = generation.proactive_context(starter_ranges=True) if connected else None
+    items = _memory_items(today) + _tukddak_items(tk, today)
+    try:
+        events = get_calendar().list(now, now + timedelta(days=7))
+    except (httpx.HTTPError, RuntimeError) as exc:
+        # 원격 응답·일정 내용을 로그에 복제하지 않는다.
+        log.warning("starter calendar unavailable: %s", type(exc).__name__)
+        events = []
+    for e in events:
+        start = datetime.fromisoformat(e["start"]).astimezone(db.KST)
+        items.append(_item(f"event:{e['id']}", "이레 안의 일정", f"{db.fmt(start, '%m/%d({wd}) %H:%M')} {e['summary']}", start.date()))
+    for t in db.q("""select id, summary, updated_at from threads where user_id=:u and kind='chat' and not private and summary is not null
+                     order by updated_at desc limit 5""", u=db.uid()):
+        items.append(_item(f"talk:{t['id']}", "최근에 나눈 대화", f"{db.fmt(t['updated_at'].astimezone(db.KST), '%m/%d')} {t['summary']}"))
+    kept, used = [], 0
+    for it in items:      # 앞에서부터 글자 상한까지(기억은 할 일과 다가오는 일이 앞에 온다)
+        if used + len(it["text"]) > EVIDENCE_CHARS:
+            continue
+        used += len(it["text"])
+        kept.append(it)
+    return {"now": db.fmt(now, "%Y-%m-%d %H:%M ({wd}요일)"), "today": today.isoformat(), "items": kept, "connected": connected,
+            "materials": tk}
+
+
+def _stopped_categories() -> set[str]:
+    return {r["category"] for r in db.q("select distinct category from proactive_cards where user_id=:u and status='stopped'", u=db.uid())}
+
+
+def _has_material_credit(tk: dict | None, kind: str) -> bool:
+    rate = generation.RATE["mock" if kind == "variant" else "workbook"]
+    return tk is not None and (bool(tk.get("exempt")) or int(tk.get("balance") or 0) >= rate)
+
+
+def _material_range_cost(rng: dict, kind: str, count: int | None, cache: dict, sections: tuple[str, ...] = ()) -> bool:
+    """생성기가 읽기 전용으로 계산한 계획이 있을 때만 해당 범위의 제작을 권한다."""
+    key = (rng["key"], kind, count, sections)
+    if key not in cache:
+        args = {"kind": kind, "refs": rng["refs"], "folder": rng["folder_key"]}
+        if count is not None:
+            args["count"] = count
+        if sections:
+            args["types"] = list(sections)
+        try:
+            plan = generation.plan(args)
+        except generation.Refused:
+            cache[key] = False
+        else:
+            # split()은 문항 수가 지문 수보다 적을 때만 임의로 지문을 고른다.
+            # 그때 면제가 아니고 모의고사가 섞이면 원본 보유 여부에 따라 비용도 달라질 수 있다.
+            sampled = kind == "variant" and plan["total"] < len(plan["refs"])
+            cache[key] = not (sampled and not plan["exempt"] and any(r.startswith("q:") for r in plan["refs"]))
+    return cache[key]
+
+
+def _material_request(text: str, kind: str, rng: dict, ranges: list[dict]) -> tuple[int | None, tuple[str, ...]] | None:
+    """보수적으로 읽을 수 있는 범위/유형/수량만 그대로 요금 확인에 넘긴다."""
+    scopes = [f"{rng['folder']} {rng['season']} 시험 범위"]
+    if sum(r["folder"] == rng["folder"] for r in ranges) == 1:
+        scopes.append(f"{rng['folder']} 시험 범위")
+    if len(ranges) == 1:
+        scopes.extend(["이번 시험 범위", "저장해 둔 범위", "저장한 시험 범위"])
+    scope = "|".join(re.escape(s) for s in scopes)
+    action = r"(?:만들어|제작해)\s*줘[.!]?"
+    if kind == "variant":
+        match = re.fullmatch(rf"(?:{scope})로 변형\s*문제(?: (\d{{1,3}})\s*(?:문항|문제|개))? {action}", text)
+        if not match:
+            return None
+        count = int(match[1]) if match[1] else None
+        return (count, ()) if count is None or 1 <= count <= generation.MAX_ITEMS else None
+
+    match = re.fullmatch(rf"(?:{scope})로 (?:(.+) )?워크북 {action}", text)
+    if not match:
+        return None
+    if not match[1]:
+        return None, ()
+    labels = {label: section for section, (_, label) in generation.WORKBOOK.items()}
+    requested = re.split(r"\s*(?:,|과(?=\s)|와(?=\s)|그리고(?=\s))\s*", match[1])
+    if any(label not in labels for label in requested):
+        return None
+    return None, tuple(dict.fromkeys(labels[label] for label in requested))
+
+
+def _material_allowed(c: dict, ev: dict, plans: dict) -> bool:
+    kind = c["type"]
+    ranges = ev["materials"].get("_starter_ranges") or []
+    card_plan = c.get("material_plan")
+    if c.get("source") == "card":
+        if not card_plan or card_plan.get("kind") != kind:
+            return False
+        matches = [r for r in ranges if set(r["refs"]) == set(card_plan.get("refs") or [])
+                   and r["folder_key"] == (card_plan.get("folder") or {}).get("key")]
+    else:
+        matches = [r for r in ranges if f"range:{r['key']}" in c["basis"]]
+    if len(matches) != 1:
+        return False
+    request = _material_request(c["text"], kind, matches[0], ranges)
+    if request is None:
+        return False
+    count, sections = request
+    if card_plan:
+        # 옮겨 싣는 카드의 명시적인 수량/유형을 기본값으로 바꿔 요금을 확인하지 않는다.
+        if kind == "variant":
+            if count is None or count != card_plan.get("total"):
+                return False
+        else:
+            quoted = {t.get("section") for t in card_plan.get("types") or []}
+            if not sections or set(sections) != quoted:
+                return False
+    return _material_range_cost(matches[0], kind, count, plans, sections)
+
+
+def _material_candidate_possible(tk: dict | None, kind: str) -> bool:
+    # 변형문제는 이미 가진 원본에 한해 비용이 0일 수 있어 실제 계획에 맡긴다.
+    return _has_material_credit(tk, kind) or bool(kind == "variant" and tk and tk.get("_starter_ranges"))
+
+
+def allowed_types(ev: dict, st: dict[str, dict]) -> tuple[dict[str, str], dict[str, str]]:
+    """지금 실을 수 있는 유형과, 실을 수 없는 유형의 까닭."""
+    stopped = _stopped_categories()
+    ok, blocked = {}, {}
+    for kind, desc in TYPES.items():
+        if kind in ("variant", "workbook") and not ev["connected"]:
+            blocked[kind] = "뚝딱에 이어져 있지 않다"
+        elif kind in ("variant", "workbook") and not _material_candidate_possible(ev.get("materials"), kind):
+            blocked[kind] = "뚝딱을 읽지 못했거나 크레딧이 모자라 지금은 만들 수 없다"
+        elif TYPE_CATEGORY[kind] in stopped:
+            blocked[kind] = "선생님이 둘러보기에서 이런 제안은 그만 받겠다고 했다"
+        elif st[kind]["state"] == "rest":
+            blocked[kind] = st[kind]["why"]
+        else:
+            ok[kind] = desc
+    return ok, blocked
+
+
+def _avoid() -> list[dict]:
+    """최근에 내렸거나(여러 날 안 눌림, 글이 안 맞음, 카드가 닫힘) 이미 누른 제안. 같은 것과 비슷한 것을 다시 싣지 않는다."""
+    now = db.now()
+    return db.q("""select key, text, status from starters where user_id=:u and source <> 'intro'
+                   and ((status in ('worn','missed','closed') and decided_at > :a) or (status='picked' and decided_at > :p)) order by id desc limit 40""",
+                u=db.uid(), a=now - timedelta(days=AVOID_DAYS), p=now - timedelta(days=PICKED_AVOID_DAYS))
+
+
+def _card_candidates(revision: int) -> list[dict]:
+    """먼저 건네는 제안 가운데 아직 열려 있는 것을 후보로 옮긴다. 같은 일을 두 곳에서 따로 권하지 않고, 같은 제안 하나를 첫 화면에도 싣는 것이다."""
+    out = []
+    for c in db.q("""select id, category, title, suggested_prompt, score, dedupe_key, action from proactive_cards
+                     where user_id=:u and status='new' and starter_revision=:r and suggested_prompt is not null
+                       and created_at > :s order by score desc""", u=db.uid(), r=revision, s=db.now() - timedelta(days=7)):
+        text = (c["suggested_prompt"] or "").strip()
+        kind = CATEGORY_TYPE.get(c["category"])
+        if c["category"] == "material":
+            kind = "workbook" if ((c["action"] or {}).get("args") or {}).get("kind") == "workbook" or (not c["action"] and "워크북" in text) else "variant"
+        if kind:      # 안부를 묻는 제안(follow_up)은 비서가 건네는 말이라 선생님의 부탁으로 옮기지 않는다
+            out.append({"type": kind, "text": text, "hint": "", "basis": [f"card:{c['id']}"], "reason": f"먼저 건네는 제안을 옮겼다: {c['title']}",
+                        "value": float(c["score"]), "key": f"card:{c['dedupe_key']}", "source": "card", "card_id": c["id"],
+                        "material_plan": ((c["action"] or {}).get("args") or {})})
+    return out
+
+
+# ---------------------------------------------------------------- 후보의 글 쓰기 (모델)
+
+SCHEMA = {
+    "type": "object",
+    "properties": {"starters": {"type": "array", "items": {
+        "type": "object",
+        "properties": {"type": {"type": "string", "enum": list(TYPES)}, "text": {"type": "string"}, "hint": {"type": "string"},
+                       "basis": {"type": "array", "items": {"type": "string"}}, "reason": {"type": "string"}, "value": {"type": "number"},
+                       "key": {"type": "string"}},
+        "required": ["type", "text", "hint", "basis", "reason", "value", "key"], "additionalProperties": False}}},
+    "required": ["starters"], "additionalProperties": False,
+}
+
+INSTRUCTIONS = """당신은 영어 선생님의 개인 비서 '뚝딱'에서 첫 화면을 맡은 담당이다. 선생님이 빈 대화를 열었을 때 입력창 위에 보일 버튼의 글을 쓴다.
+버튼을 누르면 그 글이 선생님이 직접 한 말로 비서에게 그대로 보내진다. 그러니 글은 비서가 하는 말이 아니라 선생님이 비서에게 하는 부탁이다.
+
+좋은 버튼은 선생님이 보자마자 "맞다, 이거 해야지" 하고 누르는 것이고, 누르면 선생님의 일이 실제로 줄어드는 것이다. evidence 에 적힌 이 선생님의 사정에서 지금 할 만한 일을 찾는다.
+- 지금이어야 할 까닭이 있는 일부터 본다: 며칠 안 남은 시험과 마감, 다가오는 일, 평소 자료를 만드는 요일과 시간대, 하다 만 일.
+- 누르면 결과물이 남는 부탁을 쓴다: 만들어진 자료, 캘린더에 잡힌 시간, 찾아 온 정보, 채워진 목록.
+  "~하는 순서를 정리해 줘", "~할 때 확인할 사항을 알려 줘"처럼 누구에게나 같은 조언이 돌아올 부탁은 쓰지 않는다. 비서는 선생님의 학생 기록이나 학교 문서를 볼 수 없다.
+  이미 기억해 둔 할 일을 다시 적어 달라거나 "할 일로 정리해 줘"라고 하는 부탁도 쓰지 않는다(이미 알고 있는 것을 또 적을 뿐이다).
+  마감이 있는 일은 그 일을 할 시간을 일정에서 찾아 잡아 달라거나, 그 일에 쓸 것을 만들거나 찾아 달라는 부탁으로 쓴다.
+- 누르자마자 일이 진행될 만큼 구체적으로 쓴다. 학교와 학년, 범위, 평소 만드는 유형과 문항 수, 날짜를 evidence 에서 가져와 글에 담는다.
+  선생님이 대화에서 직접 말한 사정(강조하려는 유형, 아이들이 힘들어하는 것)이 그 일과 이어지면, 사용 습관보다 그것을 먼저 글에 담는다.
+  "자료 만들어 줘", "일정 좀 봐 줘"처럼 누구에게나 보일 수 있는 글, 비서가 되물어야 하는 글은 쓰지 않는다.
+- 비서가 실제로 해낼 수 있는 일만 쓴다. 할 수 있는 일: 뚝딱 계정의 재료로 변형문제와 워크북 만들기, 캘린더 일정 보기·넣기·옮기기, 웹에서 찾아보고 견주기,
+  목록과 계획을 메모로 정리하기, 할 일과 목표를 기억해 두고 챙기기, 아침 브리핑. 못 하는 일: 전화, 메일·문자 보내기, 결제, 예약 확정, 동형모의고사 만들기.
+- 자료는 저장한 시험 범위를 인용하고 “학교 학년 시험 범위로 변형문제 20문항 만들어 줘”, “이번 시험 범위로 단어장과 빈칸 채우기 워크북 만들어 줘”처럼 쓴다.
+  “이번 시험 범위”는 저장한 범위가 하나뿐일 때만 쓴다. 워크북은 유형을 생략하거나 실제 지원되는 유형을 고른다.
+- evidence 의 '이미 만든 것'과 같은 자료, 이미 일정에 들어 있는 것을 다시 넣는 일은 쓰지 않는다.
+- 근거가 약하면 쓰지 않는다. 빈 목록이 정상이다. 자리를 채우려고 쓰지 않는다.
+
+각 항목
+- type: allowed_types 의 열쇠 가운데 하나. 거기 없는 유형(resting_types 포함)은 쓰지 않는다.
+- text: 선생님이 메신저에 치듯 쓴 부탁 한 문장. 30자 안팎, 길어도 45자. 명사를 길게 잇지 않는다. 선생님이 쓰는 부탁 말투인 "~해 줘"로 쓴다. 따옴표, 이모지, 줄바꿈을 쓰지 않는다. 비서의 말투("~할까요?", "~해 드릴게요")로 쓰지 않는다.
+- hint: 왜 지금인지 보여 주는 짧은 꼬리표. 16자 안. 버튼의 글 위에 작게 보인다. 예: "기말고사 8일 전", "금요일 마감", "늘 만드시던 일요일 저녁". 마땅한 것이 없으면 빈 문자열.
+  hint 에 쓴 날짜나 남은 날 수는 text 에서 되풀이하지 않는다.
+- basis: 근거로 삼은 evidence 의 id. 적어도 하나. 글에 실제로 쓴 사실이 들어 있는 것만 적는다.
+- reason: 왜 이 선생님에게 지금 이것인지 한 문장. 기록용이고 선생님께 보이지 않는다.
+- value: 0~1. 선생님이 지금 이것을 누를 만한 정도. 후하게 매기지 않는다.
+  0.9 이상: 며칠 안 남은 일이고, 누르면 결과물이 바로 나온다. 이 선생님이 오늘 하려던 일일 가능성이 높다.
+  0.7~0.8: 근거가 분명하고 누르면 일이 진행되지만, 오늘이 아니어도 된다.
+  0.5~0.6: 해 두면 좋은 정도다. 돌아오는 것이 일반적인 조언에 가깝거나, 선생님이 원하는지 확실하지 않다.
+  0.5 미만이면 넣지 않는다.
+- key: '유형:대상:날짜'(예: "variant:한빛고2-기말:2026-12-10"). 같은 일에는 늘 같은 key 를 쓴다.
+
+숫자와 날짜는 evidence 에 적힌 것만 쓴다. 새로 계산하거나 어림하지 않는다. 평소 문항 수가 evidence 에 없으면 문항 수를 쓰지 않는다.
+already 의 글은 이미 첫 화면에 싣기로 한 것이다. 같은 일을 다시 쓰지 않는다.
+avoid 의 글은 선생님이 최근에 보고도 누르지 않았거나 이미 한 일이다. 같은 일을 말만 바꿔 쓰지 않는다.
+유형마다 하나씩, 많아야 다섯 개."""
+
+
+def _ask(ev: dict, allowed: dict[str, str], blocked: dict[str, str], cards: list[dict], avoid: list[dict]) -> list[dict]:
+    out = get_llm().complete_json(
+        instructions=INSTRUCTIONS, schema=SCHEMA, small=False,
+        input=json.dumps({"now": ev["now"], "evidence": ev["items"], "allowed_types": allowed, "resting_types": sorted(blocked),
+                          "already": [c["text"] for c in cards], "avoid": [a["text"] for a in avoid]}, ensure_ascii=False))
+    return [{**c, "source": "agent", "card_id": None} for c in out.get("starters") or [] if isinstance(c, dict)]
+
+
+# ---------------------------------------------------------------- 싣고 빼기 (코드)
+
+def _numbers(text: str) -> set[int]:
+    return {int(n.replace(",", "")) for n in re.findall(r"\d{1,3}(?:,\d{3})+|\d+", text)}
+
+
+def judge(cands: list[dict], ev: dict, allowed: dict[str, str], blocked: dict[str, str], st: dict[str, dict], avoid: list[dict],
+          misses: dict[str, set[date]], plans: dict | None = None) -> list[dict]:
+    """후보마다 실을지 뺄지 정하고 까닭을 적는다. 돌려주는 것은 후보 전부이고, 실을 것은 verdict='kept' 다(점수순, 많아야 세 개, 유형마다 하나)."""
+    known = {i["id"]: i for i in ev["items"]}
+    from_cards = [str(c.get("text") or "") for c in cands if c.get("source") == "card"]
+    out = []
+    plans = {} if plans is None else plans
+    for c in cands:
+        text, hint = str(c.get("text") or "").strip(), str(c.get("hint") or "").strip()
+        basis = [str(b) for b in c.get("basis") or []]
+        kind = c.get("type")
+        numbers = set().union(*(_numbers(known[b]["text"]) for b in basis if b in known))
+        v = {"type": kind, "text": text, "hint": hint, "basis": basis, "reason": str(c.get("reason") or "")[:300], "key": str(c.get("key") or "")[:120] or f"{kind}:{text[:30]}",
+             "value": max(0.0, min(1.0, float(c.get("value") or 0))), "source": c.get("source", "agent"), "card_id": c.get("card_id"), "score": 0.0, "until": None}
+        why = None
+        if kind in blocked:
+            why = f"유형을 실을 수 없다: {blocked[kind]}"
+        elif kind not in allowed:
+            why = "없는 유형이다"
+        elif v["source"] == "agent" and (not basis or any(b not in known for b in basis)):
+            why = "근거를 대지 못했다(없는 근거 번호이거나 비어 있다)"
+        elif not TEXT_MIN <= len(text) <= TEXT_MAX or "\n" in text:
+            why = f"글의 길이가 맞지 않는다({len(text)}자)"
+        elif CANNOT.search(text):
+            why = "비서가 못 하는 일(전화, 메일·문자, 결제, 예약 확정)을 시킨다"
+        elif ASSISTANT_VOICE.search(text):
+            why = "선생님의 부탁이 아니라 비서의 말투다"
+        elif v["source"] == "agent" and not _numbers(text) <= numbers:
+            why = f"근거에 없는 숫자를 썼다: {sorted(_numbers(text) - numbers)}"
+        elif kind in ("variant", "workbook") and not _material_allowed({**c, **v}, ev, plans):
+            why = "자료의 범위·수량과 현재 계정에서 감당할 수 있는 크레딧을 확인하지 못했다"
+        elif any(a["key"] == v["key"] or memory.similar(a["text"], text) >= SIMILAR for a in avoid):
+            why = "최근에 보고도 누르지 않았거나 이미 한 제안과 같다"
+        elif v["source"] == "agent" and any(memory.similar(t, text) >= SIMILAR for t in from_cards):
+            why = "먼저 건네는 제안에 같은 것이 있다(그 제안을 싣는다)"
+        if hint and (len(hint) > HINT_MAX or not _numbers(hint) <= numbers):      # 꼬리표만 문제면 꼬리표만 뗀다
+            v["hint"] = ""
+        dates = [d for b in basis if (d := memory._d((known.get(b) or {}).get("until")))]
+        v["until"] = min(dates).isoformat() if dates else None
+        if why:
+            out.append({**v, "verdict": "dropped", "why": why})
+            continue
+        weight = st[kind]["weight"]
+        repeat = REPEAT_WEIGHT if misses.get(v["key"]) else 1.0
+        v["score"] = round(v["value"] * weight * repeat, 3)
+        v["how"] = f"가치 {v['value']:g} × 유형 {weight:g}({st[kind]['why']})" + (f" × 어제도 보임 {REPEAT_WEIGHT:g}" if repeat < 1 else "")
+        out.append({**v, "verdict": "kept", "why": ""})
+    taken: list[dict] = []
+    for v in sorted((x for x in out if x["verdict"] == "kept"), key=lambda x: -x["score"]):
+        if v["score"] < MIN_SCORE:
+            v["verdict"], v["why"] = "dropped", f"점수가 낮다({v['score']:g} < {MIN_SCORE:g}). {v['how']}"
+        elif any(t["type"] == v["type"] for t in taken):
+            v["verdict"], v["why"] = "dropped", "같은 유형에서 점수가 더 높은 것이 있다"
+        elif any(memory.similar(t["text"], v["text"]) >= SIMILAR for t in taken):
+            v["verdict"], v["why"] = "dropped", "이미 실은 것과 같은 일이다"
+        elif len(taken) >= MAX_SHOWN:
+            v["verdict"], v["why"] = "dropped", f"{MAX_SHOWN}개를 넘는다"
+        else:
+            taken.append(v)
+    return out
+
+
+# ---------------------------------------------------------------- 고르기
+
+def _last_run() -> dict | None:
+    return db.one("select * from starter_runs where user_id=:u and decision_fingerprint is not null order by id desc limit 1", u=db.uid())
+
+
+def run_log() -> dict | None:
+    """마지막으로 고를 때의 기록(그때의 유형별 상태, 후보마다의 판정과 까닭)."""
+    return _last_run()
+
+
+def _fingerprint(data) -> str:
+    return hashlib.sha256(db.jsonb(data).encode()).hexdigest()
+
+
+def run(reason: str = "open", force: bool = False) -> dict:
+    """근거가 그대로면 초안을 재사용하고, 반응이 달라지면 모델 없이 다시 판정한다."""
+    started = time.time()
+
+    def changed(current: dict | None) -> dict | None:
+        if not ENABLED or not current or not current["memory_enabled"] or current["starter_revision"] != state["starter_revision"]:
+            return {"ran": False, "why": "privacy_changed", "again": _recording()}
+        if current["starter_feedback_revision"] != state["starter_feedback_revision"]:
+            return {"ran": False, "why": "feedback_changed", "again": True}
+        return None
+
+    def done(out: dict) -> dict:
+        db.ukv_set("starter:ran", {"at": started, "day": db.now_kst().date().isoformat()})
+        return {**out, "again": float(db.ukv_get("starter:dirty") or 0) > started}
+
+    with db.transaction():
+        state = privacy_state(lock=True)
+        if not ENABLED or not state or not state["memory_enabled"]:
+            return {"ran": False, "why": "off", "again": False}
+        revision = state["starter_revision"]
+        now = db.now()
+        views = _views()
+        misses = _recent_misses(views, now)
+        _wear(misses, now)
+    ev = gather()
+    st = standing(views, now)
+    allowed, blocked = allowed_types(ev, st)
+    avoid, cards = _avoid(), _card_candidates(revision)
+    # 시각 문구는 같은 날에만 재사용한다. 근거/제약/이미 보여 준 글이 바뀌면 새 초안이 필요하다.
+    fp = _fingerprint([INSTRUCTIONS, ev["today"], ev["items"], allowed, sorted(blocked),
+                       [c["text"] for c in cards], [a["text"] for a in avoid]])
+    decision = _fingerprint([fp, {k: st[k]["weight"] for k in TYPES}, sorted(misses), ev["materials"], cards, avoid])
+    last = _last_run()
+    cached = last and last["fingerprint"] == fp and not force
+    same = cached and last["decision_fingerprint"] == decision
+    verdicts, intro = [], []
+    if not same:
+        if out := changed(privacy_state()):
+            return out
+        try:
+            drafts = ([c for c in last["candidates"] if c["source"] == "agent"] if cached
+                      else _ask(ev, allowed, blocked, cards, avoid) if allowed and ev["items"] else [])
+        except Exception:  # noqa: BLE001  (모델이 답하지 않았다. 지난번 것을 그대로 둔다)
+            # 원격 에러가 오래된 개인정보의 원문을 로그에 남기지 않도록 한다.
+            log.warning("starter model unavailable")
+            with db.transaction():
+                if privacy_state(lock=True) == state:
+                    db.ukv_set("starter:failed", time.time())
+            return {"ran": False, "why": "model", "again": False}
+        plans: dict = {}
+        verdicts = judge(cards + drafts, ev, allowed, blocked, st, avoid, misses, plans)
+        intro = _intro_materials(ev["materials"], plans)
+
+    # 모델/원격 읽기는 잠금 밖에서 한다. 게시 전체와 삭제는 같은 사용자 행을 공유한다.
+    with db.transaction():
+        if out := changed(privacy_state(lock=True)):
+            return out
+        if same:
+            return done({"ran": False, "why": "same", "batch": last["batch"]})
+        batch, now = secrets.token_hex(6), db.now()
+        db.q("update starters set status='replaced', decided_at=:n where user_id=:u and status='ready' and source <> 'intro'", n=now, u=db.uid())
+        for v in verdicts:
+            if v["verdict"] == "kept":
+                db.q("""insert into starters (user_id, batch, source, type, text, hint, reason, basis, key, score, expires_on, card_id, created_at)
+                        values (:u,:b,:s,:t,:x,:h,:r,cast(:ba as jsonb),:k,:sc,:e,:c,:n)""",
+                    u=db.uid(), b=batch, s=v["source"], t=v["type"], x=v["text"], h=v["hint"], r=v["reason"], ba=db.jsonb(v["basis"]), k=v["key"], sc=v["score"],
+                    e=memory._d(v["until"]), c=v["card_id"], n=now)
+        db.q("""insert into starter_runs (user_id, batch, reason, fingerprint, decision_fingerprint, standing, candidates, created_at)
+                values (:u,:b,:r,:f,:j,cast(:s as jsonb),cast(:c as jsonb),:n)""",
+            u=db.uid(), b=batch, r=reason, f=fp, j=decision, s={**st, "_blocked": blocked, "_intro_materials": intro}, c=db.jsonb(verdicts), n=now)
+        return done({"ran": True, "batch": batch, "kept": sum(v["verdict"] == "kept" for v in verdicts), "candidates": len(verdicts), "reason": reason})
+
+
+def stale(by_age: bool = True) -> bool:
+    """다시 고를 때가 됐는가: 고를 일이 생겼다는 표시가 있거나, 한 번도 안 골랐거나, 날짜가 바뀌었거나, (by_age) 고른 지 오래됐다."""
+    if not _recording():
+        return False
+    ran = db.ukv_get("starter:ran") or {}
+    at = float(ran.get("at") or 0)
+    return (not at or float(db.ukv_get("starter:dirty") or 0) > at or ran.get("day") != db.now_kst().date().isoformat()
+            or (by_age and time.time() - at > REFRESH_SEC))
+
+
+def can_try() -> bool:
+    """스스로 다시 고르기를 시작해도 되는가: 방금 실패한 것이 아니다."""
+    return time.time() - float(db.ukv_get("starter:failed") or 0) > RETRY_GAP_SEC
+
+
+def running() -> bool:
+    return 0 <= time.time() - float(db.ukv_get("starter:running") or 0) < RUNNING_SEC
+
+
+def request(reason: str) -> None:
+    """다시 고를 일이 생겼다. 표시해 두고 뒤에서 고르기를 시작한다. 이미 고르는 중이면 새로 시작하지 않는다(고르던 쪽이 표시를 보고 한 번 더 고른다).
+    그래도 놓친 표시는 스케줄러와 다음 첫 화면이 보고 다시 고른다."""
+    if not _recording():
+        return
+    db.ukv_set("starter:dirty", time.time())
+    try:
+        from . import workflows
+
+        workflows.start_starters(reason)
+    except Exception:  # noqa: BLE001  (시작하지 못해도 하던 일은 그대로 간다)
+        traceback.print_exc()
+
+
+# ---------------------------------------------------------------- 첫 화면에 내주기
+
+def newcomer() -> bool:
+    """기억이 거의 없는 새 선생님인가(대화에서 알게 된 기억이 거의 없고, 뚝딱에서 자료를 만들어 온 기록도 정리된 것이 없다)."""
+    from . import steward
+
+    known = db.one("select count(*) as n from memories where user_id=:u and invalidated_at is null and provenance <> 'usage'", u=db.uid())["n"]
+    p = steward.profile()
+    return known < NEWCOMER_MEMORIES and not (p and p["state"] == "history")
+
+
+def _intro_materials(tk: dict | None, plans: dict) -> list[tuple[str, str]]:
+    """뒤에서 확인한 기본 재료 버튼만 제공한다. 화면을 열 때 뚝딱 응답을 기다리지 않는다."""
+    from . import steward
+
+    if tk is None:
+        return []
+    p = steward.profile()
+    ranges = tk.get("_starter_ranges", [])
+    if not ranges or p and p["state"] != "history":
+        external = p and p["data"].get("has_passages")
+        rate = generation.RATE["external" if external else "mock"]
+        if tk.get("exempt") or tk["balance"] >= 5 * rate:
+            return [("variant", "등록해 둔 지문으로 변형문제 5문항 만들어 줘" if external else "모의고사 변형문제 5문항 만들어 줘")]
+        return []
+    if len(ranges) != 1:
+        return []
+    out = []
+    if _material_range_cost(ranges[0], "variant", 20, plans):
+        out.append(("variant", "이번 시험 범위로 변형문제 20문제 만들어 줘"))
+    if _has_material_credit(tk, "workbook") and _material_range_cost(ranges[0], "workbook", None, plans):
+        out.append(("workbook", "저장해 둔 범위로 워크북 만들어 줘"))
+    return out
+
+
+def _intro_texts(materials: list[tuple[str, str]], blocked_types: set[str]) -> list[tuple[str, str]]:
+    from . import vault
+
+    connected = vault.connected()
+    out = list(materials) if connected else []
+    out.append(("schedule", "이번 주 일정 좀 봐 줘"))
+    if not db.one("select 1 as x from routines where user_id=:u and kind='morning_briefing' and enabled", u=db.uid()):
+        out.append(("routine", "매일 아침 8시에 그날 일정 브리핑 해 줘"))
+    if not connected:
+        out.append(("lookup", "다음 달 제주 2박 3일 숙소 후보 조사해 줘. 조용한 곳, 1박 20만 원 이하"))
+    return [(kind, text) for kind, text in out if kind not in blocked_types][:MAX_SHOWN]
+
+
+def _intro(record: bool, materials: list[tuple[str, str]], blocked_types: set[str]) -> list[dict]:
+    texts = _intro_texts(materials, blocked_types)
+    if not record:
+        return [{"id": None, "type": t, "text": x, "hint": "", "source": "intro"} for t, x in texts]
+    have = {r["text"]: r for r in db.q("select id, type, text from starters where user_id=:u and source='intro'", u=db.uid())}
+    out = []
+    for t, x in texts:
+        row = have.get(x) or db.one("""insert into starters (user_id, batch, source, type, text, key, created_at) values (:u,'intro','intro',:t,:x,:k,:n)
+                                       returning id, type, text""", u=db.uid(), t=t, x=x, k=f"intro:{x}", n=db.now())
+        out.append({"id": row["id"], "type": t, "text": x, "hint": "", "source": "intro"})
+    return out
+
+
+def _ready(last: dict | None, revision: int, blocked_types: set[str]) -> list[dict]:
+    """이미 고른 것이라도 사라진 근거와 지금 쉼/중단/연결 상태를 확인한다."""
+    from . import vault
+
+    if not last:
+        return []
+    rows = db.q("select * from starters where user_id=:u and status='ready' and batch=:b order by score desc, id", u=db.uid(), b=last["batch"])
+    if not rows:
+        return []
+    today = db.now_kst().date()
+    alive = {m["id"]: (m["meta"] or {}).get("status") != "done" for m in memory.active()}
+    talk_ids = {int(b[5:]) for r in rows for b in r["basis"] if re.fullmatch(r"talk:[0-9]+", b)}
+    talks = {r["id"] for r in db.q("""select id from threads where user_id=:u and id=any(:ids) and not private and summary is not null""",
+                                   u=db.uid(), ids=list(talk_ids))} if talk_ids else set()
+    open_cards = {r["id"] for r in db.q("""select id from proactive_cards where user_id=:u and status='new' and starter_revision=:r""",
+                                        u=db.uid(), r=revision)}
+    connected = vault.connected() if any(r["type"] in ("variant", "workbook") for r in rows) else False
+    out = []
+    for r in rows:
+        mems = [int(b[4:]) for b in r["basis"] if re.fullmatch(r"mem:[0-9]+", b)]
+        if (r["expires_on"] and r["expires_on"] < today or any(not alive.get(m) for m in mems) or
+            any(int(b[5:]) not in talks for b in r["basis"] if re.fullmatch(r"talk:[0-9]+", b)) or
+            r["card_id"] and r["card_id"] not in open_cards):
+            db.q("update starters set status='closed', decided_at=:n where id=:i and user_id=:u", n=db.now(), i=r["id"], u=db.uid())
+            continue
+        if r["type"] in blocked_types or r["type"] in ("variant", "workbook") and not connected:
+            continue
+        out.append({"id": r["id"], "type": r["type"], "text": r["text"], "hint": r["hint"], "source": r["source"]})
+    return out[:MAX_SHOWN]
+
+
+def serve() -> dict:
+    """골라 둔 것을 읽는다. 뒤에서 시작하는 네트워크 작업은 DB 잠금 밖이다."""
+    with db.transaction():
+        state = privacy_state(lock=True)
+        stopped = _stopped_categories()
+        blocked_types = {kind for kind, category in TYPE_CATEGORY.items() if category in stopped}
+        last = _last_run()
+        materials = (last["standing"] or {}).get("_intro_materials", []) if last else []
+        if not ENABLED or not state or not state["memory_enabled"]:
+            return {"mode": "intro", "items": _intro(record=False, materials=materials, blocked_types=blocked_types), "pending": False}
+
+        now = db.now()
+        views = _views()
+        blocked_types |= {k for k, status in standing(views, now).items() if status["state"] == "rest"}
+        worn = _wear(_recent_misses(views, now), now)
+        pending = bool(worn) or stale()
+        items = _ready(last, state["starter_revision"], blocked_types)
+        mode = "personal"
+        if len(items) < MAX_SHOWN and newcomer():
+            have = {i["type"] for i in items}
+            fill = _intro(record=True, materials=materials, blocked_types=blocked_types | have)
+            items, mode = items + fill[:MAX_SHOWN - len(items)], "intro" if not items else "mixed"
+    if pending and can_try():
+        request("worn" if worn else "open")
+    return {"mode": mode, "items": items, "pending": pending}
+
+
+def why() -> dict:
+    """왜 이 제안이 나왔고 왜 저 유형이 빠졌는지: 지금의 유형별 상태와 마지막으로 고를 때의 후보별 판정."""
+    with db.transaction():
+        state = privacy_state(lock=True)
+        if not ENABLED or not state or not state["memory_enabled"]:
+            return {"status": "off", "message": "기억 기능이 꺼져 있어서(또는 이 담당을 껐다). 고르지도 세지도 않는다."}
+        last = _last_run()
+        return {"status": "ok", "standing": standing(_views(), db.now()),
+                "last_run": {"at": last["created_at"].isoformat(), "reason": last["reason"], "blocked": (last["standing"] or {}).get("_blocked", {}),
+                             "candidates": [{k: c.get(k) for k in ("type", "text", "hint", "basis", "source", "value", "score", "verdict", "why", "how", "reason")}
+                                            for c in last["candidates"]]} if last else None}

@@ -1,6 +1,6 @@
 /** 대화 화면: 말풍선, 대화 속 카드(한 일·확인·진행 중인 일), 입력창. */
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
-import { fmtClock, fmtDay, fmtStamp, josa, sameDay, send, stripMem, type Json } from './api'
+import { fmtClock, fmtDay, fmtStamp, get, josa, sameDay, send, stripMem, type FirstScreen, type Json } from './api'
 import { Icon, Markdown, Rows } from './ui'
 import { FileCard, GenResultCard } from './Generation'
 import { AttachButton, AttachTray, ChoicesCard, SentFiles, useAttachments, WorkCard } from './Attachments'
@@ -24,17 +24,62 @@ type Props = {
   busy: boolean
   empty: boolean
   data: ChatData
-  onSend: (text: string, files?: Json[]) => void      // files: 함께 보내는 자료(이미 올려 둔 것)
+  onSend: (text: string, files?: Json[], firstScreen?: FirstScreen) => void      // files: 함께 보내는 자료(이미 올려 둔 것). firstScreen: 첫 화면에서 보낸 첫마디일 때
   onChange: () => void
   onTyping?: (typing: boolean) => void    // 입력창에 글을 쓰는 동안 true(캐릭터가 듣는 자세를 한다)
 }
 
-const STARTERS = [
-  '내일 오후 3시에 치과 잡아줘',
-  '이번 주 일정 좀 봐 줘',
-  '다음 달 제주 2박 3일 숙소 후보 조사해 줘. 조용한 곳, 1박 20만 원 이하',
-  '매일 아침 8시에 그날 일정 브리핑 해 줘',
-]
+/** 첫 화면의 제안 하나. 첫 화면 담당(backend/app/starter.py)이 선생님의 기억에서 골라 둔 것이고, 많아야 세 개다.
+    source 가 intro 인 것은 누구에게나 같은 기본 문구다(기억이 거의 없는 새 선생님, 기억 기능을 꺼 둔 선생님). */
+type Starter = { id: number | null; type: string; text: string; hint?: string; source?: string }
+const SEEN_MS = 2000      // 제안이 이만큼 화면에 떠 있어야 '보였다'고 알린다(잠깐 스친 것을 안 누른 것으로 세지 않게)
+
+type StarterBatch = { items: Starter[]; view: { current: number | null } }
+const starterBatch = (items: Starter[]): StarterBatch => ({ items, view: { current: null } })
+const sameStarter = (a: Starter, b: Starter) =>
+  a.id === b.id && a.text === b.text && a.hint === b.hint && a.type === b.type && a.source === b.source
+
+/** 골라 둔 제안을 읽고, 다시 고르는 중이거나 탭으로 돌아왔을 때 갱신한다.
+    글을 쓰거나 이미 본 목록에는 새 버튼만 추가하지 않는다. 서버가 뺀 버튼은 이때도 철회한다. */
+function useStarters(on: boolean, typing: { current: boolean }) {
+  const [batch, setBatch] = useState(() => starterBatch([]))
+  const current = useRef(batch)
+  useEffect(() => {
+    const replace = (items: Starter[]) => {
+      const next = starterBatch(items)
+      current.current = next
+      setBatch(next)
+    }
+    if (!on) {
+      if (current.current.items.length) replace([])
+      return
+    }
+    let dead = false
+    let latest = 0
+    let timer = 0
+    const load = (n: number) => {
+      const request = ++latest
+      get<{ items: Starter[]; pending: boolean }>('/api/starters').then((r) => {
+        if (dead || request !== latest) return
+        const { items, view } = current.current
+        const free = n === 0 || (!typing.current && (view.current === null || items.every((i) => i.source === 'intro')))
+        const removed = items.some((i) => !r.items.some((next) => sameStarter(i, next)))
+        const changed = items.length !== r.items.length || items.some((i, index) => !sameStarter(i, r.items[index]))
+        if (changed && (free || removed)) replace(r.items)
+        if (r.pending && n < 3) timer = window.setTimeout(() => load(n + 1), [3000, 5000, 8000][n])
+      }).catch(() => {})
+    }
+    load(0)
+    const back = () => {
+      if (document.visibilityState !== 'visible') return
+      clearTimeout(timer)
+      load(1)
+    }
+    document.addEventListener('visibilitychange', back)
+    return () => { dead = true; clearTimeout(timer); document.removeEventListener('visibilitychange', back) }
+  }, [on, typing])
+  return { batch, current }
+}
 
 export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empty, data, onSend, onChange, onTyping }: Props) {
   const [input, setInput] = useState('')
@@ -69,11 +114,16 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
   // 선택지는 “이 자료”를 보내므로, 서버가 가리키는 최신 첨부보다 오래된 카드는 실행하지 않는다.
   const latestAttachment = msgs.reduce((last, m, i) => m.role === 'user' && m.meta?.attachments?.length ? i : last, -1)
   const files = useAttachments()
+  const typed = useRef(false)
+  typed.current = !!input.trim()
+  const starters = useStarters(empty, typed)
   const submit = () => {
     if (busy || files.uploading) return
     const sending = files.sendable
     if (!input.trim() && !sending.length) return
-    onSend(input, sending.map((f) => ({ id: f.id, name: f.name, kind: f.kind, status: f.state, summary: f.summary, has_preview: !!f.image })))
+    // 첫 화면에서 직접 써서 보내는 첫마디다. 제안을 보고도 누르지 않은 것인지 서버가 가릴 수 있게, 보였다고 적어 둔 번호를 함께 보낸다.
+    onSend(input, sending.map((f) => ({ id: f.id, name: f.name, kind: f.kind, status: f.state, summary: f.summary, has_preview: !!f.image })),
+      empty ? { view: starters.current.current.view.current, picked: null } : undefined)
     setInput('')
     files.clear()
   }
@@ -81,7 +131,11 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
   return (
     <div className="chat">
       <div className="msgs">
-        {empty && <Welcome name={name} tukddak={tukddak} note={note} onPick={onSend} />}
+        {empty && <Welcome name={name} tukddak={tukddak} note={note} batch={starters.batch}
+          onPick={(s) => {
+            if (starters.current.current !== starters.batch) return
+            onSend(s.text, undefined, { view: starters.batch.view.current, picked: s.id })
+          }} />}
         {tainted && !empty && (
           <div className="line gray">웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화예요. 남에게 닿는 일과 기억은 한 번 더 확인받아요.</div>
         )}
@@ -129,11 +183,72 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
   )
 }
 
-/** 뚝딱에 이어져 있을 때 맨 위에 보여 주는 부탁. 저장해 둔 범위와 지난 유형 조합으로 짐작해 확인 카드를 띄운다. */
-const TUKDDAK_STARTERS = ['이번 시험 범위로 변형문제 20문제 만들어 줘', '저장해 둔 범위로 워크북 만들어 줘']
-
-function Welcome({ name, tukddak, note, onPick }: { name: string; tukddak?: boolean; note?: Props['note']; onPick: (t: string) => void }) {
-  const starters = tukddak ? [...TUKDDAK_STARTERS, ...STARTERS.slice(0, 2)] : STARTERS
+function Welcome({ name, tukddak, note, batch, onPick }: {
+  name: string; tukddak?: boolean; note?: Props['note']; batch: StarterBatch; onPick: (s: Starter) => void
+}) {
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const buttons = list.current?.querySelectorAll<HTMLButtonElement>('button[data-starter-id]')
+    if (!buttons?.length) return
+    const states = new Map(Array.from(buttons, (button) => [
+      button, { id: Number(button.dataset.starterId), inView: false, since: null as number | null, seen: false },
+    ]))
+    let active = true
+    let sending = false
+    let timer = 0
+    const pending = new Set<number>()
+    const check = () => {
+      clearTimeout(timer)
+      if (!active) return
+      const visible = document.visibilityState === 'visible'
+      const now = performance.now()
+      let next = Infinity
+      for (const state of states.values()) {
+        if (state.seen) continue
+        if (!visible || !state.inView) { state.since = null; continue }
+        state.since ??= now
+        const remaining = SEEN_MS - (now - state.since)
+        if (remaining > 0) {
+          next = Math.min(next, remaining)
+        } else {
+          state.seen = true
+          pending.add(state.id)
+        }
+      }
+      if (next !== Infinity) timer = window.setTimeout(check, Math.ceil(next))
+      if (sending || !pending.size) return
+      const ids = [...pending]
+      pending.clear()
+      sending = true
+      // 뒤늦게 보인 버튼은 같은 노출에 합친다. 목록마다 응답을 따로 보관해 이전 목록의 응답으로 덮어쓰지 않는다.
+      send<{ view: number | null }>('/api/starters/seen', 'POST', {
+        ids, view: batch.view.current ?? undefined,
+      }).then((r) => {
+        if (active) batch.view.current = r.view
+      }).catch(() => {}).finally(() => {
+        sending = false
+        check()
+      })
+    }
+    const observe = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const state = states.get(entry.target as HTMLButtonElement)
+        if (state) {
+          state.inView = entry.isIntersecting && entry.intersectionRatio >= 0.5
+          if (!state.inView) state.since = null
+        }
+      }
+      check()
+    }, { threshold: [0.5] })
+    states.forEach((_, button) => observe.observe(button))
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      active = false
+      clearTimeout(timer)
+      observe.disconnect()
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [batch])
   return (
     <div className="welcome">
       <h2>안녕하세요, 선생님. {josa(name, '이에요', '예요')}.</h2>
@@ -154,9 +269,16 @@ function Welcome({ name, tukddak, note, onPick }: { name: string; tukddak?: bool
           <span><b>{note.title}</b><small>{note.sub}</small></span>
         </div>
       )}
-      <div className="starters">
-        {starters.map((e) => <button key={e} type="button" onClick={() => onPick(e)}>{e}</button>)}
-      </div>
+      {batch.items.length > 0 && (
+        <div className="starters" ref={list}>
+          {batch.items.map((s) => (
+            <button key={s.id ?? s.text} type="button" data-type={s.type} data-starter-id={s.id ?? undefined} onClick={() => onPick(s)}>
+              {s.hint && <small>{s.hint}</small>}
+              {s.text}
+            </button>
+          ))}
+        </div>
+      )}
       <small>전화와 메일, 결제는 아직 못 해요.</small>
     </div>
   )

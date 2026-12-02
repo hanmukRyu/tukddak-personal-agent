@@ -377,6 +377,9 @@ class FakeLLM:
         card = _fake_material_card(schema, input)
         if card is not None:
             return card
+        picked = _fake_starters(schema, input)
+        if picked is not None:
+            return picked
         from . import materials_fake
 
         made = materials_fake.answer(schema, input, bool(images))      # 자료 담당의 일(읽기, 풀이, 해석)을 규칙으로 흉내 낸다
@@ -548,6 +551,36 @@ def _fake_material_card(schema: dict, input: str) -> dict | None:
                        "body": f"{exam['folder']} {exam['season'].split(' ', 1)[-1]}가 {exam['days_left']}일 남았어요. 저장해 두신 범위로 만든 변형문제가 아직 없는데, 20문항 만들어 둘까요?",
                        "suggested_prompt": "이번 시험 범위로 변형문제 20문제 만들어 줘", "dedupe_key": f"material:variant:{rng['range_key']}", "score": 0.9,
                        "search_query": None, "generation": {"kind": "variant", "range_key": rng["range_key"], "count": 20}}]}
+
+
+def _fake_starters(schema: dict, input: str) -> dict | None:
+    """(가짜 모델) 첫 화면에 실을 부탁을 쓸 차례에 근거에서 규칙으로 고른다: 시험 날짜와 저장해 둔 범위가 보이면 변형문제,
+    마감이 있는 할 일이 보이면 그 일 챙기기, 다가오는 일이 보이면 준비. 실제 모델이 하는 일을 흐름 확인용으로 흉내 낸 것이다."""
+    if "starters" not in schema.get("properties", {}):
+        return None
+    try:
+        data = json.loads(input)
+    except ValueError:
+        return None
+    ev, allowed, out = data.get("evidence") or [], data.get("allowed_types") or {}, []
+    exam = next((e for e in ev if e["id"].startswith("exam:")), None)
+    rng = next((e for e in ev if e["id"].startswith("range:")), None)
+    if exam and rng and "variant" in allowed:
+        folder = re.match(r"(.*?학년)", exam["text"])
+        days = re.search(r"\((\d+)일 남음\)", exam["text"])
+        out.append({"type": "variant", "text": f"{folder.group(1) if folder else '이번'} 시험 범위로 변형문제 만들어 줘", "hint": f"시험 {days.group(1)}일 전" if days else "",
+                    "basis": [exam["id"], rng["id"]], "reason": "시험이 가깝고 저장해 둔 범위가 있다", "value": 0.9, "key": f"variant:{rng['id']}"})
+    todo = next((e for e in ev if e["id"].startswith("mem:") and e["about"] == "기억해 둔 할 일" and "(마감 " in e["text"]), None)
+    if todo and "deadline" in allowed:
+        what, due = todo["text"].split(" (마감 ", 1)
+        out.append({"type": "deadline", "text": f"{what.rstrip('.')[:30]}, 어떻게 챙길지 정리해 줘", "hint": f"{due.split(',')[0]} 마감", "basis": [todo["id"]],
+                    "reason": "마감이 있는 할 일이다", "value": 0.8, "key": f"deadline:{todo['id']}"})
+    coming = next((e for e in ev if e["id"].startswith("mem:") and "(그날은 " in e["text"]), None)
+    if coming and "prepare" in allowed:
+        what, day = coming["text"].split(" (그날은 ", 1)
+        out.append({"type": "prepare", "text": f"{what.rstrip('.')[:30]}, 준비할 것 정리해 줘", "hint": day.split(",")[0], "basis": [coming["id"]],
+                    "reason": "다가오는 일이다", "value": 0.7, "key": f"prepare:{coming['id']}"})
+    return {"starters": out}
 
 
 def _rule_web(text: str, _input: list[dict]) -> LLMResult | None:
