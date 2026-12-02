@@ -60,6 +60,22 @@ def test_persona_color_changes_by_tool_and_setting():
     db.q("update settings set persona_color='green'")
 
 
+def test_persona_look_changes_by_tool_and_setting():
+    db.q("update settings set persona_look=default")
+    assert agent.persona()["persona_look"] == agent.DEFAULT_LOOK == "blob"      # 처음에는 지금까지의 캐릭터를 잇는 말랑이
+    ctx = gateway.Ctx(thread_id=new_thread(), call_id="c1")
+    out, _ = gateway.call(ctx, "persona_update", {"look": "stamp"})
+    assert out["status"] == "ok" and agent.persona()["persona_look"] == "stamp"
+    assert main.put_settings(main.SettingsIn(persona_look="mallet"))["persona_look"] == "mallet"
+    try:
+        main.put_settings(main.SettingsIn(persona_look="dragon"))
+        raise AssertionError("없는 모양이 저장됐어요")
+    except Exception as e:  # noqa: BLE001
+        assert getattr(e, "status_code", None) == 400
+    assert agent.persona()["persona_look"] == "mallet"
+    db.q("update settings set persona_look='blob'")
+
+
 def test_old_default_tone_is_replaced_but_custom_tone_is_kept():
     for old in agent.OLD_DEFAULT_TONES:
         db.q("update settings set persona_tone=:t", t=old)

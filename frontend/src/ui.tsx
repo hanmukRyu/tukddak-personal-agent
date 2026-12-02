@@ -1,8 +1,7 @@
-/** 화면 곳곳에서 같이 쓰는 작은 부품: 캐릭터, 아이콘, 마크다운, 카드 틀. */
+/** 화면 곳곳에서 같이 쓰는 작은 부품: 아이콘, 마크다운, 카드 틀. 캐릭터는 Mascot.tsx 에 있다. */
 import { type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { themeOf } from './theme'
 
 function shortUrl(u: string) {
   const s = u.replace(/^https?:\/\/(www\.)?/, '')
@@ -23,36 +22,6 @@ export const Markdown = ({ children }: { children: string }) => (
     </ReactMarkdown>
   </div>
 )
-
-/** 우리 캐릭터. 조약돌 모양 몸에 눈 두 개와 작은 입, 머리 위 새싹 하나. 색만 바뀐다. */
-export function Mascot({ color, size = 44, mood = 'smile' }: { color?: string; size?: number; mood?: 'smile' | 'calm' }) {
-  const t = themeOf(color)
-  const id = `g-${color ?? 'green'}`
-  return (
-    <svg className="mascot" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
-      <defs>
-        <radialGradient id={id} cx="35%" cy="28%" r="80%">
-          <stop offset="0%" stopColor="#fff" stopOpacity=".55" />
-          <stop offset="45%" stopColor={t.main} stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <path d="M33 12c-1.5-5 1-9 6.5-9.5 1 4.5-1.5 8-6.5 9.5z" fill={t.deep} />
-      <path d="M32 11c13.5 0 23 9.5 23 23.5C55 48 46.5 58 32 58S9 48 9 34.5C9 20.5 18.5 11 32 11z" fill={t.main} />
-      <path d="M32 11c13.5 0 23 9.5 23 23.5C55 48 46.5 58 32 58S9 48 9 34.5C9 20.5 18.5 11 32 11z" fill={`url(#${id})`} />
-      <circle cx="23.5" cy="34" r="3.2" fill="#1d1d1f" />
-      <circle cx="40.5" cy="34" r="3.2" fill="#1d1d1f" />
-      <circle cx="24.6" cy="32.9" r="1" fill="#fff" />
-      <circle cx="41.6" cy="32.9" r="1" fill="#fff" />
-      {mood === 'smile' ? (
-        <path d="M27.5 41.5q4.5 3.8 9 0" fill="none" stroke="#1d1d1f" strokeWidth="2.2" strokeLinecap="round" />
-      ) : (
-        <path d="M28.5 42.5h7" fill="none" stroke="#1d1d1f" strokeWidth="2.2" strokeLinecap="round" />
-      )}
-      <ellipse cx="17" cy="40.5" rx="3.6" ry="2.2" fill="#fff" opacity=".4" />
-      <ellipse cx="47" cy="40.5" rx="3.6" ry="2.2" fill="#fff" opacity=".4" />
-    </svg>
-  )
-}
 
 const P = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 

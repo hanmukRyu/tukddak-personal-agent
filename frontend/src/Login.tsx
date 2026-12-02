@@ -3,7 +3,8 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { EXPIRED, finishRedirect, loadConfig, signInWith, signInWithEmail, signOut, warmUp, type AuthConfig, type AuthUser, type Provider } from './auth'
 import { DEFAULT_NAME, themeVars } from './theme'
 import { josa } from './api'
-import { Icon, Mascot } from './ui'
+import { Icon } from './ui'
+import { Mascot } from './Mascot'
 
 /** 로그인한 사람과 로그아웃. 로그인이 필요 없는 서버(로컬 개발)에서는 user 가 null 이다. */
 const AuthContext = createContext<{ user: AuthUser | null; logout: () => void }>({ user: null, logout: () => {} })
@@ -83,7 +84,7 @@ function Login({ cfg, error, onDone }: { cfg: AuthConfig | null; error: string; 
       <div className="app" data-tab="chat">
         <header className="top login-top">
           <span className="who">
-            <span className="face"><Mascot size={46} mood={busy ? 'calm' : 'smile'} /></span>
+            <span className="face"><Mascot size={46} state={busy ? 'think' : 'idle'} /></span>
             <span className="name-tag">{DEFAULT_NAME}</span>
           </span>
         </header>
