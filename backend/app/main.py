@@ -12,7 +12,6 @@ from contextlib import asynccontextmanager
 import time
 from datetime import timedelta
 from typing import Any, Literal
-from urllib.parse import urlencode
 
 from dbos import DBOS
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -41,6 +40,8 @@ async def lifespan(_app: FastAPI):
     import faulthandler
     import signal
 
+    from . import export
+
     faulthandler.register(signal.SIGUSR1, all_threads=True)
     db.init_schema()
     if not auth.cfg.required:      # 로그인한 선생님의 캘린더에는 데모용 일정을 심지 않는다
@@ -49,9 +50,12 @@ async def lifespan(_app: FastAPI):
     DBOS.launch()
     _stop.clear()
     workflows.start_scheduler(_stop)
-    yield
-    _stop.set()
-    DBOS.destroy()
+    try:
+        yield
+    finally:
+        _stop.set()
+        export.close_exports()
+        DBOS.destroy()
 
 
 app = FastAPI(title="개인 비서 데모", lifespan=lifespan)
@@ -487,27 +491,29 @@ def generation_items(task_id: int) -> dict:
 
 
 @app.post("/api/generations/{task_id}/{fmt}")
-def generation_export(task_id: int, fmt: Literal["pdf", "hwpx"], request: Request) -> StreamingResponse:
+def generation_export(task_id: int, fmt: Literal["pdf", "hwpx"], request: Request, options: dict[str, Any] | None = None) -> StreamingResponse:
     """뚝딱에서 만든 자료를 뚝딱의 내보내기로 파일(PDF, 한글)로 만들어 둔다. 10~20초 걸려서, 지금 무엇을 하는지 흘려보내고 끝에 받을 주소를 알려 준다.
     받을 수 없는 까닭이 처음부터 분명하면(남의 자료, 로그인 만료, 뚝딱이 그 형식을 내보내지 않음) 시작하지 않고 그 까닭으로 답한다."""
     from . import export
 
+    if request.query_params:
+        raise HTTPException(422, "이번 파일의 설정은 요청 본문으로 보내 주세요.")
     try:
         export.check(task_id, fmt)
+        options = export.validate_options(fmt, options or {})
     except export.ExportError as e:
         raise HTTPException(export.STATUS.get(e.code, 500), str(e)) from None
-    options = export.options_from(request.query_params)      # 이번 파일에만 다르게 할 설정(?cover=1&explanation_sheet=0). 없으면 뚝딱이 쓰는 그대로
-    query = "?" + urlencode({k: int(v) if isinstance(v, bool) else v for k, v in options.items()}) if options else ""
     events: queue.Queue[dict] = queue.Queue()
 
     def work() -> None:      # 브라우저를 모는 일은 한 스레드에서 처음부터 끝까지 한다(조각마다 스레드가 바뀌는 응답 쪽에서 하지 않는다)
         try:
             made = export.make(task_id, fmt, step=lambda text: events.put({"step": text}), options=options)
-            events.put({"done": True, "url": f"/api/generations/{task_id}/{fmt}{query}", "name": made["name"], "pages": made["pages"], "sec": made["sec"]})
+            events.put({"done": True, "url": f"/api/generations/{task_id}/{fmt}?download={made['download']}",
+                        "name": made["name"], "pages": made["pages"], "sec": made["sec"]})
         except export.ExportError as e:
             events.put({"error": str(e), "code": e.code})
-        except Exception:  # noqa: BLE001
-            log.exception("파일을 만들지 못했다 (task %s, %s)", task_id, fmt)
+        except Exception as e:  # noqa: BLE001  (브라우저 오류 본문에는 교사가 입력한 글이 들어갈 수 있다)
+            log.error("파일을 만들지 못했다 (task %s, %s): %s", task_id, fmt, type(e).__name__)
             events.put({"error": "파일을 만들지 못했어요. 잠시 뒤에 다시 받아 주세요.", "code": "ERROR"})
 
     db.spawn(work, "export")
@@ -523,22 +529,24 @@ def generation_export(task_id: int, fmt: Literal["pdf", "hwpx"], request: Reques
             if "done" in ev or "error" in ev:
                 return
 
-    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @app.get("/api/generations/{task_id}/{fmt}")
-def generation_file(task_id: int, fmt: Literal["pdf", "hwpx"], request: Request) -> Response:
-    """만들어 둔 파일을 첨부로 내준다. 화면은 이 주소로 가서 받는다. 이 서버에 없으면(다른 서버가 만들었다) 지금 만들어 내준다."""
+def generation_file(task_id: int, fmt: Literal["pdf", "hwpx"], download: str = "") -> Response:
+    """같은 서버 프로세스에서 만든 파일을 첨부로 내준다. GET은 새 파일을 만들지 않는다."""
     from . import export
 
+    headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
     try:
-        got = export.fetch(task_id, fmt, export.options_from(request.query_params))
+        got = export.fetch(task_id, fmt, download)
     except export.ExportError as e:      # 주소로 바로 온 것이라, 화면에 그대로 보일 글로 답한다
         return HTMLResponse(f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
                             f'<p style="font:16px/1.6 sans-serif;margin:24px">{html.escape(str(e))}</p>'
-                            f'<p style="font:16px/1.6 sans-serif;margin:24px"><a href="/">돌아가기</a></p>', status_code=export.STATUS.get(e.code, 500))
-    return Response(got["data"], media_type=export.FORMATS[fmt]["mime"], headers={
-        "Content-Disposition": export.disposition(got["name"], fmt), "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+                            f'<p style="font:16px/1.6 sans-serif;margin:24px"><a href="/">돌아가기</a></p>',
+                            status_code=export.STATUS.get(e.code, 500), headers=headers)
+    return Response(got["data"], media_type=export.FORMATS[fmt]["mime"],
+                    headers={**headers, "Content-Disposition": export.disposition(got["name"], fmt)})
 
 
 @app.get("/api/usage")

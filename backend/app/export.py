@@ -16,7 +16,7 @@
   갱신 토큰은 한 번 쓰면 바뀌어서, 브라우저가 쓰면 이 서버가 보관한 것이 죽는다. 뚝딱 웹의 로그아웃은 선생님의 모든 기기를 끊는다.
 여기서 누르는 버튼과 읽는 문구는 뚝딱 웹의 지금 모양이다(공개된 약속이 아니다). 뚝딱이 바꾸면 여기가 깨진다.
 그 모양을 아래 '뚝딱 웹의 모양' 절에 모아 두고, tests/test_tukddak_contract.py 가 뚝딱 저장소의 지금 코드와 맞는지 확인한다.
-만든 파일은 이 서버의 임시 폴더에 잠깐 둔다(받기 버튼을 누를 때마다 새로 만든다. 선생님이 뚝딱에서 고친 것이 그대로 담기게).
+만든 파일은 이 서버 프로세스에만 잠깐 둔다(받기 버튼을 누를 때마다 새로 만든다. 선생님이 뚝딱에서 고친 것이 그대로 담기게).
 """
 
 from __future__ import annotations
@@ -28,18 +28,19 @@ import json
 import logging
 import os
 import re
-import tempfile
 import threading
 import time
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qs, quote, urlparse, urlsplit
 from xml.etree import ElementTree
 
 from . import auth, db, vault
 from .browser import launch
 from .config import settings
+from .export_files import ExportFiles
 
 log = logging.getLogger("uvicorn.error")
 
@@ -52,14 +53,10 @@ TOTAL_SEC = float(os.getenv("EXPORT_TIMEOUT_SEC", "90"))        # 한 번 내보
 TOKEN_MIN_SEC = 600                                             # 브라우저에 주는 접근 토큰이 적어도 이만큼은 남아 있어야 한다(그 안에 끝난다)
 GATE_WAIT_SEC = 60
 VIEWPORT = {"width": 1440, "height": 900}                       # 뚝딱 웹은 폭 768px 아래에서 자료 화면을 열지 않는다
-STATIC_PATHS = ("/assets/", "/fonts/")                          # 뚝딱 웹의 정적 파일(스크립트, 스타일, 글꼴). 이 서버가 잠깐 기억해 둔다
-STATIC_KEEP_SEC, STATIC_MAX_FILE, STATIC_MAX_TOTAL = 6 * 3600, 16 << 20, 160 << 20
-_static_cache: dict[str, tuple[float, dict[str, str], bytes]] = {}
-_static_lock = threading.Lock()
 _gate = threading.BoundedSemaphore(int(os.getenv("EXPORT_MAX_BROWSERS", "2")))      # 한 번에 띄우는 브라우저 수
-_locks: dict[str, threading.Lock] = {}
+_locks: dict[str, tuple[threading.Lock, int]] = {}
 _locks_guard = threading.Lock()
-_DIR = Path(tempfile.gettempdir()) / "pa-exports"
+_files = ExportFiles(KEEP_SEC)
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -71,7 +68,7 @@ class ExportError(Exception):
         self.code = code
 
 
-STATUS = {"NO_MATERIAL": 404, "GONE": 404, "EMPTY": 404, "UNSUPPORTED": 422, "LOGIN": 409, "BUSY": 503, "UNREACHABLE": 502, "WEB": 502, "TIMEOUT": 504}
+STATUS = {"NO_MATERIAL": 404, "GONE": 404, "EMPTY": 404, "DOWNLOAD_EXPIRED": 410, "UNSUPPORTED": 422, "LOGIN": 409, "BUSY": 503, "UNREACHABLE": 502, "WEB": 502, "TIMEOUT": 504}
 
 # ---------------------------------------------------------------- 뚝딱 웹의 모양 (근거는 뚝딱 저장소 whip-up 의 파일)
 
@@ -97,6 +94,10 @@ FAIL_TOASTS: tuple[tuple[str, str, str], ...] = (
 )
 DESIGN_BUTTON = "디자인 설정"                                # materialHandsOn.ts 의 MATERIAL_UI_LABELS.designSettings. 누르면 aside[aria-label="디자인 설정"] 이 열린다
 LOADING = '[data-slot="skeleton"]'                           # 문항을 불러와 쪽을 나누는 동안의 자리 표시(src/components/ui/skeleton.tsx)
+SETTINGS_FAILED = "설정을 확인하지 못해 변경 내용을 저장하지 않고 있어요."
+COVER_SIGN_ROOT = "/storage/v1/object/sign/uploads/"
+COVER_OBJECT = re.compile(r"covers/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.[A-Za-z0-9]{1,12}")
+PREVIEW = 'section[aria-label="자료 미리보기"]'
 # 그 패널의 스위치(src/pages/material/FirstMaterialDesignPanel.tsx 의 ToggleLine: role=switch, aria-label 이 이름). 왼쪽이 이 앱에서 부르는 이름이다
 SWITCHES = {"cover": "표지", "toc": "목차", "dividers": "간지", "answer_sheet": "정답지", "explanation_sheet": "해설지",
             "hwpx_endnotes": "한글 파일에서 정답을 미주로", "difficulty": "난이도", "type": "유형", "source": "출처", "glossary": "어휘 풀이",
@@ -112,7 +113,12 @@ CHOICES = {"layout": (("단", "양식"), ("1단", "2단", "모의고사형", "�
            "cover_design": (("표지 디자인",), ("인물형", "그래픽형", "기본형")), "binding": (("제본 방식",), ("단면", "양면"))}
 ADVANCED, ADVANCED_BUTTON = ("binding_margin", "binding"), "고급"
 NEEDS_COVER = (*COVER_TEXTS, "cover_design")                 # 표지를 넣어야 패널에 나타나는 칸
-PDF_ONLY = ("cover", "toc", "cover_title", "cover_subtitle", "teacher_name", "cover_school", "cover_design")      # 뚝딱은 표지와 목차를 한글 파일에 넣지 않는다(materialViewSettings.ts)
+# materialHwpxExport.ts maps content and typography, not the PDF design; the
+# HWPX serializer fixes paper at A4 and normalizePrintSettings caps size at 14 pt.
+PDF_ONLY = frozenset(("cover", "toc", "dividers", "header", "footer", "page_numbers", "binding_margin", "binding",
+                      "paper", "theme", "header_left", "header_right", "footer_text", *NEEDS_COVER))
+HWPX_FONT_MAX = 14.0
+HWPX_LAYOUTS = ("1단", "2단")
 HWPX_WORKBOOK = "워크북은 아직 한글(.hwpx) 내보내기를 지원하지 않아요. PDF 로 받아 주세요."     # materialHandsOn.ts 의 hwpxUnsupportedMessage
 # 화면을 그리는 데 필요한, 읽기만 하는 호출. 여기에 없는 호출은 막는다(뚝딱이 새 호출을 넣으면 내보내기가 실패하고, 그때 로그에 막힌 호출이 남는다).
 READ_RPC = {"count_workbook_items_by_sheet", "get_sheet_item_counts"}
@@ -187,66 +193,65 @@ class _Guard:
         self.blocked: list[str] = []
 
     def allows(self, method: str, url: str) -> bool:
-        u = urlparse(url)
+        u = urlsplit(url)
         if u.scheme in ("data", "blob", "about"):
             return True
         origin, path, read = f"{u.scheme}://{u.netloc}", u.path, method in ("GET", "HEAD", "OPTIONS")
         if origin == self.api:      # 뚝딱 웹과 API 가 같은 주소인 경우(흉내 서버)에도 API 규칙을 먼저 본다
             if path.startswith("/auth/v1/"):
-                return method == "GET" and path == "/auth/v1/user"      # 갱신(/token)과 로그아웃(/logout)은 막는다
+                return method in ("GET", "OPTIONS") and path == "/auth/v1/user"      # 갱신(/token)과 로그아웃(/logout)은 막는다
             if path.startswith("/rest/v1/rpc/"):
-                return path.rsplit("/", 1)[-1] in READ_RPC
+                return method in ("POST", "OPTIONS") and path.removeprefix("/rest/v1/rpc/") in READ_RPC
             if path.startswith("/functions/v1/"):
-                return path.rsplit("/", 1)[-1] in READ_FN               # 사용 기록(track-event) 등은 막는다
+                return method in ("POST", "OPTIONS") and path.removeprefix("/functions/v1/") in READ_FN               # 사용 기록(track-event) 등은 막는다
+            if method == "POST" and path.startswith(COVER_SIGN_ROOT):
+                # This single-object operation issues a read URL; uploads and bulk signing are not allowed.
+                return bool(COVER_OBJECT.fullmatch(path[len(COVER_SIGN_ROOT):]))
             if path.startswith(("/rest/v1/", "/storage/v1/")):
                 return read                                             # 표와 저장소는 읽기만
         if origin == self.web:
             return read
         return False                                                    # 그 밖의 곳(분석 도구 등)으로는 나가지 않는다
 
-    def _is_static(self, method: str, url: str) -> bool:
+    def install(self, context: Any) -> None:
+        """Install both routes before creating any page."""
+        context.route("**/*", self)
+        context.route_web_socket("**/*", self._block_socket)
+
+    def _deny(self, method: str, url: str) -> None:
         u = urlparse(url)
-        return method == "GET" and f"{u.scheme}://{u.netloc}" == self.web and u.path.startswith(STATIC_PATHS)
+        self.blocked.append(f"{method} {u.netloc}{u.path}")
 
-    def _static(self, route: Any, req: Any) -> bool:
-        """뚝딱 웹의 스크립트와 글꼴은 이 서버가 잠깐 기억해 둔 것으로 답한다(내보낼 때마다 새 브라우저라 매번 다시 받게 되는데, 그것이 걸리는 시간의 대부분이다).
-        이름에 내용의 지문이 든 파일(/assets/)과 글꼴(/fonts/)만이다. 첫 화면(index.html)은 늘 새로 받으므로 뚝딱이 새로 배포되면 새 파일을 받는다."""
-        hit = _static_cache.get(req.url) if self._is_static(req.method, req.url) else None
-        if not hit or time.time() - hit[0] > STATIC_KEEP_SEC:
-            return False
-        route.fulfill(status=200, headers=hit[1], body=hit[2])
-        return True
-
-    def remember(self, request: Any) -> None:
-        """브라우저가 방금 다 받은 정적 파일을 기억해 둔다(다음 내보내기부터 쓴다)."""
-        try:
-            if not self._is_static(request.method, request.url) or request.url in _static_cache:
-                return
-            got = request.response()
-            if not got or got.status != 200:
-                return
-            body = got.body()
-            if len(body) > STATIC_MAX_FILE:
-                return
-            with _static_lock:
-                if sum(len(v[2]) for v in _static_cache.values()) + len(body) > STATIC_MAX_TOTAL:
-                    _static_cache.clear()
-                _static_cache[request.url] = (time.time(), {k: v for k, v in got.headers.items() if k.lower() in ("content-type", "etag")}, body)
-        except Exception:  # noqa: BLE001  (기억하지 못해도 내보내기는 된다)
-            pass
+    def _block_socket(self, socket: Any) -> None:
+        self._deny("WEBSOCKET", socket.url)
+        socket.close(code=1008, reason="Export browser does not use WebSockets")
 
     def __call__(self, route: Any) -> None:
         req = route.request
         try:
-            if self.allows(req.method, req.url):
-                if not self._static(route, req):
-                    route.continue_()
-            else:
-                u = urlparse(req.url)
-                self.blocked.append(f"{req.method} {u.netloc}{u.path}")
+            if not self.allows(req.method, req.url):
+                self._deny(req.method, req.url)
                 route.abort()
-        except Exception:  # noqa: BLE001  (화면이 닫힌 뒤에 온 요청)
-            pass
+                return
+            if urlparse(req.url).scheme in ("data", "blob", "about"):
+                route.continue_()  # Local browser URLs have no network redirect.
+                return
+            # Chromium does not route redirect hops. Fetch one permitted hop
+            # and refuse redirects before handing any response to the browser.
+            response = route.fetch(max_redirects=0, timeout=15_000)
+            try:
+                if 300 <= response.status < 400 and response.status != 304:
+                    self._deny("REDIRECT", req.url)
+                    route.abort()
+                    return
+                route.fulfill(response=response)
+            finally:
+                response.dispose()
+        except Exception:  # noqa: BLE001  (including routes closed by the browser deadline)
+            try:
+                route.abort()
+            except Exception:  # noqa: BLE001  (already fulfilled/closed)
+                pass
 
 
 def _toasts(page: Any) -> list[str]:
@@ -316,7 +321,7 @@ def known(key: str) -> bool:
 
 
 def options_from(raw: Any) -> dict[str, Any]:
-    """이번 파일에만 다르게 할 설정. 아는 이름의, 뚝딱이 받을 수 있는 값만 남긴다(주소의 ?cover=1&font_size=11, 도구의 인자 모두 여기를 지난다)."""
+    """이번 파일에만 다르게 할 설정. 요청 본문과 도구 인자에서 정규화할 수 있는 값만 남긴다."""
     out: dict[str, Any] = {}
     get = (lambda k: raw.get(k)) if raw is not None else (lambda k: None)
     for key in SWITCHES:
@@ -343,6 +348,50 @@ def options_from(raw: Any) -> dict[str, Any]:
             lines = [line.strip()[:TEXT_MAX] for line in v.replace("\r", "").split("\n")][: 2 if key in TWO_LINES else 1]
             out[key] = "\n".join(lines)
     return out
+
+
+def validate_options(fmt: str, raw: Any) -> dict[str, Any]:
+    """정규화하면서, 요청했지만 실제 파일에 반영되지 않는 옵션은 거절한다."""
+    if fmt not in FORMATS:
+        raise ExportError("UNSUPPORTED", "PDF 와 한글 파일(.hwpx)로만 받을 수 있어요.")
+    raw = {} if raw is None else raw
+    if not isinstance(raw, dict):
+        raise ExportError("UNSUPPORTED", "파일 설정은 이름과 값으로 보내 주세요.")
+    options = options_from(raw)
+    if any(not known(k) for k in raw):
+        raise ExportError("UNSUPPORTED", "알 수 없는 파일 설정이 있어요.")
+    invalid = [label(k) for k, v in raw.items() if v is not None and k not in options]
+    if invalid:
+        high = 14 if fmt == "hwpx" else 24
+        raise ExportError("UNSUPPORTED",
+                          f"뚝딱이 받지 않는 값이에요: {', '.join(invalid)}. "
+                          f"글자 크기는 8~{high}pt(0.5 단위), 줄 간격은 1.0~2.5로 골라 주세요.")
+    if fmt == "hwpx":
+        unsupported = [label(k) for k in options if k in PDF_ONLY]
+        if unsupported:
+            detail = "한글 파일의 용지는 A4로 고정돼 있어요. " if "paper" in options else ""
+            raise ExportError("UNSUPPORTED",
+                              f"한글 파일에는 {', '.join(unsupported)} 설정을 반영할 수 없어요. {detail}PDF로 받아 주세요.")
+        if "font_size" in options and float(raw["font_size"]) > HWPX_FONT_MAX:
+            raise ExportError("UNSUPPORTED", f"한글 파일의 글자 크기는 8~{HWPX_FONT_MAX:g}pt로 골라 주세요.")
+        if "layout" in options and options["layout"] not in HWPX_LAYOUTS:
+            raise ExportError("UNSUPPORTED", "한글 파일의 판형은 1단 또는 2단을 골라 주세요.")
+        _confirm_hwpx_options(options)
+    elif "hwpx_endnotes" in options:
+        raise ExportError("UNSUPPORTED", "정답·해설 미주는 한글 파일에서만 설정할 수 있어요.")
+    return options
+
+
+def _confirm_hwpx_options(options: dict[str, Any]) -> None:
+    # materialHwpxExport.ts builds a separate answer section, but
+    # mergeExportPages drops it if includeAnswers is false; endnotes bypass it.
+    answer = options.get("answer_sheet")
+    explanation = options.get("explanation_sheet")
+    endnotes = options.get("hwpx_endnotes")
+    if explanation is True and answer is False and endnotes is False:
+        raise ExportError("UNSUPPORTED", "한글 파일에 해설을 넣으려면 정답지나 정답·해설 미주를 켜 주세요.")
+    if endnotes is True and answer is False and explanation is False:
+        raise ExportError("UNSUPPORTED", "한글 파일의 미주에 넣을 정답지나 해설지를 켜 주세요.")
 
 
 def describe(options: dict[str, Any]) -> str:
@@ -458,6 +507,177 @@ def _confirm(page: Any, options: dict[str, Any]) -> None:
         raise ExportError("WEB", "뚝딱의 설정이 바뀌지 않은 채로 파일이 만들어져서 내주지 않았어요. 다시 받아 주세요.")
 
 
+class _MaterialReadiness:
+    """Observe the actual editor reads; for a new sheet its denied autosave is the commit signal.
+
+    The toolbar and loading skeleton only report material/items readiness. Never let
+    those be the only signal for design, especially the answer/explanation visibility.
+    """
+
+    def __init__(self, api: str, project: str, sheet: str, user: str) -> None:
+        self.api, self.project, self.sheet, self.user = _origin(api), project, sheet, user
+        self.project_ready = self.prefs_ready = self.sheet_ready = self.failed = False
+        self.inheriting = self.inherited = False
+        self.saved: dict | None = None
+        self.initialized: dict | None = None
+
+    def _read_kind(self, request: Any) -> str | None:
+        u = urlparse(request.url)
+        if _origin(request.url) != self.api or request.method != "GET":
+            return None
+        q = parse_qs(u.query)
+        select = (q.get("select", [""])[0]).replace(" ", "")
+        if u.path == "/rest/v1/worksheet_sheets" and select == "material_settings":
+            if q.get("id") == [f"eq.{self.sheet}"]:
+                return "sheet"
+            if q.get("id") == [f"neq.{self.sheet}"] and q.get("project_id") == [f"eq.{self.project}"]:
+                return "inherit"
+        if u.path == "/rest/v1/projects" and q.get("id") == [f"eq.{self.project}"] and "school_id" in select.split(","):
+            return "project"
+        if u.path == "/rest/v1/user_preferences" and q.get("user_id") == [f"eq.{self.user}"] and select == "key,value":
+            return "prefs"
+        return None
+
+    def requested(self, request: Any) -> None:
+        if self._read_kind(request) == "inherit":
+            self.inheriting = True
+            # If boot timed out, the editor may have already ignored real remembered settings.
+            if not self.prefs_ready:
+                self.failed = True
+        if request.method != "PATCH" or _origin(request.url) != self.api:
+            return
+        u = urlparse(request.url)
+        if u.path != "/rest/v1/worksheet_sheets":
+            return
+        q = parse_qs(u.query)
+        # The first-material seed write also PATCHes settings but only those still NULL.
+        # It is always blocked and is not evidence that inheritance finished.
+        if q.get("id") != [f"eq.{self.sheet}"] or q.get("material_settings"):
+            return
+        try:
+            data = request.post_data_json
+        except (ValueError, TypeError):
+            return
+        if isinstance(data, dict) and isinstance(data.get("material_settings"), dict):
+            self.initialized = data["material_settings"]
+
+    def request_failed(self, request: Any) -> None:
+        if self._read_kind(request):
+            self.failed = True
+
+    def finished(self, request: Any) -> None:
+        which = self._read_kind(request)
+        if which is None:
+            return
+        try:
+            response = request.response()
+            if response is None or not response.ok:
+                self.failed = True
+                return
+            data = response.json()
+            if which == "prefs":
+                if not isinstance(data, list):
+                    self.failed = True
+                elif len(data) < 500:  # userPrefs fetchAllRows reads successive 500-row pages
+                    self.prefs_ready = True
+                return
+            row = (data[0] if data else None) if isinstance(data, list) else data
+            if which == "inherit":
+                self.inherited = True
+            elif which == "project":
+                self.project_ready = isinstance(row, dict) and row.get("id") == self.project
+                self.failed |= not self.project_ready
+            elif isinstance(row, dict) and "material_settings" in row:
+                saved = row["material_settings"]
+                self.sheet_ready = True
+                self.saved = saved if isinstance(saved, dict) else None
+            else:
+                self.failed = True
+        except (TypeError, ValueError):
+            self.failed = True
+
+    def view(self, fmt: str) -> dict | None:
+        if not self.sheet_ready or not self.project_ready:
+            return None
+        snapshot = self.saved
+        if snapshot is None:
+            if not self.prefs_ready or (self.inheriting and not self.inherited):
+                return None
+            snapshot = self.initialized
+        if snapshot is None:
+            return None
+        value = snapshot.get("view")
+        keys = ("showAnswerSheet", "showExplanationSheet", "hwpxAnswerEndnotes") if fmt == "hwpx" else (
+            "showAnswerSheet", "showExplanationSheet", "coverEnabled", "coverTemplate", "coverPhotoPath")
+        return {key: value[key] for key in keys if isinstance(value, dict) and key in value}
+
+
+def _open_design(page: Any) -> None:
+    panel = page.locator(f'aside[aria-label="{DESIGN_BUTTON}"]')
+    if not panel.count():
+        page.get_by_role("button", name=DESIGN_BUTTON).first.click(timeout=5000)
+        panel.wait_for(state="visible", timeout=5000)
+
+
+def _ready_settings(page: Any, readiness: _MaterialReadiness, fmt: str, deadline: float) -> dict:
+    while time.monotonic() < deadline:
+        if readiness.failed or page.get_by_role("alert").get_by_text(SETTINGS_FAILED, exact=True).count():
+            raise ExportError("WEB", "뚝딱에 저장된 설정을 확인하지 못해 파일을 만들지 않았어요. 다시 받아 주세요.")
+        view = readiness.view(fmt)
+        if view is not None and not page.locator(LOADING).count():
+            # Check that the editor committed the resolved settings, rather than just
+            # fetching them. Do not assume the render follows the network response.
+            expected = {key: view[field] for key, field in (
+                ("answer_sheet", "showAnswerSheet"), ("explanation_sheet", "showExplanationSheet"),
+                ("hwpx_endnotes", "hwpxAnswerEndnotes"), ("cover", "coverEnabled"),
+            ) if isinstance(view.get(field), bool)}
+            if expected.get("cover") and (design := {"photo": "인물형", "graphic": "그래픽형", "basic": "기본형"}.get(view.get("coverTemplate"))):
+                expected["cover_design"] = design
+            if expected:
+                _open_design(page)
+            if _states(page, expected) == expected:
+                return view
+        page.wait_for_timeout(100)
+    raise ExportError("TIMEOUT", "뚝딱에 저장된 설정이 준비되지 않아 파일을 만들지 않았어요. 다시 받아 주세요.")
+
+
+PHOTO_READY_JS = """([root, origin, path]) => {
+  const node = document.querySelector(root)
+  return node && [...node.querySelectorAll('img')].some(img => {
+    if (!img.currentSrc) return false
+    const url = new URL(img.currentSrc)
+    return url.origin === origin && url.pathname === path && url.searchParams.has('token')
+      && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0 && img.style.position === 'absolute'
+  })
+}"""
+
+
+def _cover_photo(page: Any, view: dict) -> str | None:
+    photo = view.get("coverPhotoPath")
+    if not photo:
+        return None
+    _open_design(page)
+    enabled = _states(page, {"cover": True})["cover"]
+    if enabled is False:
+        return None
+    design = _states(page, {"cover_design": "인물형"})["cover_design"]
+    if enabled and design:
+        if design != "인물형":
+            return None
+        if isinstance(photo, str) and COVER_OBJECT.fullmatch(photo):
+            return COVER_SIGN_ROOT + photo
+    raise ExportError("WEB", "뚝딱에 저장된 표지 사진을 확인하지 못해 PDF 를 만들지 않았어요.")
+
+
+def _wait_photo(page: Any, api: str, photo: str, root: str, deadline: float) -> None:
+    photo_deadline = min(deadline, time.monotonic() + 10)
+    while time.monotonic() < photo_deadline:
+        if page.evaluate(PHOTO_READY_JS, [root, _origin(api), photo]):
+            return
+        page.wait_for_timeout(100)
+    raise ExportError("WEB", "뚝딱에 저장된 표지 사진을 불러오지 못해 PDF 를 만들지 않았어요.")
+
+
 def check_hwpx(data: bytes) -> dict:
     """받은 것이 열리는 한글 파일인지 본다: 압축 구조와, 안에 든 문서(XML)가 온전한지. 문단 수를 돌려준다."""
     try:
@@ -482,7 +702,7 @@ def check_hwpx(data: bytes) -> dict:
         raise ExportError("WEB", "뚝딱이 내준 한글 파일이 온전하지 않아요. 잠시 뒤에 다시 받아 주세요.") from e
 
 
-def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], None], options: dict[str, Any] | None = None) -> dict:
+def _run_browser(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], None], options: dict[str, Any] | None = None) -> dict:
     """뚝딱 웹의 자료 화면을 열어 (부탁이 있으면 설정 스위치를 맞추고) 내보내기를 누르고 파일을 받아 온다. {data, name, pages}."""
     options = options or {}
     from playwright.sync_api import Error as PWError
@@ -491,6 +711,8 @@ def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], No
 
     web, api = settings.tukddak_web_url, auth.cfg.supabase_url
     guard = _Guard(web, api)
+    project_id = parse_qs(urlparse(url).query).get("project", [""])[0]
+    readiness = _MaterialReadiness(api, project_id, sheet_id, str(_claims(token).get("sub") or ""))
     deadline = time.monotonic() + TOTAL_SEC
     try:
         with sync_playwright() as p:
@@ -498,9 +720,11 @@ def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], No
             try:
                 ctx = b.new_context(viewport=VIEWPORT, locale="ko-KR", timezone_id="Asia/Seoul", accept_downloads=True, service_workers="block")
                 ctx.add_init_script(_init_js(token, sheet_id, _origin(web), api))
-                ctx.route("**/*", guard)
-                ctx.on("requestfinished", guard.remember)
+                guard.install(ctx)
                 page = ctx.new_page()
+                page.on("request", readiness.requested)
+                page.on("requestfinished", readiness.finished)
+                page.on("requestfailed", readiness.request_failed)
                 downloads: list[Any] = []
                 page.on("download", lambda d: downloads.append(d))
                 step("뚝딱 여는 중")
@@ -517,21 +741,30 @@ def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], No
                     if time.monotonic() > deadline - TOTAL_SEC / 2:
                         raise ExportError("WEB", "뚝딱의 자료 화면이 열리지 않았어요. 잠시 뒤에 다시 받아 주세요.")
                 step("문항 불러오는 중")
+                resolved = _ready_settings(page, readiness, fmt, deadline)
                 if options:
                     step("설정 바꾸는 중")
                     _apply(page, options, deadline)
                 if fmt == "pdf":
+                    photo = _cover_photo(page, resolved)
+                    if photo:
+                        _wait_photo(page, api, photo, PREVIEW, deadline)
                     _export(page, fmt, lambda: page.evaluate("window.__paPrint > 0"), deadline, quiet=5)
                     step("PDF 로 찍는 중")
                     pages = page.evaluate(LAYER_READY_JS, [PRINT_LAYER, PRINT_PAGE])
                     if not pages:
                         raise ExportError("WEB", "뚝딱의 인쇄 화면이 뜨지 않았어요. 잠시 뒤에 다시 받아 주세요.")
+                    if photo:
+                        _wait_photo(page, api, photo, f"{PRINT_LAYER} {PRINT_PAGE}", deadline)
                     _confirm(page, options)
                     data = page.pdf(prefer_css_page_size=True)      # 용지와 여백은 뚝딱의 인쇄 화면이 정한 대로(@page)
                     page.evaluate("window.__paHold = false; window.dispatchEvent(new Event('afterprint'))")
                     if not data.startswith(b"%PDF"):
                         raise ExportError("WEB", "PDF 가 온전하지 않아요. 잠시 뒤에 다시 받아 주세요.")
                     return {"data": data, "name": None, "pages": int(pages)}
+                if options.get("explanation_sheet") or options.get("hwpx_endnotes"):
+                    actual = _states(page, {key: True for key in ("answer_sheet", "explanation_sheet", "hwpx_endnotes")})
+                    _confirm_hwpx_options({**{key: bool(value) for key, value in actual.items()}, **options})
                 step("한글 파일 만드는 중")
                 _export(page, fmt, lambda: bool(downloads), deadline, quiet=30)
                 got = downloads[0]
@@ -548,9 +781,16 @@ def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], No
         log.warning("export %s timed out (blocked: %s)", fmt, ", ".join(sorted(set(guard.blocked)))[:600])
         raise ExportError("TIMEOUT", "뚝딱이 답하는 데 너무 오래 걸려서 그만뒀어요. 잠시 뒤에 다시 받아 주세요.") from e
     except PWError as e:
-        log.warning("export %s failed in the browser: %s (blocked: %s)", fmt, str(e).split("\n")[0][:200], ", ".join(sorted(set(guard.blocked)))[:600])
+        log.warning("export %s failed in the browser: %s (blocked: %s)", fmt, type(e).__name__, ", ".join(sorted(set(guard.blocked)))[:600])
         raise ExportError("WEB", "뚝딱의 내보내기를 실행하지 못했어요. 잠시 뒤에 다시 받아 주세요.") from e
 
+
+
+def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], None], options: dict[str, Any] | None = None) -> dict:
+    from .export_runner import run
+
+    return run(url=url, sheet_id=sheet_id, token=token, fmt=fmt, step=step, options=options,
+               web=settings.tukddak_web_url, api=auth.cfg.supabase_url, login_required=auth.cfg.required, timeout=TOTAL_SEC)
 
 # ---------------------------------------------------------------- 어느 자료를, 누가
 
@@ -604,9 +844,10 @@ def check(task_id: int, fmt: str) -> dict:
 
 def latest_task(thread_id: int | None = None) -> int | None:
     """받을 만한 가장 최근 자료. 지금 대화에서 만든 것이 있으면 그것을 먼저 고른다."""
-    rows = db.q("select id, thread_id from tasks where user_id=:u and kind='generation' and outcome->>'sheet_id' is not null order by id desc limit 20", u=db.uid())
-    here = [r["id"] for r in rows if thread_id is not None and r["thread_id"] == thread_id]
-    return here[0] if here else rows[0]["id"] if rows else None
+    row = db.one("""select id from tasks where user_id=:u and kind='generation' and outcome->>'sheet_id' is not null
+                    order by case when thread_id = :thread then 0 else 1 end, id desc limit 1""",
+                 u=db.uid(), thread=thread_id)
+    return row["id"] if row else None
 
 
 # ---------------------------------------------------------------- 만들기, 잠깐 두기, 내주기
@@ -624,42 +865,37 @@ def _key(task_id: int, fmt: str, options: dict[str, Any] | None = None) -> str:
     return hashlib.sha256(f"{db.uid()}\0{task_id}\0{fmt}\0{json.dumps(options or {}, sort_keys=True)}".encode()).hexdigest()[:32]
 
 
-def _lock(key: str) -> threading.Lock:
+@contextmanager
+def _lock(key: str):
     with _locks_guard:
-        return _locks.setdefault(key, threading.Lock())
-
-
-def _sweep() -> None:
-    for f in _DIR.glob("*"):
-        try:
-            if time.time() - f.stat().st_mtime > KEEP_SEC:
-                f.unlink()
-        except OSError:
-            pass
-
-
-def stored(task_id: int, fmt: str, options: dict[str, Any] | None = None) -> dict | None:
-    """조금 전에 만들어 둔 파일(같은 설정으로 만든 것). 없거나 오래됐으면 None. 내 자료인지는 부르는 쪽이 target() 으로 먼저 본다."""
-    meta = _DIR / f"{_key(task_id, fmt, options)}.json"
+        lock, count = _locks.get(key) or (threading.Lock(), 0)
+        _locks[key] = (lock, count + 1)
+    acquired = lock.acquire(timeout=GATE_WAIT_SEC)
     try:
-        m = json.loads(meta.read_text())
-        if time.time() - m["made_at"] > KEEP_SEC:
-            return None
-        return {**m, "data": (_DIR / f"{_key(task_id, fmt, options)}.{FORMATS[fmt]['ext']}").read_bytes()}
-    except (OSError, ValueError, KeyError):
-        return None
+        if not acquired:
+            raise ExportError("BUSY", "같은 파일을 이미 만들고 있어요. 잠시 뒤에 다시 받아 주세요.")
+        yield
+    finally:
+        if acquired:
+            lock.release()
+        with _locks_guard:
+            _, count = _locks[key]
+            if count == 1:
+                del _locks[key]
+            else:
+                _locks[key] = (lock, count - 1)
 
 
 def make(task_id: int, fmt: str, step: Callable[[str], None] = lambda s: None, options: dict[str, Any] | None = None) -> dict:
-    """뚝딱에서 지금의 자료를 내보내 받아 둔다. {name, pages, bytes, sec, made_at}. 안 되면 ExportError.
-    options: 이번 파일에만 다르게 할 설정(SWITCHES 의 이름 → 넣기/빼기). 말하지 않은 것은 뚝딱이 쓰는 그대로다."""
+    """뚝딱에서 지금의 자료를 내보내 받아 둔다. {name, pages, bytes, sec, download, made_at}. 안 되면 ExportError.
+    options: 이번 파일에만 다르게 할 설정. 말하지 않은 것은 뚝딱이 쓰는 그대로다."""
     t = check(task_id, fmt)
-    options = options_from(options)
-    key, asked = _key(task_id, fmt, options), time.time()
+    options = validate_options(fmt, options or {})
+    key, asked = _key(task_id, fmt, options), time.monotonic()
     with _lock(key):
-        m = stored(task_id, fmt, options)
-        if m and m["made_at"] >= asked:      # 기다리는 사이에 같은 부탁이 먼저 끝났다(버튼을 두 번 눌렀다)
-            return {k: v for k, v in m.items() if k != "data"}
+        m = _files.recent(key, asked)
+        if m:      # 기다리는 사이에 같은 부탁이 먼저 끝났다(버튼을 두 번 눌렀다)
+            return m
         if not _gate.acquire(timeout=GATE_WAIT_SEC):
             raise ExportError("BUSY", "지금 다른 파일을 만들고 있어서 바로 하지 못했어요. 잠시 뒤에 다시 받아 주세요.")
         started = time.monotonic()
@@ -669,23 +905,19 @@ def make(task_id: int, fmt: str, step: Callable[[str], None] = lambda s: None, o
         finally:
             _gate.release()
         meta = {"name": got["name"] or filename(t["title"], fmt), "pages": got["pages"], "bytes": len(got["data"]),
-                "sec": round(time.monotonic() - started, 1), "made_at": time.time(), "title": t["title"], "kind": t["kind"], "options": options}
-        _DIR.mkdir(parents=True, exist_ok=True)
-        _sweep()
-        (_DIR / f"{key}.{FORMATS[fmt]['ext']}").write_bytes(got["data"])
-        (_DIR / f"{key}.json").write_text(json.dumps(meta))
-        log.info("export %s task=%s: %s bytes, %s pages, %.1fs, options=%s", fmt, task_id, meta["bytes"], meta["pages"], meta["sec"], options)
-        return meta
+                "sec": round(time.monotonic() - started, 1)}
+        log.info("export %s task=%s: %s bytes, %s pages, %.1fs", fmt, task_id, meta["bytes"], meta["pages"], meta["sec"])
+        return _files.save((db.uid(), task_id, fmt), key, meta, got["data"])
 
 
-def fetch(task_id: int, fmt: str, options: dict[str, Any] | None = None) -> dict:
-    """내려 줄 파일. 조금 전에 만든 것이 이 서버에 있으면 그것을, 없으면(다른 서버가 만들었거나 서버가 새로 떴다) 지금 만든다."""
+def fetch(task_id: int, fmt: str, download: str) -> dict:
+    """내려 줄 파일. 다른 인스턴스/프로세스, 재시작, 만료 등으로 없으면 다시 만들어야 한다."""
     check(task_id, fmt)
-    options = options_from(options)
-    got = stored(task_id, fmt, options)
+    got = _files.read((db.uid(), task_id, fmt), download)
     if not got:
-        make(task_id, fmt, options=options)
-        got = stored(task_id, fmt, options)
-    if not got:
-        raise ExportError("WEB", "파일을 만들어 두지 못했어요. 잠시 뒤에 다시 받아 주세요.")
+        raise ExportError("DOWNLOAD_EXPIRED", "받을 파일이 없거나 시간이 지났어요. 자료 화면에서 받기 버튼을 다시 눌러 주세요.")
     return got
+
+
+def close_exports() -> None:
+    _files.close()

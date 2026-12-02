@@ -40,14 +40,16 @@ def stream(r) -> list[dict]:
 
 
 @pytest.fixture
-def real(tk, monkeypatch, tmp_path):  # noqa: F811
+def real(tk, monkeypatch):  # noqa: F811
     """변형문제 30문항을 다 만들어 둔 상태. 뚝딱 웹은 흉내 서버가 내주는 가짜 화면이다."""
     tk.world.item_sec = 0.02
     tk.c.post(f"/api/approvals/{ask(tk)['id']}/approve")
     tk.task = finished(tk)
-    monkeypatch.setattr(export, "_DIR", tmp_path / "exports")
+    files = export.ExportFiles(export.KEEP_SEC)
+    monkeypatch.setattr(export, "_files", files)
     monkeypatch.setattr(export, "settings", dataclasses.replace(export.settings, tukddak_web_url=auth.cfg.supabase_url))
-    return tk
+    yield tk
+    files.close()
 
 
 @pytest.fixture
@@ -123,12 +125,16 @@ def test_a_hwpx_must_open_as_a_document():
 
 # ---------------------------------------------------------------- 받기 버튼 (브라우저는 가짜)
 
+def opaque_download_url(tid: int, fmt: str, url: str) -> bool:
+    return bool(re.fullmatch(rf"/api/generations/{tid}/{fmt}\?download=[A-Za-z0-9_-]{{32}}", url))
+
+
 def test_the_button_exports_from_tukddak_and_serves_the_file(made):
     tid = made.task["id"]
     events = stream(made.c.post(f"/api/generations/{tid}/pdf"))
     assert [e["step"] for e in events[:-1]] == ["뚝딱 여는 중", "문항 불러오는 중"]            # 만드는 동안 지금 하는 일이 흘러온다
     done = events[-1]
-    assert done["done"] is True and done["url"] == f"/api/generations/{tid}/pdf" and done["pages"] == 7 and done["name"].endswith(".pdf") and done["sec"] >= 0
+    assert done["done"] is True and opaque_download_url(tid, "pdf", done["url"]) and done["pages"] == 7 and done["name"].endswith(".pdf") and done["sec"] >= 0
     # 선생님의 뚝딱 로그인으로, 그 자료의 뚝딱 웹 주소를 열라고 했다
     [run] = made.runs
     out = made.task["outcome"]
@@ -139,10 +145,11 @@ def test_the_button_exports_from_tukddak_and_serves_the_file(made):
     assert got.headers["content-disposition"].startswith('attachment; filename="tukddak.pdf"') and "filename*=UTF-8''" in got.headers["content-disposition"]
     assert got.headers["cache-control"] == "private, no-store" and len(made.runs) == 1      # 받을 때는 다시 만들지 않는다
     # 다시 누르면 뚝딱에서 새로 내보낸다(그사이 뚝딱에서 고친 것이 담기게)
-    assert stream(made.c.post(f"/api/generations/{tid}/pdf"))[-1]["done"] and len(made.runs) == 2
+    second = stream(made.c.post(f"/api/generations/{tid}/pdf"))[-1]
+    assert second["done"] and second["url"] != done["url"] and len(made.runs) == 2
     # 한글 파일: 이름은 뚝딱이 지은 그대로다
     hw = stream(made.c.post(f"/api/generations/{tid}/hwpx"))[-1]
-    assert hw["done"] and hw["url"] == f"/api/generations/{tid}/hwpx" and hw["name"] == "뚝딱고등학교_2학년_대비_변형_문제.hwpx" and hw["pages"] is None
+    assert hw["done"] and opaque_download_url(tid, "hwpx", hw["url"]) and hw["name"] == "뚝딱고등학교_2학년_대비_변형_문제.hwpx" and hw["pages"] is None
     file = made.c.get(hw["url"])
     assert file.headers["content-type"] == "application/hwp+zip" and export.check_hwpx(file.content)["paragraphs"] == 2
     assert file.headers["content-disposition"].startswith('attachment; filename="tukddak.hwpx"') and "%EB%9A%9D%EB%94%B1" in file.headers["content-disposition"]
@@ -152,16 +159,18 @@ def test_the_button_exports_from_tukddak_and_serves_the_file(made):
 
 def test_this_file_only_settings_go_to_the_browser_and_are_kept_apart(made):
     tid = made.task["id"]
-    # 주소의 참/거짓만 받는다. 모르는 이름과 이상한 값은 버린다
+    # 설정의 내부 정규화와 HTTP 전송은 별개다.
     assert export.options_from({"cover": "1", "explanation_sheet": "0", "answer_sheet": "true", "toc": "maybe", "evil": "1", "header": False}) == {
         "cover": True, "answer_sheet": True, "explanation_sheet": False, "header": False}
     assert export.describe({"cover": True, "explanation_sheet": False}) == "표지 넣고 · 해설지 빼고" and export.describe({}) == ""
-    done = stream(made.c.post(f"/api/generations/{tid}/pdf?cover=1&explanation_sheet=0&nonsense=1"))[-1]
-    assert done["done"] and done["url"] == f"/api/generations/{tid}/pdf?cover=1&explanation_sheet=0"
+    done = stream(made.c.post(f"/api/generations/{tid}/pdf", json={"cover": True, "explanation_sheet": False}))[-1]
+    assert done["done"] and opaque_download_url(tid, "pdf", done["url"])
     assert made.runs[-1]["options"] == {"cover": True, "explanation_sheet": False}
     assert made.c.get(done["url"]).status_code == 200 and len(made.runs) == 1          # 같은 설정으로 만든 파일을 내준다
-    # 설정을 말하지 않고 받으면 다른 파일이다(뚝딱이 쓰는 설정 그대로). 앞의 것을 내주지 않고 새로 만든다
-    assert made.c.get(f"/api/generations/{tid}/pdf").status_code == 200 and len(made.runs) == 2 and made.runs[-1]["options"] == {}
+    # GET 은 파일을 다시 만들지 않는다. 기본 설정으로 받으려면 새로 POST 한다.
+    assert made.c.get(f"/api/generations/{tid}/pdf").status_code == 410 and len(made.runs) == 1
+    plain = stream(made.c.post(f"/api/generations/{tid}/pdf"))[-1]
+    assert plain["done"] and plain["url"] != done["url"] and len(made.runs) == 2 and made.runs[-1]["options"] == {}
 
 
 def test_only_values_tukddak_accepts_get_through():
@@ -176,13 +185,16 @@ def test_only_values_tukddak_accepts_get_through():
     assert all(export.label(k) for k in (*export.SWITCHES, *export.TEXTS, *export.NUMBERS, *export.CHOICES)) and not export.known("format")
 
 
-def test_text_number_and_choice_settings_travel_in_the_address(made):
+def test_text_number_and_choice_settings_are_not_in_the_address_or_logs(made, caplog):
     tid = made.task["id"]
-    done = stream(made.c.post(f"/api/generations/{tid}/pdf", params={"layout": "1단", "font_size": "11", "cover_title": "기말 대비\n변형문제", "header_right": "2학기 기말고사"}))[-1]
     want = {"layout": "1단", "font_size": 11.0, "cover_title": "기말 대비\n변형문제", "header_right": "2학기 기말고사"}
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        done = stream(made.c.post(f"/api/generations/{tid}/pdf", json=want))[-1]
     assert done["done"] and made.runs[-1]["options"] == want
-    assert made.c.get(done["url"]).status_code == 200 and len(made.runs) == 1      # 받을 주소가 같은 값을 그대로 싣고 있어서 그 파일을 내준다
-    assert "layout=1%EB%8B%A8" in done["url"] and "%0A" in done["url"]
+    assert opaque_download_url(tid, "pdf", done["url"])
+    assert made.c.get(done["url"]).status_code == 200 and len(made.runs) == 1
+    assert "기말 대비" not in caplog.text and "2학기 기말고사" not in caplog.text
+    assert made.c.post(f"/api/generations/{tid}/pdf?cover=1").status_code == 422
 
 
 def test_asking_for_a_title_or_a_size_puts_it_on_the_card(made):
@@ -195,24 +207,56 @@ def test_asking_for_a_title_or_a_size_puts_it_on_the_card(made):
     made.fake.script = [call("tukddak_export_file", font_size=40, layout="3단"), LLMResult("글자 크기는 8에서 24 사이로 말씀해 주세요.")]
     [tool] = [e for e in say(made.c, "글자 크기 40에 3단으로 줘", made.thread) if e["type"] == "tool"]
     assert tool["status"] == "error" and tool["summary"] == "그렇게는 바꿀 수 없어요" and "card" not in tool
-    # 한글 파일에는 표지가 없다: 표지 제목은 빼고, 머리말과 글자 크기는 넘긴다
-    made.fake.script = [call("tukddak_export_file", format="hwpx", cover_title="기말 대비", header_right="기말고사", font_size=11), LLMResult("카드를 붙였어요.")]
+    # 한글 파일에 들어가지 않는 머리말은 조용히 버리지 않는다
+    made.fake.script = [call("tukddak_export_file", format="hwpx", header_right="기말고사", font_size=11), LLMResult("머리말은 PDF에서 바꿀 수 있어요.")]
     [tool] = [e for e in say(made.c, "한글 파일로", made.thread) if e["type"] == "tool"]
-    assert tool["card"]["options"] == {"font_size": 11.0, "header_right": "기말고사"}
+    assert tool["status"] == "error" and tool["summary"] == "그렇게는 바꿀 수 없어요" and "card" not in tool
+    made.fake.script = [call("tukddak_export_file", format="hwpx", layout="1단", font_size=11), LLMResult("카드를 붙였어요.")]
+    [tool] = [e for e in say(made.c, "한글 파일로", made.thread) if e["type"] == "tool"]
+    assert tool["card"]["options"] == {"layout": "1단", "font_size": 11.0}
     # 가짜 모델의 규칙(흐름 확인이 이 길로 간다)
     made.fake.script = []
     [tool] = [e for e in say(made.c, "1단으로 글자 크기 12로 PDF 로 줘", made.thread) if e["type"] == "tool"]
     assert tool["card"]["options"] == {"layout": "1단", "font_size": 12.0}
 
 
+def test_hwpx_api_rejects_unavailable_overrides_before_starting_browser(made):
+    tid = made.task["id"]
+    path = f"/api/generations/{tid}/hwpx"
+    for options, expected in (
+        ({"paper": "B4"}, "A4로 고정"),
+        ({"font_size": 18}, "8~14pt"),
+        ({"header_right": "기말고사"}, "머리말 오른쪽"),
+    ):
+        response = made.c.post(path, json=options)
+        assert response.status_code == 422 and expected in response.json()["detail"]
+    assert made.runs == []
+    done = stream(made.c.post(path, json={"font_size": 13.5, "layout": "1단"}))[-1]
+    assert done["done"] and made.runs[-1]["options"] == {"font_size": 13.5, "layout": "1단"}
+
+
 def test_another_teacher_cannot_get_the_files(made):
     tid = made.task["id"]
-    assert stream(made.c.post(f"/api/generations/{tid}/pdf"))[-1]["done"]      # 주인이 만들어 둔 파일이 서버에 있어도
+    done = stream(made.c.post(f"/api/generations/{tid}/pdf"))[-1]      # 주인이 만들어 둔 파일이 서버에 있어도
+    assert done["done"]
     other = made.login(OTHER)
+    assert other.get(done["url"]).status_code == 404
+    assert made.c.get(done["url"].replace("/pdf?", "/hwpx?")).status_code == 410
     for fmt in ("pdf", "hwpx"):
         assert other.post(f"/api/generations/{tid}/{fmt}").status_code == 404 and other.get(f"/api/generations/{tid}/{fmt}").status_code == 404
     assert len(made.runs) == 1
     assert made.c.post("/api/generations/999999/pdf").status_code == 404 and made.c.get("/api/generations/999999/hwpx").status_code == 404
+
+
+def test_a_download_from_a_previous_process_requires_retry_without_reexport(made):
+    tid = made.task["id"]
+    done = stream(made.c.post(f"/api/generations/{tid}/pdf", json={"teacher_name": "김뚝딱"}))[-1]
+    assert done["done"]
+    export.close_exports()      # 재시작/만료 뒤에는 이 파일이 더 이상 보관돼 있지 않다
+    response = made.c.get(done["url"])
+    assert response.status_code == 410 and "받기 버튼을 다시 눌러 주세요" in response.text
+    assert response.headers["cache-control"] == "private, no-store"
+    assert len(made.runs) == 1
 
 
 def test_an_expired_tukddak_login_is_said_before_anything_starts(made):
@@ -235,7 +279,7 @@ def test_a_material_deleted_in_tukddak_is_said(made):
     assert r.status_code == 404 and "뚝딱에서 이 자료를 찾지 못했어요" in r.json()["detail"] and made.runs == []
 
 
-def test_a_failure_says_what_went_wrong(made, monkeypatch):
+def test_a_failure_says_what_went_wrong(made, monkeypatch, caplog):
     tid = made.task["id"]
 
     def refuse(*a, **k):
@@ -244,7 +288,7 @@ def test_a_failure_says_what_went_wrong(made, monkeypatch):
     monkeypatch.setattr(export, "_run", refuse)
     [ev] = stream(made.c.post(f"/api/generations/{tid}/pdf"))
     assert ev == {"error": "뚝딱의 자료 화면이 열리지 않았어요. 잠시 뒤에 다시 받아 주세요.", "code": "WEB"}
-    assert made.c.get(f"/api/generations/{tid}/pdf").status_code == 502      # 만들어 둔 것이 없으니 내줄 파일도 없다
+    assert made.c.get(f"/api/generations/{tid}/pdf").status_code == 410      # 만들어 둔 것이 없으니 내줄 파일도 없다
 
     def crash(*a, **k):
         raise RuntimeError("secret detail")
@@ -252,6 +296,7 @@ def test_a_failure_says_what_went_wrong(made, monkeypatch):
     monkeypatch.setattr(export, "_run", crash)
     [ev] = stream(made.c.post(f"/api/generations/{tid}/hwpx"))
     assert ev["code"] == "ERROR" and "secret" not in ev["error"] and "만들지 못했어요" in ev["error"]
+    assert "RuntimeError" in caplog.text and "secret detail" not in caplog.text
 
 
 def test_asking_in_chat_attaches_a_download_card(made):
@@ -278,14 +323,14 @@ def test_asking_for_a_different_layout_puts_it_on_the_card(made):
     [tool] = [e for e in say(made.c, "표지 넣고 해설지는 빼서 PDF 로 줘", made.thread) if e["type"] == "tool"]
     assert tool["status"] == "ok" and tool["card"]["options"] == {"cover": True, "explanation_sheet": False}
     assert tool["card"]["sub"] == "PDF · 표지 넣고 · 해설지 빼고" and made.runs == []
-    # 그 카드의 버튼이 부르는 주소로 받으면 그 설정이 브라우저까지 간다
-    assert stream(made.c.post(f"/api/generations/{made.task['id']}/pdf?cover=1&explanation_sheet=0"))[-1]["done"]
+    # 그 카드의 설정은 요청 본문으로 보내고 브라우저까지 간다
+    assert stream(made.c.post(f"/api/generations/{made.task['id']}/pdf", json=tool["card"]["options"]))[-1]["done"]
     assert made.runs[-1]["options"] == {"cover": True, "explanation_sheet": False}
-    # 한글 파일에는 표지와 목차가 들어가지 않는다(뚝딱이 그렇게 내보낸다). 빼고 붙이고, 그렇게 알린다
-    made.fake.script = [call("tukddak_export_file", format="hwpx", cover=True, answer_sheet=False), LLMResult("표지는 한글 파일에 들어가지 않아요. 정답지를 뺀 카드를 붙였어요.")]
+    # 한글 파일에는 표지가 들어가지 않는다. 요청하지 않은 파일을 대신 내주지 않는다.
+    made.fake.script = [call("tukddak_export_file", format="hwpx", cover=True, answer_sheet=False), LLMResult("표지는 PDF에서 받을 수 있어요.")]
     events = say(made.c, "표지 넣고 정답지 빼서 한글 파일로 줘", made.thread)
     [tool] = [e for e in events if e["type"] == "tool"]
-    assert tool["card"]["options"] == {"answer_sheet": False} and tool["card"]["sub"] == "한글 파일(.hwpx) · 정답지 빼고"
+    assert tool["status"] == "error" and tool["summary"] == "그렇게는 바꿀 수 없어요" and "card" not in tool
     # 말하지 않았으면 아무 설정도 붙지 않는다(뚝딱이 쓰는 그대로)
     made.fake.script = [call("tukddak_export_file"), LLMResult("카드를 붙였어요.")]
     [tool] = [e for e in say(made.c, "PDF 로 줘", made.thread) if e["type"] == "tool"]
@@ -342,7 +387,8 @@ def test_real_browser_presses_export_and_brings_back_both_files(real):
     assert export.check_hwpx(file.content) == {"sections": 1, "paragraphs": 32, "files": 6} and hw["name"] == "뚝딱고등학교_2학년_대비_변형_문제.hwpx"
     # 화면이 보내려던 쓰기(설정 저장, 최근 자료, 환영 크레딧, 사용 기록, 썸네일, 로그인 갱신)는 하나도 뚝딱에 닿지 않았다
     assert real.world.web_requests and {m for m, _ in real.world.web_requests} == {"GET"}
-    assert {p for _, p in real.world.web_requests} == {"/rest/v1/worksheet_sheets", "/rest/v1/worksheet_sheet_items", "/fake-web/hwpx"}
+    assert {p for _, p in real.world.web_requests} == {"/rest/v1/worksheet_sheets", "/rest/v1/worksheet_sheet_items",
+                                                       "/rest/v1/projects", "/rest/v1/user_preferences", "/fake-web/hwpx"}
     assert not [r for r in real.world.requests if r[1] in ("/auth/v1/token", "/auth/v1/logout")]
     assert real.c.get(f"/api/generations/{tid}/items").status_code == 200      # 서버가 보관한 선생님의 로그인은 그대로 살아 있다
 
@@ -354,14 +400,14 @@ def test_real_browser_changes_the_design_switches_for_this_file_only(real):
     sheet["material_settings"] = {"view": {"coverEnabled": True, "showAnswerSheet": True, "showExplanationSheet": False}}      # 뚝딱에 저장돼 있는 설정
     real.world.web_ready_ms = 1200      # 저장된 설정은 문항과 함께 늦게 도착한다. 그 전에 스위치를 누르면 덮인다
     # 표지를 빼고 해설지를 넣는다: 문항 5쪽 + 정답 1쪽 + 해설 1쪽 = 7쪽 (그대로면 표지 1 + 5 + 정답 1 = 7쪽이라, 표지만 뺀 6쪽도 함께 본다)
-    events = stream(real.c.post(f"/api/generations/{tid}/pdf?cover=0"))
+    events = stream(real.c.post(f"/api/generations/{tid}/pdf", json={"cover": False}))
     assert events[-1].get("done") and events[-1]["pages"] == 6, events
     assert [e["step"] for e in events[:-1]] == ["뚝딱 여는 중", "문항 불러오는 중", "설정 바꾸는 중", "PDF 로 찍는 중"]
-    done = stream(real.c.post(f"/api/generations/{tid}/pdf?cover=0&answer_sheet=0&explanation_sheet=1"))[-1]
-    assert done.get("done") and done["pages"] == 6 and done["url"].endswith("?cover=0&answer_sheet=0&explanation_sheet=1")      # 5 + 해설 1
+    done = stream(real.c.post(f"/api/generations/{tid}/pdf", json={"cover": False, "answer_sheet": False, "explanation_sheet": True}))[-1]
+    assert done.get("done") and done["pages"] == 6 and opaque_download_url(tid, "pdf", done["url"])      # 5 + 해설 1
     assert stream(real.c.post(f"/api/generations/{tid}/pdf"))[-1]["pages"] == 7                                               # 말하지 않으면 저장된 대로
     # 한글 파일: 정답지를 빼면 정답 문단이 빠진다(32 → 31)
-    hw = stream(real.c.post(f"/api/generations/{tid}/hwpx?answer_sheet=0"))[-1]
+    hw = stream(real.c.post(f"/api/generations/{tid}/hwpx", json={"answer_sheet": False}))[-1]
     assert hw.get("done") and export.check_hwpx(real.c.get(hw["url"]).content)["paragraphs"] == 31
     # 뚝딱에 저장된 설정은 그대로다. 스위치를 바꿀 때 화면이 보내는 저장 요청도 뚝딱에 닿지 않았다
     assert sheet["material_settings"] == {"view": {"coverEnabled": True, "showAnswerSheet": True, "showExplanationSheet": False}}
@@ -387,22 +433,20 @@ def pdf_text(pdf: bytes, tmp_path) -> str | None:
 def test_real_browser_types_and_picks_the_other_design_settings(real, tmp_path):
     tid, sheet_id = real.task["id"], real.task["outcome"]["sheet_id"]
     # 그대로면 표지 1 + 문항 5쪽(6개씩) + 정답 1 = 7쪽. 1단이면 3개씩 10쪽이라 12쪽
-    events = stream(real.c.post(f"/api/generations/{tid}/pdf", params={"layout": "1단", "cover_title": "기말 대비", "teacher_name": "김뚝딱", "cover_design": "그래픽형",
+    events = stream(real.c.post(f"/api/generations/{tid}/pdf", json={"layout": "1단", "cover_title": "기말 대비", "teacher_name": "김뚝딱", "cover_design": "그래픽형",
                                                                       "header_right": "2학기 기말고사", "footer_text": "뚝딱학원", "theme": "그린"}))
     assert events[-1].get("done") and events[-1]["pages"] == 12, events
     text = pdf_text(real.c.get(events[-1]["url"]).content, tmp_path)
     if text is not None:      # 적어 넣은 글자가 인쇄본에 들어갔다
         assert "기말 대비" in text and "그래픽형 김뚝딱" in text and "머리말 · 2학기 기말고사" in text and "뚝딱학원" in text
     # 글자가 12pt 면 한 쪽에 4개씩 8쪽이라 10쪽. 용지를 B4 로 하면 종이가 커진다
-    done = stream(real.c.post(f"/api/generations/{tid}/pdf", params={"font_size": "12", "line_height": "1.4", "paper": "B4", "binding_margin": "1"}))[-1]
+    done = stream(real.c.post(f"/api/generations/{tid}/pdf", json={"font_size": 12, "line_height": 1.4, "paper": "B4", "binding_margin": True}))[-1]
     pdf = real.c.get(done["url"]).content
     boxes = {tuple(round(float(x)) for x in m.split()) for m in re.findall(rb"/MediaBox\s*\[([^\]]+)\]", pdf)}
     assert done.get("done") and done["pages"] == 10 and boxes == {(0, 0, 729, 1032)}, boxes      # B4: 257 × 364mm = 728.5 × 1031.8pt
-    # 한글 파일: 머리말과 바닥글 문구가 문서에 들어간다(제목 1 + 문항 30 + 문구 1 + 정답 1 = 33문단)
-    hw = stream(real.c.post(f"/api/generations/{tid}/hwpx", params={"header_right": "2학기 기말고사", "footer_text": "뚝딱학원"}))[-1]
-    data = real.c.get(hw["url"]).content
-    assert hw.get("done") and export.check_hwpx(data)["paragraphs"] == 33
-    assert "2학기 기말고사 | 뚝딱학원" in zipfile.ZipFile(io.BytesIO(data)).read("Contents/section0.xml").decode()
+    # 실제 한글 렌더러에는 머리말·바닥글 문구가 매핑되지 않는다.
+    hw = real.c.post(f"/api/generations/{tid}/hwpx", json={"header_right": "2학기 기말고사", "footer_text": "뚝딱학원"})
+    assert hw.status_code == 422 and "머리말 오른쪽, 바닥글 문구" in hw.json()["detail"]
     assert {m for m, _ in real.world.web_requests} == {"GET"}      # 칸을 바꿀 때마다 화면이 보내는 저장은 뚝딱에 닿지 않았다
     # 안 되는 것은 까닭을 말한다: 표지를 빼면서 표지 제목을 달라고 하거나, 워크북의 판형을 바꾸라고 하거나
     with db.acting_as(TEACHER):

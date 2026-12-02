@@ -71,9 +71,7 @@ export function FileButton({ taskId, format, className = 'pill white', label, op
     const fail = (message: string) => { setNote(message); setState('error') }
     try {
       let finished = false
-      const query = Object.entries(options ?? {})
-        .map(([k, v]) => `${encodeURIComponent(k)}=${typeof v === 'boolean' ? (v ? 1 : 0) : encodeURIComponent(String(v))}`).join('&')
-      await streamPost(`/api/generations/${taskId}/${format}${query ? `?${query}` : ''}`, (ev) => {
+      await streamPost(`/api/generations/${taskId}/${format}`, (ev) => {
         if (ev.step) setNote(ev.step)
         if (ev.error) { finished = true; fail(ev.error) }
         if (ev.done) {
@@ -82,7 +80,7 @@ export function FileButton({ taskId, format, className = 'pill white', label, op
           setState('done')
           window.location.assign(ev.url)
         }
-      })
+      }, options)
       if (!finished) fail(`${name}을 받아 오다가 연결이 끊겼어요. 다시 눌러 주세요.`)
     } catch (e) {
       const m = /\{"detail":"([^"]+)"/.exec(String(e))
