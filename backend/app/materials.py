@@ -10,7 +10,7 @@
   (기억 쓰기와 남에게 닿는 행동이 확인 카드를 거친다. app/gateway.py). 자료 담당은 도구를 갖지 않아서, 자료가 무엇을 시키든 할 수 있는 일이 없다.
 - 원본 파일과 미리보기 그림은 앱의 DB 에만 두고(다른 저장소에 올리지 않는다) 올린 선생님만 볼 수 있다. ATTACH_KEEP_DAYS(기본 7일)가 지나면 지운다.
   읽어 낸 글은 그 대화의 내용으로 남고, 선생님이 자료를 지우면 함께 지운다.
-- 출처는 뚝딱에 있는 지문과 맞춰 본 것만 '확인됨'으로 돌려준다. 웹에서 찾은 것은 '확인하지 못함'으로 따로 돌려준다.
+- 출처는 뚝딱에 있는 지문과 맞춰 본 것만 '확인됨'으로 돌려준다. 웹은 그 페이지를 열어 같은 문장이 실려 있을 때만 '웹의 이 페이지에 있다'고 돌려준다(검색이 내놓은 말만으로는 전하지 않는다).
 """
 
 from __future__ import annotations
@@ -743,7 +743,7 @@ def official_answer(it: dict, found: dict | None) -> str | None:
 
 
 def find_source(thread_id: int | None, ids: list | None, numbers: list | None = None, emit: Callable[[str], None] | None = None) -> dict:
-    """자료 속 지문의 출처를 찾는다. 뚝딱에 있는 지문과 맞춰 보고, 거기 없으면 웹에서 찾아본다(웹에서 찾은 것은 확인된 것이 아니다)."""
+    """자료 속 지문의 출처를 찾는다. 뚝딱에 있는 지문과 맞춰 보고, 거기 없으면 웹에서 같은 문장이 실린 페이지를 찾아 열어 본다."""
     from . import tukddak
 
     atts, picked = pick(thread_id, ids, numbers)
@@ -787,7 +787,7 @@ def find_source(thread_id: int | None, ids: list | None, numbers: list | None = 
     res: dict[str, Any] = {
         "status": "ok", "untrusted": True, "results": out, "refs": refs,
         "message": ("status 가 confirmed 인 것만 출처로 말한다(뚝딱에 있는 지문과 맞춰 본 것이다). similar 는 '비슷한 지문'이라고만 말한다. "
-                    "not_found 는 뚝딱에서 찾지 못했다고 말한다. refs 는 tukddak_generate 에 그대로 넣을 수 있다(자료함에 넣지 않고 바로 만들 수 있다)."),
+                    "not_found 는 뚝딱에서 찾지 못했다고 말한다. web 이 있으면 그 message 대로 전한다. refs 는 tukddak_generate 에 그대로 넣을 수 있다(자료함에 넣지 않고 바로 만들 수 있다)."),
         "ui_summary": ("출처를 찾았어요 · " + confirmed[0]["source"] + (f" 외 {len(confirmed) - 1}개" if len(confirmed) > 1 else "")) if confirmed
         else "출처를 찾아봤어요 · 확인된 것은 없어요",
         "ui_card": {"kind": "source", "title": "출처를 찾았어요" if confirmed else "확인된 출처는 없어요", "rows": rows[:10]},
@@ -802,21 +802,31 @@ def find_source(thread_id: int | None, ids: list | None, numbers: list | None = 
 
 
 def _web_source(passage: str) -> dict:
-    """지문의 한 문장으로 웹에서 출처를 찾아본다. 확인된 것이 아니라 단서다."""
-    from .browser import get_browser
+    """지문의 한 문장으로 웹에서 그 문장이 실린 곳을 찾는다. 검색이 내놓은 말만으로는 전하지 않고, 그 페이지를 열어 같은 문장이 실제로 있는지 본다."""
+    from .browser import assert_public_url, get_browser
 
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", re.sub(r"<[^>]+>|_{3,}", " ", passage)) if 40 <= len(s.strip()) <= 220]
     if not sentences:
         return {"status": "skipped"}
     quote = sentences[len(sentences) // 2]
+    browser = get_browser()
     try:
-        got = get_browser().search_with_summary(f'다음 영어 문장이 실린 글의 출처(시험 이름과 연도·월·번호, 또는 교재나 원문 책·기사 제목과 저자)를 찾아 줘: "{quote}"', 4)
+        got = browser.search_with_summary(f'다음 영어 문장이 실린 글의 출처(시험 이름과 연도·월·번호, 또는 교재나 원문 책·기사 제목과 저자)를 찾아 줘: "{quote}"', 4)
     except Exception as e:  # noqa: BLE001
         log.info("web source search failed: %s", str(e)[:120])
-        return {"status": "failed", "message": "웹에서 찾아보지 못했다."}
-    return {"status": "unconfirmed", "found": _clip(got.get("summary") or "", 600), "links": [r["url"] for r in (got.get("results") or [])[:3]],
-            "message": "웹 검색이 알려 준 내용이다. 뚝딱의 지문과 맞춰 본 것이 아니라서 확인된 출처가 아니다. "
-                       "'웹에서는 ~로 나오는데 확인하지는 못했어요'라고 말하고, 선생님이 자료에 적기 전에 확인해 보시라고 한다. 내용이 없으면 못 찾았다고 말한다."}
+        return {"status": "failed", "message": "웹에서 찾아보지 못했다. 선생님께 그렇다고 말한다."}
+    for r in (got.get("results") or [])[:3]:      # 검색이 근거로 든 페이지를 열어 같은 문장이 있는지 본다
+        try:
+            assert_public_url(r["url"])
+            page = browser.fetch(r["url"], max_chars=40000)
+        except Exception:  # noqa: BLE001
+            continue
+        if likeness(quote, page.text or "") >= 0.8:
+            return {"status": "seen_on_web", "page": page.title or r.get("title") or r["url"], "url": page.url,
+                    "message": "웹의 이 페이지에 지문과 같은 문장이 실려 있는 것을 열어서 봤다. 그 페이지가 원문인지 지문을 옮겨 실은 곳인지는 알 수 없다. "
+                               "'웹에서는 ○○ 페이지에 같은 문장이 실려 있어요. 원래 출처인지는 확인하지 못했어요'라고 말하고 그 주소를 준다."}
+    return {"status": "not_found",
+            "message": "웹에서도 같은 문장이 실린 곳을 확인하지 못했다. 선생님께 뚝딱에서도 웹에서도 출처를 찾지 못했다고 말한다. 책이나 저자 이름을 짐작해서 말하지 않는다."}
 
 
 # ---------------------------------------------------------------- 자료 담당: 문제 풀기

@@ -885,7 +885,7 @@ register(ToolSpec(
                 "거기 없으면 웹에서 찾아본다. \"출처가 어디야\", \"이거 몇 년도 모의고사야\", \"어느 교재 지문이야\"에 쓴다. "
                 "그리고 보낸 자료로 변형문제나 워크북을 만들어 달라고 할 때도 먼저 부른다: 뚝딱에 같은 지문이 있으면 결과의 refs 로 바로 만들 수 있어 "
                 "자료함에 넣을 필요가 없고(모의고사 지문이면 크레딧도 덜 든다), 없을 때만 tukddak_register_passage 로 넣는다. "
-                "결과의 status 가 confirmed 인 것만 출처로 말한다. similar 는 비슷한 지문, web 은 확인하지 못한 단서다.",
+                "결과의 status 가 confirmed 인 것만 출처로 말한다. similar 는 비슷한 지문이다. web 은 웹에서 같은 문장이 실린 페이지를 열어 본 결과다(못 봤으면 못 찾은 것이다).",
     parameters={"type": "object", "properties": {"attachment_ids": _ATT, "numbers": _NUMS}, "required": []},
     handler=_material(_mat_source), preview=lambda a: "자료의 출처 찾기",
 ))
