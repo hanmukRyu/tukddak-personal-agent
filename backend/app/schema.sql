@@ -319,7 +319,7 @@ create index if not exists starters_user on starters (user_id, status, id desc);
 create table if not exists starter_views (
   id bigserial primary key,
   user_id text not null,
-  shown jsonb not null,               -- 그때 보인 것: [{id, type, source, key}]
+  shown jsonb not null,               -- 그때 보인 것: [{id, type, source}]; 모델 문구와 key를 복제하지 않는다
   outcome text not null default 'open',   -- open(아직 아무것도 안 함. 그대로 시간이 지나면 '보고 떠남'으로 센다) | picked | typed_same | typed_other
   picked_id bigint,
   asked_type text,                    -- 누른 제안의 유형, 또는 직접 써서 보낸 첫마디의 유형(가릴 수 있을 때)
@@ -340,3 +340,31 @@ create table if not exists starter_runs (
   created_at timestamptz not null
 );
 create index if not exists starter_runs_user on starter_runs (user_id, id desc);
+
+-- 같은 사용자 설정 행으로 기억 삭제/설정 변경과 첫 화면 게시를 직렬화한다.
+alter table settings add column if not exists starter_revision bigint not null default 0;
+alter table settings add column if not exists starter_feedback_revision bigint not null default 0;
+alter table proactive_cards add column if not exists starter_revision bigint not null default -1;
+alter table proactive_cards alter column starter_revision set default -1;
+alter table starter_runs add column if not exists decision_fingerprint text;
+-- 예전 선택 결과는 삭제된 입력의 출처와 게시 시점을 증명할 수 없다.
+-- 배치/노출만 한 번 폐기한다. 대화, 기억, 제안 카드 원본 및 선호는 바꾸지 않는다.
+do $$
+begin
+  if not exists (select 1 from kv where key='migration:starter-privacy-v1') then
+    delete from kv where key in (
+      select 'u:' || user_id || ':starter:ran' from starter_runs where decision_fingerprint is null
+    );
+    delete from starters s where s.source <> 'intro' and not exists (
+      select 1 from starter_runs r
+      where r.user_id=s.user_id and r.batch=s.batch and r.decision_fingerprint is not null
+    );
+    delete from starter_runs where decision_fingerprint is null;
+    -- 예전 버전이 복제한 모델의 자유 텍스트 key를 노출 기록에서 지운다.
+    update starter_views v
+    set shown = (select coalesce(jsonb_agg(e.value - 'key' order by e.n), '[]'::jsonb)
+                 from jsonb_array_elements(v.shown) with ordinality e(value, n))
+    where jsonb_path_exists(v.shown, '$[*].key');
+    insert into kv (key, value) values ('migration:starter-privacy-v1', 'true'::jsonb) on conflict do nothing;
+  end if;
+end $$;

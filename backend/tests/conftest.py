@@ -45,7 +45,7 @@ def clean():
     main._known_users.clear()
     steward.ENABLED = False      # 뚝딱 담당(사용 기록 정리)은 그것을 보는 테스트에서만 켠다. 다른 테스트의 대화와 제안에 섞이지 않게
     starter.ENABLED = False      # 첫 화면 담당도 그것을 보는 테스트에서만 켠다(다른 테스트가 세는 모델 호출에 섞이지 않게)
-    db.q("update settings set memory_enabled=true, time_offset_minutes=0, proactive_daily_cap=3")
+    db.q("update settings set memory_enabled=true, time_offset_minutes=0, proactive_daily_cap=3, starter_revision=0")
     fake = llm.FakeLLM()
     llm.set_llm(fake)
     yield fake

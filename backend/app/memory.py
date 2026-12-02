@@ -205,19 +205,21 @@ def edit(memory_id: int, content: str) -> dict | None:
 def hard_delete(memory_id: int) -> bool:
     """실제로 지운다. 지운 내용이 옛 대화에서 다시 추출되지 않도록, 그 기억이 나온 대화를
     '추출 완료'로 표시한다(지운 내용 자체는 어디에도 남기지 않는다)."""
-    row = db.one("delete from memories where id=:i and user_id=:u returning source_thread_id", i=memory_id, u=db.uid())
-    if not row:
-        return False
     from . import starter
 
-    starter.forget_memory(memory_id)      # 이 기억에서 나온 첫 화면의 부탁도 함께 지운다
-    # 그 기억이 나온 대화와 그 기억을 쓴 대화는 다른 대화의 참고 자료(최근 대화 발췌)에서도 뺀다.
-    used_in = [r["thread_id"] for r in db.q(
-        """select distinct thread_id from messages
-           where jsonb_path_exists(meta, '$.used_memories[*] ? (@.id == $mid)', jsonb_build_object('mid', cast(:i as int)))""",
-        i=memory_id)]
-    for tid in {row["source_thread_id"], *used_in} - {None}:
-        db.q("update threads set extracted_at=:n, private=true where id=:t", t=tid, n=db.now())
+    with db.transaction():
+        starter.privacy_state(lock=True)
+        row = db.one("delete from memories where id=:i and user_id=:u returning source_thread_id", i=memory_id, u=db.uid())
+        if not row:
+            return False
+        # 그 기억이 나온 대화 및 그 기억을 쓴 대화는 다른 대화에서 참고하지 않는다.
+        used_in = db.q("""select distinct m.thread_id from messages m join threads t on t.id=m.thread_id
+                          where t.user_id=:u and jsonb_path_exists(m.meta, '$.used_memories[*] ? (@.id == $mid)',
+                                jsonb_build_object('mid', cast(:i as bigint)))""", i=memory_id, u=db.uid())
+        tids = {row["source_thread_id"], *(r["thread_id"] for r in used_in)} - {None}
+        if tids:
+            db.q("update threads set extracted_at=:n, private=true where user_id=:u and id=any(:ids)", u=db.uid(), ids=list(tids), n=db.now())
+        starter.revoke_personal()
     return True
 
 
@@ -241,22 +243,33 @@ def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: li
     무엇을 잊기로 했는지(내용이 아니라 설명)만 남겨 추출이 다시 만들지 않게 한다.
     exact_terms(예: 회사 이름)는 이번 한 번만 써서, 그 낱말이 남은 기억과 대화 요약을 찾아 지우고 저장하지 않는다.
     그 말이 오간 대화는 다른 대화의 참고 자료에서도 뺀다."""
-    n = 0
-    for r in rewrites or []:
-        if r.get("memory_id") and (r.get("content") or "").strip() and rewrite(int(r["memory_id"]), r["content"]):
-            n += 1
-    for term in [t.strip() for t in (exact_terms or []) if len(t.strip()) >= 2]:
-        for m in db.q("select id from memories where user_id=:u and content ilike :p", u=db.uid(), p=f"%{term}%"):
-            n += 1 if hard_delete(m["id"]) else 0
-        db.q("update threads set summary=null where user_id=:u and summary ilike :p", u=db.uid(), p=f"%{term}%")
-        db.q("update threads set private=true where user_id=:u and id in (select thread_id from messages where content ilike :p)",
-             u=db.uid(), p=f"%{term}%")
-    n += sum(1 for i in memory_ids if hard_delete(int(i)))
-    reqs = db.ukv_get("forget_requests", [])
-    reqs.append(what.strip()[:200])
-    db.ukv_set("forget_requests", reqs[-20:])
-    if thread_id:
-        db.q("update threads set private=true where id=:t", t=thread_id)
+    from . import starter
+
+    n, changed_threads = 0, False
+    with db.transaction():
+        starter.privacy_state(lock=True)
+        for r in rewrites or []:
+            if r.get("memory_id") and (r.get("content") or "").strip() and rewrite(int(r["memory_id"]), r["content"]):
+                n += 1
+        for term in [t.strip() for t in (exact_terms or []) if len(t.strip()) >= 2]:
+            for m in db.q("select id from memories where user_id=:u and content ilike :p", u=db.uid(), p=f"%{term}%"):
+                n += int(hard_delete(m["id"]))
+            summaries = db.q("""update threads set summary=null where user_id=:u and summary ilike :p returning id""",
+                             u=db.uid(), p=f"%{term}%")
+            private = db.q("""update threads set private=true where user_id=:u and not private
+                              and id in (select thread_id from messages where content ilike :p) returning id""",
+                           u=db.uid(), p=f"%{term}%")
+            changed_threads = changed_threads or bool(summaries or private)
+        n += sum(1 for i in memory_ids if hard_delete(int(i)))
+        reqs = db.ukv_get("forget_requests", [])
+        reqs.append(what.strip()[:200])
+        db.ukv_set("forget_requests", reqs[-20:])
+        if thread_id:
+            private = db.q("update threads set private=true where user_id=:u and id=:t and not private returning id",
+                           u=db.uid(), t=thread_id)
+            changed_threads = changed_threads or bool(private)
+        if changed_threads:
+            starter.revoke_personal()
     return n
 
 
