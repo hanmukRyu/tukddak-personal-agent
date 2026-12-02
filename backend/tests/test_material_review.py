@@ -60,6 +60,33 @@ def test_official_answer_requires_missing_insertion_markers_to_be_present():
     assert materials.official_answer(q, found) is None
 
 
+@pytest.mark.parametrize("structure", [
+    {"passage_raw_1": MARKED, "passage_raw_2": "A separate sentence that changes the answer."},
+    {"underlines": [{"text": "small failures", "label": "a"}]},
+])
+def test_official_answer_refuses_unverified_canonical_structure(structure):
+    q = question(passage_raw=MARKED, correct_answer="2", **structure)
+    assert materials.official_answer(question(), {"where": "mock", "same": True, "question": q}) is None
+
+
+@pytest.mark.parametrize("instruction", [
+    "글의 흐름으로 보아, 주어진 문장이 들어가기에 가장 적절한 곳을 고르시오.",
+    "주어진 글 다음에 이어질 글의 순서로 가장 적절한 것은?",
+])
+def test_official_answer_refuses_composite_questions_without_complete_structure(instruction):
+    passage = MARKED + " (A) first (B) second (C) third ① ② ③ ④ ⑤"
+    item = question(instruction=instruction, passage=passage)
+    q = {**item, "passage_raw": passage, "correct_answer": "3"}
+    assert materials.official_answer(item, {"where": "mock", "same": True, "question": q}) is None
+
+
+def test_mock_candidate_query_requests_canonical_structure(monkeypatch):
+    calls = []
+    monkeypatch.setattr(tukddak, "data_query", lambda table, cols, *_a, **_kw: calls.append(cols) or [])
+    tukddak.mock_by_text("%text%")
+    assert {"passage_raw_1", "passage_raw_2", "underlines"} <= set(calls[0].split(","))
+
+
 def test_solve_associates_duplicate_printed_numbers_to_their_own_attachments(monkeypatch):
     first = ready("첫 시험지", question())
     second = ready("두 번째 시험지", question(passage=OWN_PASSAGE))
