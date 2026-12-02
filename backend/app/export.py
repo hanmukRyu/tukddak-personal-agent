@@ -472,6 +472,23 @@ def _set(page: Any, key: str, now: Any, want: Any) -> None:
         item.first.click(timeout=3000)
 
 
+def _hwpx_switch_steps(saved: dict[str, bool], requested: dict[str, bool]) -> list[tuple[str, bool]]:
+    """Enable content, change endnotes while the switch is active, then disable content."""
+    answer, explanation, notes = HWPX_CONTENT_OPTIONS
+    target = {**saved, **requested}
+    content = (answer, explanation)
+    enable = [(key, True) for key in content if target[key] and not saved[key]]
+    disable = [(key, False) for key in content if saved[key] and not target[key]]
+    if target[notes] == saved[notes]:
+        return enable + disable
+    if not (saved[answer] or saved[explanation] or enable):
+        # A dormant, checked switch is still disabled. Enable an answer
+        # section only in the disposable browser, turn notes off, and restore.
+        enable.append((answer, True))
+        disable.append((answer, False))
+    return enable + [(notes, target[notes])] + disable
+
+
 def _apply(page: Any, options: dict[str, Any], deadline: float) -> None:
     """뚝딱의 '디자인 설정' 패널에서 스위치, 고르는 칸, 숫자, 글자 칸을 원하는 값으로 맞춘다.
     문항과 저장된 설정을 다 불러온 뒤에 한다(먼저 바꾸면 뒤늦게 온 저장값이 덮는다). 스위치부터 맞춘다(표지를 넣어야 표지 제목 칸이 생긴다)."""
@@ -484,11 +501,17 @@ def _apply(page: Any, options: dict[str, Any], deadline: float) -> None:
         page.get_by_role("button", name=DESIGN_BUTTON).first.click(timeout=5000)
         panel.wait_for(state="visible", timeout=5000)
     order = [k for group in (SWITCHES, CHOICES, NUMBERS, TEXTS) for k in group if k in options]
-    if options.get("hwpx_endnotes") is False:
-        # The endnote switch becomes disabled after turning off both parts.
-        order.remove("hwpx_endnotes")
-        order.insert(0, "hwpx_endnotes")
+    hwpx_switches = {key: options[key] for key in HWPX_CONTENT_OPTIONS if key in options} if "hwpx_endnotes" in options else {}
+    if hwpx_switches:
+        order = [key for key in order if key not in hwpx_switches]
     for _ in range(4):      # 바꾼 뒤 잠깐 두고 다시 본다. 뒤늦게 온 값이 되돌렸으면 한 번 더 맞춘다
+        if hwpx_switches:
+            saved = _states(page, dict.fromkeys(HWPX_CONTENT_OPTIONS))
+            if any(not isinstance(value, bool) for value in saved.values()):
+                raise ExportError("WEB", "뚝딱의 정답지·해설지·미주 설정을 확인하지 못해 한글 파일을 만들지 않았어요.")
+            for key, want in _hwpx_switch_steps(saved, hwpx_switches):
+                _set(page, key, not want, want)
+                page.wait_for_timeout(150)
         for key in order:
             now = _states(page, {key: options[key]})[key]
             if now is None and key in ADVANCED:      # 접혀 있는 '고급' 안의 칸

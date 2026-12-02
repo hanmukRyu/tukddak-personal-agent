@@ -453,6 +453,20 @@ def test_real_hwpx_preserves_the_explanations_when_answer_or_endnotes_are_change
 
 
 @needs_chromium
+def test_real_hwpx_can_clear_dormant_endnotes_with_or_without_an_answer_section(real):
+    tid, sheet_id = real.task["id"], real.task["outcome"]["sheet_id"]
+    sheet = next(s for s in real.world.worksheet_sheets if s["id"] == sheet_id)
+    saved = {"view": {"showAnswerSheet": False, "showExplanationSheet": False, "hwpxAnswerEndnotes": True}}
+    sheet["material_settings"] = saved
+    path = f"/api/generations/{tid}/hwpx"
+    for answers, paragraphs in ((True, 32), (False, 31)):
+        done = stream(real.c.post(path, json={"answer_sheet": answers, "hwpx_endnotes": False}))[-1]
+        assert done.get("done"), done
+        assert export.check_hwpx(real.c.get(done["url"]).content)["paragraphs"] == paragraphs
+    assert sheet["material_settings"] == saved
+
+
+@needs_chromium
 def test_real_browser_types_and_picks_the_other_design_settings(real, tmp_path):
     tid, sheet_id = real.task["id"], real.task["outcome"]["sheet_id"]
     # 그대로면 표지 1 + 문항 5쪽(6개씩) + 정답·해설 2 = 8쪽. 1단이면 3개씩 10쪽이라 13쪽
