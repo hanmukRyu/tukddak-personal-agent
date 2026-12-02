@@ -349,7 +349,7 @@ def make_handler(world: World):
         def do_OPTIONS(self):  # noqa: N802
             self._send(204)
 
-        def _web_hwpx(self, user: str, sheet_id: str) -> None:
+        def _web_hwpx(self, user: str, sheet_id: str, answers: bool = False, explanations: bool = False) -> None:
             """가짜 뚝딱 웹의 한글 파일. 그 선생님의 문제지가 아니면 없다."""
             sheet = next((s for s in world.worksheet_sheets if s["id"] == sheet_id and self._mine("worksheet_sheets", s, user)), None)
             if not sheet:
@@ -357,7 +357,7 @@ def make_handler(world: World):
             project = next(p for p in world.projects if p["id"] == sheet["project_id"])
             items = sorted((i for i in world.worksheet_sheet_items if i["sheet_id"] == sheet_id), key=lambda i: i["display_order"])
             name = re.sub(r"[\s_]+", "_", f"{project['title']}_{sheet['title']}") + ".hwpx"
-            self._raw(200, web_stub.hwpx(sheet["title"], [f"{i['display_order'] + 1}. {i['instruction']} {i['passage']}" for i in items]),
+            self._raw(200, web_stub.hwpx(sheet["title"], [f"{i['display_order'] + 1}. {i['instruction']} {i['passage']}" for i in items], answers, explanations),
                       "application/hwp+zip", {"x-filename": quote(name)})
 
         def _user(self) -> str | None:
@@ -373,7 +373,8 @@ def make_handler(world: World):
             self._from_web("GET", u.path)
             user = self._user()
             if u.path == "/fake-web/hwpx":
-                return self._web_hwpx(user, q.get("sheet", "")) if user else self._send(401, {"message": "JWT expired"})
+                return (self._web_hwpx(user, q.get("sheet", ""), q.get("answers") == "1", q.get("explanations") == "1") if user
+                        else self._send(401, {"message": "JWT expired"}))
             if u.path == "/auth/v1/user":
                 return self._send(200, world.issue(user)["user"]) if user else self._send(401, {"msg": "invalid JWT"})
             if not user:

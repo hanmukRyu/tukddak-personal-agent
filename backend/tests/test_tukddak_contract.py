@@ -171,6 +171,19 @@ def test_file_export_presses_the_web_as_it_is_now():
     assert "trackBackend('material_export_click'" in analytics and "functions.invoke('track-event'" in analytics
     assert "analytics.material.exportClick({ format: 'pdf'" in page and "analytics.material.exportClick({ format: 'hwpx'" in page
     assert "markSheetOpened(" in page and "sheet-thumbnails" in src("src/utils/sheetThumbnailStorage.ts")
+    # 이번 파일만 다르게: '디자인 설정' 패널의 스위치를 이름(aria-label)으로 찾아 누른다. 문항을 불러오는 동안의 자리 표시가 걷힌 뒤에 한다
+    panel, view = src("src/pages/material/FirstMaterialDesignPanel.tsx"), src("src/pages/material/materialViewSettings.ts")
+    assert f"designSettings: '{export.DESIGN_BUTTON}'" in labels and f'<aside aria-label="{export.DESIGN_BUTTON}"' in page
+    assert "<Switch checked={checked} onCheckedChange={onChange} disabled={disabled} aria-label={label} />" in panel
+    for name in export.SWITCHES.values():
+        assert f'label="{name}"' in panel, name
+    assert 'data-slot="skeleton"' in src("src/components/ui/skeleton.tsx") and export.LOADING == '[data-slot="skeleton"]' and "<PaperLoadingSkeleton />" in page
+    for key, field in (("cover", "coverEnabled"), ("toc", "tocEnabled")):      # 표지와 목차는 한글 파일에 들어가지 않는다
+        assert key in export.PDF_ONLY and re.search(rf"hwpx 내보내기에는 미적용\) \*/\n\s+{field}: boolean", view), field
+    assert "showAnswerSheet: boolean" in view and "showExplanationSheet: boolean" in view
+    # 새 자료의 설정은 뚝딱이 기억한 것에서 출발한다: 이 학교 폴더의 직전 설정 → 계정의 최근 설정 → 화면 기본값
+    memory = src("src/utils/materialSettingsMemory.ts")
+    assert "export function recallMaterialSettings(" in memory and "recallMaterialSettings(memoryFolderKey)" in page
 
 
 def test_type_catalog_is_the_same_as_the_webs():

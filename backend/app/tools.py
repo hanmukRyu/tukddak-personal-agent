@@ -705,6 +705,10 @@ def _export_file(ctx: Ctx, a: dict) -> dict:
     task_id = a.get("task_id") or export.latest_task(ctx.thread_id)
     if not task_id:
         return {"status": "error", "message": "파일로 줄 자료가 아직 없다. 이 앱에서 만든 자료만 파일로 줄 수 있다.", "ui_summary": "받을 자료가 없어요"}
+    options = export.options_from(a)
+    dropped = [export.SWITCHES[k] for k in export.PDF_ONLY if k in options] if fmt == "hwpx" else []
+    if fmt == "hwpx":
+        options = {k: v for k, v in options.items() if k not in export.PDF_ONLY}
     try:
         t = export.check(int(task_id), fmt)
     except export.ExportError as e:
@@ -712,22 +716,44 @@ def _export_file(ctx: Ctx, a: dict) -> dict:
                 "UNSUPPORTED": f"뚝딱이 이 자료를 {label}로 내보내지 않는다({e}). PDF 로는 받을 수 있으니 그렇게 권한다.",
                 "LOGIN": "뚝딱 로그인이 만료됐다. '나' 화면에서 로그아웃한 뒤 다시 로그인하고 같은 부탁을 다시 해 달라고 한다."}.get(e.code, f"지금은 받을 수 없다({e}). 잠시 뒤에 다시 해 보라고 한다.")
         return {"status": "error", "message": hint, "ui_summary": {"UNSUPPORTED": "한글 파일로는 받을 수 없어요", "LOGIN": "뚝딱 로그인이 만료됐어요"}.get(e.code, "받을 수 없어요")}
-    return {"status": "ok", "title": t["title"], "format": fmt,
+    how = export.describe(options)
+    card = {"kind": "file", "format": fmt, "title": t["title"], "task_id": int(task_id),
+            "sub": (f"{'PDF' if fmt == 'pdf' else '한글 파일(.hwpx)'} · {how}" if how
+                    else "PDF · 뚝딱 인쇄본 그대로" if fmt == "pdf" else "한글 파일(.hwpx) · 뚝딱에서 내보낸 그대로")}
+    if options:
+        card["options"] = options
+    return {"status": "ok", "title": t["title"], "format": fmt, "changes": how or "없음(뚝딱이 그 자료에 쓰는 설정 그대로)",
             "message": f"{label} 받기 카드를 붙였다. 선생님이 카드의 버튼을 누르면 뚝딱에서 내보낸 파일 그대로 받는다(10~20초쯤 걸린다). "
-                       "표지와 정답지 같은 모양은 뚝딱에 저장된 그 자료의 설정을 따른다. 메일로 보내 주지는 못한다.",
-            "ui_summary": f"{label} 받기 카드를 붙였어요",
-            "ui_card": {"kind": "file", "format": fmt, "title": t["title"], "task_id": int(task_id),
-                        "sub": "PDF · 뚝딱 인쇄본 그대로" if fmt == "pdf" else "한글 파일(.hwpx) · 뚝딱에서 내보낸 그대로"}}
+                       + (f"이번 파일에만 이렇게 바꿔 내보낸다: {how}. 뚝딱에 저장된 그 자료의 설정은 바꾸지 않는다. " if how
+                          else "표지와 정답지 같은 모양은 뚝딱이 그 자료에 쓰는 설정 그대로다. ")
+                       + (f"{', '.join(dropped)}은(는) 한글 파일에 들어가지 않아서 뺐다(뚝딱이 그렇게 내보낸다). 그렇게 알려 준다. " if dropped else "")
+                       + "뚝딱의 그 자료에 없는 설정을 바꿔 달라고 했다면 버튼을 눌렀을 때 그 까닭이 나온다. 메일로 보내 주지는 못한다.",
+            "ui_summary": f"{label} 받기 카드를 붙였어요", "ui_card": card}
 
 
 register(ToolSpec(
     name="tukddak_export_file", version="v1", tier="T0",
     description="이 앱에서 만든 뚝딱 자료(변형문제, 워크북)를 파일로 받는 카드를 붙인다. 선생님이 PDF, 인쇄, 한글 파일(.hwpx, 한글에서 고치기), 파일로 받기를 말하면 쓴다. "
                 "format 은 pdf(인쇄용. 기본) 또는 hwpx(한글 파일). 파일은 뚝딱 웹에서 내보낸 것과 같은 파일이다(표지, 머리말, 정답지는 뚝딱에 저장된 설정대로). "
-                "한글 파일은 변형문제만 된다(워크북은 뚝딱이 한글 파일로 내보내지 않는다). task_id 를 비우면 가장 최근에 만든 자료다(지금 대화에서 만든 것이 먼저).",
+                "한글 파일은 변형문제만 된다(워크북은 뚝딱이 한글 파일로 내보내지 않는다). task_id 를 비우면 가장 최근에 만든 자료다(지금 대화에서 만든 것이 먼저). "
+                "선생님이 이번 파일의 모양을 말하면(\"해설지 빼고\", \"표지 넣어서\", \"정답지만\") 아래의 참/거짓 인자로 넘긴다: true 는 넣기, false 는 빼기. "
+                "말하지 않은 것은 넘기지 않는다(뚝딱이 그 자료에 쓰는 설정 그대로 나온다). 이 인자들은 이번 파일에만 적용되고 뚝딱에 저장된 설정은 바뀌지 않는다.",
     parameters={"type": "object", "properties": {
         "format": {"type": "string", "enum": ["pdf", "hwpx"], "description": "pdf: 인쇄용 PDF(기본). hwpx: 한글 파일"},
-        "task_id": {"type": "integer", "description": "맡긴 일 번호(#). 비우면 가장 최근에 만든 자료"}}, "required": []},
+        "task_id": {"type": "integer", "description": "맡긴 일 번호(#). 비우면 가장 최근에 만든 자료"},
+        "cover": {"type": "boolean", "description": "표지(PDF 에만 들어간다)"},
+        "toc": {"type": "boolean", "description": "목차(PDF 에만 들어간다)"},
+        "dividers": {"type": "boolean", "description": "간지: 문제 묶음마다 앞에 한 장"},
+        "answer_sheet": {"type": "boolean", "description": "정답지: 문제 뒤에 붙는 빠른 정답표"},
+        "explanation_sheet": {"type": "boolean", "description": "해설지: 문항별 정답 상세와 해설"},
+        "hwpx_endnotes": {"type": "boolean", "description": "한글 파일에서 정답·해설을 뒤쪽 정답 페이지 대신 문항별 미주로"},
+        "difficulty": {"type": "boolean", "description": "문항의 난이도 표시(변형문제)"},
+        "type": {"type": "boolean", "description": "문항의 유형 표시(변형문제)"},
+        "source": {"type": "boolean", "description": "문항의 출처 표시(변형문제)"},
+        "glossary": {"type": "boolean", "description": "어휘 풀이(변형문제)"},
+        "header": {"type": "boolean", "description": "머리말"},
+        "footer": {"type": "boolean", "description": "바닥글"},
+        "page_numbers": {"type": "boolean", "description": "쪽수"}}, "required": []},
     handler=_export_file,
     preview=lambda a: "자료를 파일로 받기",
 ))
