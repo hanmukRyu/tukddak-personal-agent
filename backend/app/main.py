@@ -16,6 +16,7 @@ from typing import Any, Literal
 from dbos import DBOS
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
@@ -58,7 +59,7 @@ async def lifespan(_app: FastAPI):
         DBOS.destroy()
 
 
-app = FastAPI(title="개인 비서 데모", lifespan=lifespan)
+app = FastAPI(title="뚝딱 조교", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -192,7 +193,8 @@ def status() -> dict:
 
 class ChatIn(BaseModel):
     thread_id: int | None = None
-    text: str
+    text: str = ""
+    attachments: list[int] = []      # 함께 보내는 자료(먼저 /api/attachments 로 올려 받은 번호)
 
 
 @app.get("/api/threads")
@@ -209,7 +211,20 @@ def _own_thread(tid: int) -> None:
 @app.get("/api/threads/{tid}/messages")
 def thread_messages(tid: int) -> list[dict]:
     _own_thread(tid)
-    return [_iso(r) for r in db.q("select id, role, content, meta, created_at from messages where thread_id=:t order by id", t=tid)]
+    rows = [_iso(r) for r in db.q("select id, role, content, meta, created_at from messages where thread_id=:t order by id", t=tid)]
+    sent = [int(a["id"]) for r in rows for a in ((r.get("meta") or {}).get("attachments") or [])]
+    if sent:      # 보낸 자료는 지금 상태로 보여 준다(지웠으면 지운 것으로, 원본이 지워졌으면 그림 없이)
+        from . import materials
+
+        now = {a["id"]: materials.chip(a) for a in materials.many(sent)}
+        for r in rows:
+            if (r.get("meta") or {}).get("attachments"):
+                r["meta"] = {**r["meta"], "attachments": [now.get(int(a["id"]), {**a, "status": "deleted"}) for a in r["meta"]["attachments"]]}
+    for row in rows:
+        if isinstance(row.get("meta"), dict):
+            # Model replay is internal state, not part of the chat UI contract.
+            row["meta"].pop("items", None)
+    return rows
 
 
 @app.post("/api/threads/{tid}/end")
@@ -228,10 +243,13 @@ def end_thread(tid: int) -> dict:
 
 @app.post("/api/chat")
 def chat(body: ChatIn) -> StreamingResponse:
-    if not body.text.strip():
+    from . import materials
+
+    sent = materials.many(body.attachments[:materials.MAX_FILES])      # 자기 자료만 보인다. 남의 번호는 없는 것으로 친다
+    if not body.text.strip() and not sent:
         raise HTTPException(400, "빈 메시지")
     try:
-        tid = agent.ensure_thread(body.thread_id, body.text)
+        tid = agent.ensure_thread(body.thread_id, body.text.strip() or f"보낸 자료: {sent[0]['name']}")
     except agent.NotYours:
         raise HTTPException(404) from None
     user_id = db.uid()
@@ -239,7 +257,7 @@ def chat(body: ChatIn) -> StreamingResponse:
     def gen():
         # 답을 흘려보내는 동안에도 같은 사용자로 돈다. 조각마다 다른 스레드에서 이어질 수 있어서, 조각을 만들 때마다 사용자를 건다.
         yield f"data: {json.dumps({'type': 'thread', 'thread_id': tid})}\n\n"
-        turn = agent.run_turn(tid, body.text)
+        turn = agent.run_turn(tid, body.text, [a["id"] for a in sent])
         while True:
             with db.acting_as(user_id):
                 try:
@@ -249,6 +267,71 @@ def chat(body: ChatIn) -> StreamingResponse:
             yield f"data: {json.dumps(ev, ensure_ascii=False, default=str)}\n\n"
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------- 선생님이 보내는 자료 (사진, PDF, 한글 파일)
+
+@app.post("/api/attachments")
+async def upload_attachment(request: Request, name: str = "자료") -> dict:
+    """파일 하나를 올린다(요청 본문이 곧 파일이다). 저장하고 읽기를 시작한 뒤 바로 번호를 돌려준다. 읽지 못하는 형식이면 까닭과 대신 보낼 것을 알려 준다."""
+    from . import materials
+
+    data = bytearray()
+    async for block in request.stream():
+        data += block
+        if len(data) > materials.MAX_BYTES:
+            raise HTTPException(413, f"파일이 너무 커요({materials.MAX_BYTES // 1024 // 1024}MB 까지 받을 수 있어요). 필요한 쪽만 나눠서 보내 주세요.")
+    user_id = db.uid()
+
+    def make() -> dict:
+        with db.acting_as(user_id):
+            return materials.create(name, bytes(data), request.headers.get("content-type", ""))
+
+    try:
+        return await run_in_threadpool(make)
+    except materials.Rejected as e:
+        raise HTTPException(415 if e.code in ("UNSUPPORTED", "HWP", "HEIC") else 400, e.message) from None
+
+
+@app.get("/api/attachments/{aid}")
+def attachment(aid: int) -> dict:
+    from . import materials
+
+    row = materials.get(aid)
+    if not row:
+        raise HTTPException(404)
+    return materials.chip(row)
+
+
+@app.get("/api/attachments/{aid}/preview")
+def attachment_preview(aid: int) -> Response:
+    from . import materials
+
+    data = materials.preview(aid)
+    if data is None:
+        raise HTTPException(404)
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.delete("/api/attachments/{aid}")
+def delete_attachment(aid: int) -> dict:
+    """올린 자료를 지운다: 원본, 미리보기, 읽어 낸 글까지."""
+    from . import materials
+
+    if not materials.delete(aid):
+        raise HTTPException(404)
+    return {"ok": True}
+
+
+@app.get("/api/works/{wid}")
+def material_work(wid: int) -> dict:
+    """자료로 한 일의 결과(정답과 풀이, 해석본)."""
+    from . import materials
+
+    row = materials.work(wid)
+    if not row:
+        raise HTTPException(404)
+    return _iso(row)
 
 
 # ---------------------------------------------------------------- 기억

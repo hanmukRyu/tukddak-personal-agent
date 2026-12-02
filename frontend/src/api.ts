@@ -42,11 +42,11 @@ async function readEvents(r: Response, onEvent: (ev: Json) => void) {
 }
 
 /** /api/chat 의 SSE 를 읽어 이벤트마다 콜백을 부른다. */
-export async function streamChat(threadId: number | null, text: string, onEvent: (ev: Json) => void) {
+export async function streamChat(threadId: number | null, text: string, onEvent: (ev: Json) => void, attachments: number[] = []) {
   const r = seen(await fetch('/api/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ thread_id: threadId, text }),
+    body: JSON.stringify({ thread_id: threadId, text, attachments }),
   }))
   if (!r.ok || !r.body) throw new Error(`${r.status}`)
   await readEvents(r, onEvent)
@@ -61,6 +61,44 @@ export async function streamPost(path: string, onEvent: (ev: Json) => void, body
   }))
   if (!r.ok || !r.body) throw new Error(`${r.status} ${await r.text()}`)
   await readEvents(r, onEvent)
+}
+
+/** 휴대폰 사진은 몇 MB 씩 된다. 올리기 전에 긴 변을 2200px 로 줄이고 바로 세워 JPEG 로 만든다(글자를 읽기에는 충분하다).
+ *  브라우저가 열지 못하는 사진(HEIC 등)은 그대로 올려서 서버가 까닭을 알려 주게 한다. */
+export async function shrinkImage(file: File, side = 2200): Promise<Blob> {
+  if (!file.type.startsWith('image/') || file.type === 'image/gif') return file
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
+    const scale = Math.min(1, side / Math.max(bmp.width, bmp.height))
+    if (scale === 1 && file.size < 1_500_000 && /jpe?g|png/.test(file.type)) return file
+    const c = document.createElement('canvas')
+    c.width = Math.round(bmp.width * scale)
+    c.height = Math.round(bmp.height * scale)
+    c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
+    const out = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/jpeg', 0.86))
+    return out ?? file
+  } catch {
+    return file
+  }
+}
+
+/** 파일 하나를 올린다. 올라가는 만큼 onProgress(0~1)를 부르고, 서버가 받지 못하는 파일이면 서버가 준 까닭을 담아 던진다. */
+export function uploadFile(body: Blob, name: string, onProgress: (ratio: number) => void): Promise<Json> {
+  return new Promise((ok, fail) => {
+    const x = new XMLHttpRequest()
+    x.open('POST', `/api/attachments?name=${encodeURIComponent(name)}`)
+    x.setRequestHeader('content-type', body.type || 'application/octet-stream')
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total) }
+    x.onload = () => {
+      if (x.status === 401) window.dispatchEvent(new Event('pa-auth-expired'))
+      let data: Json = null
+      try { data = JSON.parse(x.responseText) } catch { /* 글자가 아닌 답 */ }
+      if (x.status >= 200 && x.status < 300 && data) ok(data)
+      else fail(new Error(typeof data?.detail === 'string' ? data.detail : '올리지 못했어요. 잠시 뒤에 다시 보내 주세요.'))
+    }
+    x.onerror = () => fail(new Error('연결이 끊겨 올리지 못했어요. 다시 보내 주세요.'))
+    x.send(body)
+  })
 }
 
 export const stripMem = (t: string) => t.replace(/\[\[mem:[\d,\s]*\]\]/g, '').replace(/\[\[mem:[\d,\s]*$/, '')

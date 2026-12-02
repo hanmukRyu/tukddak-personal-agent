@@ -256,3 +256,40 @@ create index if not exists notifications_user on notifications (user_id, id desc
 -- 사용자별 값은 kv 의 키 앞에 'u:<사용자>:' 를 붙인다. 예전 한 벌짜리 값은 로컬 사용자 것으로 옮긴다.
 update kv set key = 'u:demo:' || key where key in ('forget_requests', 'proactive_last')
   and not exists (select 1 from kv k2 where k2.key = 'u:demo:' || kv.key);
+
+-- 선생님이 보낸 자료(사진, PDF, 한글 파일, 웹 주소, 붙여 넣은 지문). app/materials.py
+-- 원본(data)과 미리보기(thumb)는 보관 기간(ATTACH_KEEP_DAYS, 기본 7일)이 지나면 지운다. 읽어 낸 글(reading)은 그 대화가 있는 동안 남는다.
+create table if not exists attachments (
+  id bigserial primary key,
+  user_id text not null,
+  thread_id bigint,                   -- 보낸 대화(보내기 전에는 비어 있다)
+  kind text not null,                 -- image | pdf | hwpx | text | url
+  name text not null,
+  mime text not null default '',
+  size int not null default 0,
+  sha text not null default '',
+  data bytea,                         -- 원본
+  thumb bytea,                        -- 대화에 보여 줄 작은 그림(JPEG)
+  url text,                           -- 웹 주소로 받은 자료의 주소
+  status text not null default 'reading',   -- reading | ready | failed | deleted
+  error text,                         -- 읽지 못한 까닭(선생님께 보여 주는 말)
+  reading jsonb,                      -- 자료 담당이 읽어 낸 것(종류, 문항과 지문, 한 줄 요약)
+  created_at timestamptz not null default now(),
+  read_at timestamptz,
+  purged_at timestamptz               -- 원본을 지운 때
+);
+create index if not exists attachments_user on attachments (user_id, id desc);
+create index if not exists attachments_thread on attachments (thread_id);
+
+-- 자료로 한 일의 결과(정답과 풀이, 해석본). 대화의 카드가 이것을 펼쳐 보여 준다.
+create table if not exists material_works (
+  id bigserial primary key,
+  user_id text not null,
+  thread_id bigint,
+  kind text not null,                 -- solve | translate
+  title text not null,
+  content text not null,              -- 빈 줄로 나눈 문단. <b>굵게</b>와 <u>밑줄</u>만 쓴다
+  meta jsonb not null default '{}',
+  created_at timestamptz not null default now()
+);
+create index if not exists material_works_user on material_works (user_id, id desc);

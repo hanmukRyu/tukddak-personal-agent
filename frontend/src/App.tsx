@@ -94,15 +94,19 @@ export default function App() {
     reloadThreads(); reloadApprovals(); reloadTasks(); reloadCalendar(); reloadMemories(); reloadNotes(); reloadSettings(); reloadHandoffs()
   }
 
-  async function submit(text: string, from: number | null = threadId) {
-    if (!text.trim() || busy) return
+  async function submit(text: string, from: number | null = threadId, files: Json[] = []) {
+    if ((!text.trim() && !files.length) || busy) return
     setBusy(true)
-    setMsgs((m) => [...(from ? m : []), { role: 'user', content: text }])
+    setMsgs((m) => [...(from ? m : []), { role: 'user', content: text, meta: files.length ? { attachments: files } : undefined }])
     setLive({ parts: [] })
     let tid = from
     let did = 0, asked = false, failed = false      // 이번 답에서 해낸 일(읽기만 한 것은 빼고), 승인을 물은 일, 마지막 도구가 잘 안 됐는지
     try {
       await streamChat(from, text, (ev) => {
+        if (ev.type === 'attachments') {      // 서버가 다 읽은 자료(읽은 결과가 칩에 붙는다)
+          setMsgs((m) => m.map((x, i) => (i === m.length - 1 && x.role === 'user' ? { ...x, meta: { ...x.meta, attachments: ev.items } } : x)))
+          return
+        }
         if (ev.type === 'thread') {
           tid = ev.thread_id
           if (!from) setThreadId(ev.thread_id)
@@ -127,7 +131,7 @@ export default function App() {
           }
           setLive((l) => ({ parts: [...(l?.parts ?? []), { tool: ev }], working: true }))
         }
-      })
+      }, files.map((f) => f.id))
       if (failed) showFlash('fail')
       else if (did && !asked) showFlash('done')
     } catch (e) {
@@ -214,7 +218,7 @@ export default function App() {
                 : status?.usage?.running ? { title: '뚝딱 기록을 정리하고 있어요', sub: '끝나면 여기서 알려 드릴게요. 그동안 평소처럼 쓰셔도 돼요.' } : null}
               msgs={msgs} live={live} busy={busy} empty={!threadId && msgs.length === 0}
               data={{ approvals, tasks, handoffs, notes }}
-              onSend={(t) => submit(t)}
+              onSend={(t, files) => submit(t, threadId, files)}
               onChange={() => { reloadAll(); loadMsgs(threadId) }}
               onTyping={setTyping}
             />

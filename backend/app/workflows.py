@@ -79,6 +79,16 @@ def _ask_school(thread_id: int | None) -> bool:
         return False
 
 
+@DBOS.step()
+def _after_register(thread_id: int | None, res: dict) -> None:
+    from . import materials
+
+    try:
+        materials.after_register(thread_id, res)
+    except Exception:  # noqa: BLE001  (알리지 못해도 넣은 것은 그대로다)
+        traceback.print_exc()
+
+
 @DBOS.workflow()
 def approval_wf(user_id: str, approval_id: int) -> dict:
     with db.acting_as(user_id):
@@ -93,6 +103,8 @@ def approval_wf(user_id: str, approval_id: int) -> dict:
             _ask_school(row["thread_id"])
         if res.get("refresh_usage"):         # 폴더가 달라졌다. 뚝딱 담당이 조용히 다시 정리한다
             start_usage("made")
+        if row["tool"] == "tukddak_register_passage" and res.get("status") == "ok":      # 자료함에 넣었다. 이어서 만들기로 했으면 만들기 확인 카드를 띄운다
+            _after_register(row["thread_id"], res)
         return res
 
 
@@ -745,11 +757,21 @@ def set_routine(routine_id: int | None = None, *, time_of_day: str | None = None
 
 # ---------------------------------------------------------------- 스케줄러
 
+_last_purge = 0.0
 PROACTIVE_ACTIVE_DAYS = 7   # 이 안에 다녀간 사람에게만 먼저 건넬 제안을 만든다(오지 않는 사람 몫의 모델 호출을 아낀다)
 
 
 def scheduler_tick() -> None:
     """모든 사용자의 뒤에서 도는 일을 한 사람씩 그 사람으로 돈다."""
+    global _last_purge
+    if time.time() - _last_purge > 3600:      # 보관 기간이 지난 올린 파일의 원본을 지운다(한 시간에 한 번)
+        _last_purge = time.time()
+        try:
+            from . import materials
+
+            materials.purge_old()
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
     active = set(db.user_ids(PROACTIVE_ACTIVE_DAYS))
     for user_id in db.user_ids():
         with db.acting_as(user_id):
