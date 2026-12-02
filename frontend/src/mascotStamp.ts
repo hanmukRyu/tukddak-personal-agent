@@ -17,12 +17,17 @@ function build(): Def | null {
   let rd: WebGLRenderer
   try { rd = new WebGLRenderer({ alpha: true, antialias: true }) } catch { return null }      // WebGL 을 못 쓰는 기기
   rd.setPixelRatio(1); rd.setSize(PX, PX, false); rd.setClearColor(0, 0)
+  // 휴대폰이 WebGL 을 거둬 가면(앱을 오래 내려 뒀을 때) 돌아올 때까지 마지막 그림을 그대로 둔다. 되살리는 일은 three.js 가 한다.
+  let lost = false
+  rd.domElement.addEventListener('webglcontextlost', () => { lost = true })
+  rd.domElement.addEventListener('webglcontextrestored', () => { lost = false; painted = null })
   const scene = new Scene()
   const cam = new PerspectiveCamera(20, 1, .1, 40)
   cam.position.set(0, 3.3, 6.9); cam.lookAt(0, .84, 0)
   scene.add(new HemisphereLight(0xffffff, 0xaab0c8, 2.5))
   const sun = new DirectionalLight(0xffffff, 1.0); sun.position.set(-3, 6, 5); scene.add(sun)
 
+  let painted: Theme | null = null      // 지금 칠해 둔 테마
   const clay = (c: string, rough = .66) => new MeshStandardMaterial({ color: c, roughness: rough, metalness: 0, side: DoubleSide })
   const flat = (o: ConstructorParameters<typeof MeshBasicMaterial>[0]) => new MeshBasicMaterial({ transparent: true, depthWrite: false, ...o })
   const mMain = clay('#46cf6f'), mDeep = clay('#249a4b'), mWood = clay('#f3d6a2'), mInk = clay('#1d1d1f', .3)
@@ -98,7 +103,6 @@ function build(): Def | null {
   }, 128) }), scene, 0, .006, 0)
   shadow.rotation.x = -Math.PI / 2; shadow.renderOrder = 1
 
-  let painted: Theme | null = null
   const paint = (th: Theme) => {
     if (painted === th) return
     painted = th
@@ -135,7 +139,7 @@ function build(): Def | null {
       c.width = c.height = n; el.appendChild(c)
       const g = c.getContext('2d')
       if (g) g.imageSmoothingQuality = 'high'
-      return (p, t) => { if (!g) return; paint(theme); render(p, t); g.clearRect(0, 0, n, n); g.drawImage(rd.domElement, 0, 0, n, n) }
+      return (p, t) => { if (!g || lost) return; paint(theme); render(p, t); g.clearRect(0, 0, n, n); g.drawImage(rd.domElement, 0, 0, n, n) }
     },
     // rx·ry·rz 는 몸 전체의 기울기와 돌림(라디안), rp·ro 는 찍을 때 바닥에 퍼지는 물결, fm·ms 는 도장 자국.
     base: () => ({ x: 0, y: 0, rx: -.04, ry: .12 * sn(.1), rz: 0, sy: 1 + .022 * sn(.4), eo: blink(), eh: 0, mc: 3.2, mo: 0, mw: 5, ...FX0, rp: 0, ro: 0, fm: 0, ms: .6 }),
