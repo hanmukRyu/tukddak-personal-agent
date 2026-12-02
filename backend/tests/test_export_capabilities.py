@@ -1,5 +1,7 @@
 """Honor the file format's actual capabilities before an export is queued."""
 
+from itertools import product
+
 import pytest
 
 from app import db, export
@@ -37,6 +39,24 @@ def test_hwpx_wont_guess_unobservable_switches_for_an_override(monkeypatch):
     with pytest.raises(export.ExportError, match="설정을 확인하지 못해") as error:
         export._expected_hwpx_content(page, {"answer_sheet": False})
     assert error.value.code == "WEB"
+
+
+def test_hwpx_switch_plan_handles_every_saved_and_partial_requested_state():
+    answer, explanation, notes = export.HWPX_CONTENT_OPTIONS
+    keys = (answer, explanation, notes)
+    for before in product((False, True), repeat=3):
+        saved = dict(zip(keys, before))
+        for override in product((None, False, True), repeat=3):
+            requested = {key: value for key, value in zip(keys, override) if value is not None}
+            if notes not in requested:
+                continue  # only this dependent switch requires a transition plan
+            current = saved.copy()
+            for key, value in export._hwpx_switch_steps(saved, requested):
+                assert value is not current[key]
+                if key == notes:
+                    assert current[answer] or current[explanation]
+                current[key] = value
+            assert current == {**saved, **requested}
 
 
 def test_latest_task_prefers_current_thread_even_with_many_newer_materials():
