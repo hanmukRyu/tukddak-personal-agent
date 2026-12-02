@@ -260,6 +260,107 @@ def ext_passages(source_id: str, indices: list[int] | None = None, with_text: bo
     return rows("user_passages", **params)
 
 
+# ---------------------------------------------------------------- 읽기: 글로 지문 찾기 (출처 찾기, 이미 넣은 지문인지 보기)
+
+def mock_by_text(pattern: str) -> list[dict]:
+    """본문에 그 토막이 든 모의고사 문항. pattern 은 ilike 모양('%낱말%낱말%')."""
+    return data_query("original_questions", "question_id,exam_id,number,instruction,passage_raw,passage_refined,choices,correct_answer,is_excluded",
+                      [("passage_raw", "ilike", pattern)], limit=3)
+
+
+def supp_by_text(pattern: str) -> list[dict]:
+    return data_query("supplementary_passages", "id,material_id,lesson_id,passage_order,title,passage_raw", [("passage_raw", "ilike", pattern)], limit=3)
+
+
+def ext_by_text(pattern: str) -> list[dict]:
+    """선생님이 자료함에 넣어 둔 외부 지문 가운데 그 토막이 든 것(지운 묶음은 뺀다)."""
+    got = rows("user_passages", select="id,source_id,passage_index,passage_text", passage_text=f"ilike.{pattern.replace('%', '*')}", limit="3")
+    live = {s["id"] for s in ext_sources(ids=sorted({p["source_id"] for p in got}))} if got else set()
+    return [p for p in got if p["source_id"] in live]
+
+
+def exam(exam_id: str) -> dict | None:
+    got = data_query("original_exams", "exam_id,year,month,grade,organization", [("exam_id", "eq", exam_id)], limit=1)
+    return got[0] if got else None
+
+
+# ---------------------------------------------------------------- 외부 지문을 자료함에 넣기: 뚝딱 웹과 같은 길
+# 근거(뚝딱 저장소): src/hooks/useExternalPassageWizard.ts(handleExtract → persistExtraction), src/utils/passageAgent.ts(/passage/extract, /passage/select-types),
+# src/utils/userPassages.ts(saveExtractResult → rpc create_passage_extraction, saveTypeRecommendations),
+# supabase/migrations/20261127120000_create_passage_extraction.sql. 넣는 것 자체에는 크레딧이 들지 않는다(credit-charge-passage 는 변형문제 선차감이다).
+
+AGENT_EXTRACT, AGENT_SELECT_TYPES, PASSAGE_RPC = "/passage/extract", "/passage/select-types", "create_passage_extraction"
+PASSAGE_ROW_KEYS = ("id", "question_number", "passage_text", "passage_text_2", "instruction", "question_type", "has_blanks", "has_underlines",
+                    "is_complete", "choices", "score", "glossary", "source_metadata", "analysis")
+SOURCE_ROW_KEYS = ("id", "user_id", "source_name", "input_type", "raw_content", "file_url", "content_detection", "origin_project_id", "origin_season_key")
+
+
+def _agent(path: str, body: dict, timeout: float = 180.0) -> dict:
+    """뚝딱의 지문 분석 서비스를 선생님 토큰으로 부른다(뚝딱 웹이 외부 지문을 넣을 때 부르는 곳이다)."""
+    from .config import tukddak_agent
+
+    base = tukddak_agent(_base())
+    for attempt in (0, 1):
+        try:
+            token = vault.access_token(force_refresh=attempt == 1)
+        except vault.Unavailable as e:
+            raise TukddakError("UNREACHABLE", "뚝딱에 닿지 못했어요") from e
+        try:
+            r = httpx.post(f"{base}{path}", json=body, timeout=timeout, headers={"authorization": f"Bearer {token}"})
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+            raise TukddakError("UNREACHABLE", "뚝딱의 지문 분석 서비스에 닿지 못했어요") from e
+        except httpx.HTTPError as e:
+            raise TukddakError("NO_REPLY", "뚝딱의 지문 분석 서비스가 답하지 않았어요") from e
+        if r.status_code != 401:
+            break
+    else:
+        raise LoginExpired("뚝딱 로그인이 만료됐어요")
+    data = _body(r)
+    if r.status_code >= 300 or not isinstance(data, dict) or data.get("success") is False:
+        raise TukddakError(str(r.status_code), "뚝딱이 지문을 분석하지 못했어요", r.status_code)
+    return data
+
+
+def analyze_passage(text: str) -> dict:
+    """지문 하나를 뚝딱의 분석 서비스에 넘겨 분석을 받는다(글 입력, 나누지 않음). 뚝딱 웹에서 글을 붙여 넣어 등록할 때와 같은 요청이다."""
+    data = _agent(AGENT_EXTRACT, {"input_type": "text", "content": text, "split": False})
+    got = (data.get("passages") or [None])[0]
+    if not isinstance(got, dict) or not (got.get("passage_text") or "").strip():
+        raise TukddakError("NO_PASSAGE", "뚝딱이 지문을 분석하지 못했어요")
+    return {**got, "_content_detection": data.get("content_detection")}
+
+
+def select_types(texts: list[str], styles: list[str | None]) -> list[dict]:
+    data = _agent(AGENT_SELECT_TYPES, {"passages": [{"passage_text": t, "passage_index": i, "style_category": styles[i]} for i, t in enumerate(texts)],
+                                       "include_open_ended": True}, timeout=90)
+    return [r for r in (data.get("recommendations") or []) if isinstance(r, dict)]
+
+
+def create_passage_extraction(source_id: str, name: str, raw: str, detection: dict | None, passages: list[dict]) -> dict:
+    """묶음과 지문을 한 번에 저장한다(뚝딱의 RPC 가 둘을 한 트랜잭션으로 넣는다). 같은 묶음 id 로 다시 부르면 다시 넣지 않고 지금 있는 것을 돌려준다."""
+    source = {"id": source_id, "user_id": _subject(), "source_name": name, "input_type": "text", "raw_content": raw, "file_url": None,
+              "content_detection": detection, "origin_project_id": None, "origin_season_key": None}
+    out = rpc(PASSAGE_RPC, p_source=source, p_passages=[{k: p.get(k) for k in PASSAGE_ROW_KEYS} for p in passages])
+    if not isinstance(out, dict):
+        raise TukddakError("NO_RESULT", "뚝딱에 저장됐는지 확인하지 못했어요")
+    return out if out.get("created") is not True else {"created": True, "source_name": name}
+
+
+def patch_passage_metadata(passage_id: str, key: str, value: Any) -> None:
+    """지문의 source_metadata 에 값 하나를 더한다(뚝딱 웹의 patchPassageMetadata: 읽고, 합쳐서, 고친다)."""
+    got = rows("user_passages", select="source_metadata", id=f"eq.{passage_id}")
+    if not got:
+        return
+    update("user_passages", passage_id, {"source_metadata": {**(got[0].get("source_metadata") or {}), key: value}})
+
+
+def delete_ext_source(source_id: str) -> None:
+    """외부 지문 묶음을 지운다(뚝딱 웹의 deleteUserSource 와 같이 deleted_at 을 찍는다). 검증이 끝난 뒤 시험용 묶음을 치울 때 쓴다."""
+    from datetime import datetime, timezone
+
+    update("user_passage_sources", source_id, {"deleted_at": datetime.now(timezone.utc).isoformat()})
+
+
 def recent_task(task_type: str, task_name: str, total: int, since_iso: str) -> dict | None:
     """방금 접수한 작업이 뚝딱에 생겼는지 찾는다. 접수 요청의 답을 받지 못했을 때, 접수가 됐는지 가리는 데 쓴다."""
     got = rows("background_tasks", select="id,task_name,total_count,status,created_at", task_type=f"eq.{task_type}", task_name=f"eq.{task_name}",

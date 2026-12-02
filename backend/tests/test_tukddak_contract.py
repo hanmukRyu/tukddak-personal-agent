@@ -262,3 +262,46 @@ def test_type_catalog_is_the_same_as_the_webs():
                        check=True, cwd=REPO)
         fresh = json.loads(subprocess.run(["node", f"{tmp}/entry.mjs"], check=True, capture_output=True, text=True).stdout)
     assert fresh == generation.CATALOG, "뚝딱의 유형 카탈로그가 바뀌었어요. scripts/tukddak/export_catalog.ts 로 app/tukddak_catalog.json 을 다시 만드세요."
+
+
+def test_registering_a_passage_goes_the_way_the_web_does():
+    """보낸 지문을 자료함에 넣는 길: 뚝딱 웹이 글로 지문을 등록할 때와 같은 서비스, 같은 RPC, 같은 칸 이름이어야 한다."""
+    from app import config
+
+    agent, save, wizard = src("src/utils/passageAgent.ts"), src("src/utils/userPassages.ts"), src("src/hooks/useExternalPassageWizard.ts")
+    types, targets = src("src/types/passageAgent.ts"), src("src/config/passageAgentTargets.ts")
+    sql = src("supabase/migrations/20261127120000_create_passage_extraction.sql")
+    # 지문 분석 서비스: 주소, 경로, 글 입력의 요청 모양
+    assert f"'{tukddak.AGENT_EXTRACT}'" in agent and f"'{tukddak.AGENT_SELECT_TYPES}'" in agent and "'Authorization': `Bearer ${token}`" in agent
+    assert re.search(r"STAGING_PASSAGE_AGENT_URL = '([^']+)'", targets).group(1) == config.tukddak_agent("https://stqhhbefqkxconbabpmv.supabase.co")
+    assert re.search(r"PROD_PASSAGE_AGENT_URL = '([^']+)'", targets).group(1) == config.tukddak_agent("https://wrkrikojpklgpqeytkou.supabase.co")
+    assert re.search(r"STAGING_SUPABASE_HOST = '([^']+)'", targets).group(1) == "stqhhbefqkxconbabpmv.supabase.co"
+    request = re.search(r"export interface ExtractRequest \{(.*?)\n\}", types, re.S).group(1)
+    assert "input_type: 'text'" in request and "content: string" in request and "split?: boolean" in request
+    assert {"passage_text", "passage_index", "style_category"} <= set(re.findall(r"(\w+)\??:", re.search(r"interface SelectTypesPassageInput \{(.*?)\n\}", types, re.S).group(1)))
+    assert "include_open_ended: true" in wizard
+    # 저장: 추출 → 유형 추천 → 묶음과 지문을 한 번에 넣는 RPC → 유형 추천 붙이기
+    assert f"client.rpc('{tukddak.PASSAGE_RPC}', {{ p_source: sourceRow, p_passages: passageRows }})" in save
+    source_row = re.search(r"const sourceRow = \{(.*?)\n  \};", save, re.S).group(1)
+    assert set(re.findall(r"^\s{4}(\w+):", source_row, re.M)) == set(tukddak.SOURCE_ROW_KEYS)
+    passage_row = re.search(r"const passageRows = .*?\(\{(.*?)\n  \}\)\);", save, re.S).group(1)
+    assert set(re.findall(r"^\s{4}(\w+):", passage_row, re.M)) == set(tukddak.PASSAGE_ROW_KEYS)
+    for col in tukddak.PASSAGE_ROW_KEYS:
+        assert re.search(rf"\b{col}\b", sql), col
+    assert "RETURN '{\"created\":true}'::jsonb" in sql and "(p_source->>'user_id')::uuid IS DISTINCT FROM owner_id" in sql
+    assert "patchPassageMetadata(passageId, 'type_recommendations'" in save
+    # 넣는 것 자체에는 크레딧이 들지 않는다: 지문 선차감 함수는 '변형 문제 선차감'이고, 등록 흐름은 그것을 부르지 않는다
+    assert "외부지문 변형 문제 선차감" in src("src/utils/billing.ts") and "chargePassageCredits" not in wizard and "credit-charge-passage" not in save
+    # 지운 묶음: deleted_at 을 찍는다
+    assert ".update({ deleted_at: new Date().toISOString() })" in save
+
+
+def test_finding_a_source_reads_what_the_query_function_allows():
+    """출처 찾기: 뚝딱의 조회 함수가 그 표와 글 찾기(ilike)를 허용하고, 우리가 읽는 칸이 그 표에 있어야 한다."""
+    index = src("supabase/functions/data-query/index.ts")
+    assert {"original_questions", "original_exams", "supplementary_passages"} <= str_set(index, "ALLOWED_TABLES") and "ilike" in str_set(index, "ALLOWED_OPS")
+    db_types = src("src/types/database-exams.ts")
+    row = re.search(r"original_questions: \{\s*Row: \{(.*?)\}", db_types, re.S).group(1)
+    assert {"passage_raw", "passage_refined", "choices", "correct_answer", "instruction", "number", "exam_id"} <= set(re.findall(r"(\w+)\??:", row))
+    row = re.search(r"user_passages: \{\s*Row: \{(.*?)\}", db_types, re.S).group(1)
+    assert {"passage_text", "source_id", "passage_index", "source_metadata"} <= set(re.findall(r"(\w+)\??:", row))
