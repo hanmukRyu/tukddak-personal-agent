@@ -208,6 +208,9 @@ def hard_delete(memory_id: int) -> bool:
     row = db.one("delete from memories where id=:i and user_id=:u returning source_thread_id", i=memory_id, u=db.uid())
     if not row:
         return False
+    from . import starter
+
+    starter.forget_memory(memory_id)      # 이 기억에서 나온 첫 화면의 부탁도 함께 지운다
     # 그 기억이 나온 대화와 그 기억을 쓴 대화는 다른 대화의 참고 자료(최근 대화 발췌)에서도 뺀다.
     used_in = [r["thread_id"] for r in db.q(
         """select distinct thread_id from messages
