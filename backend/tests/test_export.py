@@ -377,14 +377,14 @@ def test_real_browser_presses_export_and_brings_back_both_files(real):
     assert done.get("done"), events
     assert [e["step"] for e in events[:-1]] == ["뚝딱 여는 중", "문항 불러오는 중", "PDF 로 찍는 중"]
     pdf = real.c.get(done["url"]).content
-    # 표지 1 + 문항 30개가 6개씩 5쪽 + 정답 1 = 7쪽. 화면(버튼, 제목)이 아니라 뚝딱의 인쇄 화면이 A4 로 찍혔다
-    assert pdf.startswith(b"%PDF") and done["pages"] == 7 and len(re.findall(rb"/Type\s*/Page(?![a-zA-Z])", pdf)) == 7
+    # 표지 1 + 문항 30개가 6개씩 5쪽 + 정답 1 + 해설 1 = 8쪽. 인쇄 화면이 A4 로 찍혔다
+    assert pdf.startswith(b"%PDF") and done["pages"] == 8 and len(re.findall(rb"/Type\s*/Page(?![a-zA-Z])", pdf)) == 8
     assert re.search(rb"/MediaBox\s*\[\s*0 0 59[45](\.\d+)? 84[12](\.\d+)?\s*\]", pdf)
     hw = stream(real.c.post(f"/api/generations/{tid}/hwpx"))[-1]
     assert hw.get("done"), hw
     file = real.c.get(hw["url"])
-    # 제목 1 + 문항 30 + 정답 1 = 32문단
-    assert export.check_hwpx(file.content) == {"sections": 1, "paragraphs": 32, "files": 6} and hw["name"] == "뚝딱고등학교_2학년_대비_변형_문제.hwpx"
+    # 제목 1 + 문항 30 + 정답 1 + 해설 1 = 33문단
+    assert export.check_hwpx(file.content) == {"sections": 1, "paragraphs": 33, "files": 6} and hw["name"] == "뚝딱고등학교_2학년_대비_변형_문제.hwpx"
     # 화면이 보내려던 쓰기(설정 저장, 최근 자료, 환영 크레딧, 사용 기록, 썸네일, 로그인 갱신)는 하나도 뚝딱에 닿지 않았다
     assert real.world.web_requests and {m for m, _ in real.world.web_requests} == {"GET"}
     assert {p for _, p in real.world.web_requests} == {"/rest/v1/worksheet_sheets", "/rest/v1/worksheet_sheet_items",
@@ -430,20 +430,43 @@ def pdf_text(pdf: bytes, tmp_path) -> str | None:
 
 
 @needs_chromium
+def test_real_hwpx_preserves_the_explanations_when_answer_or_endnotes_are_changed(real):
+    tid, sheet_id = real.task["id"], real.task["outcome"]["sheet_id"]
+    sheet = next(s for s in real.world.worksheet_sheets if s["id"] == sheet_id)
+    path = f"/api/generations/{tid}/hwpx"
+    # The upstream default has answers and explanations on, endnotes off.
+    failed = stream(real.c.post(path, json={"answer_sheet": False}))[-1]
+    assert failed["code"] == "UNSUPPORTED" and "해설" in failed["error"] and "url" not in failed
+    sheet["material_settings"] = {"view": {"showAnswerSheet": False, "showExplanationSheet": True, "hwpxAnswerEndnotes": True}}
+    failed = stream(real.c.post(path, json={"hwpx_endnotes": False}))[-1]
+    assert failed["code"] == "UNSUPPORTED" and "해설" in failed["error"] and "url" not in failed
+    assert ("GET", "/fake-web/hwpx") not in real.world.web_requests
+
+    # Switching back to the answer section or declining explanations explicitly is supported.
+    done = stream(real.c.post(path, json={"hwpx_endnotes": False, "answer_sheet": True}))[-1]
+    assert done["done"]
+    data = real.c.get(done["url"]).content
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        assert "<hp:t>해설</hp:t>" in z.read("Contents/section0.xml").decode()
+    done = stream(real.c.post(path, json={"hwpx_endnotes": False, "answer_sheet": False, "explanation_sheet": False}))[-1]
+    assert done["done"] and export.check_hwpx(real.c.get(done["url"]).content)["paragraphs"] == 31
+
+
+@needs_chromium
 def test_real_browser_types_and_picks_the_other_design_settings(real, tmp_path):
     tid, sheet_id = real.task["id"], real.task["outcome"]["sheet_id"]
-    # 그대로면 표지 1 + 문항 5쪽(6개씩) + 정답 1 = 7쪽. 1단이면 3개씩 10쪽이라 12쪽
+    # 그대로면 표지 1 + 문항 5쪽(6개씩) + 정답·해설 2 = 8쪽. 1단이면 3개씩 10쪽이라 13쪽
     events = stream(real.c.post(f"/api/generations/{tid}/pdf", json={"layout": "1단", "cover_title": "기말 대비", "teacher_name": "김뚝딱", "cover_design": "그래픽형",
                                                                       "header_right": "2학기 기말고사", "footer_text": "뚝딱학원", "theme": "그린"}))
-    assert events[-1].get("done") and events[-1]["pages"] == 12, events
+    assert events[-1].get("done") and events[-1]["pages"] == 13, events
     text = pdf_text(real.c.get(events[-1]["url"]).content, tmp_path)
     if text is not None:      # 적어 넣은 글자가 인쇄본에 들어갔다
         assert "기말 대비" in text and "그래픽형 김뚝딱" in text and "머리말 · 2학기 기말고사" in text and "뚝딱학원" in text
-    # 글자가 12pt 면 한 쪽에 4개씩 8쪽이라 10쪽. 용지를 B4 로 하면 종이가 커진다
+    # 글자가 12pt 면 한 쪽에 4개씩 내용 8쪽이라 총 11쪽. B4 용지는 크기도 달라진다
     done = stream(real.c.post(f"/api/generations/{tid}/pdf", json={"font_size": 12, "line_height": 1.4, "paper": "B4", "binding_margin": True}))[-1]
     pdf = real.c.get(done["url"]).content
     boxes = {tuple(round(float(x)) for x in m.split()) for m in re.findall(rb"/MediaBox\s*\[([^\]]+)\]", pdf)}
-    assert done.get("done") and done["pages"] == 10 and boxes == {(0, 0, 729, 1032)}, boxes      # B4: 257 × 364mm = 728.5 × 1031.8pt
+    assert done.get("done") and done["pages"] == 11 and boxes == {(0, 0, 729, 1032)}, boxes      # B4: 257 × 364mm = 728.5 × 1031.8pt
     # 실제 한글 렌더러에는 머리말·바닥글 문구가 매핑되지 않는다.
     hw = real.c.post(f"/api/generations/{tid}/hwpx", json={"header_right": "2학기 기말고사", "footer_text": "뚝딱학원"})
     assert hw.status_code == 422 and "머리말 오른쪽, 바닥글 문구" in hw.json()["detail"]

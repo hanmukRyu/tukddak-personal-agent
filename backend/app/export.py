@@ -95,6 +95,8 @@ FAIL_TOASTS: tuple[tuple[str, str, str], ...] = (
 DESIGN_BUTTON = "디자인 설정"                                # materialHandsOn.ts 의 MATERIAL_UI_LABELS.designSettings. 누르면 aside[aria-label="디자인 설정"] 이 열린다
 LOADING = '[data-slot="skeleton"]'                           # 문항을 불러와 쪽을 나누는 동안의 자리 표시(src/components/ui/skeleton.tsx)
 SETTINGS_FAILED = "설정을 확인하지 못해 변경 내용을 저장하지 않고 있어요."
+SETTINGS_REFUSED = "뚝딱에 저장된 설정을 확인하지 못해 파일을 만들지 않았어요. 다시 받아 주세요."
+SETTINGS_TIMEOUT = "뚝딱에 저장된 설정이 준비되지 않아 파일을 만들지 않았어요. 다시 받아 주세요."
 COVER_SIGN_ROOT = "/storage/v1/object/sign/uploads/"
 COVER_OBJECT = re.compile(r"covers/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.[A-Za-z0-9]{1,12}")
 PREVIEW = 'section[aria-label="자료 미리보기"]'
@@ -119,6 +121,7 @@ PDF_ONLY = frozenset(("cover", "toc", "dividers", "header", "footer", "page_numb
                       "paper", "theme", "header_left", "header_right", "footer_text", *NEEDS_COVER))
 HWPX_FONT_MAX = 14.0
 HWPX_LAYOUTS = ("1단", "2단")
+HWPX_CONTENT_OPTIONS = ("answer_sheet", "explanation_sheet", "hwpx_endnotes")
 HWPX_WORKBOOK = "워크북은 아직 한글(.hwpx) 내보내기를 지원하지 않아요. PDF 로 받아 주세요."     # materialHandsOn.ts 의 hwpxUnsupportedMessage
 # 화면을 그리는 데 필요한, 읽기만 하는 호출. 여기에 없는 호출은 막는다(뚝딱이 새 호출을 넣으면 내보내기가 실패하고, 그때 로그에 막힌 호출이 남는다).
 READ_RPC = {"count_workbook_items_by_sheet", "get_sheet_item_counts"}
@@ -382,7 +385,7 @@ def validate_options(fmt: str, raw: Any) -> dict[str, Any]:
     return options
 
 
-def _confirm_hwpx_options(options: dict[str, Any]) -> None:
+def _confirm_hwpx_options(options: dict[str, Any], *, check_endnotes: bool = True) -> None:
     # materialHwpxExport.ts builds a separate answer section, but
     # mergeExportPages drops it if includeAnswers is false; endnotes bypass it.
     answer = options.get("answer_sheet")
@@ -390,7 +393,7 @@ def _confirm_hwpx_options(options: dict[str, Any]) -> None:
     endnotes = options.get("hwpx_endnotes")
     if explanation is True and answer is False and endnotes is False:
         raise ExportError("UNSUPPORTED", "한글 파일에 해설을 넣으려면 정답지나 정답·해설 미주를 켜 주세요.")
-    if endnotes is True and answer is False and explanation is False:
+    if check_endnotes and endnotes is True and answer is False and explanation is False:
         raise ExportError("UNSUPPORTED", "한글 파일의 미주에 넣을 정답지나 해설지를 켜 주세요.")
 
 
@@ -431,7 +434,7 @@ def _states(page: Any, options: dict[str, Any]) -> dict[str, Any]:
         if c is None:
             out[key] = None
         elif kind == "switch":
-            out[key] = c.get_attribute("aria-checked") == "true"
+            out[key] = {"true": True, "false": False}.get(c.get_attribute("aria-checked"))
         elif kind == "text":
             out[key] = c.input_value()
         elif kind == "number":      # 단추 사이에 적힌 숫자
@@ -481,6 +484,10 @@ def _apply(page: Any, options: dict[str, Any], deadline: float) -> None:
         page.get_by_role("button", name=DESIGN_BUTTON).first.click(timeout=5000)
         panel.wait_for(state="visible", timeout=5000)
     order = [k for group in (SWITCHES, CHOICES, NUMBERS, TEXTS) for k in group if k in options]
+    if options.get("hwpx_endnotes") is False:
+        # The endnote switch becomes disabled after turning off both parts.
+        order.remove("hwpx_endnotes")
+        order.insert(0, "hwpx_endnotes")
     for _ in range(4):      # 바꾼 뒤 잠깐 두고 다시 본다. 뒤늦게 온 값이 되돌렸으면 한 번 더 맞춘다
         for key in order:
             now = _states(page, {key: options[key]})[key]
@@ -508,7 +515,7 @@ def _confirm(page: Any, options: dict[str, Any]) -> None:
 
 
 class _MaterialReadiness:
-    """Observe the actual editor reads; for a new sheet its denied autosave is the commit signal.
+    """Observe editor reads and denied autosaves, which only run once design hydration commits.
 
     The toolbar and loading skeleton only report material/items readiness. Never let
     those be the only signal for design, especially the answer/explanation visibility.
@@ -520,6 +527,7 @@ class _MaterialReadiness:
         self.inheriting = self.inherited = False
         self.saved: dict | None = None
         self.initialized: dict | None = None
+        self.save_revision = 0
 
     def _read_kind(self, request: Any) -> str | None:
         u = urlparse(request.url)
@@ -560,6 +568,7 @@ class _MaterialReadiness:
             return
         if isinstance(data, dict) and isinstance(data.get("material_settings"), dict):
             self.initialized = data["material_settings"]
+            self.save_revision += 1
 
     def request_failed(self, request: Any) -> None:
         if self._read_kind(request):
@@ -619,10 +628,61 @@ def _open_design(page: Any) -> None:
         panel.wait_for(state="visible", timeout=5000)
 
 
+def _expected_hwpx_content(page: Any, options: dict[str, Any]) -> dict[str, Any]:
+    requested = {key: options[key] for key in HWPX_CONTENT_OPTIONS if key in options}
+    if not requested:
+        return {}
+    _open_design(page)
+    saved = _states(page, dict.fromkeys(HWPX_CONTENT_OPTIONS))
+    if any(not isinstance(saved[key], bool) for key in HWPX_CONTENT_OPTIONS):
+        raise ExportError("WEB", "뚝딱의 정답지·해설지·미주 설정을 확인하지 못해 한글 파일을 만들지 않았어요.")
+    # Keep any setting the teacher didn't ask to change. The renderer omits
+    # explanations without an answer section or endnotes even when the switch is still on.
+    expected = {**saved, **requested}
+    _confirm_hwpx_options(expected, check_endnotes=requested.get("hwpx_endnotes") is True)
+    return expected
+
+
+def _check_settings_read(page: Any, readiness: _MaterialReadiness) -> None:
+    if readiness.failed or page.get_by_role("alert").get_by_text(SETTINGS_FAILED, exact=True).count():
+        raise ExportError("WEB", SETTINGS_REFUSED)
+
+
+def _await_header_save(page: Any, readiness: _MaterialReadiness, enabled: bool, deadline: float) -> dict:
+    after = readiness.save_revision
+    while time.monotonic() < deadline:
+        _check_settings_read(page, readiness)
+        actual = _states(page, {"header": enabled})["header"]
+        snapshot = readiness.initialized
+        if actual is enabled and readiness.save_revision > after and isinstance(snapshot, dict):
+            view = snapshot.get("view")
+            if isinstance(view, dict) and view.get("headerEnabled") is enabled:
+                return {**snapshot, "view": {k: v for k, v in view.items() if k != "headerEnabled"}}
+        if isinstance(actual, bool) and actual is not enabled:
+            _set(page, "header", actual, enabled)
+        page.wait_for_timeout(100)
+    raise ExportError("TIMEOUT", SETTINGS_TIMEOUT)
+
+
+def _confirm_saved_design(page: Any, readiness: _MaterialReadiness, deadline: float) -> None:
+    # Existing sheets skip the automatic save on load. Toggle an independent
+    # switch in this disposable browser and watch the normal autosave attempt:
+    # the upstream editor does not dispatch it while settings are unresolved.
+    # The guard denies every PATCH, including the revert; no export occurs
+    # between these actions. Never derive the original from an unready UI.
+    raw = (readiness.saved or {}).get("view")
+    header = raw.get("headerEnabled") if isinstance(raw, dict) else None
+    original = header if isinstance(header, bool) else True  # upstream schema default
+    _open_design(page)
+    probe = _await_header_save(page, readiness, not original, deadline)
+    restored = _await_header_save(page, readiness, original, deadline)
+    if probe != restored:
+        raise ExportError("WEB", SETTINGS_REFUSED)
+
+
 def _ready_settings(page: Any, readiness: _MaterialReadiness, fmt: str, deadline: float) -> dict:
     while time.monotonic() < deadline:
-        if readiness.failed or page.get_by_role("alert").get_by_text(SETTINGS_FAILED, exact=True).count():
-            raise ExportError("WEB", "뚝딱에 저장된 설정을 확인하지 못해 파일을 만들지 않았어요. 다시 받아 주세요.")
+        _check_settings_read(page, readiness)
         view = readiness.view(fmt)
         if view is not None and not page.locator(LOADING).count():
             # Check that the editor committed the resolved settings, rather than just
@@ -636,9 +696,13 @@ def _ready_settings(page: Any, readiness: _MaterialReadiness, fmt: str, deadline
             if expected:
                 _open_design(page)
             if _states(page, expected) == expected:
+                if readiness.saved is not None:
+                    _confirm_saved_design(page, readiness, deadline)
+                _check_settings_read(page, readiness)
+                _confirm(page, expected)
                 return view
         page.wait_for_timeout(100)
-    raise ExportError("TIMEOUT", "뚝딱에 저장된 설정이 준비되지 않아 파일을 만들지 않았어요. 다시 받아 주세요.")
+    raise ExportError("TIMEOUT", SETTINGS_TIMEOUT)
 
 
 PHOTO_READY_JS = """([root, origin, path]) => {
@@ -742,6 +806,7 @@ def _run_browser(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[
                         raise ExportError("WEB", "뚝딱의 자료 화면이 열리지 않았어요. 잠시 뒤에 다시 받아 주세요.")
                 step("문항 불러오는 중")
                 resolved = _ready_settings(page, readiness, fmt, deadline)
+                hwpx_content = _expected_hwpx_content(page, options) if fmt == "hwpx" else {}
                 if options:
                     step("설정 바꾸는 중")
                     _apply(page, options, deadline)
@@ -762,14 +827,12 @@ def _run_browser(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[
                     if not data.startswith(b"%PDF"):
                         raise ExportError("WEB", "PDF 가 온전하지 않아요. 잠시 뒤에 다시 받아 주세요.")
                     return {"data": data, "name": None, "pages": int(pages)}
-                if options.get("explanation_sheet") or options.get("hwpx_endnotes"):
-                    actual = _states(page, {key: True for key in ("answer_sheet", "explanation_sheet", "hwpx_endnotes")})
-                    _confirm_hwpx_options({**{key: bool(value) for key, value in actual.items()}, **options})
+                _confirm(page, hwpx_content)
                 step("한글 파일 만드는 중")
                 _export(page, fmt, lambda: bool(downloads), deadline, quiet=30)
                 got = downloads[0]
                 data = Path(got.path()).read_bytes()
-                _confirm(page, options)
+                _confirm(page, {**options, **hwpx_content})
                 check_hwpx(data)
                 return {"data": data, "name": got.suggested_filename, "pages": None}
             finally:

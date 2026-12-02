@@ -50,7 +50,7 @@ const api = (path, init = {}) => fetch(path, { ...init, headers: { authorization
 const el = (tag, text, attrs = {}) => { const e = document.createElement(tag); if (text != null) e.textContent = text; for (const k in attrs) e.setAttribute(k, attrs[k]); return e }
 const toast = text => { const li = el('li', text, { 'data-sonner-toast': '' }); document.getElementById('toasts').append(li); setTimeout(() => li.remove(), 4000) }
 const state = { ready: false, flowing: false, printWhenDone: false, sheet: null, items: [], printing: false, exporting: false,
-  settings: { '표지': true, '목차': false, '간지': false, '머리말': true, '정답지': true, '해설지': false, '한글 파일에서 정답을 미주로': false, '난이도': true, '유형': true,
+  settings: { '표지': true, '목차': false, '간지': false, '머리말': true, '정답지': true, '해설지': true, '한글 파일에서 정답을 미주로': false, '난이도': true, '유형': true,
     '제본용 여백': false },
   values: { '표지 제목': '', '표지 부제': '', '선생님 이름': '', '표지 학교명': '', '머리말 왼쪽': '', '머리말 오른쪽': '', '바닥글 문구': '' },
   numbers: { '글자 크기': 10, '줄 간격': 1.25 }, choices: { '단': '2단', '용지': 'A4', '테마 색': '블루', '표지 디자인': '기본형' }, advanced: false }
@@ -59,8 +59,18 @@ const STORED = { coverEnabled: '표지', tocEnabled: '목차', dividerEnabled: '
 const COVER_NAMES = { photo: '인물형', graphic: '그래픽형', basic: '기본형' }
 const photo = () => el('img', null, { src: state.photo, alt: '', style: 'position:absolute; top:100px' })
 
+function saveDesign() {
+  const view = { ...state.savedView, fontSize: state.numbers['글자 크기'] }
+  for (const key in STORED) view[key] = state.settings[STORED[key]]
+  api('/rest/v1/worksheet_sheets?id=eq.' + sheet, { method: 'PATCH', body: JSON.stringify({ material_settings: { view } }) }).catch(() => {})
+}
+
+let autosave
 function changed() {      // 설정이 바뀌면 저장하려 하고(서버의 브라우저에서는 막힌다) 쪽을 다시 나눈다
-  api('/rest/v1/worksheet_sheets?id=eq.' + sheet, { method: 'PATCH', body: '{}' }).catch(() => {})
+  if (state.designReady) {
+    clearTimeout(autosave)
+    autosave = setTimeout(saveDesign, 150)
+  }
   state.flowing = true
   setTimeout(() => { state.flowing = false; if (state.printWhenDone) { state.printWhenDone = false; startPrint() } }, 400)
 }
@@ -76,8 +86,9 @@ function panel() {
 function render(aside) {
   aside.replaceChildren()
   const workbook = state.sheet && state.sheet.type === 'workbook'
-  const toggle = name => {
+  const toggle = (name, disabled = false) => {
     const line = el('label', name), sw = el('button', '', { role: 'switch', 'aria-label': name, 'aria-checked': String(state.settings[name]) })
+    sw.disabled = disabled
     sw.onclick = () => { state.settings[name] = !state.settings[name]; changed(); render(aside) }      // 표지를 넣으면 표지 칸들이 나타난다
     line.append(sw)
     aside.append(line)
@@ -130,7 +141,8 @@ function render(aside) {
   toggle('머리말')
   if (state.settings['머리말']) { field('머리말 왼쪽', 'input'); field('머리말 오른쪽', 'input') }
   field('바닥글 문구', 'input')
-  for (const name of ['정답지', '해설지', '한글 파일에서 정답을 미주로']) toggle(name)
+  for (const name of ['정답지', '해설지']) toggle(name)
+  toggle('한글 파일에서 정답을 미주로', !state.settings['정답지'] && !state.settings['해설지'])
   const more = el('button', '고급')
   more.onclick = () => { state.advanced = !state.advanced; render(aside) }
   aside.append(more)
@@ -220,9 +232,11 @@ async function exportHwpx() {
   if (state.exporting) return
   state.exporting = true
   try {
-    const note = [state.settings['머리말'] ? state.values['머리말 오른쪽'] : '', state.values['바닥글 문구']].filter(Boolean).join(' | ')
-    const r = await api('/fake-web/hwpx?sheet=' + sheet + '&answers=' + (state.settings['정답지'] ? 1 : 0) + '&explanations=' + (state.settings['해설지'] ? 1 : 0)
-      + '&note=' + encodeURIComponent(note))
+    const answers = state.settings['정답지']
+    // The actual writer drops the trailing section without answers;
+    // inline endnotes retain the selected explanation instead.
+    const explanations = state.settings['해설지'] && (answers || state.settings['한글 파일에서 정답을 미주로'])
+    const r = await api('/fake-web/hwpx?sheet=' + sheet + '&answers=' + (answers ? 1 : 0) + '&explanations=' + (explanations ? 1 : 0))
     if (!r.ok) throw new Error('fetch')
     const a = el('a', null, { href: URL.createObjectURL(await r.blob()), download: decodeURIComponent(r.headers.get('x-filename')), style: 'display:none' })
     document.body.append(a)
@@ -252,16 +266,17 @@ async function loadDesign() {
         (await rows('/rest/v1/worksheet_sheets?select=material_settings&project_id=eq.' + project +
           '&id=neq.' + sheet + '&deleted_at=is.null&material_settings=not.is.null&order=created_at.desc&limit=1'))[0]?.material_settings
     }
+    await new Promise(done => setTimeout(done, __COMMIT_MS__))
     const view = saved?.view || {}
     for (const key in STORED) if (typeof view[key] === 'boolean') state.settings[STORED[key]] = view[key]
+    if (typeof view.headerEnabled !== 'boolean') state.settings['머리말'] = true
+    if (typeof view.fontSize === 'number') state.numbers['글자 크기'] = view.fontSize
     if (view.coverTemplate) state.choices['표지 디자인'] = COVER_NAMES[view.coverTemplate]
+    state.savedView = view
+    state.designReady = true
     const open = document.querySelector('aside')
     if (open) { open.remove(); panel() }
-    if (inherit) {
-      const committed = { ...view }
-      for (const key in STORED) committed[key] = state.settings[STORED[key]]
-      api('/rest/v1/worksheet_sheets?id=eq.' + sheet, { method: 'PATCH', body: JSON.stringify({ material_settings: { view: committed } }) }).catch(() => {})
-    }
+    if (inherit) setTimeout(saveDesign, 150)
     if (view.coverPhotoPath) {
       const r = await api('/storage/v1/object/sign/uploads/' + view.coverPhotoPath, { method: 'POST', body: '{"expiresIn":3600}' })
       if (r.ok) {
@@ -299,8 +314,8 @@ boot()
 </script></body></html>"""
 
 
-def page(ready_ms: int) -> str:
-    return PAGE.replace("__READY_MS__", str(int(ready_ms)))
+def page(ready_ms: int, commit_ms: int = 0) -> str:
+    return PAGE.replace("__READY_MS__", str(int(ready_ms))).replace("__COMMIT_MS__", str(int(commit_ms)))
 
 
 def hwpx(title: str, lines: list[str], answers: bool = False, explanations: bool = False) -> bytes:

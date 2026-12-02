@@ -34,6 +34,17 @@ def test_waits_for_saved_settings_after_items_are_ready(real, fmt):
 
 
 @needs_chromium
+def test_waits_for_saved_typography_even_when_critical_controls_already_match(real):
+    real.world.web_ready_ms = 0
+    real.world.web_commit_ms = 2500  # successful read, then delayed design commit
+    saved = {"view": {"fontSize": 14}}  # cover and answer toggles already match in both renders
+    _sheet(real)["material_settings"] = saved
+    assert _render(real)["pages"] == 11  # 1 cover, 8 larger-font content, answer + explanations
+    assert _sheet(real)["material_settings"] == saved
+    assert ("PATCH", "/rest/v1/worksheet_sheets") not in real.world.web_requests
+
+
+@needs_chromium
 @pytest.mark.parametrize("source", ["project", "account"])
 def test_waits_until_inherited_design_is_applied(real, source):
     real.world.web_ready_ms = 0
@@ -66,7 +77,7 @@ def test_no_file_if_design_reads_fail(real, inherited):
 def test_requires_decoded_portrait_when_cover_uses_uploaded_photo(real, monkeypatch):
     photo = "covers/12345678-1234-1234-abcd-000000000001.png"
     _sheet(real)["material_settings"] = {"view": {"coverEnabled": True, "coverTemplate": "photo", "coverPhotoPath": photo}}
-    assert _render(real)["pages"] == 7
+    assert _render(real)["pages"] == 8
     assert ("POST", export.COVER_SIGN_ROOT + photo) in real.world.web_requests
     assert ("GET", export.COVER_SIGN_ROOT + photo) in real.world.web_requests
     assert ("PATCH", "/rest/v1/worksheet_sheets") not in real.world.web_requests
@@ -74,7 +85,7 @@ def test_requires_decoded_portrait_when_cover_uses_uploaded_photo(real, monkeypa
     monkeypatch.setattr(export, "TOTAL_SEC", 5)
     with pytest.raises(export.ExportError, match="표지 사진을 불러오지 못해"):
         _render(real)
-    assert _render(real, options={"cover": False})["pages"] == 6
+    assert _render(real, options={"cover": False})["pages"] == 7
 
 
 def test_only_the_single_read_signing_path_is_allowed_for_post():

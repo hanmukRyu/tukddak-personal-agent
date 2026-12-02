@@ -66,6 +66,7 @@ class World:
         self.web_requests: list[tuple[str, str]] = []       # 가짜 뚝딱 웹 화면(tukddak_web_stub.py)이 보낸 요청. 서버의 브라우저가 쓰기를 막는지 시험이 본다
         self.web_ready_ms = 400                             # 그 화면이 문항을 불러와 내보낼 준비가 되기까지
         self.web_settings_ms = 0
+        self.web_commit_ms = 0
         self.web_settings_error = self.web_inheritance_error = self.web_cover_error = False
         self.user_preferences: list[dict] = []
         self.token_serial, self.valid_after, self.refresh_ok = 0, 0, True
@@ -352,7 +353,7 @@ def make_handler(world: World):
         def do_OPTIONS(self):  # noqa: N802
             self._send(204)
 
-        def _web_hwpx(self, user: str, sheet_id: str, answers: bool = False, explanations: bool = False, note: str = "") -> None:
+        def _web_hwpx(self, user: str, sheet_id: str, answers: bool = False, explanations: bool = False) -> None:
             """가짜 뚝딱 웹의 한글 파일. 그 선생님의 문제지가 아니면 없다."""
             sheet = next((s for s in world.worksheet_sheets if s["id"] == sheet_id and self._mine("worksheet_sheets", s, user)), None)
             if not sheet:
@@ -360,7 +361,7 @@ def make_handler(world: World):
             project = next(p for p in world.projects if p["id"] == sheet["project_id"])
             items = sorted((i for i in world.worksheet_sheet_items if i["sheet_id"] == sheet_id), key=lambda i: i["display_order"])
             name = re.sub(r"[\s_]+", "_", f"{project['title']}_{sheet['title']}") + ".hwpx"
-            lines = [f"{i['display_order'] + 1}. {i['instruction']} {i['passage']}" for i in items] + ([note] if note else [])
+            lines = [f"{i['display_order'] + 1}. {i['instruction']} {i['passage']}" for i in items]
             self._raw(200, web_stub.hwpx(sheet["title"], lines, answers, explanations),
                       "application/hwp+zip", {"x-filename": quote(name)})
 
@@ -373,11 +374,11 @@ def make_handler(world: World):
             if u.path == "/auth/v1/authorize":
                 return self._send(302, None, {"location": f"{q['redirect_to']}?code=stub-code"})
             if u.path in ("/worksheet", "/login"):      # 가짜 뚝딱 웹(로그인은 화면이 localStorage 에서 읽는다)
-                return self._raw(200, (web_stub.page(world.web_ready_ms) if u.path == "/worksheet" else web_stub.LOGIN_PAGE).encode(), "text/html; charset=utf-8")
+                return self._raw(200, (web_stub.page(world.web_ready_ms, world.web_commit_ms) if u.path == "/worksheet" else web_stub.LOGIN_PAGE).encode(), "text/html; charset=utf-8")
             self._from_web("GET", u.path)
             user = self._user()
             if u.path == "/fake-web/hwpx":
-                return (self._web_hwpx(user, q.get("sheet", ""), q.get("answers") == "1", q.get("explanations") == "1", q.get("note", "")) if user
+                return (self._web_hwpx(user, q.get("sheet", ""), q.get("answers") == "1", q.get("explanations") == "1") if user
                         else self._send(401, {"message": "JWT expired"}))
             if u.path.startswith("/storage/v1/object/sign/uploads/covers/") and q.get("token") == "stub-cover":
                 world.web_requests.append(("GET", u.path))  # <img> does not use the stub fetch wrapper
@@ -418,7 +419,7 @@ def make_handler(world: World):
                     out = [{k: v for k, v in r.items() if not k.startswith("_")} for r in out[start: start + int(q.get("limit", 1000))]]
                     if settings_read:
                         out = [{"material_settings": r.get("material_settings", {"view": {
-                            "coverEnabled": True, "showAnswerSheet": True, "showExplanationSheet": False,
+                            "coverEnabled": True, "showAnswerSheet": True, "showExplanationSheet": True,
                             "hwpxAnswerEndnotes": False,
                         }})} for r in out]
                 return self._send(200, out)
