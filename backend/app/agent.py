@@ -274,6 +274,16 @@ def build_instructions(thread_id: int | None = None) -> tuple[str, list[int]]:
     return text, mem_ids
 
 
+def _source_history(output: dict) -> dict:
+    """출처 판정·참조는 남기되, 확인에 사용한 첨부 원문 발췌는 남기지 않는다."""
+    if not output:
+        return {"status": "error", "message": "이전 출처 찾기 결과를 더 이상 확인할 수 없다."}
+    safe = {k: v for k, v in output.items() if k != "printed_on_material"}
+    if isinstance(safe.get("results"), list):
+        safe["results"] = [{k: v for k, v in r.items() if k != "first_words"} for r in safe["results"] if isinstance(r, dict)]
+    return safe
+
+
 def _saved_tool_output(name: str, call_id: str, result: dict, output: str) -> dict:
     """자료 원문을 메시지에 복제하지 않고, 다음 턴이 읽을 자료 번호만 기록한다."""
     item = {"type": "function_call_output", "call_id": call_id}
@@ -282,6 +292,8 @@ def _saved_tool_output(name: str, call_id: str, result: dict, output: str) -> di
     if name == "material_open_url" and "attachment_id" in result:
         result = {k: v for k, v in result.items() if k != "material"}
         return {**item, "material_refs": [result["attachment_id"]], "output": json.dumps(result, ensure_ascii=False)}
+    if name == "material_find_source":
+        return {**item, "output": db.jsonb(_source_history(result))}
     return {**item, "output": output[:TOOL_OUTPUT_KEEP]}
 
 
@@ -289,12 +301,16 @@ def _tool_calls(items: list[dict]) -> dict:
     return {i["call_id"]: i["name"] for i in items if i.get("type") == "function_call"}
 
 
-def _material_output_parts(name: str, item: dict) -> tuple[dict, list[int]]:
+def _tool_output_dict(item: dict) -> dict:
     try:
         output = json.loads(item.get("output") or "{}")
     except (TypeError, ValueError):
-        output = {}  # 예전 결과는 글자 수로 잘렸을 수 있다.
-    output = output if isinstance(output, dict) else {}
+        return {}  # 예전 결과는 글자 수로 잘렸을 수 있다.
+    return output if isinstance(output, dict) else {}
+
+
+def _material_output_parts(name: str, item: dict) -> tuple[dict, list[int]]:
+    output = _tool_output_dict(item)
     ids = item.get("material_refs")
     if ids is None:  # 이전 형식의 원문은 버리고, 검증할 수 있는 첨부 번호만 사용한다.
         if name == "material_text":
@@ -316,9 +332,11 @@ def forget_material_history(att_id: int) -> None:
         """select m.id, m.meta->'items' as items from messages m join threads t on t.id=m.thread_id
            where t.user_id=:u and m.role='assistant'
              and exists (select 1 from attachments where id=:a and user_id=:u and status='deleted')
-             and (m.meta->'items' @> cast(:text_call as jsonb) or m.meta->'items' @> cast(:url_call as jsonb))""",
+             and (m.meta->'items' @> cast(:text_call as jsonb) or m.meta->'items' @> cast(:url_call as jsonb)
+                  or m.meta->'items' @> cast(:source_call as jsonb))""",
         u=user, a=att_id, text_call=db.jsonb([{"type": "function_call", "name": "material_text"}]),
         url_call=db.jsonb([{"type": "function_call", "name": "material_open_url"}]),
+        source_call=db.jsonb([{"type": "function_call", "name": "material_find_source"}]),
     )
     for row in rows:
         old = row["items"]
@@ -326,7 +344,17 @@ def forget_material_history(att_id: int) -> None:
         items, affected = [], False
         for item in old:
             name = names.get(item.get("call_id"))
-            if item.get("type") != "function_call_output" or name not in MATERIAL_REPLAY_TOOLS or "material_refs" in item:
+            if item.get("type") != "function_call_output":
+                items.append(item)
+                continue
+            if name == "material_find_source":
+                # 예전 출처 판정은 첨부 번호를 남기지 않았으므로 내 기록의 원문 발췌만 정리한다.
+                output = _tool_output_dict(item)
+                safe = _source_history(output)
+                affected |= safe != output
+                items.append({**item, "output": db.jsonb(safe)} if safe != output else item)
+                continue
+            if name not in MATERIAL_REPLAY_TOOLS or "material_refs" in item:
                 items.append(item)
                 continue
             output, ids = _material_output_parts(name, item)
@@ -357,6 +385,9 @@ def _replay_tool_items(items: list[dict]) -> Iterator[dict]:
             continue
         name = names.get(item.get("call_id"))
         if not name:  # 호출과 연결되지 않은 과거 결과는 재생하지 않는다.
+            continue
+        if name == "material_find_source":
+            yield {**item, "output": db.jsonb(_source_history(_tool_output_dict(item)))}
             continue
         if name not in MATERIAL_REPLAY_TOOLS:
             yield item

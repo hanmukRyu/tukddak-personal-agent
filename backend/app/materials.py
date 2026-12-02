@@ -828,6 +828,10 @@ def official_answer(it: dict, found: dict | None) -> str | None:
     q = found.get("question") if found and found.get("where") == "mock" and found.get("same") else None
     if not q or it.get("cut") or it.get("note") or q.get("is_excluded"):
         return None
+    # 분리된 본문/보기와 별도 밑줄 메타데이터는 단일 OCR 문자열과의 완전한 대조를 보장하지 못한다.
+    # 이를 버리고 공식 답을 단정하지 말고 자료 담당의 일반 풀이로 돌린다.
+    if q.get("passage_raw_1") or q.get("passage_raw_2") or q.get("underlines"):
+        return None
     instruction, passage = _verbatim(it.get("instruction")), _verbatim(it.get("passage"))
     if not instruction or instruction != _verbatim(q.get("instruction")):
         return None
@@ -837,9 +841,9 @@ def official_answer(it: dict, found: dict | None) -> str | None:
         return None
     if "빈칸" in instruction and not re.search(r"_{3,}", passage):
         return None
-    if "순서" in instruction and not all(f"({c})" in passage for c in "ABC"):
+    if "순서" in instruction:
         return None
-    if "문장" in instruction and re.search(r"들어[갈가]|삽입", instruction) and not all(c in passage for c in CIRCLED[:5]):
+    if "문장" in instruction and re.search(r"들어[갈가]|삽입", instruction):
         return None
     mine, theirs = it.get("choices"), q.get("choices")
     if not isinstance(mine, list) or not isinstance(theirs, list) or not 2 <= len(mine) == len(theirs) <= len(CIRCLED):

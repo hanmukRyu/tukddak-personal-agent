@@ -236,3 +236,56 @@ def test_delete_scrubs_legacy_transcripts_at_rest_but_keeps_surviving_references
     assert replay["calendar"]["events"][0]["id"] == "keep-this-event"
     other = db.one("select meta from messages where thread_id=:t", t=their_thread)["meta"]
     assert "다른 계정 기록 66" in other["items"][1]["output"]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_source_replay_keeps_verified_result_without_attachment_excerpts(clean, monkeypatch, legacy):
+    tid, historical_thread = new_thread(), new_thread()
+    body = "Violet submarine is the private text at the beginning of a long passage. " + PASTED
+    hint = "인쇄된 원본 비공개 메모 212"
+    label = "2026년 9월 고2 모의고사 30번"
+    ref = "q:2-2026-9-30"
+    attachment = ready_material(body)
+    reading = materials._tidy({"kind": "passage", "source_hint": hint, "items": [{"number": "30", "passage": body}]})
+    db.q("update attachments set reading=cast(:r as jsonb) where id=:i", r=reading, i=attachment)
+    monkeypatch.setattr(materials, "match_tukddak", lambda passage: {"same": True, "label": label, "ref": ref})
+    clean.script.extend([
+        llm.LLMResult("", [llm.ToolCall("source", "material_find_source", {})]),
+        llm.LLMResult("출처를 찾았어요."),
+    ])
+
+    events = list(agent.run_turn(tid, "출처가 어디야?", [attachment]))
+    result = outputs(clean.seen_inputs[1])["source"]
+    assert "Violet submarine" in result["results"][0]["first_words"]
+    assert hint in result["printed_on_material"]
+    card = next(e["card"] for e in events if e.get("name") == "material_find_source" and e["type"] == "tool")
+    assert card["rows"] == [["30번", label]]
+    if legacy:
+        # 과거 구현은 출처를 찾은 대화와 첨부의 관계를 도구 결과 안에 기록하지 않았다.
+        message(historical_thread, "assistant", "출처를 찾았어요.", {"items":
+            tool_pair("material_find_source", "source", json.dumps(result, ensure_ascii=False))
+            + tool_pair("material_find_source", "clipped", '{"results":[{"first_words":"잘린 이전 발췌 214')
+        })
+        tid = historical_thread
+        prior = outputs(agent.history(tid))
+        assert "first_words" not in prior["source"]["results"][0]
+        assert "printed_on_material" not in prior["source"]
+        assert prior["clipped"]["status"] == "error"
+    else:
+        before = db.one("select meta from messages where thread_id=:t and role='assistant'", t=tid)["meta"]
+        assert all(raw not in json.dumps(before, ensure_ascii=False) for raw in ("Violet submarine", hint))
+
+    assert materials.delete(attachment)
+
+    replay_items = agent.history(tid)
+    replay = outputs([i for i in replay_items if i.get("call_id") == "source"])["source"]
+    assert replay["refs"] == [ref]
+    assert replay["results"][0]["source"] == label
+    assert replay["results"][0]["status"] == "confirmed"
+    assert "first_words" not in replay["results"][0] and "printed_on_material" not in replay
+    meta = db.one("select meta from messages where thread_id=:t and role='assistant'", t=tid)["meta"]
+    assert all(raw not in json.dumps(meta, ensure_ascii=False) for raw in ("Violet submarine", hint, "잘린 이전 발췌 214"))
+    if legacy:
+        assert outputs(replay_items)["clipped"]["status"] == "error"
+    else:
+        assert meta["tools"][0]["card"] == card
