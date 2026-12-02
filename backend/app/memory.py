@@ -63,9 +63,14 @@ def context_block() -> tuple[str, list[int]]:
     if not enabled():
         return "(사용자가 기억 기능을 꺼 두었다. 기억을 쓰거나 저장하지 않는다.)", []
     today = db.now_kst().date()
-    rows = active()
-    if not rows:
-        return "(아직 기억이 없다. 대화하며 알아 간다.)", []
+    from . import steward
+
+    everything = active()
+    start = steward.context_note()      # 뚝딱 기록이 거의 없는 선생님이면, 무엇부터 권하면 되는지 한 줄
+    if not everything:
+        return "(아직 기억이 없다. 대화하며 알아 간다.)" + (f"\n\n## 뚝딱 사용 습관\n{start}" if start else ""), []
+    # 뚝딱 담당이 사용 기록에서 정리한 줄은 따로 한 칸에 모은다. 대화에서 알게 된 기억과 섞지 않고, 그 칸의 길이도 따로 정해져 있다.
+    rows = [m for m in everything if m["provenance"] != "usage"]
     ids: list[int] = []
     sections: list[str] = []
 
@@ -115,7 +120,14 @@ def context_block() -> tuple[str, list[int]]:
     if due_follow:
         sections.append("## 되물어 볼 일 (아직 안부를 묻지 않았다)\n"
                         + "\n".join(f"- [mem:{m['id']}] {m['content']}" for m in due_follow[:3]))
-    return "\n\n".join(sections)[:CONTEXT_CHAR_BUDGET], ids
+    usage = steward.context_lines()
+    habits = f"## 뚝딱 사용 습관\n{start}" if start else ""
+    if usage:
+        ids.extend(i for i, _ in usage)
+        habits = ("## 뚝딱 사용 습관 (뚝딱 담당이 사용 기록에서 정리한 것. 선생님이 대화에서 다르게 말하면 선생님의 말을 따른다)\n"
+                  + "\n".join(f"- [mem:{i}] {text}" for i, text in usage))
+    body = "\n\n".join(sections)[:CONTEXT_CHAR_BUDGET - len(habits)]
+    return "\n\n".join(x for x in (body, habits) if x) or "(아직 기억이 없다. 대화하며 알아 간다.)", ids
 
 
 def _bigrams(text: str) -> set[str]:

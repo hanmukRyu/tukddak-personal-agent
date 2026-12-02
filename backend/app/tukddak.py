@@ -85,6 +85,47 @@ def insert(table: str, row: dict) -> dict:
     return out[0] if isinstance(out, list) and out else (out or {})
 
 
+def update(table: str, row_id: str, changes: dict) -> dict:
+    """한 행을 고친다(id 로 고른다). 뚝딱의 RLS 가 선생님 자신의 행만 고치게 한다."""
+    r = _send("PATCH", f"/rest/v1/{table}", json=changes, params={"id": f"eq.{row_id}"}, headers={"prefer": "return=representation"})
+    out = _body(r)
+    if r.status_code >= 300 or not (isinstance(out, list) and out):
+        raise TukddakError(str((out or {}).get("code") if isinstance(out, dict) else r.status_code), f"뚝딱의 {table} 을(를) 고치지 못했어요", r.status_code)
+    return out[0]
+
+
+def _subject() -> str:
+    """지금 쓰는 뚝딱 토큰의 주인(뚝딱의 사용자 id). 새 행을 만들 때 주인을 적어야 한다."""
+    import base64
+    import json as _json
+
+    try:
+        body = vault.access_token().split(".")[1]
+        return str(_json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["sub"])
+    except (IndexError, KeyError, ValueError) as e:
+        raise TukddakError("BAD_TOKEN", "뚝딱 로그인 정보를 읽지 못했어요") from e
+
+
+# ---------------------------------------------------------------- 학교·학년 폴더 (뚝딱 웹이 폴더를 만드는 것과 같은 길)
+
+def schools(name: str, exact: bool = False) -> list[dict]:
+    """뚝딱의 학교 목록에서 이름으로 찾는다. exact 면 그 이름 그대로인 학교만."""
+    return data_query("highschools", "id,name", [("name", "eq", name) if exact else ("name", "ilike", f"%{name}%")], order=("name", True), limit=20)
+
+
+def create_project(title: str, school: str | None = None, school_id: int | None = None, grade: str | None = None) -> dict:
+    """자료를 담을 프로젝트를 하나 만든다. 학교와 학년을 비우면 아직 어느 폴더에도 속하지 않은 임시 자리다."""
+    return insert("projects", {"user_id": _subject(), "title": title, "school": school, "school_id": school_id, "grade": grade,
+                               "semester": "기타" if school else None, "status": "draft",
+                               "description": f"{school} {grade}학년" if school and grade else None})
+
+
+def place_project(project_id: str, title: str, school: str, school_id: int | None, grade: str) -> dict:
+    """임시 자리에 있던 프로젝트를 학교·학년 폴더에 넣는다(학교와 학년을 채운다)."""
+    return update("projects", project_id, {"title": title, "school": school, "school_id": school_id, "grade": grade, "semester": "기타",
+                                           "description": f"{school} {grade}학년"})
+
+
 # ---------------------------------------------------------------- Edge Function
 
 def fn(name: str, body: dict | None = None, timeout: float = 60.0) -> dict:
@@ -282,3 +323,43 @@ def ledger(charge_ids: list[str]) -> list[dict]:
     if not charge_ids:
         return []
     return rows("credit_ledger", select="amount,type,reference_id,description,created_at", reference_id=f"in.({','.join(charge_ids)})")
+
+
+# ---------------------------------------------------------------- 읽기: 사용 기록 (뚝딱 담당 app/steward.py 가 쓴다)
+
+def rows_all(table: str, cap: int = 6000, page: int = 1000, **params: str) -> list[dict]:
+    """여러 쪽에 걸친 표를 끝까지(또는 cap 까지) 읽는다."""
+    out: list[dict] = []
+    while len(out) < cap:
+        got = rows(table, **params, limit=str(page), offset=str(len(out)))
+        out += got
+        if len(got) < page:
+            break
+    return out[:cap]
+
+
+def usage_sheets(project_ids: list[str], limit: int = 300) -> list[dict]:
+    """그 폴더들에 만든 문제지(최근 것부터). 워크북 유형은 문제지에 적힌 것(section_types)을 쓰고, 출력 설정은 화면 설정(view)만 가져온다."""
+    if not project_ids:
+        return []
+    return rows("worksheet_sheets", select="id,project_id,title,type,section_types,created_at,view:material_settings->view", deleted_at="is.null",
+                project_id=f"in.({','.join(project_ids)})", order="created_at.desc", limit=str(limit))
+
+
+def usage_items(sheet_ids: list[str]) -> list[dict]:
+    """변형문제 문항의 유형, 난이도, 변형 수준, 출처. 문항 내용은 읽지 않는다."""
+    out: list[dict] = []
+    for i in range(0, len(sheet_ids), 40):
+        out += rows_all("worksheet_sheet_items", select="sheet_id,question_type_id,difficulty,transform_type,source_year,source_month,source_grade",
+                        sheet_id=f"in.({','.join(sheet_ids[i:i + 40])})", order="sheet_id.asc,id.asc")      # 쪽을 나눠 읽을 때 순서가 흔들리지 않게
+    return out
+
+
+def usage_tasks(limit: int = 500) -> list[dict]:
+    """만들기 작업 기록: 언제, 몇 개를 맡겼고 몇 개가 됐는지."""
+    return rows("background_tasks", select="id,task_type,status,total_count,completed_count,failed_count,created_at", deleted_at="is.null",
+                order="created_at.desc", limit=str(limit))
+
+
+def usage_ledger(since_iso: str) -> list[dict]:
+    return rows_all("credit_ledger", cap=3000, select="amount,type,created_at", created_at=f"gte.{since_iso}", order="created_at.desc")

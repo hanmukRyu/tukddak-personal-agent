@@ -61,6 +61,7 @@ class ToolSpec:
     prepare: Callable[["Ctx", dict[str, Any]], dict[str, Any]] | None = None
     ask_fn: Callable[[dict[str, Any]], str] | None = None      # 인자에 따라 달라지는 질문("450크레딧으로 만들까요?")
     labels: tuple[str, str] | None = None                      # 확인 카드의 버튼 글자 (거절, 승인). 없으면 '거절', '승인'
+    brief: Callable[[dict[str, Any]], str] | None = None       # 확인 카드를 띄운 뒤 모델에게 알려 줄 것(서버가 무엇을 채웠는지)
 
     def definition_hash(self) -> str:
         blob = json.dumps([self.name, self.version, self.description, self.parameters], ensure_ascii=False, sort_keys=True)
@@ -183,6 +184,11 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
         if ctx.tainted and tier != spec.tier:
             msg += " 이 대화는 외부(웹) 내용을 읽었기 때문에 이 행동은 사용자 확인이 필요하다."
         out = {"status": "approval_required", "approval_id": appr["id"], "message": msg}
+        if spec.brief is not None:
+            try:
+                out["prepared"] = spec.brief(args)
+            except Exception:  # noqa: BLE001
+                pass
         return out, {"type": "approval", "name": name, "approval": appr}
 
     try:
@@ -216,12 +222,12 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
 # 승인
 # ---------------------------------------------------------------------------
 
-def create_approval(ctx: Ctx, spec: ToolSpec, args: dict, tier: str) -> dict[str, Any]:
+def create_approval(ctx: Ctx, spec: ToolSpec, args: dict, tier: str, ttl: timedelta | None = None) -> dict[str, Any]:
     row = db.one(
         """insert into approvals (user_id, thread_id, tool, tool_version, args, tier, preview, tainted, expires_at)
            values (:u,:t,:tool,:v,cast(:a as jsonb),:tier,:p,:tn,:exp) returning *""",
         u=db.uid(), t=ctx.thread_id, tool=spec.name, v=spec.version, a=args, tier=tier,
-        p=spec.preview(args), tn=ctx.tainted, exp=db.now() + APPROVAL_TTL,
+        p=spec.preview(args), tn=ctx.tainted, exp=db.now() + (ttl or APPROVAL_TTL),
     )
     db.notify("approval", _ask(spec, args), row["preview"], {"approval_id": row["id"], "thread_id": ctx.thread_id})
     return approval_view(row)
