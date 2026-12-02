@@ -706,7 +706,14 @@ def _export_file(ctx: Ctx, a: dict) -> dict:
     if not task_id:
         return {"status": "error", "message": "파일로 줄 자료가 아직 없다. 이 앱에서 만든 자료만 파일로 줄 수 있다.", "ui_summary": "받을 자료가 없어요"}
     options = export.options_from(a)
-    dropped = [export.SWITCHES[k] for k in export.PDF_ONLY if k in options] if fmt == "hwpx" else []
+    refused = [export.label(k) for k, v in a.items() if export.known(k) and v is not None and k not in options]
+    if refused:      # 뚝딱이 받지 않는 값(범위 밖의 글자 크기, 없는 판형 이름). 버리고 내보내면 부탁과 다른 파일이 된다
+        return {"status": "error", "ui_summary": "그렇게는 바꿀 수 없어요",
+                "message": f"뚝딱이 받지 않는 값이다: {', '.join(refused)}. 글자 크기는 8~24(0.5 단위), 줄 간격은 1.0~2.5, 고르는 값은 도구 설명에 적힌 것 가운데 하나여야 한다. "
+                           "선생님에게 가능한 값을 알려 주고 다시 부탁받는다."}
+    if any(k in options for k in export.NEEDS_COVER) and "cover" not in options and fmt == "pdf":
+        options = {"cover": True, **options}      # 표지의 제목이나 디자인을 말했다면 표지를 넣으려는 것이다
+    dropped = [export.label(k) for k in export.PDF_ONLY if k in options] if fmt == "hwpx" else []
     if fmt == "hwpx":
         options = {k: v for k, v in options.items() if k not in export.PDF_ONLY}
     try:
@@ -736,8 +743,9 @@ register(ToolSpec(
     description="이 앱에서 만든 뚝딱 자료(변형문제, 워크북)를 파일로 받는 카드를 붙인다. 선생님이 PDF, 인쇄, 한글 파일(.hwpx, 한글에서 고치기), 파일로 받기를 말하면 쓴다. "
                 "format 은 pdf(인쇄용. 기본) 또는 hwpx(한글 파일). 파일은 뚝딱 웹에서 내보낸 것과 같은 파일이다(표지, 머리말, 정답지는 뚝딱에 저장된 설정대로). "
                 "한글 파일은 변형문제만 된다(워크북은 뚝딱이 한글 파일로 내보내지 않는다). task_id 를 비우면 가장 최근에 만든 자료다(지금 대화에서 만든 것이 먼저). "
-                "선생님이 이번 파일의 모양을 말하면(\"해설지 빼고\", \"표지 넣어서\", \"정답지만\") 아래의 참/거짓 인자로 넘긴다: true 는 넣기, false 는 빼기. "
-                "말하지 않은 것은 넘기지 않는다(뚝딱이 그 자료에 쓰는 설정 그대로 나온다). 이 인자들은 이번 파일에만 적용되고 뚝딱에 저장된 설정은 바뀌지 않는다.",
+                "선생님이 이번 파일의 모양을 말하면(\"해설지 빼고\", \"표지 넣어서\", \"1단으로 글자 좀 크게\", \"표지 제목은 기말 대비로\") 아래 인자로 넘긴다. 참/거짓 인자는 true 가 넣기, false 가 빼기다. "
+                "말하지 않은 것은 넘기지 않는다(뚝딱이 그 자료에 쓰는 설정 그대로 나온다). 이 인자들은 이번 파일에만 적용되고 뚝딱에 저장된 설정은 바뀌지 않는다. "
+                "\"글자 좀 크게\"처럼 값을 말하지 않았으면 얼마로 할지 한 번 묻는다(기본은 글자 크기 10, 줄 간격 1.25). 문제 순서와 여백(mm), 글꼴은 여기서 못 바꾼다.",
     parameters={"type": "object", "properties": {
         "format": {"type": "string", "enum": ["pdf", "hwpx"], "description": "pdf: 인쇄용 PDF(기본). hwpx: 한글 파일"},
         "task_id": {"type": "integer", "description": "맡긴 일 번호(#). 비우면 가장 최근에 만든 자료"},
@@ -753,7 +761,22 @@ register(ToolSpec(
         "glossary": {"type": "boolean", "description": "어휘 풀이(변형문제)"},
         "header": {"type": "boolean", "description": "머리말"},
         "footer": {"type": "boolean", "description": "바닥글"},
-        "page_numbers": {"type": "boolean", "description": "쪽수"}}, "required": []},
+        "page_numbers": {"type": "boolean", "description": "쪽수"},
+        "binding_margin": {"type": "boolean", "description": "제본용 여백: 왼쪽을 넓혀 묶을 자리를 둔다"},
+        "binding": {"type": "string", "enum": ["단면", "양면"], "description": "제본 방식(제본용 여백을 넣었을 때)"},
+        "layout": {"type": "string", "enum": ["1단", "2단", "모의고사형", "교재형", "학교 시험형"], "description": "판형. 변형문제는 1단/2단/모의고사형/교재형. 워크북은 못 바꾼다"},
+        "paper": {"type": "string", "enum": ["A4", "B4"], "description": "용지"},
+        "font_size": {"type": "number", "description": "본문 글자 크기(pt). 8~24, 0.5 단위"},
+        "line_height": {"type": "number", "description": "줄 간격. 1.0~2.5, 0.05 단위"},
+        "theme": {"type": "string", "enum": ["블루", "흑백", "오렌지", "그린"], "description": "테마 색(표지·목차·간지)"},
+        "cover_design": {"type": "string", "enum": ["인물형", "그래픽형", "기본형"], "description": "표지 디자인. 주면 표지도 넣는다"},
+        "cover_title": {"type": "string", "description": "표지 제목. 두 줄까지(줄바꿈은 \\n). 주면 표지도 넣는다"},
+        "cover_subtitle": {"type": "string", "description": "표지 부제. 두 줄까지"},
+        "teacher_name": {"type": "string", "description": "표지의 선생님 이름"},
+        "cover_school": {"type": "string", "description": "표지의 학교명"},
+        "header_left": {"type": "string", "description": "머리말 왼쪽(보통 학교·학년). 빈 문자열이면 비운다"},
+        "header_right": {"type": "string", "description": "머리말 오른쪽(보통 시험명, 예: 2학기 기말고사)"},
+        "footer_text": {"type": "string", "description": "바닥글 문구(예: 학원명)"}}, "required": []},
     handler=_export_file,
     preview=lambda a: "자료를 파일로 받기",
 ))

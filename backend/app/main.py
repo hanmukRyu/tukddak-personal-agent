@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 import time
 from datetime import timedelta
 from typing import Any, Literal
+from urllib.parse import urlencode
 
 from dbos import DBOS
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -496,7 +497,7 @@ def generation_export(task_id: int, fmt: Literal["pdf", "hwpx"], request: Reques
     except export.ExportError as e:
         raise HTTPException(export.STATUS.get(e.code, 500), str(e)) from None
     options = export.options_from(request.query_params)      # 이번 파일에만 다르게 할 설정(?cover=1&explanation_sheet=0). 없으면 뚝딱이 쓰는 그대로
-    query = "?" + "&".join(f"{k}={int(v)}" for k, v in options.items()) if options else ""
+    query = "?" + urlencode({k: int(v) if isinstance(v, bool) else v for k, v in options.items()}) if options else ""
     events: queue.Queue[dict] = queue.Queue()
 
     def work() -> None:      # 브라우저를 모는 일은 한 스레드에서 처음부터 끝까지 한다(조각마다 스레드가 바뀌는 응답 쪽에서 하지 않는다)

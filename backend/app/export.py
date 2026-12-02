@@ -101,7 +101,18 @@ LOADING = '[data-slot="skeleton"]'                           # 문항을 불러�
 SWITCHES = {"cover": "표지", "toc": "목차", "dividers": "간지", "answer_sheet": "정답지", "explanation_sheet": "해설지",
             "hwpx_endnotes": "한글 파일에서 정답을 미주로", "difficulty": "난이도", "type": "유형", "source": "출처", "glossary": "어휘 풀이",
             "header": "머리말", "footer": "바닥글", "page_numbers": "쪽수"}
-PDF_ONLY = ("cover", "toc")                                  # 뚝딱은 표지와 목차를 한글 파일에 넣지 않는다(materialViewSettings.ts)
+SWITCHES["binding_margin"] = "제본용 여백"                      # 접혀 있는 '고급' 안에 있다
+# 그 패널의 나머지 칸. 모두 이름(aria-label)으로 찾는다
+TEXTS = {"cover_title": "표지 제목", "cover_subtitle": "표지 부제", "teacher_name": "선생님 이름", "cover_school": "표지 학교명",
+         "header_left": "머리말 왼쪽", "header_right": "머리말 오른쪽", "footer_text": "바닥글 문구"}      # 글자 칸(input, textarea)
+COVER_TEXTS, TWO_LINES, TEXT_MAX = ("cover_title", "cover_subtitle", "teacher_name", "cover_school"), ("cover_title", "cover_subtitle"), 60
+NUMBERS = {"font_size": ("글자 크기", 8.0, 24.0, 0.5), "line_height": ("줄 간격", 1.0, 2.5, 0.05)}      # (이름, 최소, 최대, 눈금). '이름 줄이기/키우기' 단추로 움직인다
+CHOICES = {"layout": (("단", "양식"), ("1단", "2단", "모의고사형", "교재형", "학교 시험형")),      # 하나를 고르는 칸: ((화면의 이름들), (고를 수 있는 값))
+           "paper": (("용지",), ("A4", "B4")), "theme": (("테마 색",), ("블루", "흑백", "오렌지", "그린")),
+           "cover_design": (("표지 디자인",), ("인물형", "그래픽형", "기본형")), "binding": (("제본 방식",), ("단면", "양면"))}
+ADVANCED, ADVANCED_BUTTON = ("binding_margin", "binding"), "고급"
+NEEDS_COVER = (*COVER_TEXTS, "cover_design")                 # 표지를 넣어야 패널에 나타나는 칸
+PDF_ONLY = ("cover", "toc", "cover_title", "cover_subtitle", "teacher_name", "cover_school", "cover_design")      # 뚝딱은 표지와 목차를 한글 파일에 넣지 않는다(materialViewSettings.ts)
 HWPX_WORKBOOK = "워크북은 아직 한글(.hwpx) 내보내기를 지원하지 않아요. PDF 로 받아 주세요."     # materialHandsOn.ts 의 hwpxUnsupportedMessage
 # 화면을 그리는 데 필요한, 읽기만 하는 호출. 여기에 없는 호출은 막는다(뚝딱이 새 호출을 넣으면 내보내기가 실패하고, 그때 로그에 막힌 호출이 남는다).
 READ_RPC = {"count_workbook_items_by_sheet", "get_sheet_item_counts"}
@@ -295,34 +306,123 @@ def _export(page: Any, fmt: str, done: Callable[[], bool], deadline: float, quie
     raise ExportError("TIMEOUT", "뚝딱이 파일을 만드는 데 너무 오래 걸려서 그만뒀어요. 잠시 뒤에 다시 받아 주세요.")
 
 
-def options_from(raw: Any) -> dict[str, bool]:
-    """이번 파일에만 다르게 할 설정. 아는 이름의 참/거짓만 남긴다(주소의 ?cover=1&explanation_sheet=0, 도구의 인자 모두 여기를 지난다)."""
-    out: dict[str, bool] = {}
+def label(key: str) -> str:
+    """그 설정을 선생님에게 부르는 이름(뚝딱 화면의 이름)."""
+    return SWITCHES.get(key) or TEXTS.get(key) or (NUMBERS[key][0] if key in NUMBERS else CHOICES[key][0][0])
+
+
+def known(key: str) -> bool:
+    return key in SWITCHES or key in TEXTS or key in NUMBERS or key in CHOICES
+
+
+def options_from(raw: Any) -> dict[str, Any]:
+    """이번 파일에만 다르게 할 설정. 아는 이름의, 뚝딱이 받을 수 있는 값만 남긴다(주소의 ?cover=1&font_size=11, 도구의 인자 모두 여기를 지난다)."""
+    out: dict[str, Any] = {}
+    get = (lambda k: raw.get(k)) if raw is not None else (lambda k: None)
     for key in SWITCHES:
-        v = raw.get(key) if raw is not None else None
+        v = get(key)
         if isinstance(v, str):
             v = {"1": True, "true": True, "0": False, "false": False}.get(v.lower())
         if isinstance(v, bool):
             out[key] = v
+    for key, (_, allowed) in CHOICES.items():
+        v = get(key)
+        if isinstance(v, str) and v.strip() in allowed:
+            out[key] = v.strip()
+    for key, (_, low, high, step) in NUMBERS.items():
+        v = get(key)
+        try:
+            n = float(v) if v is not None and not isinstance(v, bool) else None
+        except (TypeError, ValueError):
+            n = None
+        if n is not None and low <= n <= high:
+            out[key] = round(round(n / step) * step, 2)      # 뚝딱의 단추가 움직이는 눈금에 맞춘다
+    for key in TEXTS:
+        v = get(key)
+        if isinstance(v, str):
+            lines = [line.strip()[:TEXT_MAX] for line in v.replace("\r", "").split("\n")][: 2 if key in TWO_LINES else 1]
+            out[key] = "\n".join(lines)
     return out
 
 
-def describe(options: dict[str, bool]) -> str:
-    """ "표지 넣고 · 해설지 빼고" """
-    return " · ".join(f"{SWITCHES[k]} {'넣고' if v else '빼고'}" for k, v in options.items() if k in SWITCHES)
+def describe(options: dict[str, Any]) -> str:
+    """ "표지 넣고 · 해설지 빼고 · 2단 · 글자 크기 11 · 표지 제목 '기말 대비'" """
+    parts = [f"{SWITCHES[k]} {'넣고' if v else '빼고'}" for k, v in options.items() if k in SWITCHES]
+    parts += [str(v) if k in ("layout", "paper") else f"{CHOICES[k][0][0]} {v}" for k, v in options.items() if k in CHOICES]
+    parts += [f"{NUMBERS[k][0]} {v:g}" for k, v in options.items() if k in NUMBERS]
+    parts += [f"{TEXTS[k]} '{' / '.join(str(v).splitlines())}'" if v else f"{TEXTS[k]} 비우고" for k, v in options.items() if k in TEXTS]
+    return " · ".join(parts)
 
 
-def _switch_states(page: Any, options: dict[str, bool]) -> dict[str, bool | None]:
-    """지금 화면의 스위치 상태. 그 스위치가 이 자료에 없으면 None."""
-    out: dict[str, bool | None] = {}
+def _control(page: Any, key: str) -> tuple[str, Any]:
+    """그 설정을 다루는 화면의 칸. (종류, 찾은 것). 이 자료의 패널에 없으면 찾은 것이 None."""
+    panel = page.locator(f'aside[aria-label="{DESIGN_BUTTON}"]')
+    if key in SWITCHES:
+        found = panel.get_by_role("switch", name=SWITCHES[key], exact=True)
+        return "switch", found.first if found.count() else None
+    if key in TEXTS:
+        found = panel.get_by_role("textbox", name=TEXTS[key], exact=True)
+        return "text", found.first if found.count() else None
+    if key in NUMBERS:
+        found = panel.get_by_role("button", name=f"{NUMBERS[key][0]} 키우기", exact=True)
+        return "number", found.first if found.count() else None
+    for label in CHOICES[key][0]:
+        for role in ("combobox", "radiogroup"):
+            found = panel.get_by_role(role, name=label, exact=True)
+            if found.count():
+                return role, found.first
+    return "radiogroup", None
+
+
+def _states(page: Any, options: dict[str, Any]) -> dict[str, Any]:
+    """지금 화면의 설정값. 그 칸이 이 자료에 없으면 None."""
+    out: dict[str, Any] = {}
     for key in options:
-        sw = page.get_by_role("switch", name=SWITCHES[key], exact=True)
-        out[key] = (sw.first.get_attribute("aria-checked") == "true") if sw.count() else None
+        kind, c = _control(page, key)
+        if c is None:
+            out[key] = None
+        elif kind == "switch":
+            out[key] = c.get_attribute("aria-checked") == "true"
+        elif kind == "text":
+            out[key] = c.input_value()
+        elif kind == "number":      # 단추 사이에 적힌 숫자
+            out[key] = round(float(c.locator("xpath=preceding-sibling::span[1]").inner_text().strip()), 2)
+        elif kind == "combobox":
+            out[key] = c.inner_text().strip()
+        else:
+            on = c.locator('[role="radio"][aria-checked="true"]')
+            out[key] = (on.first.get_attribute("aria-label") or on.first.inner_text()).strip() if on.count() else ""
     return out
 
 
-def _apply(page: Any, options: dict[str, bool], deadline: float) -> None:
-    """뚝딱의 '디자인 설정' 패널에서 스위치를 원하는 쪽으로 맞춘다. 문항과 저장된 설정을 다 불러온 뒤에 한다(먼저 바꾸면 뒤늦게 온 저장값이 덮는다)."""
+def _set(page: Any, key: str, now: Any, want: Any) -> None:
+    kind, c = _control(page, key)
+    name = label(key)
+    if kind in ("switch", "text") and c.is_disabled():
+        raise ExportError("UNSUPPORTED", f"뚝딱에서 이 자료의 '{name}'은(는) 지금 바꿀 수 없게 돼 있어요.")
+    if kind == "switch":
+        c.click(timeout=3000)
+    elif kind == "text":
+        c.fill(want, timeout=3000)
+    elif kind == "number":
+        step = NUMBERS[key][3]
+        clicks = round((want - now) / step)
+        button = c if clicks > 0 else page.locator(f'aside[aria-label="{DESIGN_BUTTON}"]').get_by_role("button", name=f"{name} 줄이기", exact=True).first
+        for _ in range(abs(clicks)):
+            button.click(timeout=3000)
+    elif kind == "combobox":
+        c.click(timeout=3000)
+        page.get_by_role("option", name=want, exact=True).first.click(timeout=3000)
+    else:
+        item = c.get_by_role("radio", name=want, exact=True)
+        if not item.count():
+            raise ExportError("UNSUPPORTED", f"뚝딱의 이 자료에서는 {name}을(를) '{want}'(으)로 할 수 없어요.")
+        item.first.click(timeout=3000)
+
+
+def _apply(page: Any, options: dict[str, Any], deadline: float) -> None:
+    """뚝딱의 '디자인 설정' 패널에서 스위치, 고르는 칸, 숫자, 글자 칸을 원하는 값으로 맞춘다.
+    문항과 저장된 설정을 다 불러온 뒤에 한다(먼저 바꾸면 뒤늦게 온 저장값이 덮는다). 스위치부터 맞춘다(표지를 넣어야 표지 제목 칸이 생긴다)."""
     while page.locator(LOADING).count():
         if time.monotonic() > deadline:
             raise ExportError("TIMEOUT", "뚝딱이 문항을 불러오는 데 너무 오래 걸려서 그만뒀어요. 잠시 뒤에 다시 받아 주세요.")
@@ -331,25 +431,30 @@ def _apply(page: Any, options: dict[str, bool], deadline: float) -> None:
     if not panel.count():
         page.get_by_role("button", name=DESIGN_BUTTON).first.click(timeout=5000)
         panel.wait_for(state="visible", timeout=5000)
+    order = [k for group in (SWITCHES, CHOICES, NUMBERS, TEXTS) for k in group if k in options]
     for _ in range(4):      # 바꾼 뒤 잠깐 두고 다시 본다. 뒤늦게 온 값이 되돌렸으면 한 번 더 맞춘다
-        states = _switch_states(page, options)
-        for key, want in options.items():
-            if states[key] is None:
-                raise ExportError("UNSUPPORTED", f"뚝딱의 이 자료에는 '{SWITCHES[key]}' 설정이 없어서 그렇게 내보낼 수 없어요.")
-            if states[key] != want:
-                sw = page.get_by_role("switch", name=SWITCHES[key], exact=True).first
-                if sw.is_disabled():
-                    raise ExportError("UNSUPPORTED", f"뚝딱에서 이 자료의 '{SWITCHES[key]}'은(는) 지금 바꿀 수 없게 돼 있어요.")
-                sw.click(timeout=3000)
+        for key in order:
+            now = _states(page, {key: options[key]})[key]
+            if now is None and key in ADVANCED:      # 접혀 있는 '고급' 안의 칸
+                more = panel.get_by_role("button", name=ADVANCED_BUTTON, exact=True)
+                if more.count():
+                    more.first.click(timeout=3000)
+                    now = _states(page, {key: options[key]})[key]
+            if now is None:
+                raise ExportError("UNSUPPORTED", f"뚝딱의 이 자료에는 지금 '{label(key)}' 설정이 없어서 그렇게 내보낼 수 없어요"
+                                                 + ("(표지를 넣어야 바꿀 수 있어요)." if key in NEEDS_COVER else "."))
+            if now != options[key]:
+                _set(page, key, now, options[key])
+                page.wait_for_timeout(150)
         page.wait_for_timeout(500)
-        if _switch_states(page, options) == options:
+        if _states(page, options) == options:
             return
     raise ExportError("WEB", "뚝딱의 설정을 바꾸지 못했어요. 잠시 뒤에 다시 받아 주세요.")
 
 
-def _confirm(page: Any, options: dict[str, bool]) -> None:
-    """파일이 만들어진 순간에도 스위치가 원하는 쪽이었는지 본다. 아니면 그 파일을 내주지 않는다(부탁과 다른 모양의 파일이 나가지 않게)."""
-    if options and _switch_states(page, options) != options:
+def _confirm(page: Any, options: dict[str, Any]) -> None:
+    """파일이 만들어진 순간에도 설정이 원하는 값이었는지 본다. 아니면 그 파일을 내주지 않는다(부탁과 다른 모양의 파일이 나가지 않게)."""
+    if options and _states(page, options) != options:
         raise ExportError("WEB", "뚝딱의 설정이 바뀌지 않은 채로 파일이 만들어져서 내주지 않았어요. 다시 받아 주세요.")
 
 
@@ -377,7 +482,7 @@ def check_hwpx(data: bytes) -> dict:
         raise ExportError("WEB", "뚝딱이 내준 한글 파일이 온전하지 않아요. 잠시 뒤에 다시 받아 주세요.") from e
 
 
-def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], None], options: dict[str, bool] | None = None) -> dict:
+def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], None], options: dict[str, Any] | None = None) -> dict:
     """뚝딱 웹의 자료 화면을 열어 (부탁이 있으면 설정 스위치를 맞추고) 내보내기를 누르고 파일을 받아 온다. {data, name, pages}."""
     options = options or {}
     from playwright.sync_api import Error as PWError
@@ -515,7 +620,7 @@ def disposition(name: str, fmt: str) -> str:
     return f"attachment; filename=\"{FORMATS[fmt]['fallback']}\"; filename*=UTF-8''{quote(name)}"
 
 
-def _key(task_id: int, fmt: str, options: dict[str, bool] | None = None) -> str:
+def _key(task_id: int, fmt: str, options: dict[str, Any] | None = None) -> str:
     return hashlib.sha256(f"{db.uid()}\0{task_id}\0{fmt}\0{json.dumps(options or {}, sort_keys=True)}".encode()).hexdigest()[:32]
 
 
@@ -533,7 +638,7 @@ def _sweep() -> None:
             pass
 
 
-def stored(task_id: int, fmt: str, options: dict[str, bool] | None = None) -> dict | None:
+def stored(task_id: int, fmt: str, options: dict[str, Any] | None = None) -> dict | None:
     """조금 전에 만들어 둔 파일(같은 설정으로 만든 것). 없거나 오래됐으면 None. 내 자료인지는 부르는 쪽이 target() 으로 먼저 본다."""
     meta = _DIR / f"{_key(task_id, fmt, options)}.json"
     try:
@@ -545,7 +650,7 @@ def stored(task_id: int, fmt: str, options: dict[str, bool] | None = None) -> di
         return None
 
 
-def make(task_id: int, fmt: str, step: Callable[[str], None] = lambda s: None, options: dict[str, bool] | None = None) -> dict:
+def make(task_id: int, fmt: str, step: Callable[[str], None] = lambda s: None, options: dict[str, Any] | None = None) -> dict:
     """뚝딱에서 지금의 자료를 내보내 받아 둔다. {name, pages, bytes, sec, made_at}. 안 되면 ExportError.
     options: 이번 파일에만 다르게 할 설정(SWITCHES 의 이름 → 넣기/빼기). 말하지 않은 것은 뚝딱이 쓰는 그대로다."""
     t = check(task_id, fmt)
@@ -573,7 +678,7 @@ def make(task_id: int, fmt: str, step: Callable[[str], None] = lambda s: None, o
         return meta
 
 
-def fetch(task_id: int, fmt: str, options: dict[str, bool] | None = None) -> dict:
+def fetch(task_id: int, fmt: str, options: dict[str, Any] | None = None) -> dict:
     """내려 줄 파일. 조금 전에 만든 것이 이 서버에 있으면 그것을, 없으면(다른 서버가 만들었거나 서버가 새로 떴다) 지금 만든다."""
     check(task_id, fmt)
     options = options_from(options)
