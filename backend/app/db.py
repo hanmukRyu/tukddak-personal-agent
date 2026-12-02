@@ -12,7 +12,7 @@ from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 from . import auth
 from .config import LOCAL_USER, TZ, settings
@@ -82,12 +82,38 @@ def _prep(params: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+_transaction: contextvars.ContextVar[tuple[threading.Thread, Connection] | None] = contextvars.ContextVar("pa_transaction", default=None)
+
+
+def _active_connection() -> Connection | None:
+    current = _transaction.get()
+    return current[1] if current and current[0] is threading.current_thread() else None
+
+
+@contextmanager
+def transaction() -> Iterator[None]:
+    """Keep synchronous queries on one connection until commit. Do not spawn work inside."""
+    if _active_connection() is not None:
+        yield
+        return
+    with engine().begin() as conn:
+        token = _transaction.set((threading.current_thread(), conn))
+        try:
+            yield
+        finally:
+            _transaction.reset(token)
+
+
 def q(sql: str, **params: Any) -> list[dict[str, Any]]:
-    with engine().begin() as c:
-        res = c.execute(text(sql), _prep(params))
-        if res.returns_rows:
-            return [dict(r._mapping) for r in res]
-        return []
+    def execute(conn: Connection) -> list[dict[str, Any]]:
+        res = conn.execute(text(sql), _prep(params))
+        return [dict(r._mapping) for r in res] if res.returns_rows else []
+
+    conn = _active_connection()
+    if conn is not None:
+        return execute(conn)
+    with engine().begin() as conn:
+        return execute(conn)
 
 
 def one(sql: str, **params: Any) -> dict[str, Any] | None:
