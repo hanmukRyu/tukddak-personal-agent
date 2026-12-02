@@ -181,6 +181,22 @@ def test_file_export_presses_the_web_as_it_is_now():
     for key, field in (("cover", "coverEnabled"), ("toc", "tocEnabled")):      # 표지와 목차는 한글 파일에 들어가지 않는다
         assert key in export.PDF_ONLY and re.search(rf"hwpx 내보내기에는 미적용\) \*/\n\s+{field}: boolean", view), field
     assert "showAnswerSheet: boolean" in view and "showExplanationSheet: boolean" in view
+    # 스위치가 아닌 칸: 글자 칸(이름은 aria-label), 숫자 단추('이름 줄이기/키우기'), 하나를 고르는 칸(radiogroup, 용지는 combobox)
+    for name in export.TEXTS.values():
+        assert f'aria-label="{name}"' in panel or f'ariaLabel="{name}"' in panel, name
+    assert "aria-label={`${label} 줄이기`}" in panel and "aria-label={`${label} 키우기`}" in panel
+    assert '<Stepper label="글자 크기" value={fontValue} min={8} max={24} step={0.5}' in panel and export.NUMBERS["font_size"] == ("글자 크기", 8.0, 24.0, 0.5)
+    assert re.search(r'label="줄 간격"\s+value=\{lineValue\}\s+display=\{lineValue\.toFixed\(2\)\}\s+min=\{1\.0\}\s+max=\{2\.5\}\s+step=\{0\.05\}', panel)
+    assert export.NUMBERS["line_height"] == ("줄 간격", 1.0, 2.5, 0.05)
+    layouts = re.findall(r"label: '([^']+)' \}", labels[labels.index("export function materialLayoutChoices"):labels.index("export function materialLayoutChoices") + 1200])
+    assert set(layouts) == set(export.CHOICES["layout"][1]) and "label: '단' | '양식'" in labels and export.CHOICES["layout"][0] == ("단", "양식")
+    assert "if (kind === 'workbook') return null;" in labels      # 워크북은 판형을 고르지 않는다
+    for key, const, name in (("paper", "PAGE_SIZE_OPTIONS", "용지"), ("theme", "ACCENT_COLOR_OPTIONS", "테마 색"), ("cover_design", "COVER_TEMPLATE_OPTIONS", "표지 디자인"),
+                             ("binding", "BINDING_SIDES_OPTIONS", "제본 방식")):
+        body = re.search(rf"export const {const}[^=]*= \[(.*?)\n\];", view, re.S).group(1)
+        assert tuple(re.findall(r"label: '([^']+)'", body)) == export.CHOICES[key][1], key
+        assert f'aria-label="{name}"' in panel or f'label="{name}"' in panel, name
+    assert "{settings.coverEnabled && (" in panel and '<MoreToggle label="고급"' in panel and export.ADVANCED_BUTTON == "고급"      # 표지 칸은 표지를 넣어야, 제본은 '고급' 안에
     # 새 자료의 설정은 뚝딱이 기억한 것에서 출발한다: 이 학교 폴더의 직전 설정 → 계정의 최근 설정 → 화면 기본값
     memory = src("src/utils/materialSettingsMemory.ts")
     assert "export function recallMaterialSettings(" in memory and "recallMaterialSettings(memoryFolderKey)" in page

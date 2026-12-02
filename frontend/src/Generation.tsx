@@ -52,8 +52,8 @@ const FILE_LABEL: Record<Format, string> = { pdf: 'PDF', hwpx: '한글 파일' }
  *  파일은 서버가 첨부로 내주므로 화면은 넘어가지 않는다. 브라우저 안에서 만든 파일을 저장하는 방식은 앱 안 브라우저에서 자주 막혀서 쓰지 않는다. */
 export function FileButton({ taskId, format, className = 'pill white', label, options }: {
   taskId: number; format: Format; className?: string; label?: string
-  /** 이번 파일에만 다르게 할 설정(표지, 정답지, 해설지 …). 없으면 뚝딱이 그 자료에 쓰는 설정 그대로다. */
-  options?: Record<string, boolean>
+  /** 이번 파일에만 다르게 할 설정(표지, 정답지, 판형, 글자 크기, 표지 제목 …). 없으면 뚝딱이 그 자료에 쓰는 설정 그대로다. */
+  options?: Record<string, boolean | number | string>
 }) {
   const [state, setState] = useState<'idle' | 'making' | 'done' | 'error'>('idle')
   const [note, setNote] = useState('')
@@ -71,7 +71,8 @@ export function FileButton({ taskId, format, className = 'pill white', label, op
     const fail = (message: string) => { setNote(message); setState('error') }
     try {
       let finished = false
-      const query = Object.entries(options ?? {}).map(([k, v]) => `${encodeURIComponent(k)}=${v ? 1 : 0}`).join('&')
+      const query = Object.entries(options ?? {})
+        .map(([k, v]) => `${encodeURIComponent(k)}=${typeof v === 'boolean' ? (v ? 1 : 0) : encodeURIComponent(String(v))}`).join('&')
       await streamPost(`/api/generations/${taskId}/${format}${query ? `?${query}` : ''}`, (ev) => {
         if (ev.step) setNote(ev.step)
         if (ev.error) { finished = true; fail(ev.error) }

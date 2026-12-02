@@ -10,6 +10,8 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import zipfile
 
 import pytest
@@ -160,6 +162,47 @@ def test_this_file_only_settings_go_to_the_browser_and_are_kept_apart(made):
     assert made.c.get(done["url"]).status_code == 200 and len(made.runs) == 1          # 같은 설정으로 만든 파일을 내준다
     # 설정을 말하지 않고 받으면 다른 파일이다(뚝딱이 쓰는 설정 그대로). 앞의 것을 내주지 않고 새로 만든다
     assert made.c.get(f"/api/generations/{tid}/pdf").status_code == 200 and len(made.runs) == 2 and made.runs[-1]["options"] == {}
+
+
+def test_only_values_tukddak_accepts_get_through():
+    got = export.options_from({"font_size": "11.2", "line_height": 1.4, "layout": "1단", "paper": "B4", "theme": "그린", "cover_design": "그래픽형", "binding": "양면",
+                               "cover_title": "  기말 대비\n변형문제\n셋째 줄  ", "teacher_name": "김뚝딱\n둘째 줄", "header_right": "", "footer_text": "x" * 80, "binding_margin": "1"})
+    assert got == {"binding_margin": True, "layout": "1단", "paper": "B4", "theme": "그린", "cover_design": "그래픽형", "binding": "양면", "font_size": 11.0, "line_height": 1.4,
+                   "cover_title": "기말 대비\n변형문제", "teacher_name": "김뚝딱", "header_right": "", "footer_text": "x" * 60}      # 눈금에 맞추고, 줄 수와 길이를 자른다
+    # 범위 밖의 숫자, 없는 이름, 엉뚱한 값은 버린다
+    assert export.options_from({"font_size": 40, "line_height": "big", "layout": "3단", "paper": "<script>", "theme": 3, "cover_title": 5, "font_size ": 9}) == {}
+    assert export.describe(got) == ("제본용 여백 넣고 · 1단 · B4 · 테마 색 그린 · 표지 디자인 그래픽형 · 제본 방식 양면 · 글자 크기 11 · 줄 간격 1.4 · "
+                                    "표지 제목 '기말 대비 / 변형문제' · 선생님 이름 '김뚝딱' · 머리말 오른쪽 비우고 · 바닥글 문구 '" + "x" * 60 + "'")
+    assert all(export.label(k) for k in (*export.SWITCHES, *export.TEXTS, *export.NUMBERS, *export.CHOICES)) and not export.known("format")
+
+
+def test_text_number_and_choice_settings_travel_in_the_address(made):
+    tid = made.task["id"]
+    done = stream(made.c.post(f"/api/generations/{tid}/pdf", params={"layout": "1단", "font_size": "11", "cover_title": "기말 대비\n변형문제", "header_right": "2학기 기말고사"}))[-1]
+    want = {"layout": "1단", "font_size": 11.0, "cover_title": "기말 대비\n변형문제", "header_right": "2학기 기말고사"}
+    assert done["done"] and made.runs[-1]["options"] == want
+    assert made.c.get(done["url"]).status_code == 200 and len(made.runs) == 1      # 받을 주소가 같은 값을 그대로 싣고 있어서 그 파일을 내준다
+    assert "layout=1%EB%8B%A8" in done["url"] and "%0A" in done["url"]
+
+
+def test_asking_for_a_title_or_a_size_puts_it_on_the_card(made):
+    made.fake.script = [call("tukddak_export_file", cover_title="기말 대비", teacher_name="김뚝딱", layout="1단", font_size=11), LLMResult("카드를 붙였어요.")]
+    [tool] = [e for e in say(made.c, "표지 제목은 기말 대비, 김뚝딱 선생님으로 1단에 글자 크기 11로 PDF 줘", made.thread) if e["type"] == "tool"]
+    # 표지 제목을 말했으면 표지도 넣는다
+    assert tool["card"]["options"] == {"cover": True, "layout": "1단", "font_size": 11.0, "cover_title": "기말 대비", "teacher_name": "김뚝딱"}
+    assert tool["card"]["sub"] == "PDF · 표지 넣고 · 1단 · 글자 크기 11 · 표지 제목 '기말 대비' · 선생님 이름 '김뚝딱'"
+    # 뚝딱이 받지 않는 값은 버리고 내보내지 않는다. 안 된다고 말한다
+    made.fake.script = [call("tukddak_export_file", font_size=40, layout="3단"), LLMResult("글자 크기는 8에서 24 사이로 말씀해 주세요.")]
+    [tool] = [e for e in say(made.c, "글자 크기 40에 3단으로 줘", made.thread) if e["type"] == "tool"]
+    assert tool["status"] == "error" and tool["summary"] == "그렇게는 바꿀 수 없어요" and "card" not in tool
+    # 한글 파일에는 표지가 없다: 표지 제목은 빼고, 머리말과 글자 크기는 넘긴다
+    made.fake.script = [call("tukddak_export_file", format="hwpx", cover_title="기말 대비", header_right="기말고사", font_size=11), LLMResult("카드를 붙였어요.")]
+    [tool] = [e for e in say(made.c, "한글 파일로", made.thread) if e["type"] == "tool"]
+    assert tool["card"]["options"] == {"font_size": 11.0, "header_right": "기말고사"}
+    # 가짜 모델의 규칙(흐름 확인이 이 길로 간다)
+    made.fake.script = []
+    [tool] = [e for e in say(made.c, "1단으로 글자 크기 12로 PDF 로 줘", made.thread) if e["type"] == "tool"]
+    assert tool["card"]["options"] == {"layout": "1단", "font_size": 12.0}
 
 
 def test_another_teacher_cannot_get_the_files(made):
@@ -331,6 +374,48 @@ def test_real_browser_changes_the_design_switches_for_this_file_only(real):
     with pytest.raises(export.ExportError) as e:
         export._run(f"{auth.cfg.supabase_url}/worksheet?project={t['project_id']}&sheet={sheet_id}", sheet_id, token, "pdf", lambda s: None, {"difficulty": False})
     assert e.value.code == "UNSUPPORTED" and "'난이도' 설정이 없어서" in str(e.value)
+
+
+def pdf_text(pdf: bytes, tmp_path) -> str | None:
+    if not shutil.which("pdftotext"):
+        return None
+    (tmp_path / "x.pdf").write_bytes(pdf)
+    return subprocess.run(["pdftotext", str(tmp_path / "x.pdf"), "-"], capture_output=True, text=True).stdout
+
+
+@needs_chromium
+def test_real_browser_types_and_picks_the_other_design_settings(real, tmp_path):
+    tid, sheet_id = real.task["id"], real.task["outcome"]["sheet_id"]
+    # 그대로면 표지 1 + 문항 5쪽(6개씩) + 정답 1 = 7쪽. 1단이면 3개씩 10쪽이라 12쪽
+    events = stream(real.c.post(f"/api/generations/{tid}/pdf", params={"layout": "1단", "cover_title": "기말 대비", "teacher_name": "김뚝딱", "cover_design": "그래픽형",
+                                                                      "header_right": "2학기 기말고사", "footer_text": "뚝딱학원", "theme": "그린"}))
+    assert events[-1].get("done") and events[-1]["pages"] == 12, events
+    text = pdf_text(real.c.get(events[-1]["url"]).content, tmp_path)
+    if text is not None:      # 적어 넣은 글자가 인쇄본에 들어갔다
+        assert "기말 대비" in text and "그래픽형 김뚝딱" in text and "머리말 · 2학기 기말고사" in text and "뚝딱학원" in text
+    # 글자가 12pt 면 한 쪽에 4개씩 8쪽이라 10쪽. 용지를 B4 로 하면 종이가 커진다
+    done = stream(real.c.post(f"/api/generations/{tid}/pdf", params={"font_size": "12", "line_height": "1.4", "paper": "B4", "binding_margin": "1"}))[-1]
+    pdf = real.c.get(done["url"]).content
+    boxes = {tuple(round(float(x)) for x in m.split()) for m in re.findall(rb"/MediaBox\s*\[([^\]]+)\]", pdf)}
+    assert done.get("done") and done["pages"] == 10 and boxes == {(0, 0, 729, 1032)}, boxes      # B4: 257 × 364mm = 728.5 × 1031.8pt
+    # 한글 파일: 머리말과 바닥글 문구가 문서에 들어간다(제목 1 + 문항 30 + 문구 1 + 정답 1 = 33문단)
+    hw = stream(real.c.post(f"/api/generations/{tid}/hwpx", params={"header_right": "2학기 기말고사", "footer_text": "뚝딱학원"}))[-1]
+    data = real.c.get(hw["url"]).content
+    assert hw.get("done") and export.check_hwpx(data)["paragraphs"] == 33
+    assert "2학기 기말고사 | 뚝딱학원" in zipfile.ZipFile(io.BytesIO(data)).read("Contents/section0.xml").decode()
+    assert {m for m, _ in real.world.web_requests} == {"GET"}      # 칸을 바꿀 때마다 화면이 보내는 저장은 뚝딱에 닿지 않았다
+    # 안 되는 것은 까닭을 말한다: 표지를 빼면서 표지 제목을 달라고 하거나, 워크북의 판형을 바꾸라고 하거나
+    with db.acting_as(TEACHER):
+        t = export.target(tid)
+        token = export._token()
+    url = f"{auth.cfg.supabase_url}/worksheet?project={t['project_id']}&sheet={sheet_id}"
+    with pytest.raises(export.ExportError) as e:
+        export._run(url, sheet_id, token, "pdf", lambda s: None, {"cover": False, "cover_title": "기말 대비"})
+    assert e.value.code == "UNSUPPORTED" and "표지를 넣어야 바꿀 수 있어요" in str(e.value)
+    next(s for s in real.world.worksheet_sheets if s["id"] == sheet_id)["type"] = "workbook"
+    with pytest.raises(export.ExportError) as e:
+        export._run(url, sheet_id, token, "pdf", lambda s: None, {"layout": "1단"})
+    assert e.value.code == "UNSUPPORTED" and "'단' 설정이 없어서" in str(e.value)
 
 
 @needs_chromium

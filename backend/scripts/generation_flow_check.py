@@ -248,6 +248,12 @@ def main() -> None:
             pdf, _, _ = download(page, result.get_by_role("button", name="PDF 받기"))
             ok("결과 카드의 버튼은 여전히 뚝딱이 쓰는 설정 그대로다(6쪽). 스위치를 바꾼 것이 뚝딱에 저장되지 않았다",
                pdf_pages(pdf) == 6 and {m for m, _ in world.web_requests} == {"GET"}, f"{pdf_pages(pdf)}쪽")
+            # 스위치가 아닌 설정도: 판형과 글자 크기, 표지 제목
+            say(page, "표지 제목은 '기말 대비'로 하고 1단으로 글자 크기 12로 PDF 로 줘")
+            card = page.locator(".file-card").last
+            ok("판형, 글자 크기, 표지 제목을 말하면 받기 카드에 그대로 적힌다", "PDF · 표지 넣고 · 1단 · 글자 크기 12 · 표지 제목 '기말 대비'" in card.inner_text(), card.inner_text())
+            pdf, _, _ = download(page, card.get_by_role("button", name="PDF 받기"))
+            ok("그 카드로 받은 PDF 는 1단에 큰 글자라 쪽수가 는다(한 쪽에 1문항: 표지 1 + 20 + 정답 1 = 22쪽)", pdf_pages(pdf) == 22, f"{pdf_pages(pdf)}쪽")
             page.wait_for_timeout(400)
             page.screenshot(path=str(SHOTS / "9-file-card.png"))
 

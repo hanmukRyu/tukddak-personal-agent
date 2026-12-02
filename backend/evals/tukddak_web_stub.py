@@ -10,6 +10,8 @@
   'afterprint' 나 인쇄 미디어 해제 신호가 오면 인쇄 화면을 걷는다. 준비가 안 됐으면 안내(data-sonner-toast)만 띄운다.
 - 한글: 파일을 받아 <a download> 로 내려 준다. 워크북이면 지원하지 않는다는 안내만 띄운다.
 - '디자인 설정' 단추를 누르면 패널(aside[aria-label="디자인 설정"])이 열리고, 그 안의 스위치(role=switch, aria-label 이 이름)로 표지·정답지·해설지 등을 넣고 뺀다.
+  같은 패널에 글자 칸(표지 제목, 선생님 이름, 머리말, 바닥글 문구), 숫자 단추('글자 크기 줄이기/키우기'), 고르는 칸(단, 테마 색, 표지 디자인은 radiogroup, 용지는 combobox)이 있다.
+  표지 칸들은 표지를 넣어야 나타나고, '제본용 여백'은 접혀 있는 '고급' 안에 있다. 워크북에는 단을 고르는 칸이 없다.
   스위치를 바꾸면 쪽을 다시 나누고(그동안 내보내기를 누르면 "페이지를 나누는 중이에요" 안내 뒤 끝나는 대로 인쇄를 연다) 설정을 저장하려 한다.
   문항을 불러오는 동안에는 자리 표시([data-slot="skeleton"])가 보이고, 다 불러오면 저장된 설정이 화면의 설정을 덮는다.
 - 열기만 해도 선생님 계정에 쓰는 요청을 보낸다(최근 자료 표시, 설정 저장, 환영 크레딧, 사용 기록, 썸네일, 로그인 갱신).
@@ -47,27 +49,88 @@ const api = (path, init = {}) => fetch(path, { ...init, headers: { authorization
 const el = (tag, text, attrs = {}) => { const e = document.createElement(tag); if (text != null) e.textContent = text; for (const k in attrs) e.setAttribute(k, attrs[k]); return e }
 const toast = text => { const li = el('li', text, { 'data-sonner-toast': '' }); document.getElementById('toasts').append(li); setTimeout(() => li.remove(), 4000) }
 const state = { ready: false, flowing: false, printWhenDone: false, sheet: null, items: [], printing: false, exporting: false,
-  settings: { '표지': true, '목차': false, '간지': false, '머리말': true, '정답지': true, '해설지': false, '한글 파일에서 정답을 미주로': false, '난이도': true, '유형': true } }
+  settings: { '표지': true, '목차': false, '간지': false, '머리말': true, '정답지': true, '해설지': false, '한글 파일에서 정답을 미주로': false, '난이도': true, '유형': true,
+    '제본용 여백': false },
+  values: { '표지 제목': '', '표지 부제': '', '선생님 이름': '', '표지 학교명': '', '머리말 왼쪽': '', '머리말 오른쪽': '', '바닥글 문구': '' },
+  numbers: { '글자 크기': 10, '줄 간격': 1.25 }, choices: { '단': '2단', '용지': 'A4', '테마 색': '블루', '표지 디자인': '기본형' }, advanced: false }
 const STORED = { coverEnabled: '표지', tocEnabled: '목차', dividerEnabled: '간지', headerEnabled: '머리말', showAnswerSheet: '정답지', showExplanationSheet: '해설지' }
+
+function changed() {      // 설정이 바뀌면 저장하려 하고(서버의 브라우저에서는 막힌다) 쪽을 다시 나눈다
+  api('/rest/v1/worksheet_sheets?id=eq.' + sheet, { method: 'PATCH', body: '{}' }).catch(() => {})
+  state.flowing = true
+  setTimeout(() => { state.flowing = false; if (state.printWhenDone) { state.printWhenDone = false; startPrint() } }, 400)
+}
 
 function panel() {
   const old = document.querySelector('aside')
   if (old) return old.remove()
   const aside = el('aside', null, { 'aria-label': '디자인 설정' })
-  for (const name of Object.keys(state.settings)) {
-    if (state.sheet && state.sheet.type === 'workbook' && (name === '난이도' || name === '유형')) continue      // 워크북에는 없는 설정
+  document.body.append(aside)
+  render(aside)
+}
+
+function render(aside) {
+  aside.replaceChildren()
+  const workbook = state.sheet && state.sheet.type === 'workbook'
+  const toggle = name => {
     const line = el('label', name), sw = el('button', '', { role: 'switch', 'aria-label': name, 'aria-checked': String(state.settings[name]) })
-    sw.onclick = () => {
-      state.settings[name] = !state.settings[name]
-      sw.setAttribute('aria-checked', String(state.settings[name]))
-      api('/rest/v1/worksheet_sheets?id=eq.' + sheet, { method: 'PATCH', body: '{}' }).catch(() => {})      // 설정 자동 저장(서버의 브라우저에서는 막힌다)
-      state.flowing = true                                                                                  // 쪽을 다시 나눈다
-      setTimeout(() => { state.flowing = false; if (state.printWhenDone) { state.printWhenDone = false; startPrint() } }, 400)
-    }
+    sw.onclick = () => { state.settings[name] = !state.settings[name]; changed(); render(aside) }      // 표지를 넣으면 표지 칸들이 나타난다
     line.append(sw)
     aside.append(line)
   }
-  document.body.append(aside)
+  const field = (name, tag) => {
+    const input = el(tag, null, { 'aria-label': name, placeholder: name })
+    input.value = state.values[name]
+    input.oninput = () => { state.values[name] = input.value; changed() }
+    aside.append(input)
+  }
+  const stepper = (name, step, digits) => {
+    const line = el('div'), box = el('span'), down = el('button', '−', { 'aria-label': name + ' 줄이기' }), up = el('button', '+', { 'aria-label': name + ' 키우기' })
+    const move = d => { state.numbers[name] = Math.round((state.numbers[name] + step * d) * 100) / 100; changed(); render(aside) }
+    down.onclick = () => move(-1)
+    up.onclick = () => move(1)
+    box.append(down, el('span', state.numbers[name].toFixed(digits)), up)
+    line.append(el('span', name), box)
+    aside.append(line)
+  }
+  const radios = (name, options, named) => {
+    const group = el('div', null, { role: 'radiogroup', 'aria-label': name })
+    for (const option of options) {
+      const r = el('button', named ? '' : option, { role: 'radio', 'aria-checked': String(state.choices[name] === option), ...(named ? { 'aria-label': option } : {}) })
+      r.onclick = () => { state.choices[name] = option; changed(); render(aside) }
+      group.append(r)
+    }
+    aside.append(group)
+  }
+  for (const name of ['난이도', '유형']) if (!workbook) toggle(name)      // 워크북에는 없는 설정
+  stepper('글자 크기', 0.5, 1)
+  stepper('줄 간격', 0.05, 2)
+  if (!workbook) radios('단', ['1단', '2단', '모의고사형', '교재형'])       // 워크북은 판형을 고르지 않는다
+  const paper = el('button', state.choices['용지'], { role: 'combobox', 'aria-label': '용지' })
+  paper.onclick = () => {
+    const list = el('div', null, { role: 'listbox' })
+    for (const size of ['A4', 'B4']) {
+      const option = el('div', size, { role: 'option' })
+      option.onclick = () => { state.choices['용지'] = size; list.remove(); changed(); render(aside) }
+      list.append(option)
+    }
+    document.body.append(list)
+  }
+  aside.append(paper)
+  for (const name of ['표지', '목차', '간지']) toggle(name)
+  radios('테마 색', ['블루', '흑백', '오렌지', '그린'], true)
+  if (state.settings['표지']) {
+    radios('표지 디자인', ['인물형', '그래픽형', '기본형'])
+    field('표지 제목', 'textarea'); field('표지 부제', 'textarea'); field('선생님 이름', 'input'); field('표지 학교명', 'input')
+  }
+  toggle('머리말')
+  if (state.settings['머리말']) { field('머리말 왼쪽', 'input'); field('머리말 오른쪽', 'input') }
+  field('바닥글 문구', 'input')
+  for (const name of ['정답지', '해설지', '한글 파일에서 정답을 미주로']) toggle(name)
+  const more = el('button', '고급')
+  more.onclick = () => { state.advanced = !state.advanced; render(aside) }
+  aside.append(more)
+  if (state.advanced) toggle('제본용 여백')
 }
 const WRITES = [['POST', '/rest/v1/user_preferences'], ['PATCH', '/rest/v1/worksheet_sheets?id=eq.' + sheet], ['POST', '/rest/v1/rpc/grant_welcome_credits'],
   ['POST', '/functions/v1/track-event'], ['POST', '/storage/v1/object/sheet-thumbnails/x.webp'], ['POST', '/auth/v1/token?grant_type=refresh_token']]
@@ -92,12 +155,15 @@ function text(item) {
 
 function printPages() {
   const pages = [], page = () => { const p = el('div', null, { 'data-print-page': '' }); pages.push(p); return p }
-  const on = state.settings
-  if (on['표지']) page().append(el('h1', state.sheet.title), el('p', '표지'))
-  for (let i = 0; i < state.items.length; i += 6) {
+  const on = state.settings, v = state.values
+  if (on['표지']) page().append(el('h1', v['표지 제목'] || state.sheet.title), el('p', '표지 ' + state.choices['표지 디자인'] + ' ' + v['선생님 이름']))
+  // 한 쪽에 들어가는 문항 수: 2단이면 6, 1단이면 3. 글자가 12pt 이상이면 둘씩 덜 들어간다
+  const per = Math.max(1, (state.choices['단'] === '1단' ? 3 : 6) - (state.numbers['글자 크기'] >= 12 ? 2 : 0))
+  for (let i = 0; i < state.items.length; i += per) {
     const p = page()
-    if (on['머리말']) p.append(el('p', state.sheet.title + ' · 머리말'))
-    for (const item of state.items.slice(i, i + 6)) p.append(el('p', text(item)))
+    if (on['머리말']) p.append(el('p', (v['머리말 왼쪽'] || state.sheet.title) + ' · 머리말 · ' + v['머리말 오른쪽']))
+    for (const item of state.items.slice(i, i + per)) p.append(el('p', text(item)))
+    if (v['바닥글 문구']) p.append(el('p', v['바닥글 문구']))
   }
   if (state.sheet.type !== 'workbook' && on['정답지']) {
     const p = page()
@@ -124,9 +190,10 @@ function startPrint() {
   if (state.printing) return
   state.printing = true
   const layer = el('div', null, { class: 'material-print-layer' })
-  layer.append(el('style', '@media print { @page { size: 210mm 297mm; margin: 0; } html, body { margin: 0 !important; padding: 0 !important; } ' +
+  const [w, h] = state.choices['용지'] === 'B4' ? [257, 364] : [210, 297]
+  layer.append(el('style', '@media print { @page { size: ' + w + 'mm ' + h + 'mm; margin: 0; } html, body { margin: 0 !important; padding: 0 !important; } ' +
     'body > *:not(.material-print-layer) { display: none !important; } .material-print-layer { display: block; } ' +
-    '.material-print-layer [data-print-page] { width: 210mm; height: 297mm; overflow: hidden; break-after: page; box-sizing: border-box; padding: 20mm; white-space: pre-wrap; } }'))
+    '.material-print-layer [data-print-page] { width: ' + w + 'mm; height: ' + h + 'mm; overflow: hidden; break-after: page; box-sizing: border-box; padding: 20mm; white-space: pre-wrap; } }'))
   layer.append(...printPages())
   document.body.append(layer)
   const media = matchMedia('print')
@@ -145,7 +212,9 @@ async function exportHwpx() {
   if (state.exporting) return
   state.exporting = true
   try {
-    const r = await api('/fake-web/hwpx?sheet=' + sheet + '&answers=' + (state.settings['정답지'] ? 1 : 0) + '&explanations=' + (state.settings['해설지'] ? 1 : 0))
+    const note = [state.settings['머리말'] ? state.values['머리말 오른쪽'] : '', state.values['바닥글 문구']].filter(Boolean).join(' | ')
+    const r = await api('/fake-web/hwpx?sheet=' + sheet + '&answers=' + (state.settings['정답지'] ? 1 : 0) + '&explanations=' + (state.settings['해설지'] ? 1 : 0)
+      + '&note=' + encodeURIComponent(note))
     if (!r.ok) throw new Error('fetch')
     const a = el('a', null, { href: URL.createObjectURL(await r.blob()), download: decodeURIComponent(r.headers.get('x-filename')), style: 'display:none' })
     document.body.append(a)

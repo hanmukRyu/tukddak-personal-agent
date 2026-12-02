@@ -402,6 +402,12 @@ def _rule_export(text: str, _input: list[dict]) -> LLMResult | None:
         m = re.search(rf"{label}\s*[는은를을도만]?\s*(빼|없이|넣|추가|포함)", text)
         if m:
             args[key] = m.group(1) not in ("빼", "없이")
+    if m := re.search(r"(1단|2단|모의고사형|교재형)", text):
+        args["layout"] = m.group(1)
+    if m := re.search(r"글자\s*크기\s*(\d+(?:\.\d+)?)", text):
+        args["font_size"] = float(m.group(1))
+    if m := re.search(r"표지\s*제목[은을]?\s*['\"“]([^'\"”]+)['\"”]", text):
+        args["cover_title"] = m.group(1)
     return LLMResult("", [ToolCall("", "tukddak_export_file", args)])
 
 
