@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import io
 import json
 import os
 import re
@@ -29,6 +30,7 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 import httpx
 from playwright.sync_api import Page, sync_playwright
@@ -175,10 +177,11 @@ def direct(session: dict, web: str, project: str, sheet: str, fmt: str, out: Pat
         with sync_playwright() as p:
             chrome = Path("/Applications/Google Chrome.app").exists() or shutil.which("google-chrome")
             ctx = p.chromium.launch_persistent_context(str(work), channel="chrome" if chrome else None, headless=False, args=["--kiosk-printing"],
-                                                       viewport=export.VIEWPORT, locale="ko-KR", timezone_id="Asia/Seoul", accept_downloads=True)
+                                                       viewport=export.VIEWPORT, locale="ko-KR", timezone_id="Asia/Seoul", accept_downloads=True,
+                                                       service_workers="block" if options else "allow")
             ctx.add_init_script(f"if (location.origin === {json.dumps(web)}) localStorage.setItem({json.dumps(key)}, {json.dumps(json.dumps(stored))})")
             if options:
-                ctx.route("**/*", export._Guard(web, session["url"]))
+                export._Guard(web, session["url"]).install(ctx)
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             page.goto(f"{web}{export.SHEET_PATH}?project={project}&sheet={sheet}", wait_until="domcontentloaded")
             page.locator(export.EXPORT_BUTTON).wait_for(state="visible", timeout=60000)
@@ -248,6 +251,25 @@ def compare_hwpx(ours: Path, theirs: Path) -> None:
        f"다른 파일: {differ or '없음'} · 본문 sha256 {hashlib.sha256(za.read('Contents/section0.xml')).hexdigest()[:12]}")
 
 
+def check_hwpx_design(page: Page, task_id: int) -> None:
+    url = f"{BASE}/api/generations/{task_id}/hwpx"
+    # Reject options upstream cannot serialize rather than accepting the UI value.
+    rejected = page.request.post(url, data={"font_size": 18, "paper": "B4", "header_right": "기말고사"})
+    ok("한글 파일은 반영할 수 없는 판형 설정을 거절한다", rejected.status == 422)
+    response = page.request.post(url, data={"font_size": 13.5}, timeout=120_000)
+    events = [json.loads(line[6:]) for line in response.text().splitlines() if line.startswith("data: ")]
+    done = next((e for e in events if e.get("done")), None)
+    if not done:
+        ok("한글 파일의 본문 글자 크기 13.5pt가 실제 XML에 반영된다", False, str(events[-1:] or response.status))
+        return
+    file = page.request.get(BASE + done["url"])
+    with zipfile.ZipFile(io.BytesIO(file.body())) as z:
+        root = ElementTree.fromstring(z.read("Contents/header.xml"))
+        char = root.find(".//{http://www.hancom.co.kr/hwpml/2011/head}charPr[@id='0']")
+        size = char.get("height") if char is not None else None
+    ok("한글 파일의 본문 글자 크기 13.5pt가 실제 XML에 반영된다", size == "1350", f"height={size}")
+
+
 # ---------------------------------------------------------------- 본 흐름
 
 def main() -> None:
@@ -296,6 +318,7 @@ def main() -> None:
             (out / "variant.hwpx").write_bytes(hw)
             info = export.check_hwpx(hw)
             ok("변형문제 한글 파일이 받아지고 열리는 파일이다(압축 구조, 안의 문서)", info["paragraphs"] > 0 and hname.endswith(".hwpx"), f"{hname} · 문단 {info['paragraphs']} · {len(hw):,}B · {hsec}초 · {' → '.join(notes)}")
+            check_hwpx_design(page, made["variant"]["task_id"])
 
             v.get_by_role("button", name="문항 넘겨 보기").click()
             viewer = page.locator(".viewer")

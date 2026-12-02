@@ -53,8 +53,12 @@ export async function streamChat(threadId: number | null, text: string, onEvent:
 }
 
 /** 오래 걸리는 일을 시키고 그 진행(SSE)을 읽는다. 시작하지 못했으면 서버가 준 까닭을 담아 던진다. */
-export async function streamPost(path: string, onEvent: (ev: Json) => void) {
-  const r = seen(await fetch(path, { method: 'POST' }))
+export async function streamPost(path: string, onEvent: (ev: Json) => void, body?: unknown) {
+  const r = seen(await fetch(path, {
+    method: 'POST',
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }))
   if (!r.ok || !r.body) throw new Error(`${r.status} ${await r.text()}`)
   await readEvents(r, onEvent)
 }

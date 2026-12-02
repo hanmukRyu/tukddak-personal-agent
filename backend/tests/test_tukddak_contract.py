@@ -202,6 +202,46 @@ def test_file_export_presses_the_web_as_it_is_now():
     assert "export function recallMaterialSettings(" in memory and "recallMaterialSettings(memoryFolderKey)" in page
 
 
+def test_hwpx_options_follow_the_upstream_serializer():
+    from app import export
+
+    material = src("src/pages/material/materialHwpxExport.ts")
+    print_settings = src("src/types/print.ts")
+    page_properties = src("src/utils/hwpx/hwpxXmlPrimitives.ts")
+    maximum = re.search(r"fontSize: clamp\(raw.fontSize \?\? \d+, 8, (\d+)\)", print_settings)
+    assert maximum and export.HWPX_FONT_MAX == float(maximum.group(1))
+    assert "width=\"${A4_WIDTH_HWP}\" height=\"${A4_HEIGHT_HWP}\"" in page_properties
+    assert "view.layoutType === 'one_column' ? '1col' : '2col'" in material
+    assert "includeAnswers: viewSettings.showAnswerSheet" in src("src/pages/material/MaterialPage.tsx")
+    assert "if (!includeAnswers || answerPages.length === 0)" in src("src/utils/hwpx/buildDocumentXml.ts")
+
+
+def test_export_waits_for_the_upstream_editor_design_contract():
+    from app import export
+
+    page = src("src/pages/material/MaterialPage.tsx")
+    api = src("src/utils/api.ts")
+    prefs = src("src/utils/userPrefs.ts")
+    assert export.SETTINGS_FAILED in page
+    saved = api.split("fetchSheetMaterialSettings: async", 1)[1].split("\n  },", 1)[0]
+    inherited = api.split("fetchLatestProjectMaterialSettings: async", 1)[1].split("\n  },", 1)[0]
+    assert all(".from('worksheet_sheets')" in body and ".select('material_settings')" in body for body in (saved, inherited))
+    assert ".eq('id', sheetId)" in saved
+    assert ".eq('project_id', projectId)" in inherited and ".neq('id', excludeSheetId)" in inherited
+    project = api.split("getProjectMeta: async", 1)[1].split("\n  },", 1)[0]
+    assert ".from('projects')" in project and "school_id" in project and ".eq('id', projectId)" in project
+    assert "const TABLE = 'user_preferences'" in prefs and ".select('key, value')" in prefs and "const pageSize = 500" in prefs
+    # A new sheet's autosave carries the committed inherited design; its inhibited
+    # seed write is a different operation and cannot serve as that signal.
+    assert "settingsLoadFailed || (sheetSettingsMissing && !inheritedDesignLoaded)" in page
+    save = api.split("updateSheetMaterialSettings: async", 1)[1].split("\n  },", 1)[0]
+    assert ".update({ material_settings: settings })" in save and ".eq('id', sheetId)" in save
+    assert ("<" + export.PREVIEW.replace("[", " ").removesuffix("]")) in page
+    cover = src("src/pages/material/covers/coverPhotoStorage.ts")
+    assert "const BUCKET = 'uploads'" in cover and "covers/${crypto.randomUUID()}" in cover
+    assert ".createSignedUrl(path, SIGNED_URL_EXPIRY)" in cover
+
+
 def test_type_catalog_is_the_same_as_the_webs():
     """유형 목록(type_id, 주소, 이름, 난이도 고정 여부)을 뚝딱 웹의 카탈로그에서 다시 뽑아 견준다. node 와 뚝딱 저장소의 esbuild 가 있어야 한다."""
     esbuild = REPO / "node_modules/.bin/esbuild"

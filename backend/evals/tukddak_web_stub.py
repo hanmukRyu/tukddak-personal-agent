@@ -13,7 +13,7 @@
   같은 패널에 글자 칸(표지 제목, 선생님 이름, 머리말, 바닥글 문구), 숫자 단추('글자 크기 줄이기/키우기'), 고르는 칸(단, 테마 색, 표지 디자인은 radiogroup, 용지는 combobox)이 있다.
   표지 칸들은 표지를 넣어야 나타나고, '제본용 여백'은 접혀 있는 '고급' 안에 있다. 워크북에는 단을 고르는 칸이 없다.
   스위치를 바꾸면 쪽을 다시 나누고(그동안 내보내기를 누르면 "페이지를 나누는 중이에요" 안내 뒤 끝나는 대로 인쇄를 연다) 설정을 저장하려 한다.
-  문항을 불러오는 동안에는 자리 표시([data-slot="skeleton"])가 보이고, 다 불러오면 저장된 설정이 화면의 설정을 덮는다.
+  문항을 불러오는 동안에는 자리 표시([data-slot="skeleton"])가 보인다. 디자인 조회는 별개라 문항 뒤에 끝날 수도 있다.
 - 열기만 해도 선생님 계정에 쓰는 요청을 보낸다(최근 자료 표시, 설정 저장, 환영 크레딧, 사용 기록, 썸네일, 로그인 갱신).
   서버의 브라우저는 이것들을 막아야 한다. 가짜 서버는 이 화면이 보낸 요청을 world.web_requests 에 적어 둔다.
 """
@@ -38,10 +38,11 @@ PAGE = r"""<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>가
   #toasts { position: fixed; right: 12px; bottom: 12px; list-style: none; margin: 0; padding: 0; }
   @media screen { .material-print-layer { display: none; } }
 </style></head><body>
-<div id="root"><header><b id="title">불러오는 중</b><span id="actions"></span></header><main id="preview"><div data-slot="skeleton">불러오는 중</div></main></div>
+<div id="root"><header><b id="title">불러오는 중</b><span id="actions"></span></header><section id="preview" aria-label="자료 미리보기"><div data-slot="skeleton">불러오는 중</div></section></div>
 <ol id="toasts"></ol>
 <script>
 const sheet = new URLSearchParams(location.search).get('sheet')
+const project = new URLSearchParams(location.search).get('project')
 const key = 'sb-' + location.hostname.split('.')[0] + '-auth-token'
 let session = null
 try { session = JSON.parse(localStorage.getItem(key)) } catch (e) {}
@@ -53,7 +54,10 @@ const state = { ready: false, flowing: false, printWhenDone: false, sheet: null,
     '제본용 여백': false },
   values: { '표지 제목': '', '표지 부제': '', '선생님 이름': '', '표지 학교명': '', '머리말 왼쪽': '', '머리말 오른쪽': '', '바닥글 문구': '' },
   numbers: { '글자 크기': 10, '줄 간격': 1.25 }, choices: { '단': '2단', '용지': 'A4', '테마 색': '블루', '표지 디자인': '기본형' }, advanced: false }
-const STORED = { coverEnabled: '표지', tocEnabled: '목차', dividerEnabled: '간지', headerEnabled: '머리말', showAnswerSheet: '정답지', showExplanationSheet: '해설지' }
+const STORED = { coverEnabled: '표지', tocEnabled: '목차', dividerEnabled: '간지', headerEnabled: '머리말', showAnswerSheet: '정답지', showExplanationSheet: '해설지',
+  hwpxAnswerEndnotes: '한글 파일에서 정답을 미주로' }
+const COVER_NAMES = { photo: '인물형', graphic: '그래픽형', basic: '기본형' }
+const photo = () => el('img', null, { src: state.photo, alt: '', style: 'position:absolute; top:100px' })
 
 function changed() {      // 설정이 바뀌면 저장하려 하고(서버의 브라우저에서는 막힌다) 쪽을 다시 나눈다
   api('/rest/v1/worksheet_sheets?id=eq.' + sheet, { method: 'PATCH', body: '{}' }).catch(() => {})
@@ -156,7 +160,11 @@ function text(item) {
 function printPages() {
   const pages = [], page = () => { const p = el('div', null, { 'data-print-page': '' }); pages.push(p); return p }
   const on = state.settings, v = state.values
-  if (on['표지']) page().append(el('h1', v['표지 제목'] || state.sheet.title), el('p', '표지 ' + state.choices['표지 디자인'] + ' ' + v['선생님 이름']))
+  if (on['표지']) {
+    const p = page()
+    p.append(el('h1', v['표지 제목'] || state.sheet.title), el('p', '표지 ' + state.choices['표지 디자인'] + ' ' + v['선생님 이름']))
+    if (state.choices['표지 디자인'] === '인물형' && state.photo) p.append(photo())
+  }
   // 한 쪽에 들어가는 문항 수: 2단이면 6, 1단이면 3. 글자가 12pt 이상이면 둘씩 덜 들어간다
   const per = Math.max(1, (state.choices['단'] === '1단' ? 3 : 6) - (state.numbers['글자 크기'] >= 12 ? 2 : 0))
   for (let i = 0; i < state.items.length; i += per) {
@@ -228,6 +236,44 @@ async function exportHwpx() {
   }
 }
 
+async function loadDesign() {
+  const rows = async (path) => {
+    const r = await api(path)
+    if (!r.ok) throw new Error('settings')
+    return await r.json()
+  }
+  try {
+    const prefs = await rows('/rest/v1/user_preferences?select=key,value&user_id=eq.' + session.user.id)
+    await rows('/rest/v1/projects?select=id,title,school,school_id,grade&id=eq.' + project + '&deleted_at=is.null')
+    let saved = (await rows('/rest/v1/worksheet_sheets?select=material_settings&id=eq.' + sheet))[0].material_settings
+    const inherit = saved == null
+    if (inherit) {
+      saved = prefs.find(row => row.key === 'material_memory:recent')?.value ??
+        (await rows('/rest/v1/worksheet_sheets?select=material_settings&project_id=eq.' + project +
+          '&id=neq.' + sheet + '&deleted_at=is.null&material_settings=not.is.null&order=created_at.desc&limit=1'))[0]?.material_settings
+    }
+    const view = saved?.view || {}
+    for (const key in STORED) if (typeof view[key] === 'boolean') state.settings[STORED[key]] = view[key]
+    if (view.coverTemplate) state.choices['표지 디자인'] = COVER_NAMES[view.coverTemplate]
+    const open = document.querySelector('aside')
+    if (open) { open.remove(); panel() }
+    if (inherit) {
+      const committed = { ...view }
+      for (const key in STORED) committed[key] = state.settings[STORED[key]]
+      api('/rest/v1/worksheet_sheets?id=eq.' + sheet, { method: 'PATCH', body: JSON.stringify({ material_settings: { view: committed } }) }).catch(() => {})
+    }
+    if (view.coverPhotoPath) {
+      const r = await api('/storage/v1/object/sign/uploads/' + view.coverPhotoPath, { method: 'POST', body: '{"expiresIn":3600}' })
+      if (r.ok) {
+        state.photo = '/storage/v1' + (await r.json()).signedURL
+        document.getElementById('preview').append(photo())
+      }
+    }
+  } catch (e) {
+    document.getElementById('preview').append(el('p', '설정을 확인하지 못해 변경 내용을 저장하지 않고 있어요.', { role: 'alert' }))
+  }
+}
+
 async function boot() {
   if (!session || !session.access_token) return location.replace('/login')
   if (matchMedia('(max-width: 767px)').matches) { document.getElementById('title').textContent = 'PC 에서 열어 주세요'; return }
@@ -244,13 +290,10 @@ async function boot() {
   const items = await (await api('/rest/v1/' + table + '?sheet_id=eq.' + sheet)).json()
   state.items = items.sort((a, b) => a.display_order - b.display_order)
   await new Promise(done => setTimeout(done, __READY_MS__))      // 문항을 불러와 쪽을 나누는 동안에는 내보내기가 안 된다
-  const saved = (state.sheet.material_settings || {}).view || {}      // 저장된 설정이 이제 도착해 화면의 설정을 덮는다
-  for (const key in STORED) if (typeof saved[key] === 'boolean') state.settings[STORED[key]] = saved[key]
-  const open = document.querySelector('aside')
-  if (open) { open.remove(); panel() }
   document.getElementById('title').textContent = state.sheet.title
   document.getElementById('preview').textContent = state.items.length + '문제'
   state.ready = true
+  await loadDesign()
 }
 boot()
 </script></body></html>"""

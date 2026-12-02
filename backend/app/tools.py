@@ -705,17 +705,12 @@ def _export_file(ctx: Ctx, a: dict) -> dict:
     task_id = a.get("task_id") or export.latest_task(ctx.thread_id)
     if not task_id:
         return {"status": "error", "message": "파일로 줄 자료가 아직 없다. 이 앱에서 만든 자료만 파일로 줄 수 있다.", "ui_summary": "받을 자료가 없어요"}
-    options = export.options_from(a)
-    refused = [export.label(k) for k, v in a.items() if export.known(k) and v is not None and k not in options]
-    if refused:      # 뚝딱이 받지 않는 값(범위 밖의 글자 크기, 없는 판형 이름). 버리고 내보내면 부탁과 다른 파일이 된다
-        return {"status": "error", "ui_summary": "그렇게는 바꿀 수 없어요",
-                "message": f"뚝딱이 받지 않는 값이다: {', '.join(refused)}. 글자 크기는 8~24(0.5 단위), 줄 간격은 1.0~2.5, 고르는 값은 도구 설명에 적힌 것 가운데 하나여야 한다. "
-                           "선생님에게 가능한 값을 알려 주고 다시 부탁받는다."}
+    try:
+        options = export.validate_options(fmt, {k: v for k, v in a.items() if k not in ("format", "task_id")})
+    except export.ExportError as e:
+        return {"status": "error", "ui_summary": "그렇게는 바꿀 수 없어요", "message": str(e)}
     if any(k in options for k in export.NEEDS_COVER) and "cover" not in options and fmt == "pdf":
         options = {"cover": True, **options}      # 표지의 제목이나 디자인을 말했다면 표지를 넣으려는 것이다
-    dropped = [export.label(k) for k in export.PDF_ONLY if k in options] if fmt == "hwpx" else []
-    if fmt == "hwpx":
-        options = {k: v for k, v in options.items() if k not in export.PDF_ONLY}
     try:
         t = export.check(int(task_id), fmt)
     except export.ExportError as e:
@@ -733,7 +728,6 @@ def _export_file(ctx: Ctx, a: dict) -> dict:
             "message": f"{label} 받기 카드를 붙였다. 선생님이 카드의 버튼을 누르면 뚝딱에서 내보낸 파일 그대로 받는다(10~20초쯤 걸린다). "
                        + (f"이번 파일에만 이렇게 바꿔 내보낸다: {how}. 뚝딱에 저장된 그 자료의 설정은 바꾸지 않는다. " if how
                           else "표지와 정답지 같은 모양은 뚝딱이 그 자료에 쓰는 설정 그대로다. ")
-                       + (f"{', '.join(dropped)}은(는) 한글 파일에 들어가지 않아서 뺐다(뚝딱이 그렇게 내보낸다). 그렇게 알려 준다. " if dropped else "")
                        + "뚝딱의 그 자료에 없는 설정을 바꿔 달라고 했다면 버튼을 눌렀을 때 그 까닭이 나온다. 메일로 보내 주지는 못한다.",
             "ui_summary": f"{label} 받기 카드를 붙였어요", "ui_card": card}
 
@@ -741,10 +735,12 @@ def _export_file(ctx: Ctx, a: dict) -> dict:
 register(ToolSpec(
     name="tukddak_export_file", version="v1", tier="T0",
     description="이 앱에서 만든 뚝딱 자료(변형문제, 워크북)를 파일로 받는 카드를 붙인다. 선생님이 PDF, 인쇄, 한글 파일(.hwpx, 한글에서 고치기), 파일로 받기를 말하면 쓴다. "
-                "format 은 pdf(인쇄용. 기본) 또는 hwpx(한글 파일). 파일은 뚝딱 웹에서 내보낸 것과 같은 파일이다(표지, 머리말, 정답지는 뚝딱에 저장된 설정대로). "
+                "format 은 pdf(인쇄용. 기본) 또는 hwpx(한글 파일). 파일은 뚝딱 웹에서 해당 형식으로 내보낸 것과 같은 파일이다. "
                 "한글 파일은 변형문제만 된다(워크북은 뚝딱이 한글 파일로 내보내지 않는다). task_id 를 비우면 가장 최근에 만든 자료다(지금 대화에서 만든 것이 먼저). "
                 "선생님이 이번 파일의 모양을 말하면(\"해설지 빼고\", \"표지 넣어서\", \"1단으로 글자 좀 크게\", \"표지 제목은 기말 대비로\") 아래 인자로 넘긴다. 참/거짓 인자는 true 가 넣기, false 가 빼기다. "
                 "말하지 않은 것은 넘기지 않는다(뚝딱이 그 자료에 쓰는 설정 그대로 나온다). 이 인자들은 이번 파일에만 적용되고 뚝딱에 저장된 설정은 바뀌지 않는다. "
+                "한글 파일의 판형은 1단/2단, 글자 크기는 8~14pt, 용지는 A4 고정이다. 표지·목차·간지·머리말·바닥글·쪽수·테마 색·제본은 PDF에서만 바꿀 수 있다. "
+                "지원하지 않는 설정을 요청하면 포함되지 않은 파일을 대신 주지 말고, 지원 형식이나 값을 알려 준다. "
                 "\"글자 좀 크게\"처럼 값을 말하지 않았으면 얼마로 할지 한 번 묻는다(기본은 글자 크기 10, 줄 간격 1.25). 문제 순서와 여백(mm), 글꼴은 여기서 못 바꾼다.",
     parameters={"type": "object", "properties": {
         "format": {"type": "string", "enum": ["pdf", "hwpx"], "description": "pdf: 인쇄용 PDF(기본). hwpx: 한글 파일"},
@@ -766,7 +762,7 @@ register(ToolSpec(
         "binding": {"type": "string", "enum": ["단면", "양면"], "description": "제본 방식(제본용 여백을 넣었을 때)"},
         "layout": {"type": "string", "enum": ["1단", "2단", "모의고사형", "교재형", "학교 시험형"], "description": "판형. 변형문제는 1단/2단/모의고사형/교재형. 워크북은 못 바꾼다"},
         "paper": {"type": "string", "enum": ["A4", "B4"], "description": "용지"},
-        "font_size": {"type": "number", "description": "본문 글자 크기(pt). 8~24, 0.5 단위"},
+        "font_size": {"type": "number", "description": "본문 글자 크기(pt). PDF 8~24, 한글 8~14, 0.5 단위"},
         "line_height": {"type": "number", "description": "줄 간격. 1.0~2.5, 0.05 단위"},
         "theme": {"type": "string", "enum": ["블루", "흑백", "오렌지", "그린"], "description": "테마 색(표지·목차·간지)"},
         "cover_design": {"type": "string", "enum": ["인물형", "그래픽형", "기본형"], "description": "표지 디자인. 주면 표지도 넣는다"},
