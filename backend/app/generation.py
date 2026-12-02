@@ -484,8 +484,8 @@ def plan(a: dict) -> dict:
         raise Refused("kind 는 variant(변형문제) 또는 workbook(워크북)이다. 동형모의고사는 아직 대화에서 만들 수 없으니 뚝딱 웹에서 만들어 달라고 한다.")
     refs = clean_refs(a.get("refs"))
     if not refs:
-        raise Refused("재료가 없다. 먼저 tukddak_find_material 로 범위를 찾아 그 refs 를 넣는다. 뚝딱에서 찾지 못했으면 사용자에게 뚝딱 웹에 "
-                      "지문을 등록해 달라고 한다(대화에서 새 지문을 받아 만드는 일은 아직 못 한다).")
+        raise Refused("재료가 없다. 먼저 tukddak_find_material 로 범위를 찾아 그 refs 를 넣는다. 뚝딱에서 찾지 못했으면 사용자에게 그 지문을 "
+                      "사진이나 파일로 보내 주거나 대화에 붙여 넣어 달라고 한다(자료함에 넣고 그 지문으로 만들 수 있다).")
     try:
         found = resolve(refs)
     except (NotConnected, LoginExpired, TukddakError) as e:
@@ -498,7 +498,7 @@ def plan(a: dict) -> dict:
     skipped += [{"label": r, "reason": "뚝딱에서 찾지 못했어요"} for r in refs if r not in known]
     if not passages:
         raise Refused("그 범위에서 쓸 수 있는 지문을 뚝딱에서 찾지 못했다" + (f"({len(skipped)}개는 길이가 맞지 않는다)" if skipped else "")
-                      + ". 사용자에게 그렇다고 말하고, 뚝딱 웹에서 지문을 등록하거나 다른 범위를 알려 달라고 한다.")
+                      + ". 사용자에게 그렇다고 말하고, 지문을 사진이나 파일로 보내 주거나 다른 범위를 알려 달라고 한다.")
     try:
         folder = _pick_folder(a.get("folder"), passages)
         recent = last_types()

@@ -796,7 +796,8 @@ def _material(run):
 
 
 _ATT = {"type": "array", "items": {"type": "integer"}, "description": "자료 번호(#). 비우면 이 대화에서 가장 최근에 보낸 자료"}
-_NUMS = {"type": "array", "items": {"type": "string"}, "description": "문항 번호. 선생님이 '21번만'처럼 콕 집었을 때만. 비우면 전부"}
+_NUMS = {"type": "array", "items": {"type": "string"}, "description": "문항 번호. 선생님이 '21번만'처럼 콕 집었을 때만. 번호가 없는 자료(지문만, 기사)는 "
+                                                                     "몇 번째 지문인지('첫 문단만' → ['1']). 비우면 전부"}
 
 
 def _mat_text(ctx: Ctx, a: dict) -> dict:
