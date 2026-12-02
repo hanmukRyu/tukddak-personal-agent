@@ -1,7 +1,7 @@
 /** 뚝딱에서 만든 자료(변형문제, 워크북): 결과 카드와, 휴대폰에서 문항을 넘겨 보는 화면. */
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { get, type Json } from './api'
+import { get, streamPost, type Json } from './api'
 import { Icon } from './ui'
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩'
@@ -45,11 +45,80 @@ export function Question({ q, short = false, answer = false }: { q: Json; short?
   )
 }
 
-/** 다 만든 자료의 결과 카드: 몇 개가 됐는지, 첫 문항, 뚝딱에서 열기와 문항 넘겨 보기. */
+type Format = 'pdf' | 'hwpx'
+const FILE_LABEL: Record<Format, string> = { pdf: 'PDF', hwpx: '한글 파일' }
+
+/** 파일 받기(PDF, 한글). 서버가 뚝딱의 내보내기를 실행해 파일을 만든 뒤(10~20초) 그 주소로 가서 받는다. 만드는 동안 지금 하는 일과 걸린 시간을 보여 준다.
+ *  파일은 서버가 첨부로 내주므로 화면은 넘어가지 않는다. 브라우저 안에서 만든 파일을 저장하는 방식은 앱 안 브라우저에서 자주 막혀서 쓰지 않는다. */
+export function FileButton({ taskId, format, className = 'pill white', label, options }: {
+  taskId: number; format: Format; className?: string; label?: string
+  /** 이번 파일에만 다르게 할 설정(표지, 정답지, 판형, 글자 크기, 표지 제목 …). 없으면 뚝딱이 그 자료에 쓰는 설정 그대로다. */
+  options?: Record<string, boolean | number | string>
+}) {
+  const [state, setState] = useState<'idle' | 'making' | 'done' | 'error'>('idle')
+  const [note, setNote] = useState('')
+  const [sec, setSec] = useState(0)
+  useEffect(() => {
+    if (state !== 'making') return
+    const started = Date.now()
+    const t = window.setInterval(() => setSec(Math.round((Date.now() - started) / 1000)), 1000)
+    return () => window.clearInterval(t)
+  }, [state])
+  const name = FILE_LABEL[format]
+  const go = async () => {
+    if (state === 'making') return
+    setState('making'); setSec(0); setNote('뚝딱에 부탁하는 중')
+    const fail = (message: string) => { setNote(message); setState('error') }
+    try {
+      let finished = false
+      await streamPost(`/api/generations/${taskId}/${format}`, (ev) => {
+        if (ev.step) setNote(ev.step)
+        if (ev.error) { finished = true; fail(ev.error) }
+        if (ev.done) {
+          finished = true
+          setNote(`${ev.pages ? `${ev.pages}쪽 · ` : ''}내려받기를 시작했어요`)
+          setState('done')
+          window.location.assign(ev.url)
+        }
+      }, options)
+      if (!finished) fail(`${name}을 받아 오다가 연결이 끊겼어요. 다시 눌러 주세요.`)
+    } catch (e) {
+      const m = /\{"detail":"([^"]+)"/.exec(String(e))
+      fail(m ? m[1] : `${name}을 만들지 못했어요. 잠시 뒤에 다시 해 주세요.`)
+    }
+  }
+  return (
+    <>
+      <button type="button" className={className} disabled={state === 'making'} data-format={format} onClick={go}>
+        {state === 'making' ? `${name} 만드는 중…` : label ?? `${name} 받기`}
+      </button>
+      {state === 'making' && <small className="muted file-note" role="status" data-state="making">{name} · {note} ({sec}초)</small>}
+      {state === 'done' && <small className="muted file-note" role="status" data-state="done">{name} · {note}</small>}
+      {state === 'error' && <small className="err file-note" role="alert" data-state="error">{note}</small>}
+    </>
+  )
+}
+
+/** 대화에서 파일을 부탁했을 때 붙는 받기 카드. */
+export function FileCard({ c }: { c: Json }) {
+  return (
+    <div className="card done-card file-card">
+      <div className="card-title">
+        <span className="box"><Icon name="note" size={18} /></span>
+        <div><b>{c.title}</b><small className="muted">{c.sub}</small></div>
+      </div>
+      <div className="card-actions solo"><FileButton taskId={c.task_id} format={c.format === 'hwpx' ? 'hwpx' : 'pdf'} options={c.options} className="pill black" /></div>
+    </div>
+  )
+}
+
+/** 다 만든 자료의 결과 카드: 몇 개가 됐는지, 첫 문항, 문항 넘겨 보기, 파일 받기(PDF, 한글), 뚝딱에서 열기.
+ *  한글 파일은 변형문제에만 있다(뚝딱이 워크북을 한글 파일로 내보내지 않는다). */
 export function GenResultCard({ o, taskId }: { o: Json; taskId: number }) {
   const [viewing, setViewing] = useState(false)
   if (!o) return null
   const made: number = o.made ?? 0
+  const hwpx = (o.material ?? o.kind) === 'variant'
   const sub = made > 0
     ? `${made}${o.unit}${(o.material ?? o.kind) === 'variant' ? ' · 정답과 해설 포함' : ''}${o.missing > 0 ? ` · ${o.missing}${o.unit}은 만들지 못했어요` : ''}`
     : '만들어진 자료가 없어요'
@@ -65,18 +134,20 @@ export function GenResultCard({ o, taskId }: { o: Json; taskId: number }) {
         <small className="muted">크레딧 {Number(o.net).toLocaleString()} 사용{o.refunded > 0 ? ` (${Number(o.refunded).toLocaleString()} 환불)` : ''}{o.balance != null ? ` · 남은 크레딧 ${Number(o.balance).toLocaleString()}` : ''}</small>
       )}
       {made > 0 && (
-        <div className="card-actions">
-          {o.url && <a className="pill white" href={o.url} target="_blank" rel="noreferrer">뚝딱에서 열기</a>}
+        <div className="card-actions files">
+          <FileButton taskId={taskId} format="pdf" />
+          {hwpx && <FileButton taskId={taskId} format="hwpx" />}
           <button type="button" className="pill black" onClick={() => setViewing(true)}>문항 넘겨 보기</button>
         </div>
       )}
-      {viewing && <Viewer taskId={taskId} title={o.title} url={o.url} onClose={() => setViewing(false)} />}
+      {made > 0 && o.url && <a className="text-btn open-web" href={o.url} target="_blank" rel="noreferrer">뚝딱에서 열기 (PC)</a>}
+      {viewing && <Viewer taskId={taskId} title={o.title} url={o.url} hwpx={hwpx} onClose={() => setViewing(false)} />}
     </div>
   )
 }
 
 /** 문항을 한 장씩 넘겨 본다. 뚝딱 웹의 문제지 화면은 휴대폰에서 열리지 않아서 이 앱 안에 둔다. */
-function Viewer({ taskId, title, url, onClose }: { taskId: number; title: string; url?: string; onClose: () => void }) {
+function Viewer({ taskId, title, url, hwpx, onClose }: { taskId: number; title: string; url?: string; hwpx: boolean; onClose: () => void }) {
   const [items, setItems] = useState<Json[] | null>(null)
   const [error, setError] = useState('')
   const [i, setI] = useState(0)
@@ -107,7 +178,12 @@ function Viewer({ taskId, title, url, onClose }: { taskId: number; title: string
       </div>
       <footer>
         <button type="button" className="pill white" disabled={!items || i === 0} onClick={() => go(-1)}>이전</button>
-        {url && <a className="text-btn" href={url} target="_blank" rel="noreferrer">뚝딱에서 열기</a>}
+        {items && items.length > 0 ? (
+          <span className="viewer-files">
+            <FileButton taskId={taskId} format="pdf" className="text-btn" />
+            {hwpx && <FileButton taskId={taskId} format="hwpx" className="text-btn" />}
+          </span>
+        ) : url && <a className="text-btn" href={url} target="_blank" rel="noreferrer">뚝딱에서 열기</a>}
         <button type="button" className="pill black" disabled={!items || i >= items.length - 1} onClick={() => go(1)}>다음</button>
       </footer>
     </div>,

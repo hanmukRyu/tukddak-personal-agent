@@ -14,7 +14,13 @@ WORKDIR /srv/backend
 COPY backend/requirements.lock ./
 # 웹 조회는 Playwright 의 Chromium 으로 한다. 브라우저와 그 시스템 라이브러리를 함께 깐다.
 # (libatomic1: Playwright 에 딸려 오는 node 가 필요로 하는데 slim 이미지에는 없다)
-RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+# 파일 받기(app/export.py)는 이 Chromium 으로 뚝딱 웹의 인쇄 화면을 PDF 로 찍는다. 뚝딱의 한글 글꼴은 웹 글꼴이라 따로 깔 것이 없지만,
+# 영어 글꼴은 그 컴퓨터에 깔린 Times New Roman 을 쓴다(뚝딱 웹 index.css 의 'Tukttak Print Latin', 지문의 font-family).
+# 이것이 없으면 영어가 다른 글꼴로 찍혀 선생님이 PC 에서 뽑은 것과 달라지므로 Microsoft 의 core fonts 를 깐다(contrib 의 ttf-mscorefonts-installer, 사용 조건 동의 필요).
+RUN sed -i 's/^Components: main$/Components: main contrib/' /etc/apt/sources.list.d/debian.sources \
+    && echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" | debconf-set-selections \
+    && apt-get update && apt-get install -y --no-install-recommends libatomic1 ttf-mscorefonts-installer fontconfig \
+    && fc-list | grep -qi "Times New Roman" \
     && pip install -r requirements.lock && playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
 COPY backend/app ./app
 COPY --from=web /web/dist /srv/frontend/dist
