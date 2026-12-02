@@ -52,6 +52,7 @@ export default function App() {
     clearTimeout(flashTimer.current)
     flashTimer.current = window.setTimeout(() => setFlash(null), 2800)
   }, [])
+  useEffect(() => () => clearTimeout(flashTimer.current), [])
   // 맡긴 일이 끝나는 순간(진행 중이던 일이 다 됐거나 실패로 바뀔 때)에 표정을 짓는다. 그만둔 일에는 짓지 않는다.
   useEffect(() => {
     for (const t of tasks) {
@@ -99,7 +100,7 @@ export default function App() {
     setMsgs((m) => [...(from ? m : []), { role: 'user', content: text }])
     setLive({ parts: [] })
     let tid = from
-    let did = 0, asked = false, failed = false      // 이번 답에서 해낸 일, 승인을 물은 일, 잘 안 된 일
+    let did = 0, asked = false, failed = false      // 이번 답에서 해낸 일(읽기만 한 것은 빼고), 승인을 물은 일, 마지막 도구가 잘 안 됐는지
     try {
       await streamChat(from, text, (ev) => {
         if (ev.type === 'thread') {
@@ -119,8 +120,11 @@ export default function App() {
         else if (ev.type === 'progress') setLive((l) => ({ parts: l?.parts ?? [], working: true, steps: [...(l?.steps ?? []), ev.text] }))
         else if (ev.type === 'tool' || ev.type === 'approval') {
           if (ev.type === 'approval') asked = true
-          else if (ev.status === 'error') failed = true
-          else did++
+          else {
+            failed = ev.status === 'error'      // 다시 해서 됐으면 실패가 아니다
+            // 찾아보기만 한 것(T0)과 이제 막 맡긴 일(끝나면 그때 표정을 짓는다)은 '다 됐어요'로 치지 않는다.
+            if (!failed && ev.tier && ev.tier !== 'T0' && ev.card?.kind !== 'task') did++
+          }
           setLive((l) => ({ parts: [...(l?.parts ?? []), { tool: ev }], working: true }))
         }
       })

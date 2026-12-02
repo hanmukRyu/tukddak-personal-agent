@@ -5,7 +5,8 @@ import { lookOf, themeOf, themeVars } from './theme'
 
 export type { MascotState }
 
-export function Mascot({ look, color, size = 44, state = 'idle' }: { look?: string; color?: string; size?: number; state?: MascotState }) {
+/** flat 을 주면 도장도 평면으로 그린다(모양을 고르는 작은 미리보기처럼 three.js 를 받게 하고 싶지 않은 곳). */
+export function Mascot({ look, color, size = 44, state = 'idle', flat = false }: { look?: string; color?: string; size?: number; state?: MascotState; flat?: boolean }) {
   const box = useRef<HTMLSpanElement>(null)
   const rig = useRef<Rig | null>(null)
   const last = useRef(state)
@@ -23,11 +24,11 @@ export function Mascot({ look, color, size = 44, state = 'idle' }: { look?: stri
     }
     use(SVG_LOOKS[key])
     // 도장은 3D 로 그린다. three.js 는 도장을 고른 사람만 내려받고, 받는 동안과 WebGL 이 없는 기기에서는 평면 도장이 보인다.
-    if (key === 'stamp') import('./mascotStamp').then((m) => { const def = m.stamp3d(); if (alive && def) use(def) }).catch(() => {})
+    if (key === 'stamp' && !flat) import('./mascotStamp').then((m) => { const def = m.stamp3d(); if (alive && def) use(def) }).catch(() => {})
     return () => { alive = false; rig.current?.stop(); rig.current = null; el.replaceChildren() }
-  }, [key, color, size])
+  }, [key, color, size, flat])
 
   useEffect(() => { last.current = state; rig.current?.set(state) }, [state])
 
-  return <span ref={box} className="mascot" style={{ ...themeVars(color), width: size, height: size }} aria-hidden="true" />
+  return <span ref={box} className="mascot" data-look={key} data-state={state} style={{ ...themeVars(color), width: size, height: size }} aria-hidden="true" />
 }

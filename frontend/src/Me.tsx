@@ -125,7 +125,7 @@ function Persona({ settings, defaults, reload, onBack }: { settings: Json; defau
           {(Object.keys(LOOKS) as LookKey[]).map((k) => (
             <button key={k} type="button" className={look === k ? 'on' : ''} aria-pressed={look === k}
               onClick={() => send('/api/settings', 'PUT', { persona_look: k }).then(reload)}>
-              <Mascot look={k} color={settings.persona_color} size={54} />
+              <Mascot look={k} color={settings.persona_color} size={54} flat />
               <b>{LOOKS[k].label}</b>
               <small>{LOOKS[k].hint}</small>
             </button>

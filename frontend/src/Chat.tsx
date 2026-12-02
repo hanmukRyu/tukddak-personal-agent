@@ -47,6 +47,7 @@ export function Chat({ name, color, look, mood, now, tainted, tukddak, msgs, liv
     const t = setTimeout(() => onTyping(false), 1500)
     return () => clearTimeout(t)
   }, [input, onTyping])
+  useEffect(() => () => onTyping?.(false), [onTyping])      // 쓰다가 다른 탭으로 가면 화면이 사라지므로 여기서 거둔다
   const bottom = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
 
