@@ -399,7 +399,10 @@ class SettingsIn(BaseModel):
 
 @app.get("/api/settings")
 def get_settings() -> dict:
-    return _iso(db.one("select * from settings where user_id=:u", u=db.uid()))
+    row = db.one("select * from settings where user_id=:u", u=db.uid())
+    if row:
+        row.pop("starter_revision", None)
+    return _iso(row)
 
 
 @app.put("/api/settings")
@@ -408,8 +411,17 @@ def put_settings(body: SettingsIn) -> dict:
         raise HTTPException(400, "없는 색입니다")
     if body.persona_look is not None and body.persona_look not in agent.LOOKS:
         raise HTTPException(400, "없는 모양입니다")
-    for k, v in body.model_dump(exclude_none=True).items():
-        db.q(f"update settings set {k}=:v, updated_at=now() where user_id=:u", v=v, u=db.uid())  # k 는 모델 필드명만
+    changed_memory = False
+    with db.transaction():
+        for k, v in body.model_dump(exclude_none=True).items():
+            if k == "memory_enabled":
+                changed_memory = bool(db.q("""update settings
+                    set memory_enabled=:v, starter_revision=starter_revision+1, updated_at=now()
+                    where user_id=:u and memory_enabled is distinct from :v returning user_id""", v=v, u=db.uid()))
+            else:
+                db.q(f"update settings set {k}=:v, updated_at=now() where user_id=:u", v=v, u=db.uid())  # k 는 모델 필드명만
+    if changed_memory and body.memory_enabled:
+        starter.request("memory")
     return get_settings()
 
 
@@ -476,18 +488,20 @@ def demo_reset(body: ResetIn) -> dict:
     """데모·평가용 초기화. 지금 사용자의 데이터만 비우고 일정을 다시 심는다. 다른 사람의 데이터는 건드리지 않는다.
     감사 기록은 로그인을 끈 서버(로컬 개발, 평가)에서만 함께 비운다. 여러 사람이 쓰는 서버에서는 남긴다."""
     user_id = db.uid()
-    for t in RESET_TABLES:
-        db.q(f"delete from {t} where user_id=:u", u=user_id)   # 표 이름은 위 목록의 것만
-    db.q("delete from usage_profiles where user_id=:u", u=user_id)
-    db.q("delete from kv where key like :p", p=f"u:{user_id}:%")
-    db.bump_epoch()      # 초기화 전에 끝난 예약 워크플로(같은 날의 아침 브리핑)와 번호가 겹치지 않게
+    with db.transaction():
+        db.q("update settings set starter_revision=starter_revision+1 where user_id=:u", u=user_id)
+        for t in RESET_TABLES:
+            db.q(f"delete from {t} where user_id=:u", u=user_id)   # 표 이름은 위 목록의 것만
+        db.q("delete from usage_profiles where user_id=:u", u=user_id)
+        db.q("delete from kv where key like :p", p=f"u:{user_id}:%")
+        db.bump_epoch()      # 초기화 전에 끝난 예약 워크플로(같은 날의 아침 브리핑)와 번호가 겹치지 않게
+        db.q("update settings set memory_enabled=true, time_offset_minutes=0, proactive_daily_cap=3 where user_id=:u", u=user_id)
     if not auth.cfg.required:
         with db.engine().begin() as c:
             c.exec_driver_sql("truncate side_effect_ledger, link_previews")
             c.exec_driver_sql("alter table audit_log disable trigger audit_log_no_update")
             c.exec_driver_sql("truncate audit_log restart identity")
             c.exec_driver_sql("alter table audit_log enable trigger audit_log_no_update")
-    db.q("update settings set memory_enabled=true, time_offset_minutes=0, proactive_daily_cap=3 where user_id=:u", u=db.uid())
     db.q("update routines set enabled=false, last_run_date=null, time_of_day='08:00' where user_id=:u", u=db.uid())
     db.q("update settings set persona_name=:n, persona_tone=:t, persona_color=:c, persona_look=:l where user_id=:u",
          n=body.persona_name or agent.DEFAULT_NAME, t=body.persona_tone or agent.DEFAULT_TONE, c=agent.DEFAULT_COLOR, l=agent.DEFAULT_LOOK, u=db.uid())
@@ -790,11 +804,15 @@ def card_action(cid: int, action: str) -> dict:
     status = {"accept": "accepted", "dismiss": "dismissed", "stop": "stopped"}.get(action)
     if not status:
         raise HTTPException(400)
-    row = db.one("""update proactive_cards set status=:s, decided_at=now() where id=:i and user_id=:u
-                    and (:s <> 'accepted' or status = 'new') returning *""", s=status, i=cid, u=db.uid())
-    if not row:
-        return {}
-    starter.card_decided(row)      # 이 제안을 첫 화면에도 실어 두었으면 내린다
+    with db.transaction():
+        starter.privacy_state(lock=True)
+        row = db.one("""update proactive_cards set status=:s, decided_at=now() where id=:i and user_id=:u
+                        and (:s <> 'accepted' or status = 'new') returning *""", s=status, i=cid, u=db.uid())
+        if not row:
+            return {}
+        refresh = starter.card_decided(row)
+    if refresh:
+        starter.request("card")
     out = _iso(row)
     if status == "accepted" and row.get("action"):
         # 자료 만들기 제안: '만들기' 버튼이 승인이다. 대화를 하나 열어 확인 카드와 진행을 거기에 남긴다.
@@ -808,6 +826,7 @@ def card_action(cid: int, action: str) -> dict:
 
 class SeenIn(BaseModel):
     ids: list[int]
+    view: int | None = None
 
 
 @app.get("/api/starters")
@@ -819,7 +838,7 @@ def starters() -> dict:
 @app.post("/api/starters/seen")
 def starters_seen(body: SeenIn) -> dict:
     """제안이 화면에 2초 넘게 떠 있었다. 이때부터 '보였다'로 친다."""
-    return {"view": starter.seen(body.ids[:starter.MAX_SHOWN])}
+    return {"view": starter.seen(body.ids[:starter.MAX_SHOWN], body.view)}
 
 
 @app.get("/api/starters/why")

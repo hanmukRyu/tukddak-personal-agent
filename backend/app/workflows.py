@@ -676,13 +676,19 @@ CARD_INSTRUCTIONS = """당신은 개인 비서다. 사용자가 묻지 않았지
 
 @DBOS.step()
 def _gather_proactive() -> dict:
+    from . import starter
+
+    state = starter.privacy_state()
+    revision = state["starter_revision"] if state else None
     now = db.now_kst()
     events = get_calendar().list(now, now + timedelta(days=7))
     mem, _ = memory.context_block()
     stopped = [r["category"] for r in db.q("select distinct category from proactive_cards where user_id=:u and status='stopped'", u=db.uid())]
-    recent = [r["dedupe_key"] for r in db.q("select dedupe_key from proactive_cards where user_id=:u order by id desc limit 30", u=db.uid())]
+    recent = [r["dedupe_key"] for r in db.q("""select dedupe_key from proactive_cards where user_id=:u
+                                              and starter_revision=:r order by id desc limit 30""", u=db.uid(), r=revision)]
     s = db.one("select persona_name, persona_tone from settings where user_id=:u", u=db.uid())
-    out = {"now": db.fmt(now, "%Y-%m-%d %H:%M ({wd}요일)"), "persona": dict(s), "memories": mem,
+    out = {"_starter_revision": revision,
+           "now": db.fmt(now, "%Y-%m-%d %H:%M ({wd}요일)"), "persona": dict(s), "memories": mem,
            "events_next_7_days": events, "stopped_categories": stopped, "recent_keys": recent}
     from . import generation
 
@@ -746,7 +752,7 @@ def _enrich_cards(cards: list[dict]) -> list[dict]:
 
 
 @DBOS.step()
-def _store_cards(cards: list[dict]) -> int:
+def _store_cards(cards: list[dict], starter_revision: int | None = None) -> int:
     cap = db.one("select proactive_daily_cap from settings where user_id=:u", u=db.uid())["proactive_daily_cap"]
     start = db.now_kst().replace(hour=0, minute=0, second=0, microsecond=0)
     today = db.one("select count(*) as n from proactive_cards where user_id=:u and created_at >= :s and status <> 'stopped'", u=db.uid(), s=start)["n"]
@@ -756,10 +762,11 @@ def _store_cards(cards: list[dict]) -> int:
         if today + n >= cap or c["category"] in stopped or c["score"] < 0.5:
             continue
         row = db.one(
-            """insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, dedupe_key, detail, emoji, action, created_at)
-               values (:u,:c,:t,:b,:p,:s,:k,:d,:e,cast(:a as jsonb),:n) on conflict (user_id, dedupe_key) do nothing returning id""",
+            """insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, dedupe_key, detail, emoji, action, created_at, starter_revision)
+               values (:u,:c,:t,:b,:p,:s,:k,:d,:e,cast(:a as jsonb),:n,:r) on conflict (user_id, dedupe_key) do nothing returning id""",
             u=db.uid(), c=c["category"], t=c["title"], b=c["body"], p=c["suggested_prompt"], s=c["score"], k=c["dedupe_key"],
             d=c.get("detail"), e=(c.get("emoji") or "").strip()[:8] or None, a=db.jsonb(c.get("action")) if c.get("action") else None, n=db.now(),
+            r=starter_revision if starter_revision is not None else -1,
         )
         if row:
             n += 1
@@ -771,8 +778,9 @@ def _store_cards(cards: list[dict]) -> int:
 def proactive_wf(user_id: str) -> int:
     with db.acting_as(user_id):
         data = _gather_proactive()
-        cards = _enrich_cards(_plan_cards(_make_cards(data)))
-        n = _store_cards(cards)
+        revision = data.get("_starter_revision")
+        cards = _enrich_cards(_plan_cards(_make_cards({k: v for k, v in data.items() if k != "_starter_revision"})))
+        n = _store_cards(cards, revision)
         if n:      # 새 제안이 생겼다. 첫 화면 담당이 그것을 후보로 옮겨 본다
             _starter_request("card")
         return n

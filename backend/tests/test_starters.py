@@ -115,8 +115,8 @@ def test_kind_of_reads_the_teachers_own_words():
 
 # ---------------------------------------------------------------- 고르기, 내주기, 적기 (표와 API)
 
-@pytest.fixture
-def on(monkeypatch, clean):
+@pytest.fixture(name="on")
+def turn_on(monkeypatch, clean):
     """첫 화면 담당을 켠다. 뒤에서 도는 고르기는 시작만 적어 두고, 테스트가 starter.run 을 직접 부른다(가짜 모델의 대본이 섞이지 않게)."""
     monkeypatch.setattr(starter, "ENABLED", True)
     started: list[str] = []
@@ -234,7 +234,7 @@ def test_served_but_never_seen_is_not_counted(on):
 
 
 def test_ignoring_a_type_day_after_day_puts_it_to_rest_and_time_brings_it_back(on):
-    known_teacher()
+    refs = known_teacher()
     t = todo(days=40)
     for day in range(5):
         clock(day)
@@ -245,7 +245,7 @@ def test_ignoring_a_type_day_after_day_puts_it_to_rest_and_time_brings_it_back(o
         assert db.one("select outcome from starter_views order by id desc limit 1")["outcome"] == "typed_other"
     st = starter.why()["standing"]["deadline"]
     assert st["state"] == "rest" and st["passes"] == 5
-    out = pick_from(on.fake, [cand("deadline", "세특 초안 마감 전에 정리해 줘", [t], key="deadline:again"), cand("goal", "10km 완주 계획 다시 짜 줘", [t])])
+    out = pick_from(on.fake, [cand("deadline", "세특 초안 마감 전에 정리해 줘", [t], key="deadline:again"), cand("goal", "10km 완주 계획 다시 짜 줘", [refs[2]])])
     sent = json.loads(on.fake.seen_json_inputs[-1])
     assert "deadline" not in sent["allowed_types"] and "deadline" in sent["resting_types"]    # 쉬는 유형은 모델에게 쓰지 말라고 한다
     log = starter.run_log()
@@ -266,10 +266,10 @@ def test_ignoring_a_type_day_after_day_puts_it_to_rest_and_time_brings_it_back(o
 
 
 def test_a_pick_is_recorded_and_the_same_thing_is_not_offered_again(on):
-    known_teacher()
+    refs = known_teacher()
     t = todo()
     c = cand("deadline", "세특 초안 어떻게 나눠 쓸지 정리해 줘", [t])
-    pick_from(on.fake, [c, cand("goal", "10km 완주 계획 다시 짜 줘", [t], value=0.8)])
+    pick_from(on.fake, [c, cand("goal", "10km 완주 계획 다시 짜 줘", [refs[2]], value=0.8)])
     shown = items(on.client)
     say(on.client, shown[0]["text"], view=None, picked=shown[0]["id"])                        # 2초가 되기 전에 눌렀다
     v = db.one("select * from starter_views")
@@ -283,9 +283,9 @@ def test_a_pick_is_recorded_and_the_same_thing_is_not_offered_again(on):
 
 
 def test_typing_the_same_kind_of_request_blames_the_wording_not_the_type(on):
-    known_teacher()
+    refs = known_teacher()
     t = todo()
-    pick_from(on.fake, [cand("deadline", "세특 초안 어떻게 나눠 쓸지 정리해 줘", [t]), cand("goal", "10km 완주 계획 다시 짜 줘", [t], value=0.8)])
+    pick_from(on.fake, [cand("deadline", "세특 초안 어떻게 나눠 쓸지 정리해 줘", [t]), cand("goal", "10km 완주 계획 다시 짜 줘", [refs[2]], value=0.8)])
     shown, v = see(on.client)
     say(on.client, "이번 주 마감인 것만 뽑아서 알려 줘", view=v)                               # 버튼은 안 눌렀지만 같은 종류의 일을 직접 부탁했다
     row = db.one("select * from starter_views")
@@ -312,8 +312,10 @@ def test_the_same_suggestion_does_not_linger_for_days(on):
     pick_from(on.fake, [c])
     assert db.one("select score from starters where status='ready'")["score"] == pytest.approx(0.9 * starter.REPEAT_WEIGHT)     # 어제 보고 안 눌렀으면 조금 낮춘다
     see(on.client)                                                                            # 다른 날 또 보였다
-    assert {r["status"] for r in db.q("select status from starters where key='deadline:setuk'")} == {"replaced", "worn"}
+    assert items(on.client)                                                                 # 두 번째 노출의 반응을 기다린다
+    clock(1 + 11 / 1440)
     assert items(on.client) == [] and "worn" in on.started
+    assert {r["status"] for r in db.q("select status from starters where key='deadline:setuk'")} == {"replaced", "worn"}
     pick_from(on.fake, [c, cand("deadline", "세특 초안을 어떻게 나눠 쓸지 정리해 줘", [t], key="deadline:other")])      # 같은 것도, 말만 바꾼 것도 싣지 않는다
     assert items(on.client) == [] and all("누르지 않았거나" in x["why"] for x in starter.run_log()["candidates"])
 
@@ -326,9 +328,9 @@ def test_a_starter_goes_away_when_its_grounds_do(on):
     assert db.one("select expires_on from starters where type='deadline'")["expires_on"] == db.now_kst().date() + timedelta(days=2)
     assert len(items(on.client)) == 2
     on.client.delete(f"/api/memories/{gym['id']}")                                            # 그 기억을 지웠다
-    assert [i["type"] for i in items(on.client)] == ["deadline"]
+    assert items(on.client) == []                                                          # 공통 모델 입력을 사용한 개인화 결과는 다시 고른다
     assert db.q("select 1 as x from starters where type='prepare'") == []                     # 지운 기억에서 나온 글은 기록에도 남기지 않는다
-    assert [x["type"] for x in starter.run_log()["candidates"]] == ["deadline"] and "체육대회" not in json.dumps(db.q("select * from starter_runs"), ensure_ascii=False, default=str)
+    assert starter.run_log() is None and db.q("select 1 from starter_runs") == []
     assert "memory" in on.started
     pick_from(on.fake, [cand("deadline", "세특 초안 어떻게 나눠 쓸지 정리해 줘", [t])])
     memory.complete(int(t[4:]))                                                               # 그 일을 끝냈다
@@ -394,8 +396,9 @@ def test_two_teachers_get_different_starters_and_never_see_each_others(on):
 
 
 def card(category: str, prompt: str, status: str = "new", key: str = "k1", score: float = 0.8) -> int:
-    return db.one("""insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, status, dedupe_key, created_at)
-                     values ('demo',:c,'제안이에요','근거예요',:p,:s,:st,:k,:n) returning id""", c=category, p=prompt, s=score, st=status, k=key, n=db.now())["id"]
+    return db.one("""insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, status, dedupe_key, created_at, starter_revision)
+                     values ('demo',:c,'제안이에요','근거예요',:p,:s,:st,:k,:n,:r) returning id""",
+                  c=category, p=prompt, s=score, st=status, k=key, n=db.now(), r=starter.privacy_state()["starter_revision"])["id"]
 
 
 def test_shares_one_suggestion_with_the_proactive_cards_instead_of_making_its_own(on):
@@ -420,12 +423,12 @@ def test_shares_one_suggestion_with_the_proactive_cards_instead_of_making_its_ow
 
 
 def test_a_category_the_teacher_stopped_is_not_offered_on_the_first_screen_either(on):
-    known_teacher()
+    refs = known_teacher()
     t = todo()
     cid = card("deadline", "세특 마감 챙겨 줘")
     assert on.client.post(f"/api/cards/{cid}/stop").status_code == 200                        # '이런 제안은 그만 받을게요'
     assert on.started[-1] == "card"
-    pick_from(on.fake, [cand("deadline", "세특 초안 어떻게 나눠 쓸지 정리해 줘", [t]), cand("goal", "10km 완주 계획 다시 짜 줘", [t], value=0.7)])
+    pick_from(on.fake, [cand("deadline", "세특 초안 어떻게 나눠 쓸지 정리해 줘", [t]), cand("goal", "10km 완주 계획 다시 짜 줘", [refs[2]], value=0.7)])
     assert "deadline" not in json.loads(on.fake.seen_json_inputs[-1])["allowed_types"]
     assert [i["type"] for i in items(on.client)] == ["goal"]
     assert "그만 받겠다고" in starter.run_log()["standing"]["_blocked"]["deadline"]
@@ -485,9 +488,14 @@ def tk(monkeypatch, clean):
 
 
 def picked_for(c: TestClient, user: str) -> list[dict]:
-    """로그인하면 뒤에서 고른다. 다 고를 때까지 기다렸다가 첫 화면이 받는 것을 돌려준다."""
-    with db.acting_as(user):
-        wait_for(lambda: starter.run_log() and not starter.stale(), timeout=20)
+    """실제 첫 화면처럼 pending 동안 조회한다(마지막 작업 직후 온 dirty도 조회가 재개한다)."""
+    def finished():
+        response = c.get("/api/starters")
+        assert response.status_code == 200
+        with db.acting_as(user):
+            return not response.json()["pending"] and starter.run_log() and not starter.stale()
+
+    wait_for(finished, timeout=20)
     return c.get("/api/starters").json()["items"]
 
 
@@ -520,9 +528,10 @@ def test_a_teacher_new_to_tukddak_gets_the_first_material_line(tk, monkeypatch):
 def test_no_material_starters_when_there_are_no_credits_to_make_them(tk):
     tk.world.ledger.append({"id": "spent", "user_id": TEACHER, "amount": -1240, "type": "use", "reference_id": None, "description": "다 씀"})
     c = tk.login(TEACHER)
-    picked_for(c, TEACHER)
+    got = picked_for(c, TEACHER)
+    assert all(i["type"] not in ("variant", "workbook") for i in got)
     with db.acting_as(TEACHER):
-        assert "크레딧이 모자라" in starter.run_log()["standing"]["_blocked"]["variant"]
+        assert "크레딧이 모자라" in starter.run_log()["standing"]["_blocked"]["workbook"]
         assert db.q("select 1 as x from starters where type in ('variant','workbook') and source='agent'") == []
 
 
@@ -535,3 +544,67 @@ def test_usage_habits_reach_the_agent_after_the_steward_has_analyzed(tk, monkeyp
         sent = json.loads([x for x in tk.fake.seen_json_inputs if '"allowed_types"' in x][-1])
     habits = [e["text"] for e in sent["evidence"] if e["about"].startswith("뚝딱 사용 습관")]
     assert any("한 번에 보통 20문항" in h for h in habits) and any("일요일 저녁" in h for h in habits)      # 평소 문항 수와 만드는 요일이 근거로 간다
+
+
+def test_saved_external_range_checks_per_unit_cost_and_current_exemption(tk, monkeypatch):
+    from app import tukddak
+
+    # Two questions from this external-only range require 30 credits, not 10 (mock pricing).
+    rng = next(r for r in tk.world.user_preferences if r["user_id"] == TEACHER and r["key"].startswith("home_seasons:ranges:"))
+    rng["value"]["refs"] = [r for r in rng["value"]["refs"] if r.startswith("ext:")]
+    tk.world.ledger.append({"id": "spent", "user_id": TEACHER, "amount": 25 - tk.world.balance(TEACHER),
+                            "type": "use", "reference_id": None, "description": "시험용 소진"})
+    client = tk.login(TEACHER)
+    picked_for(client, TEACHER)
+    with db.acting_as(TEACHER):
+        scope = "range:" + rng["key"].split("home_seasons:ranges:", 1)[1]
+        ref = todo("변형문제 2문항을 만들기로 했다")
+        c = cand("variant", "이번 시험 범위로 변형문제 2문항 만들어 줘", [scope, ref])
+        assert pick_from(tk.fake, [c])["kept"] == 0
+        assert "크레딧을 확인하지 못했다" in starter.run_log()["candidates"][0]["why"]
+        assert all(i["type"] not in ("variant", "workbook") for i in items(client))
+        balance = tukddak.balance
+        monkeypatch.setattr(tukddak, "balance", lambda: {**balance(), "exempt": True})
+        assert pick_from(tk.fake, [c])["kept"] == 1
+        assert items(client)[0]["text"] == c["text"]
+    assert tk.world.starts() == []
+
+
+@pytest.mark.parametrize("balance,kind,text,wanted", [
+    (10, "workbook", "이번 시험 범위로 단어장과 빈칸 채우기 워크북 만들어 줘", False),
+    (20, "workbook", "이번 시험 범위로 단어장과 빈칸 채우기 워크북 만들어 줘", True),
+    (10, "workbook", "이번 시험 범위로 단어장 워크북 만들어 줘", True),
+    (10, "workbook", "이번 시험 범위로 이미지 주석 워크북 만들어 줘", False),
+    (0, "variant", "이번 시험 범위로 변형문제 만들어 줘", True),
+])
+def test_saved_mock_range_prices_actual_workbook_sections_and_owned_originals(tk, monkeypatch, balance, kind, text, wanted):
+    rng = next(r for r in tk.world.user_preferences if r["user_id"] == TEACHER and r["key"].startswith("home_seasons:ranges:"))
+    rng["value"]["refs"] = ["q:2-2026-9-18"]
+    monkeypatch.setattr(generation, "last_types", lambda: {"workbook_sections": ["vocab_test"]})
+    tk.world.ledger.append({"id": "spent", "user_id": TEACHER, "amount": balance - tk.world.balance(TEACHER),
+                            "type": "use", "reference_id": None, "description": "시험용 소진"})
+    client = tk.login(TEACHER)
+    picked_for(client, TEACHER)
+    with db.acting_as(TEACHER):
+        scope = "range:" + rng["key"].split("home_seasons:ranges:", 1)[1]
+        assert bool(pick_from(tk.fake, [cand(kind, text, [scope])])["kept"]) is wanted
+    assert tk.world.starts() == []
+
+
+@pytest.mark.parametrize("count,wanted", [(1, True), (20, False)])
+def test_material_card_text_must_match_its_quoted_plan(tk, count, wanted):
+    rng = next(r for r in tk.world.user_preferences if r["user_id"] == TEACHER and r["key"].startswith("home_seasons:ranges:"))
+    rng["value"]["refs"] = [r for r in rng["value"]["refs"] if r.startswith("ext:")][:1]
+    tk.world.ledger.append({"id": "spent", "user_id": TEACHER, "amount": 15 - tk.world.balance(TEACHER),
+                            "type": "use", "reference_id": None, "description": "시험용 소진"})
+    client = tk.login(TEACHER)
+    picked_for(client, TEACHER)
+    with db.acting_as(TEACHER):
+        selected, = generation.saved_ranges()
+        plan = generation.plan({"kind": "variant", "refs": selected["refs"], "folder": selected["folder_key"], "count": 1})
+        text = f"이번 시험 범위로 변형문제 {count}문항 만들어 줘"
+        db.q("""insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, dedupe_key, action, starter_revision)
+                 values (:u, 'material', '제안이에요', '근거예요', :s, 0.8, 'plan', cast(:a as jsonb), :r)""",
+             u=db.uid(), s=text, a=db.jsonb({"args": plan}), r=starter.privacy_state()["starter_revision"])
+        assert bool(pick_from(tk.fake, [])["kept"]) is wanted
+    assert tk.world.starts() == []
