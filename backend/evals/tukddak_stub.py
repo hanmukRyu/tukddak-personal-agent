@@ -28,6 +28,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
+from app import materials_fake as fake
+
 from . import tukddak_web_stub as web_stub
 
 RATE = {"mock": 5, "external": 15, "supplementary": 15, "workbook": 10, "webtoon": 50}
@@ -88,6 +90,14 @@ class World:
         self.original_questions = [{"question_id": uid("eeeeeeee", n), "exam_id": "2026-09-g2", "number": n, "instruction": "다음 글을 읽고 물음에 답하시오.",
                                     "passage_refined": passage(f"Mock exam question {n}"), "passage_raw": None, "passage_raw_1": None, "passage_raw_2": None,
                                     "is_excluded": False} for n in range(18, 46)]
+        # 30번은 가짜 모델이 '시험지 사진'에서 읽어 내는 문항과 같은 지문이다(app/materials_fake.py). 사진으로 보낸 지문의 출처 찾기와 공식 정답을 시험한다.
+        for q in self.original_questions:
+            q.update(choices=None, correct_answer=None)
+            if q["number"] == 30:
+                q.update(instruction=fake.SAMPLE_INSTRUCTION, passage_refined=fake.SAMPLE_PASSAGE, passage_raw=fake.SAMPLE_PASSAGE, correct_answer="2",
+                         choices=[{"label": c[0], "text": c[2:]} for c in fake.SAMPLE_CHOICES])
+        self.agent_down = False      # True 면 지문 분석 서비스가 500 을 낸다
+        self.agent_sec = 0.0         # 지문 하나를 분석하는 데 걸리는 시간
         self.question_access = [{"user_id": TEACHER, "question_id": uid("eeeeeeee", 18), "is_free": False}]      # 18번 원본은 이미 가지고 있다
         self.supplementary_materials = [{"id": MATERIAL, "material_name": "수능특강 영어", "publisher": "EBS", "series": "수능특강", "year": 2026, "grade_or_level": "고3"}]
         self.supplementary_lessons = [{"id": LESSON, "material_id": MATERIAL, "lesson_order": 3, "lesson_title": "3강 빈칸 추론"}]
@@ -317,7 +327,7 @@ def _match(row: dict, col: str, cond: str) -> bool:
         return str(cur) in [v.strip().strip('"') for v in val.strip("()").split(",")]
     if op in ("like", "ilike"):
         pat = re.escape(val).replace("%", ".*").replace(r"\*", ".*")
-        return bool(re.fullmatch(pat, str(cur or ""), re.I if op == "ilike" else 0))
+        return bool(re.fullmatch(pat, str(cur or ""), (re.I if op == "ilike" else 0) | re.S))      # % 는 줄바꿈도 넘는다
     if op == "is":
         return cur is None if val == "null" else bool(cur) is (val == "true")
     if op == "gte":
@@ -434,10 +444,11 @@ def make_handler(world: World):
             if not user:
                 return self._send(401, {"message": "JWT expired"})
             world.requests.append(("PATCH", u.path, body))
-            if u.path != "/rest/v1/projects" or world.rest_down:
+            table = u.path.removeprefix("/rest/v1/")
+            if table not in ("projects", "user_passages", "user_passage_sources") or world.rest_down:
                 return self._send(500 if world.rest_down else 404, {"code": "XX000", "message": "not available"})
             with world.lock:      # RLS 흉내: 자기 행만 고쳐진다(남의 행은 없는 것처럼 빈 목록)
-                hit = [p for p in world.projects if p["user_id"] == user and all(_match(p, c, v) for c, v in q.items())]
+                hit = [p for p in getattr(world, table) if p["user_id"] == user and all(_match(p, c, v) for c, v in q.items())]
                 for p in hit:
                     p.update({k: v for k, v in body.items() if k not in ("id", "user_id")}, updated_at=_now())
             return self._send(200, hit)
@@ -490,6 +501,47 @@ def make_handler(world: World):
             name = u.path.rsplit("/", 1)[-1]
             world.requests.append(("POST", u.path, body))
             world.advance()
+            if u.path.startswith("/api/v1/passage/"):      # 뚝딱의 지문 분석 서비스(뚝딱 웹이 외부 지문을 넣을 때 부른다)
+                if world.agent_down:
+                    return self._send(500, {"detail": "analysis failed"})
+                if name == "extract":
+                    if body.get("input_type") != "text" or not isinstance(body.get("content"), str) or not body["content"].strip():
+                        return self._send(422, {"detail": "content required"})
+                    time.sleep(world.agent_sec)
+                    text = body["content"].strip()
+                    one = {"question_number": None, "question_type": [], "instruction": "", "passage_text": text, "passage_text_2": None,
+                           "has_blanks": "____" in text, "has_underlines": False, "is_complete": True, "choices": None, "score": None, "glossary": None,
+                           "source": "text_no_split", "source_metadata": {}, "analysis": {"style_category": "E2", "core_message_en": text[:60]}}
+                    return self._send(200, {"success": True, "passages": [one], "total_passages": 1, "extraction_method": "text_no_split",
+                                            "content_detection": {"content_type": "pure_passage", "confidence": 0.9, "reasoning": "", "detected_features": {},
+                                                                  "detection_method": "stub"}, "structuring_notes": "", "detection_summary": "", "classification_stats": None})
+                if name == "select-types":
+                    return self._send(200, {"success": True, "total_passages": len(body.get("passages") or []), "recommendations": [
+                        {"passage_index": p.get("passage_index", i), "style_category": "E2", "style_description": "인문/사회 설명문", "style_reasoning": "",
+                         "mcq_recommendations": [{"question_type": "빈칸_단어", "label": "빈칸 (단어)"}], "open_ended_recommendations": [],
+                         "total_mcq_types": 1, "total_open_ended_types": 0} for i, p in enumerate(body.get("passages") or [])]})
+                return self._send(404, {"detail": "not found"})
+            if u.path == "/rest/v1/rpc/create_passage_extraction":      # 묶음과 지문을 한 번에 저장한다. 같은 묶음 id 로 다시 오면 다시 넣지 않고 지금 것을 돌려준다
+                if world.rest_down:
+                    return self._send(500, {"code": "XX000", "message": "database unavailable"})
+                src, ps = body.get("p_source") or {}, body.get("p_passages")
+                if src.get("user_id") != user:
+                    return self._send(403, {"code": "42501", "message": "upload owner changed"})
+                if not isinstance(ps, list) or not ps:
+                    return self._send(400, {"code": "22023", "message": "expected at least one passage"})
+                with world.lock:
+                    old = next((x for x in world.user_passage_sources if x["id"] == src.get("id") and x["user_id"] == user), None)
+                    if old:
+                        if old.get("deleted_at"):
+                            return self._send(400, {"code": "PT410", "message": "upload no longer available"})
+                        return self._send(200, {"source_name": old["source_name"],
+                                                "passages": sorted((p for p in world.user_passages if p["source_id"] == old["id"]), key=lambda p: p["passage_index"])})
+                    world.user_passage_sources.append({"id": src["id"], "user_id": user, "source_name": src.get("source_name"), "input_type": src.get("input_type"),
+                                                       "raw_content": src.get("raw_content"), "content_detection": src.get("content_detection"),
+                                                       "total_passages": len(ps), "deleted_at": None, "created_at": _now()})
+                    for i, p in enumerate(ps):
+                        world.user_passages.append({**p, "user_id": user, "source_id": src["id"], "passage_index": i})
+                return self._send(200, {"created": True})
             if u.path == "/rest/v1/projects":      # 폴더(프로젝트) 만들기. RLS 흉내: 자기 이름으로만 만들 수 있다
                 if world.rest_down:
                     return self._send(500, {"code": "XX000", "message": "database unavailable"})
@@ -523,7 +575,7 @@ def make_handler(world: World):
             def ok(r: dict, f: dict) -> bool:
                 cur, v = r.get(f["column"]), f["value"]
                 return {"eq": lambda: cur == v, "in": lambda: cur in v, "is": lambda: cur is v,
-                        "ilike": lambda: bool(re.fullmatch(re.escape(str(v)).replace("%", ".*"), str(cur or ""), re.I))}.get(f["op"], lambda: True)()
+                        "ilike": lambda: bool(re.fullmatch(re.escape(str(v)).replace("%", ".*"), str(cur or ""), re.I | re.S))}.get(f["op"], lambda: True)()
             out = [r for r in rows if all(ok(r, f) for f in body.get("filters") or [])]
             if body.get("order"):
                 out.sort(key=lambda r: r.get(body["order"]["column"]) or 0, reverse=not body["order"].get("ascending", True))

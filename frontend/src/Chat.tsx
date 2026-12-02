@@ -3,6 +3,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { fmtClock, fmtDay, fmtStamp, josa, sameDay, send, stripMem, type Json } from './api'
 import { Icon, Markdown, Rows } from './ui'
 import { FileCard, GenResultCard } from './Generation'
+import { AttachButton, AttachTray, ChoicesCard, SentFiles, useAttachments, WorkCard } from './Attachments'
 
 export type Msg = { id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
 /** 답을 이루는 조각. 말한 순서대로 놓인다: 문단(말풍선) 또는 도구 호출. */
@@ -23,7 +24,7 @@ type Props = {
   busy: boolean
   empty: boolean
   data: ChatData
-  onSend: (text: string) => void
+  onSend: (text: string, files?: Json[]) => void      // files: 함께 보내는 자료(이미 올려 둔 것)
   onChange: () => void
   onTyping?: (typing: boolean) => void    // 입력창에 글을 쓰는 동안 true(캐릭터가 듣는 자세를 한다)
 }
@@ -65,10 +66,14 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`
   }, [input])
 
+  const files = useAttachments()
   const submit = () => {
-    if (!input.trim() || busy) return
-    onSend(input)
+    if (busy || files.uploading) return
+    const sending = files.sendable
+    if (!input.trim() && !sending.length) return
+    onSend(input, sending.map((f) => ({ id: f.id, name: f.name, kind: f.kind, status: f.state, summary: f.summary, has_preview: !!f.image })))
     setInput('')
+    files.clear()
   }
 
   return (
@@ -76,7 +81,7 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
       <div className="msgs">
         {empty && <Welcome name={name} tukddak={tukddak} note={note} onPick={onSend} />}
         {tainted && !empty && (
-          <div className="line gray">웹에서 읽은 내용이 섞인 대화예요. 남에게 닿는 일과 기억은 한 번 더 확인받아요.</div>
+          <div className="line gray">웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화예요. 남에게 닿는 일과 기억은 한 번 더 확인받아요.</div>
         )}
         {msgs.map((m, i) => {
           const prev = msgs[i - 1]
@@ -84,7 +89,7 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
           return (
             <div key={m.id ?? `l${i}`} className="msg-wrap">
               {stamp && <div className="stamp">{stamp}</div>}
-              <Message m={m} name={name} data={data} onChange={onChange} />
+              <Message m={m} name={name} data={data} onChange={onChange} onPick={busy ? undefined : (t) => onSend(t)} />
             </div>
           )
         })}
@@ -100,17 +105,23 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
         <div ref={bottom} className="bottom-pad" />
       </div>
       <form className="composer" data-busy={busy ? '1' : '0'} onSubmit={(e) => { e.preventDefault(); submit() }}>
+        <AttachTray items={files.items} onRemove={files.remove} />
+        <AttachButton onFiles={files.add} disabled={busy} />
         <textarea
           ref={box}
           rows={1}
           value={input}
-          placeholder="메시지 보내기"
+          placeholder={files.items.length ? '무엇을 할지 적어 주세요(비워도 돼요)' : '메시지 보내기'}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
           }}
+          onPaste={(e) => {      // 화면 캡처나 복사한 사진을 붙여 넣으면 자료로 올린다. 글은 그대로 입력창에 들어간다
+            const pasted = Array.from(e.clipboardData?.files ?? [])
+            if (pasted.length) { e.preventDefault(); files.add(pasted) }
+          }}
         />
-        <button className="send" aria-label="보내기" disabled={busy || !input.trim()}><Icon name="send" size={20} /></button>
+        <button className="send" aria-label="보내기" disabled={busy || files.uploading || (!input.trim() && !files.sendable.length)}><Icon name="send" size={20} /></button>
       </form>
     </div>
   )
@@ -127,6 +138,7 @@ function Welcome({ name, tukddak, note, onPick }: { name: string; tukddak?: bool
       <p>{tukddak
         ? '변형문제와 워크북 만들기, 일정 챙기기, 찾아보고 견주기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
         : '일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'}</p>
+      <p className="welcome-tip"><Icon name="camera" size={16} />시험지나 교재 사진, PDF, 한글 파일, 주소를 보내 주시면 풀이, 해석본, 출처 찾기{tukddak ? ', 자료함에 넣기' : ''}를 해 드려요.</p>
       {note && note.onOpen && (
         <button type="button" className="welcome-note" onClick={note.onOpen}>
           <span className="box"><Icon name="note" size={18} /></span>
@@ -148,9 +160,16 @@ function Welcome({ name, tukddak, note, onPick }: { name: string; tukddak?: bool
   )
 }
 
-function Message({ m, name, data, onChange }: { m: Msg; name: string; data: ChatData; onChange: () => void }) {
-  if (m.role === 'user') return <div className="msg user"><div className="bubble">{m.content}</div></div>
-  if (m.role === 'event') return <EventMessage m={m} data={data} />
+function Message({ m, name, data, onChange, onPick }: { m: Msg; name: string; data: ChatData; onChange: () => void; onPick?: (text: string) => void }) {
+  if (m.role === 'user') {
+    return (
+      <div className="msg user">
+        <SentFiles files={m.meta?.attachments ?? []} onChange={onChange} />
+        {m.content.trim() && <div className={`bubble ${m.content.length > 600 ? 'long' : ''}`}>{m.content}</div>}
+      </div>
+    )
+  }
+  if (m.role === 'event') return <EventMessage m={m} data={data} onChange={onChange} name={name} />
   const tools: Json[] = m.meta?.tools ?? []
   const used: Json[] = m.meta?.used_memories ?? []
   // 말한 순서가 기록돼 있으면 그대로, 없으면(예전 대화·브리핑) 도구 줄 → 글 순서로 보여 준다.
@@ -160,7 +179,7 @@ function Message({ m, name, data, onChange }: { m: Msg; name: string; data: Chat
     : [...tools.map((t) => ({ tool: t })), { text: m.content }]
   return (
     <div className="msg assistant">
-      <Parts parts={parts} links={m.meta?.links ?? []} name={name} data={data} onChange={onChange} />
+      <Parts parts={parts} links={m.meta?.links ?? []} name={name} data={data} onChange={onChange} onPick={onPick} />
       {used.length > 0 && <UsedMemories used={used} />}
     </div>
   )
@@ -186,7 +205,7 @@ function paragraphs(text: string): string[] {
 
 /** 문단은 말풍선으로, 조회는 회색 한 줄로 말한 순서대로 놓는다. 링크 미리보기 카드는 그 링크가 나온 문단 바로 아래에 놓고,
     한 일·확인·진행 카드는 맨 아래에 모은다. */
-function Parts({ parts, links = [], name, data, onChange }: { parts: Part[]; links?: Json[]; name: string; data: ChatData; onChange: () => void }) {
+function Parts({ parts, links = [], name, data, onChange, onPick }: { parts: Part[]; links?: Json[]; name: string; data: ChatData; onChange: () => void; onPick?: (text: string) => void }) {
   const isCard = (t: Json) => t.type === 'approval' || t.card
   const cards = parts.filter((p): p is { tool: Json } => 'tool' in p && isCard(p.tool)).map((p) => p.tool)
   const placed = new Set<string>()
@@ -210,7 +229,7 @@ function Parts({ parts, links = [], name, data, onChange }: { parts: Part[]; lin
     <>
       {body}
       {links.filter((l) => !placed.has(l.url)).map((l) => <LinkCard key={l.url} link={l} />)}
-      <ToolCards tools={cards} name={name} data={data} onChange={onChange} />
+      <ToolCards tools={cards} name={name} data={data} onChange={onChange} onPick={onPick} />
     </>
   )
 }
@@ -265,7 +284,7 @@ function ToolLines({ tools }: { tools: Json[] }) {
   const [open, setOpen] = useState(false)
   const lines = tools.filter((t) => t.type === 'tool' && !t.card)
   if (!lines.length) return null
-  const icon = (t: Json) => (t.status === 'error' ? 'close' : /^web_/.test(t.name) ? 'globe' : /^calendar_/.test(t.name) || t.name === 'briefing_today' ? 'calendar' : /^note_/.test(t.name) ? 'note' : /^memory_/.test(t.name) ? 'brain' : 'check')
+  const icon = (t: Json) => (t.status === 'error' ? 'close' : /^material_/.test(t.name) ? 'note' : /^web_/.test(t.name) ? 'globe' : /^calendar_/.test(t.name) || t.name === 'briefing_today' ? 'calendar' : /^note_/.test(t.name) ? 'note' : /^memory_/.test(t.name) ? 'brain' : 'check')
   return (
     <div className="tool-lines">
       {lines.map((t, i) => {
@@ -285,7 +304,7 @@ function ToolLines({ tools }: { tools: Json[] }) {
   )
 }
 
-function ToolCards({ tools, name, data, onChange }: { tools: Json[]; name: string; data: ChatData; onChange: () => void }) {
+function ToolCards({ tools, name, data, onChange, onPick }: { tools: Json[]; name: string; data: ChatData; onChange: () => void; onPick?: (text: string) => void }) {
   const cards = tools.filter((t) => t.type === 'approval' || t.card)
   if (!cards.length) return null
   return (
@@ -305,6 +324,8 @@ function ToolCards({ tools, name, data, onChange }: { tools: Json[]; name: strin
         if (t.card.kind === 'task') return <TaskCard key={i} task={data.tasks.find((x) => x.id === t.card.task_id)} title={t.card.title} name={name} onChange={onChange} inChat />
         if (t.card.kind === 'handoff') return <HandoffCard key={i} h={data.handoffs.find((x) => x.id === t.card.handoff_id) ?? { id: t.card.handoff_id, status: 'open', url: t.card.url, reason: t.card.body }} onChange={onChange} />
         if (t.card.kind === 'file') return <FileCard key={i} c={t.card} />
+        if (t.card.kind === 'choices') return <ChoicesCard key={i} c={t.card} onPick={onPick} />
+        if (t.card.kind === 'work') return <WorkCard key={i} c={t.card} />
         return <DoneCard key={i} t={t} notes={data.notes} onChange={onChange} />
       })}
     </div>
@@ -371,7 +392,7 @@ export function ApprovalCard({ a, onChange }: { a: Json; onChange: () => void })
       </div>
       {a.rows?.length ? <Rows rows={a.rows} /> : <div className="card-body">{a.preview}</div>}
       {a.note && a.status === 'pending' && <small className="muted">{a.note}</small>}
-      {a.tainted && a.status === 'pending' && <div className="warn-line">웹에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.</div>}
+      {a.tainted && a.status === 'pending' && <div className="warn-line">웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.</div>}
       {a.status === 'pending' ? (
         <>
           <div className="card-actions">
@@ -451,7 +472,7 @@ export function HandoffCard({ h, onChange }: { h: Json; onChange: () => void }) 
 }
 
 /** 앱이 대화에 남긴 알림: 승인 결과는 한 줄로, 끝난 조사는 말풍선과 카드로. */
-function EventMessage({ m, data }: { m: Msg; data: ChatData }) {
+function EventMessage({ m, data, onChange, name }: { m: Msg; data: ChatData; onChange: () => void; name: string }) {
   const kind: string | undefined = m.meta?.kind ?? (m.meta?.task_id ? 'task_done' : m.content.startsWith('승인한 작업을 실행') ? 'approval_done' : m.content.startsWith('승인을 거절') ? 'approval_rejected' : undefined)
   const at = m.created_at ? ` · ${fmtClock(m.created_at)}` : ''
   if (kind === 'approval_done') return <div className="line green"><Icon name="check" size={14} />{m.meta?.done_text ?? '승인하신 일을 끝냈어요'}{at}</div>
@@ -465,6 +486,20 @@ function EventMessage({ m, data }: { m: Msg; data: ChatData }) {
     )
   }
   if (kind === 'approval_changed') return <div className="msg assistant"><div className="bubble"><p>{m.content}</p></div></div>
+  if (kind === 'registered') return <div className="msg assistant"><div className="bubble"><p>{m.meta?.headline}</p></div></div>
+  if (kind === 'approval_next') {      // 자료함에 넣은 뒤 이어서 띄운 만들기 확인 카드
+    const a = data.approvals.find((x) => x.id === m.meta?.approval_id) ?? m.meta?.approval
+    const watching = a?.result?.watch_generation ? data.tasks.find((x) => x.id === a.result.watch_generation) : null
+    return (
+      <div className="msg assistant">
+        <div className="bubble"><p>{m.meta?.headline}</p></div>
+        <div className="cards">
+          {a && <ApprovalCard a={a} onChange={onChange} />}
+          {watching && <TaskCard task={watching} title={watching.title} name={name} onChange={onChange} inChat />}
+        </div>
+      </div>
+    )
+  }
   if (kind === 'generation_lost') return <div className="msg assistant"><div className="bubble"><p>{m.content}</p></div></div>
   if (kind === 'generation_done') {
     return (

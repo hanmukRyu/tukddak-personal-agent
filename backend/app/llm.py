@@ -36,7 +36,9 @@ class LLM(Protocol):
         """("text", delta) 를 여러 번, 마지막에 ("done", LLMResult) 를 낸다. model 을 비우면 대화 모델."""
 
     def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None,
-                      effort: str | None = None, on_text: Callable[[str], None] | None = None) -> dict: ...
+                      effort: str | None = None, on_text: Callable[[str], None] | None = None,
+                      images: list[bytes] | None = None) -> dict:
+        """images 를 주면 그 그림(JPEG)들을 글과 함께 보여 준다(사진·문서 읽기)."""
 
 
 def _is_openai_model(model: str) -> bool:
@@ -231,9 +233,25 @@ class OpenAILLM:
 
     # ---- 구조화 출력
     def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None,
-                      effort: str | None = None, on_text: Callable[[str], None] | None = None) -> dict:
-        """on_text 를 주면 답이 써지는 동안 지금까지의 글자를 넘겨준다(앞쪽 칸이 채워지는 대로 다음 일을 먼저 시작할 때 쓴다)."""
+                      effort: str | None = None, on_text: Callable[[str], None] | None = None,
+                      images: list[bytes] | None = None) -> dict:
+        """on_text 를 주면 답이 써지는 동안 지금까지의 글자를 넘겨준다(앞쪽 칸이 채워지는 대로 다음 일을 먼저 시작할 때 쓴다).
+        images 를 주면 그 그림(JPEG)들을 글과 함께 보여 준다."""
         model = model or (settings.llm_small_model if small else settings.llm_model)
+        if images:
+            import base64
+
+            parts = [{"type": "input_text", "text": input}] + [
+                {"type": "input_image", "image_url": "data:image/jpeg;base64," + base64.b64encode(b).decode()} for b in images]
+            if not _is_openai_model(model):      # 그 밖의 모델은 Chat Completions 의 그림 모양으로 넘긴다
+                r = self.client.chat.completions.create(
+                    model=model, max_tokens=8000,
+                    messages=[{"role": "system", "content": instructions + "\nJSON 만 출력한다."},
+                              {"role": "user", "content": [{"type": "text", "text": input}] + [
+                                  {"type": "image_url", "image_url": {"url": p["image_url"]}} for p in parts[1:]]}],
+                    response_format={"type": "json_schema", "json_schema": {"name": "out", "strict": True, "schema": schema}})
+                return json.loads(_strip_fence(r.choices[0].message.content or "{}"))
+            input = [{"role": "user", "content": parts}]      # type: ignore[assignment]
         if _is_openai_model(model):
             extra: dict[str, Any] = {"reasoning": {"effort": effort}} if effort else {}
             if on_text is not None:
@@ -283,7 +301,8 @@ class FakeLLM:
         self.seen_inputs: list[list[dict]] = []   # 대본으로 답한 호출이 받은 입력
         self.seen_tools: list[list[str]] = []     # 그때 쓸 수 있던 도구 이름
         self.seen_json_inputs: list[str] = []
-        self.rules: list[Rule] = [_rule_export, _rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
+        self.seen_images: list[int] = []          # 그 호출에 함께 넘어온 그림 수
+        self.rules: list[Rule] = [_rule_material, _rule_export, _rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
         self._n = 0
 
     def _next_id(self) -> str:
@@ -311,6 +330,8 @@ class FakeLLM:
         if last.get("type") == "function_call_output":
             out = json.loads(last.get("output") or "{}")
             follow = _chain_school(out)
+            if follow is None:
+                follow = _chain_material(next((m["content"] for m in reversed(input) if m.get("role") == "user"), ""), out)
             if follow is None:
                 follow = _chain_tukddak(next((m["content"] for m in reversed(input) if m.get("role") == "user"), ""), out)
             if follow is not None:          # 뚝딱을 살펴본 결과를 받았으면 이어서 만들기 도구를 부른다
@@ -347,13 +368,20 @@ class FakeLLM:
         yield ("done", LLMResult(text))
 
     def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None,
-                      effort: str | None = None, on_text: Callable[[str], None] | None = None) -> dict:
+                      effort: str | None = None, on_text: Callable[[str], None] | None = None,
+                      images: list[bytes] | None = None) -> dict:
         self.seen_json_inputs.append(input)
+        self.seen_images.append(len(images or []))
         if self.json_responses:
             return self.json_responses.pop(0)
         card = _fake_material_card(schema, input)
         if card is not None:
             return card
+        from . import materials_fake
+
+        made = materials_fake.answer(schema, input, bool(images))      # 자료 담당의 일(읽기, 풀이, 해석)을 규칙으로 흉내 낸다
+        if made is not None:
+            return made
         props = schema.get("properties", {})
         return {k: ([] if v.get("type") == "array" else "") for k, v in props.items()}
 
@@ -391,6 +419,58 @@ def _rule_tukddak(text: str, _input: list[dict]) -> LLMResult | None:
     if not re.search(r"(변형\s*문제|워크북).*만들", text):
         return None
     return LLMResult("", [ToolCall("", "tukddak_overview", {})])
+
+
+def _rule_material(text: str, _input: list[dict]) -> LLMResult | None:
+    """보낸 자료가 있으면(요약이 붙어 온다) 말에 따라 자료 도구를 부른다. 말이 없으면 고르는 카드를 붙인다. 주소를 주며 자료 일을 부탁하면 그 주소를 자료로 받는다."""
+    words = text.split("[보낸 자료 #", 1)[0]
+    want = ("solve" if re.search(r"풀어|정답|해설", words) else "translate" if re.search(r"해석|번역", words) else
+            "register" if re.search(r"자료함|외부\s*지문|등록", words) else "source" if "출처" in words else
+            "make" if re.search(r"(변형\s*문제|워크북).*만들", words) else None)
+    earlier = next((m["content"] for m in reversed(_input) if m.get("role") == "user" and "[보낸 자료 #" in (m.get("content") or "")), "")
+    if "[보낸 자료 #" not in text and earlier and want:      # 앞에서 보낸 자료를 두고 하는 말("이 자료의 문제를 풀어 줘")
+        text = words + "\n\n[보낸 자료 #" + earlier.split("[보낸 자료 #", 1)[1]
+    if "[보낸 자료 #" not in text:
+        url = re.search(r"(https?://\S+)", words)
+        return LLMResult("", [ToolCall("", "material_open_url", {"url": url.group(1)})]) if url and want else None
+    if "읽지 못했다" in text:
+        return LLMResult(re.search(r"읽지 못했다: (.*?) 이 까닭", text).group(1) if re.search(r"읽지 못했다: (.*?) 이 까닭", text) else "자료를 읽지 못했어요.")
+    if "종류: 그 밖의 글" in text and not want:
+        return LLMResult("영어 수업 자료는 아니네요. 일정에 넣어 둘까요?")
+    if want == "solve":
+        return LLMResult("", [ToolCall("", "material_solve", {})])
+    if want == "translate":
+        return LLMResult("", [ToolCall("", "material_translate", {"form": "paragraph"} if "해석만" in words else {})])
+    if want == "register":
+        name = re.search(r"['\"“]([^'\"”]+)['\"”]", words)
+        return LLMResult("", [ToolCall("", "tukddak_register_passage", {"name": name.group(1)} if name else {})])
+    if want in ("source", "make"):
+        return LLMResult("", [ToolCall("", "material_find_source", {})])
+    return LLMResult("", [ToolCall("", "material_choices", {})])
+
+
+def _chain_material(user_text: str, out: dict) -> LLMResult | None:
+    """자료 도구의 결과를 받아 한마디 한다. 만들기를 부탁받았으면 출처를 본 뒤 만들기로 이어 간다(뚝딱에 같은 지문이 있으면 그것으로, 없으면 자료함에 넣고)."""
+    words = user_text.split("[보낸 자료 #", 1)[0]
+    if "material" in out and "attachment_id" in out:      # 주소의 글을 자료로 받았다. 받은 자료에 부탁받은 일을 한다
+        return _rule_material(words + "\n\n" + str(out["material"]), [])
+    if "results" in out and "refs" in out and re.search(r"(변형\s*문제|워크북).*만들", words):
+        kind = "workbook" if "워크북" in words else "variant"
+        count = re.search(r"(\d+)\s*(문제|문항)", words)
+        extra = {"count": int(count.group(1))} if count and kind == "variant" else {}
+        if out["refs"]:
+            return LLMResult("뚝딱에 같은 지문이 있어서 그 지문으로 준비했어요.", [ToolCall("", "tukddak_generate", {"kind": kind, "refs": out["refs"], **extra})])
+        return LLMResult("뚝딱에 없는 지문이라 자료함에 먼저 넣을게요.", [ToolCall("", "tukddak_register_passage", {"then_generate": {"kind": kind, **extra}})])
+    if "results" in out and "refs" in out:
+        hit = [r for r in out["results"] if r.get("status") == "confirmed"]
+        return LLMResult(f"{hit[0]['source']}이에요." if hit else "뚝딱에서는 같은 지문을 찾지 못했어요.")
+    if "answers" in out:
+        return LLMResult(", ".join(f"{a['number']}번 {a['answer']}" for a in out["answers"]) + "예요. 풀이는 카드에 있어요.")
+    if "sentences" in out and "passages" in out:
+        return LLMResult(f"지문 {out['passages']}개를 해석했어요.")
+    if "options" in out:
+        return LLMResult("무엇을 해 드릴까요?")
+    return None
 
 
 def _rule_export(text: str, _input: list[dict]) -> LLMResult | None:
