@@ -451,11 +451,14 @@ def _material_range_cost(rng: dict, kind: str, count: int | None, cache: dict, s
         if sections:
             args["types"] = list(sections)
         try:
-            generation.plan(args)
+            plan = generation.plan(args)
         except generation.Refused:
             cache[key] = False
         else:
-            cache[key] = True
+            # split()은 문항 수가 지문 수보다 적을 때만 임의로 지문을 고른다.
+            # 그때 면제가 아니고 모의고사가 섞이면 원본 보유 여부에 따라 비용도 달라질 수 있다.
+            sampled = kind == "variant" and plan["total"] < len(plan["refs"])
+            cache[key] = not (sampled and not plan["exempt"] and any(r.startswith("q:") for r in plan["refs"]))
     return cache[key]
 
 
@@ -505,9 +508,14 @@ def _material_allowed(c: dict, ev: dict, plans: dict) -> bool:
         return False
     count, sections = request
     if card_plan:
-        quoted = {t.get("section") for t in card_plan.get("types") or []}
-        if (count is not None and count != card_plan.get("total")) or (sections and set(sections) != quoted):
-            return False
+        # 옮겨 싣는 카드의 명시적인 수량/유형을 기본값으로 바꿔 요금을 확인하지 않는다.
+        if kind == "variant":
+            if count is None or count != card_plan.get("total"):
+                return False
+        else:
+            quoted = {t.get("section") for t in card_plan.get("types") or []}
+            if not sections or set(sections) != quoted:
+                return False
     return _material_range_cost(matches[0], kind, count, plans, sections)
 
 

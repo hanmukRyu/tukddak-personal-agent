@@ -608,3 +608,56 @@ def test_material_card_text_must_match_its_quoted_plan(tk, count, wanted):
              u=db.uid(), s=text, a=db.jsonb({"args": plan}), r=starter.privacy_state()["starter_revision"])
         assert bool(pick_from(tk.fake, [])["kept"]) is wanted
     assert tk.world.starts() == []
+
+
+@pytest.mark.parametrize("count,balance,wanted", [(1, 5, False), (2, 20, True)])
+def test_mixed_range_variant_suggestion_does_not_depend_on_lucky_sampling(tk, monkeypatch, count, balance, wanted):
+    rng = next(r for r in tk.world.user_preferences if r["user_id"] == TEACHER and r["key"].startswith("home_seasons:ranges:"))
+    rng["value"]["refs"] = ["q:2-2026-9-20", next(r for r in rng["value"]["refs"] if r.startswith("ext:"))]
+    tk.world.ledger.append({"id": "spent", "user_id": TEACHER, "amount": balance - tk.world.balance(TEACHER),
+                            "type": "use", "reference_id": None, "description": "시험용 소진"})
+    actual_plan = generation.plan
+    monkeypatch.setattr(generation, "plan", lambda args: actual_plan({**args, "_seed": 1}))
+    client = tk.login(TEACHER)
+    picked_for(client, TEACHER)
+    with db.acting_as(TEACHER):
+        selected, = generation.saved_ranges()
+        args = {"kind": "variant", "refs": selected["refs"], "folder": selected["folder_key"], "count": count}
+        assert actual_plan({**args, "_seed": 1})["credits"] == balance
+        if count == 1:
+            with pytest.raises(generation.Refused) as error:
+                actual_plan({**args, "_seed": 5})
+            assert error.value.extra["needed"] == 15
+        scope = f"range:{selected['key']}"
+        c = cand("variant", f"이번 시험 범위로 변형문제 {count}문항 만들어 줘", [scope, todo(f"변형문제 {count}문항 만들기")])
+        assert bool(pick_from(tk.fake, [c])["kept"]) is wanted
+    assert tk.world.starts() == []
+
+
+@pytest.mark.parametrize("kind,request_text,quote,balance", [
+    ("variant", "변형문제", {"count": 2}, 15),
+    ("workbook", "워크북", {"types": ["vocab_test", "fill_blank"]}, 10),
+])
+def test_copied_material_card_must_spell_out_linked_quantity_or_sections(tk, monkeypatch, kind, request_text, quote, balance):
+    rng = next(r for r in tk.world.user_preferences if r["user_id"] == TEACHER and r["key"].startswith("home_seasons:ranges:"))
+    rng["value"]["refs"] = [next(r for r in rng["value"]["refs"] if r.startswith("ext:"))]
+    monkeypatch.setattr(generation, "last_types", lambda: {"variant_type_ids": [12], "workbook_sections": ["vocab_test"]})
+    client = tk.login(TEACHER)
+    picked_for(client, TEACHER)
+    with db.acting_as(TEACHER):
+        selected, = generation.saved_ranges()
+        args = {"kind": kind, "refs": selected["refs"], "folder": selected["folder_key"]}
+        linked = generation.plan({**args, **quote})
+        tk.world.ledger.append({"id": "spent", "user_id": TEACHER, "amount": balance - tk.world.balance(TEACHER),
+                                "type": "use", "reference_id": None, "description": "시험용 소진"})
+        assert generation.plan(args)["credits"] == balance < linked["credits"]
+        text = f"이번 시험 범위로 {request_text} 만들어 줘"
+        db.q("""insert into proactive_cards (user_id, category, title, body, suggested_prompt, score, dedupe_key, action, starter_revision)
+                 values (:u, 'material', '제안이에요', '근거예요', :s, 0.8, 'plan', cast(:a as jsonb), :r)""",
+             u=db.uid(), s=text, a=db.jsonb({"args": linked}), r=starter.privacy_state()["starter_revision"])
+        assert pick_from(tk.fake, [])["kept"] == 0
+        scope = f"range:{selected['key']}"
+        assert pick_from(tk.fake, [cand(kind, text, [scope])])["kept"] == 0  # 카드와 같은 글은 별도 추천하지 않는다
+        db.q("delete from proactive_cards where user_id=:u and dedupe_key='plan'", u=db.uid())
+        assert pick_from(tk.fake, [cand(kind, text, [scope])])["kept"] == 1  # 독립 후보는 검증된 기본값 사용 가능
+    assert tk.world.starts() == []
