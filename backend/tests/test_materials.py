@@ -205,8 +205,33 @@ def test_source_is_confirmed_only_against_tukddak_passages(tk):  # noqa: F811
     assert ev["summary"] == "출처를 찾았어요 · 2026년 9월 고2 모의고사 30번" and ev["card"]["rows"] == [["30번", "2026년 9월 고2 모의고사 30번"]]
     # 뚝딱에 없는 지문: 확인된 것으로 말하지 않는다. 웹에서 찾은 것은 확인하지 못한 단서로만 준다
     out, ui = call("material_find_source", {"attachment_ids": [read(tk.c, photo(tk, "본문 지문.jpg"))["id"]]})
-    assert out["results"][0]["status"] == "not_found" and out["refs"] == [] and out["web"]["status"] == "unconfirmed"
-    assert "확인된 출처가 아니다" in out["web"]["message"] and ui["card"]["title"] == "확인된 출처는 없어요"
+    assert out["results"][0]["status"] == "not_found" and out["refs"] == [] and out["web"]["status"] == "not_found"
+    assert "짐작해서 말하지 않는다" in out["web"]["message"] and ui["card"]["title"] == "확인된 출처는 없어요"
+
+
+def test_a_web_page_counts_only_when_the_sentence_is_really_on_it(tk):  # noqa: F811
+    """웹 검색이 내놓은 말은 그대로 전하지 않는다. 그 페이지를 열어 같은 문장이 실려 있을 때만 '웹의 이 페이지에 있다'고 돌려준다."""
+    class Web:
+        name, is_fake = "가짜", True
+
+        def __init__(self, text):
+            self.text = text
+
+        def search_with_summary(self, query, limit=5, style="detail"):
+            return {"summary": "유명한 책의 한 대목이라고 합니다.", "results": [{"title": "어느 블로그", "url": "https://blog.example.com/post", "snippet": ""}], "more": []}
+
+        def fetch(self, url, max_chars=8000, search=None, timeout_ms=25000):
+            return Page(url, "어느 블로그의 글", self.text)
+
+    old = get_browser()
+    try:
+        set_browser(Web("전혀 다른 글이다. Nothing here matches the passage at all."))
+        assert materials._web_source(fake.OWN_PASSAGE)["status"] == "not_found"
+        set_browser(Web("머리말. " + fake.OWN_PASSAGE + " 꼬리말."))
+        got = materials._web_source(fake.OWN_PASSAGE)
+        assert got["status"] == "seen_on_web" and got["url"] == "https://blog.example.com/post" and "원문인지" in got["message"]
+    finally:
+        set_browser(old)
 
 
 def test_similarity_separates_same_changed_and_different_passages():
