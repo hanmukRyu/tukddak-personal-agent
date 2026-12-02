@@ -299,7 +299,9 @@ def test_typing_the_same_kind_of_request_blames_the_wording_not_the_type(on):
     assert [i["text"] for i in items(on.client)] == ["이번 주 마감인 일만 뽑아 줘"]             # 유형은 그대로 살아 있다
 
 
-def test_the_same_suggestion_does_not_linger_for_days(on):
+def test_the_same_suggestion_does_not_linger_for_days(on, monkeypatch):
+    # 같은 날 재노출이라는 조건을 실제 실행 시각(자정 직전 등)과 분리한다.
+    monkeypatch.setattr(db, "now", lambda: T0 + timedelta(minutes=db.time_offset_minutes()))
     known_teacher()
     t = todo(days=20)
     c = cand("deadline", "세특 초안 어떻게 나눠 쓸지 정리해 줘", [t], key="deadline:setuk")
@@ -488,8 +490,11 @@ def tk(monkeypatch, clean):
 
 
 def picked_for(c: TestClient, user: str) -> list[dict]:
-    """실제 첫 화면처럼 pending 동안 조회한다(마지막 작업 직후 온 dirty도 조회가 재개한다)."""
+    """실행 중 작업을 기다린 뒤 조회하여 마지막 작업 직후 온 dirty도 재개한다."""
     def finished():
+        with db.acting_as(user):
+            if starter.running():
+                return False
         response = c.get("/api/starters")
         assert response.status_code == 200
         with db.acting_as(user):
@@ -661,3 +666,28 @@ def test_copied_material_card_must_spell_out_linked_quantity_or_sections(tk, mon
         db.q("delete from proactive_cards where user_id=:u and dedupe_key='plan'", u=db.uid())
         assert pick_from(tk.fake, [cand(kind, text, [scope])])["kept"] == 1  # 독립 후보는 검증된 기본값 사용 가능
     assert tk.world.starts() == []
+
+
+def test_picked_for_does_not_requeue_an_active_worker(monkeypatch):
+    """완료 대기용 100ms 폴링이 실행 중 작업의 dirty를 계속 갱신하지 않는다."""
+    active = True
+    calls = []
+
+    class Client:
+        def get(self, path):
+            assert not active, "an active worker must finish before recovery GET"
+            calls.append(path)
+            return SimpleNamespace(status_code=200, json=lambda: {"pending": False, "items": []})
+
+    def wait(fn, **_):
+        nonlocal active
+        assert not fn()
+        active = False
+        assert fn()
+
+    monkeypatch.setattr(starter, "running", lambda: active)
+    monkeypatch.setattr(starter, "run_log", lambda: {"batch": "done"})
+    monkeypatch.setattr(starter, "stale", lambda: False)
+    monkeypatch.setattr(__import__(__name__, fromlist=["wait_for"]), "wait_for", wait)
+    assert picked_for(Client(), "demo") == []
+    assert calls == ["/api/starters", "/api/starters"]
