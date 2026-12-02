@@ -1,8 +1,9 @@
 /** 나: 캐릭터, 기억, 연결, 루틴과 알림, 활동 기록, 데모 도구. 설정은 모두 여기 아래에 있다. */
 import { useEffect, useState } from 'react'
 import { fmtClock, fmtDay, get, send, type Json } from './api'
-import { THEMES, type ColorKey } from './theme'
-import { Empty, Icon, Mascot, SubPage, Switch } from './ui'
+import { LOOKS, THEMES, lookOf, type ColorKey, type LookKey } from './theme'
+import { Empty, Icon, SubPage, Switch } from './ui'
+import { Mascot, type MascotState } from './Mascot'
 import { usePoll } from './hooks'
 import { useAuth } from './Login'
 
@@ -42,8 +43,8 @@ export function Me(props: Props) {
     <div className="page me">
       <div className="page-head"><h1>나</h1></div>
       <button type="button" className="profile" onClick={() => setPage('persona')}>
-        <span className="profile-face"><Mascot color={settings.persona_color} size={56} /></span>
-        <span className="text"><small>캐릭터 · 이름, 말투, 색</small><b>{settings.persona_name}</b><span>{settings.persona_tone}</span></span>
+        <span className="profile-face"><Mascot look={settings.persona_look} color={settings.persona_color} size={56} /></span>
+        <span className="text"><small>캐릭터 · 이름, 모양, 색, 말투</small><b>{settings.persona_name}</b><span>{settings.persona_tone}</span></span>
         <Icon name="chevron" size={18} />
       </button>
       <ul className="menu">
@@ -85,6 +86,9 @@ function Row({ icon, label, value, onClick }: { icon: string; label: string; val
 
 // ---------------------------------------------------------------- 캐릭터
 
+/** 캐릭터 화면에서 큰 캐릭터를 누를 때마다 보여 주는 상황별 움직임. */
+const MOODS: [MascotState, string][] = [['idle', '쉬는 중'], ['listen', '듣는 중'], ['think', '생각하는 중'], ['work', '일하는 중'], ['ask', '물어보는 중'], ['speak', '말하는 중'], ['done', '다 됐을 때'], ['fail', '잘 안 됐을 때']]
+
 const TONE_PRESETS: { label: string; tone: string }[] = [
   { label: '편한 반말 친구', tone: '친구처럼 편한 반말로 말한다. 다정하고 장난기가 조금 있다. 한두 문장씩 짧게 말하고, 결과부터 숫자와 함께 말한다. 먼저 챙길 때는 "~할까?"로 묻는다.' },
   { label: '차분한 존댓말', tone: '차분하고 정중한 존댓말(합니다체와 해요체를 섞어)로 말한다. 군더더기 없이 두세 문장으로 말하고, 감탄이나 느낌표, 이모지는 쓰지 않는다. 결과와 근거를 먼저 말한다.' },
@@ -94,6 +98,8 @@ function Persona({ settings, defaults, reload, onBack }: { settings: Json; defau
   const [name, setName] = useState<string>(settings.persona_name)
   const [tone, setTone] = useState<string>(settings.persona_tone)
   const [saved, setSaved] = useState(false)
+  const [mood, setMood] = useState(0)
+  const look = lookOf(settings.persona_look)
   useEffect(() => { setName(settings.persona_name); setTone(settings.persona_tone) }, [settings.persona_name, settings.persona_tone])
   const dirty = name.trim() !== settings.persona_name || tone.trim() !== settings.persona_tone
   const save = async () => {
@@ -106,10 +112,26 @@ function Persona({ settings, defaults, reload, onBack }: { settings: Json; defau
   return (
     <SubPage title="캐릭터" onBack={onBack}>
       <div className="persona-face">
-        <span className="profile-face big"><Mascot color={settings.persona_color} size={92} /></span>
+        <button type="button" className="profile-face big" aria-label="상황별 움직임 보기" onClick={() => setMood((m) => (m + 1) % MOODS.length)}>
+          <Mascot look={look} color={settings.persona_color} size={92} state={MOODS[mood][0]} />
+        </button>
         <span className="name-tag">{name || '이름'}</span>
+        <small className="muted">{MOODS[mood][1]} · 누르면 다른 상황의 움직임을 보여 줘요</small>
       </div>
       <label className="field"><span>이름</span><input value={name} maxLength={20} onChange={(e) => setName(e.target.value)} /></label>
+      <div className="field">
+        <span>모양</span>
+        <div className="looks">
+          {(Object.keys(LOOKS) as LookKey[]).map((k) => (
+            <button key={k} type="button" className={look === k ? 'on' : ''} aria-pressed={look === k}
+              onClick={() => send('/api/settings', 'PUT', { persona_look: k }).then(reload)}>
+              <Mascot look={k} color={settings.persona_color} size={54} />
+              <b>{LOOKS[k].label}</b>
+              <small>{LOOKS[k].hint}</small>
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="field">
         <span>색</span>
         <div className="swatches">
@@ -127,7 +149,7 @@ function Persona({ settings, defaults, reload, onBack }: { settings: Json; defau
       <div className="chips wrap">
         {presets.map((p) => <button key={p.label} type="button" className={tone.trim() === p.tone ? 'on' : ''} onClick={() => setTone(p.tone)}>{p.label}</button>)}
       </div>
-      <small className="muted">대화에서 "이제 반말로 해 줘", "이름을 콩이로 바꿔 줘"라고 하셔도 바뀌어요.</small>
+      <small className="muted">대화에서 "이제 반말로 해 줘", "이름을 콩이로 바꿔 줘", "도장 모양으로 바꿔 줘"라고 하셔도 바뀌어요.</small>
       <div className="card-actions solo"><button type="button" className="pill black" disabled={!dirty} onClick={save}>{saved ? '저장했어요' : '저장'}</button></div>
     </SubPage>
   )

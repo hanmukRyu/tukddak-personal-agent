@@ -6,7 +6,8 @@ import { Explore } from './Explore'
 import { Inbox } from './Inbox'
 import { Me, type MePage } from './Me'
 import { themeVars } from './theme'
-import { Icon, Mascot, RoundBtn } from './ui'
+import { Icon, RoundBtn } from './ui'
+import { Mascot, type MascotState } from './Mascot'
 import { usePoll } from './hooks'
 import './App.css'
 
@@ -41,6 +42,25 @@ export default function App() {
   const [live, setLive] = useState<Live>(null)
   const [toast, setToast] = useState<Json | null>(null)
   const lastNote = useRef<number>(0)
+  const [typing, setTyping] = useState(false)
+  const [flash, setFlash] = useState<'done' | 'fail' | null>(null)      // 일이 끝났거나 잘 안 됐을 때 캐릭터가 잠깐 짓는 표정
+  const flashTimer = useRef(0)
+  const taskStatus = useRef<Record<number, string>>({})
+
+  const showFlash = useCallback((f: 'done' | 'fail') => {
+    setFlash(f)
+    clearTimeout(flashTimer.current)
+    flashTimer.current = window.setTimeout(() => setFlash(null), 2800)
+  }, [])
+  // 맡긴 일이 끝나는 순간(진행 중이던 일이 다 됐거나 실패로 바뀔 때)에 표정을 짓는다. 그만둔 일에는 짓지 않는다.
+  useEffect(() => {
+    for (const t of tasks) {
+      const was = taskStatus.current[t.id]
+      if (['queued', 'running'].includes(was) && t.status === 'done') showFlash('done')
+      else if (['queued', 'running'].includes(was) && t.status === 'failed') showFlash('fail')
+      taskStatus.current[t.id] = t.status
+    }
+  }, [tasks, showFlash])
 
   const loadMsgs = useCallback((tid: number | null) => {
     if (!tid) return setMsgs([])
@@ -79,6 +99,7 @@ export default function App() {
     setMsgs((m) => [...(from ? m : []), { role: 'user', content: text }])
     setLive({ parts: [] })
     let tid = from
+    let did = 0, asked = false, failed = false      // 이번 답에서 해낸 일, 승인을 물은 일, 잘 안 된 일
     try {
       await streamChat(from, text, (ev) => {
         if (ev.type === 'thread') {
@@ -96,9 +117,17 @@ export default function App() {
         } else if (ev.type === 'tool_start') setLive((l) => ({ parts: l?.parts ?? [], working: true }))
         // 찾아보는 동안의 단계는 한 줄씩 쌓아 보여 주고, 도구가 끝나면 그 결과 줄(과정 보기)로 바뀐다.
         else if (ev.type === 'progress') setLive((l) => ({ parts: l?.parts ?? [], working: true, steps: [...(l?.steps ?? []), ev.text] }))
-        else if (ev.type === 'tool' || ev.type === 'approval') setLive((l) => ({ parts: [...(l?.parts ?? []), { tool: ev }], working: true }))
+        else if (ev.type === 'tool' || ev.type === 'approval') {
+          if (ev.type === 'approval') asked = true
+          else if (ev.status === 'error') failed = true
+          else did++
+          setLive((l) => ({ parts: [...(l?.parts ?? []), { tool: ev }], working: true }))
+        }
       })
+      if (failed) showFlash('fail')
+      else if (did && !asked) showFlash('done')
     } catch (e) {
+      showFlash('fail')
       setToast({ title: '연결이 잠깐 끊겼어요', body: '조금 뒤에 다시 보내 주세요.', kind: 'error', detail: String(e) })
     } finally {
       setLive(null)
@@ -133,6 +162,11 @@ export default function App() {
   const newCards = cards.filter((c) => c.status === 'new').length
   const badge: Record<Tab, number> = { chat: 0, explore: newCards, inbox: waiting, me: 0 }
   const sub = tab === 'me' && mePage !== null
+  const look: string | undefined = settings?.persona_look
+  // 캐릭터가 지금 하고 있는 일. 답하는 동안에는 그 단계를, 쉬는 동안에는 기다리는 승인, 방금 끝난 일, 돌고 있는 일, 선생님의 입력 순으로 본다.
+  const lastPart = live?.parts[live.parts.length - 1]
+  const mood: MascotState = busy ? (live?.working ? 'work' : lastPart && 'text' in lastPart ? 'speak' : 'think')
+    : flash === 'fail' ? 'fail' : waiting > 0 ? 'ask' : flash ?? (running > 0 ? 'work' : typing ? 'listen' : 'idle')
 
   return (
     <div className="stage" style={themeVars(color)}>
@@ -141,7 +175,7 @@ export default function App() {
           <header className="top">
             <RoundBtn icon="menu" label="대화 목록" onClick={() => setDrawer(true)} />
             <button type="button" className="who" onClick={() => { setTab('me'); setMePage('persona') }} aria-label={`${name} 캐릭터 설정`}>
-              <span className="face"><Mascot color={color} size={46} mood={busy ? 'calm' : 'smile'} /></span>
+              <span className="face"><Mascot look={look} color={color} size={46} state={mood} /></span>
               <span className="name-tag">{name}</span>
             </button>
             {tab === 'chat' ? <RoundBtn icon="plus" label="새 대화" onClick={newChat} /> : <span className="round-gap" />}
@@ -159,11 +193,12 @@ export default function App() {
         <main className="view">
           {tab === 'chat' && (
             <Chat
-              name={name} color={color} now={status?.now_kst} tainted={thread?.tainted} tukddak={status?.tukddak?.connected}
+              name={name} color={color} look={look} mood={mood} now={status?.now_kst} tainted={thread?.tainted} tukddak={status?.tukddak?.connected}
               msgs={msgs} live={live} busy={busy} empty={!threadId && msgs.length === 0}
               data={{ approvals, tasks, handoffs, notes }}
               onSend={(t) => submit(t)}
               onChange={() => { reloadAll(); loadMsgs(threadId) }}
+              onTyping={setTyping}
             />
           )}
           {tab === 'explore' && <Explore cards={cards} reload={reloadCards} onAsk={ask} onOpenThread={(id) => { openThread(id); reloadAll() }} />}
