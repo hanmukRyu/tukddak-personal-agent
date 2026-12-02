@@ -216,6 +216,7 @@ create table if not exists notes (
 alter table proactive_cards add column if not exists detail text;   -- 미리 찾아본 내용(웹에서 온 것)
 
 alter table settings add column if not exists persona_color text not null default 'green';   -- 캐릭터 색(화면 전체의 색이 따라 바뀐다)
+alter table settings add column if not exists persona_look text not null default 'blob';     -- 캐릭터 모양: blob(말랑이), mallet(망치연필), stamp(도장)
 alter table proactive_cards add column if not exists emoji text;   -- 둘러보기 목록에 붙는 이모지 하나
 
 -- 링크 미리보기(제목과 대표 그림). 그림은 서버가 받아 두고 화면에는 우리 주소로 내준다.

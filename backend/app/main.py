@@ -175,7 +175,7 @@ def status() -> dict:
         # 로그인 직후 뚝딱 담당이 처음으로 사용 기록을 정리하는 중이다(2분이 지나도 안 끝났으면 멈춘 것으로 본다)
         "usage": {"running": 0 < time.time() - float(db.ukv_get("usage:running") or 0) < 120},
         "now_kst": db.now_kst().isoformat(),
-        "defaults": {"name": agent.DEFAULT_NAME, "tone": agent.DEFAULT_TONE, "color": agent.DEFAULT_COLOR},
+        "defaults": {"name": agent.DEFAULT_NAME, "tone": agent.DEFAULT_TONE, "color": agent.DEFAULT_COLOR, "look": agent.DEFAULT_LOOK},
         "tools": [{"name": s.name, "version": s.version, "tier": s.tier, "tier_label": gateway.TIER_LABEL[s.tier],
                    "hash": s.definition_hash()} for s in gateway.REGISTRY.values()],
     }
@@ -283,6 +283,7 @@ class SettingsIn(BaseModel):
     persona_name: str | None = None
     persona_tone: str | None = None
     persona_color: str | None = None
+    persona_look: str | None = None
     memory_enabled: bool | None = None
     proactive_daily_cap: int | None = None
     time_offset_minutes: int | None = None
@@ -297,6 +298,8 @@ def get_settings() -> dict:
 def put_settings(body: SettingsIn) -> dict:
     if body.persona_color is not None and body.persona_color not in agent.COLORS:
         raise HTTPException(400, "없는 색입니다")
+    if body.persona_look is not None and body.persona_look not in agent.LOOKS:
+        raise HTTPException(400, "없는 모양입니다")
     for k, v in body.model_dump(exclude_none=True).items():
         db.q(f"update settings set {k}=:v, updated_at=now() where user_id=:u", v=v, u=db.uid())  # k 는 모델 필드명만
     return get_settings()
@@ -378,8 +381,8 @@ def demo_reset(body: ResetIn) -> dict:
             c.exec_driver_sql("alter table audit_log enable trigger audit_log_no_update")
     db.q("update settings set memory_enabled=true, time_offset_minutes=0, proactive_daily_cap=3 where user_id=:u", u=db.uid())
     db.q("update routines set enabled=false, last_run_date=null, time_of_day='08:00' where user_id=:u", u=db.uid())
-    db.q("update settings set persona_name=:n, persona_tone=:t, persona_color=:c where user_id=:u",
-         n=body.persona_name or agent.DEFAULT_NAME, t=body.persona_tone or agent.DEFAULT_TONE, c=agent.DEFAULT_COLOR, u=db.uid())
+    db.q("update settings set persona_name=:n, persona_tone=:t, persona_color=:c, persona_look=:l where user_id=:u",
+         n=body.persona_name or agent.DEFAULT_NAME, t=body.persona_tone or agent.DEFAULT_TONE, c=agent.DEFAULT_COLOR, l=agent.DEFAULT_LOOK, u=db.uid())
     db.ukv_set("proactive_last", __import__("time").time())  # 초기화 직후 자동 제안이 끼어들지 않게
     if body.events is None:
         if not auth.cfg.required:      # 로그인한 선생님의 캘린더에는 데모용 일정을 심지 않는다

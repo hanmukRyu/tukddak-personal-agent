@@ -146,6 +146,7 @@ register(ToolSpec(
 
 
 COLOR_KO = {"green": "초록", "pink": "분홍", "blue": "파랑", "yellow": "노랑", "purple": "보라", "orange": "주황"}
+LOOK_KO = {"blob": "말랑이", "mallet": "망치연필", "stamp": "도장"}
 
 
 def _persona(ctx: Ctx, a: dict) -> dict:
@@ -159,22 +160,26 @@ def _persona(ctx: Ctx, a: dict) -> dict:
     if a.get("color") in COLOR_KO:
         db.q("update settings set persona_color=:c, updated_at=now() where user_id=:u", c=a["color"], u=db.uid())
         changed.append(f"색 {COLOR_KO[a['color']]}")
+    if a.get("look") in LOOK_KO:
+        db.q("update settings set persona_look=:l, updated_at=now() where user_id=:u", l=a["look"], u=db.uid())
+        changed.append(f"모양 {LOOK_KO[a['look']]}")
     if not changed:
-        return {"status": "error", "message": "바꿀 이름, 말투, 색이 없어요."}
+        return {"status": "error", "message": "바꿀 이름, 말투, 색, 모양이 없어요."}
     return {"status": "ok", "ui_summary": f"캐릭터를 바꿨어요: {', '.join(changed)}",
             "message": "저장했다. 지금 이 답부터 새 이름과 말투로 말한다."}
 
 
 register(ToolSpec(
     name="persona_update", version="v1", tier="T1", side_effect=True, taint_sensitive=True,
-    description="사용자가 비서의 이름, 말투(반말·존댓말, 성격), 색을 바꿔 달라고 하면 쓴다. tone 은 '친구처럼 편한 반말. 다정하고 장난기 있게'처럼 구체적으로 쓴다. "
-                "color 를 바꾸면 캐릭터와 화면의 색이 함께 바뀐다.",
+    description="사용자가 비서의 이름, 말투(반말·존댓말, 성격), 색, 모양을 바꿔 달라고 하면 쓴다. tone 은 '친구처럼 편한 반말. 다정하고 장난기 있게'처럼 구체적으로 쓴다. "
+                "color 를 바꾸면 캐릭터와 화면의 색이 함께 바뀐다. look 은 캐릭터 모양이다: blob(말랑이), mallet(망치연필), stamp(도장).",
     parameters={"type": "object", "properties": {"name": {"type": "string"}, "tone": {"type": "string"},
-                                                 "color": {"type": "string", "enum": list(COLOR_KO)}}, "required": []},
+                                                 "color": {"type": "string", "enum": list(COLOR_KO)},
+                                                 "look": {"type": "string", "enum": list(LOOK_KO)}}, "required": []},
     handler=_persona,
-    preview=lambda a: f"캐릭터 변경: {a.get('name') or ''} {a.get('tone') or ''} {COLOR_KO.get(a.get('color') or '', '')}".strip(),
+    preview=lambda a: f"캐릭터 변경: {a.get('name') or ''} {a.get('tone') or ''} {COLOR_KO.get(a.get('color') or '', '')} {LOOK_KO.get(a.get('look') or '', '')}".strip(),
     ask="캐릭터를 바꿀까요?", done="캐릭터를 바꿨어요",
-    rows=lambda a: [["이름", a.get("name")], ["말투", a.get("tone")], ["색", COLOR_KO.get(a.get("color") or "")]],
+    rows=lambda a: [["이름", a.get("name")], ["말투", a.get("tone")], ["색", COLOR_KO.get(a.get("color") or "")], ["모양", LOOK_KO.get(a.get("look") or "")]],
 ))
 
 

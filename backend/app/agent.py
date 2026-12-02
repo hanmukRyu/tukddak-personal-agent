@@ -22,6 +22,8 @@ MEM_MARK = re.compile(r"\[\[mem:([\d,\s]+)\]\]")
 
 COLORS = ("green", "pink", "blue", "yellow", "purple", "orange")
 DEFAULT_COLOR = "green"
+LOOKS = ("blob", "mallet", "stamp")      # 캐릭터 모양: 말랑이, 망치연필, 도장
+DEFAULT_LOOK = "blob"
 
 SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 비서이고, 그 사람의 하루가 조금 더 수월해지게 하는 것이 당신의 일이다.
 성격과 말투: {tone}
@@ -175,8 +177,8 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
 
 
 def persona() -> dict:
-    return db.one("select persona_name, persona_tone, persona_color from settings where user_id=:u", u=db.uid()) or {
-        "persona_name": DEFAULT_NAME, "persona_tone": DEFAULT_TONE, "persona_color": DEFAULT_COLOR}
+    return db.one("select persona_name, persona_tone, persona_color, persona_look from settings where user_id=:u", u=db.uid()) or {
+        "persona_name": DEFAULT_NAME, "persona_tone": DEFAULT_TONE, "persona_color": DEFAULT_COLOR, "persona_look": DEFAULT_LOOK}
 
 
 def migrate_default_tone() -> None:
