@@ -5,19 +5,23 @@
 
     .venv/bin/python scripts/generation_flow_check.py        # 화면은 frontend/dist 를 쓴다(먼저 npm run build)
     PA_CHECK_PORT=8797 PA_CHECK_STUB_PORT=8798 .venv/bin/python scripts/generation_flow_check.py
-확인하는 것: 직접 부탁, 만드는 동안 다른 대화, 결과 카드와 문항 넘겨 보기, 일부 실패와 환불, 그만하기, 바꾸기, 잔액 부족,
+확인하는 것: 직접 부탁, 만드는 동안 다른 대화, 결과 카드와 문항 넘겨 보기, 파일 받기(PDF, 한글), 일부 실패와 환불, 그만하기, 바꾸기, 잔액 부족,
 토큰 만료와 갱신, 먼저 건넨 제안을 버튼 한 번으로 시작하기, 로그인 만료, 다른 선생님에게 보이지 않는 것.
+파일 받기는 이 앱 서버의 브라우저가 뚝딱 웹의 내보내기를 눌러 받아 온다. 여기서는 흉내 서버가 내주는 가짜 뚝딱 웹 화면(evals/tukddak_web_stub.py)을 연다.
+실제 뚝딱 stage 에서 받은 파일을 뚝딱 웹에서 직접 내보낸 것과 견준 결과는 README 에 있다.
 화면은 docs/demo/generation/ 에 남는다.
 """
 
 from __future__ import annotations
 
 import base64
+import io
 import os
 import re
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 import httpx
@@ -52,7 +56,7 @@ def start_app(**more: str) -> subprocess.Popen:
         c.execute(text(f'create database "{db}"'))
     env = {**os.environ, "REQUIRE_LOGIN": "1", "SUPABASE_URL": f"http://localhost:{STUB}", "SUPABASE_PUBLISHABLE_KEY": "stub-key",
            "LOGIN_ALLOWED_EMAILS": "", "LLM_PROVIDER": "fake", "BROWSER_MODE": "fake", "PUBLIC_BASE_URL": BASE,
-           "TOKEN_ENCRYPTION_KEY": base64.urlsafe_b64encode(os.urandom(32)).decode(), "TUKDDAK_WEB_URL": "https://tukddak.example",
+           "TOKEN_ENCRYPTION_KEY": base64.urlsafe_b64encode(os.urandom(32)).decode(), "TUKDDAK_WEB_URL": f"http://localhost:{STUB}",
            "GENERATION_POLL_SEC": "0.5", "USAGE_ANALYSIS": "0",      # 사용 기록 정리는 usage_flow_check.py 가 따로 본다
             "GENERATION_REFUND_WAIT_SEC": "3", "TUKDDAK_DEV_TOKEN": "",
            "DATABASE_URL": f"postgresql+psycopg://{PG}/{db}", "DBOS_SYSTEM_DATABASE_URL": f"postgresql://{PG}/{db}_dbos"}
@@ -94,6 +98,37 @@ def reply(page: Page, contains: str) -> str:
     return page.locator(".msg.assistant").last.inner_text()
 
 
+def download(page: Page, button, shot: str | None = None) -> tuple[bytes, str, float]:
+    """받기 버튼을 눌러 파일이 내려올 때까지 기다린다. (내용, 파일 이름, 걸린 초). 만드는 동안 진행 글이 보이는지도 본다."""
+    started = time.time()
+    with page.expect_download(timeout=90000) as dl:
+        button.click()
+        note = page.locator(".file-note[data-state='making']").first
+        note.wait_for(timeout=10000)
+        seen.append(note.inner_text())
+        if shot:
+            page.screenshot(path=str(SHOTS / shot))
+    return Path(dl.value.path()).read_bytes(), dl.value.suggested_filename, round(time.time() - started, 1)
+
+
+def pdf_pages(pdf: bytes) -> int:
+    return len(re.findall(rb"/Type\s*/Page(?![a-zA-Z])", pdf))
+
+
+def hwpx_paragraphs(data: bytes) -> int:
+    """한글 파일로 열리는 모양인지(압축, 맨 앞의 mimetype, 본문 XML) 보고 본문의 문단 수를 센다. 아니면 -1."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            if z.namelist()[0] != "mimetype" or z.read("mimetype") != b"application/hwp+zip" or z.testzip() is not None:
+                return -1
+            return z.read("Contents/section0.xml").decode().count("<hp:p>")
+    except Exception:  # noqa: BLE001
+        return -1
+
+
+seen: list[str] = []      # 파일을 만드는 동안 화면에 보인 진행 글
+
+
 def tab(page: Page, label: str) -> None:
     page.get_by_role("navigation", name="화면 이동").get_by_role("button", name=label).click()
 
@@ -118,6 +153,7 @@ def main() -> None:
     SHOTS.mkdir(parents=True, exist_ok=True)
     stub, world = serve(STUB)
     world.item_sec = 0.6      # 문항 하나에 0.6초: 진행 카드가 올라가는 것과, 그 사이의 다른 대화를 볼 수 있게
+    world.web_ready_ms = 1500  # 가짜 뚝딱 웹이 내보낼 준비가 되기까지: 준비 전에 누른 것을 다시 누르는 것과, 진행 글을 볼 수 있게
     app = start_app()
     try:
         with sync_playwright() as pw:
@@ -159,13 +195,25 @@ def main() -> None:
             result.wait_for(timeout=15000)
             body = page.locator(".msgs").inner_text()
             ok("끝나면 완료 한 줄과 결과 카드가 남는다", "다 만들었어요" in body and "변형문제 20문항 다 만들었어요." in body and "20문항 · 정답과 해설 포함" in result.inner_text(), result.inner_text())
-            ok("결과 카드에 첫 문항과 '뚝딱에서 열기', '문항 넘겨 보기'가 있다",
-               "다음 글의 빈칸" in result.inner_text() and result.get_by_role("link", name="뚝딱에서 열기").get_attribute("href").startswith("https://tukddak.example/worksheet?project=")
-               and result.get_by_role("button", name="문항 넘겨 보기").count() == 1)
+            ok("결과 카드에 첫 문항과 '뚝딱에서 열기', '문항 넘겨 보기', 'PDF 받기', '한글 파일 받기'가 있다",
+               "다음 글의 빈칸" in result.inner_text() and result.get_by_role("link", name="뚝딱에서 열기").get_attribute("href").startswith(f"http://localhost:{STUB}/worksheet?project=")
+               and result.get_by_role("button", name="문항 넘겨 보기").count() == 1 and result.get_by_role("button", name="PDF 받기").count() == 1
+               and result.get_by_role("button", name="한글 파일 받기").count() == 1)
             ok("화면의 크레딧이 뚝딱 원장과 같다(180 차감, 남은 1,060)", "크레딧 180 사용" in result.inner_text() and "남은 크레딧 1,060" in result.inner_text() and world.balance() == 1060
                and t["outcome"]["charged"] == 180, result.inner_text())
             ok("뚝딱 웹과 같은 모양으로 한 번만 접수됐다", len(world.starts()) == 1 and len(world.starts()[0]["items"]) == 20 and world.starts()[0]["taskName"] == "변형 문제")
             page.screenshot(path=str(SHOTS / "3-result.png"))
+
+            # 파일 받기: 서버의 브라우저가 뚝딱 웹의 내보내기를 눌러 받아 온 파일이 내려온다(화면은 넘어가지 않는다)
+            pdf, name, sec = download(page, result.get_by_role("button", name="PDF 받기"), "8-file-progress.png")
+            ok("결과 카드의 'PDF 받기'를 누르면 뚝딱의 인쇄본이 PDF 로 내려온다(표지 1 + 문항 4 + 정답 1 = 6쪽)", pdf.startswith(b"%PDF") and pdf_pages(pdf) == 6
+               and name.endswith("변형문제 20문항.pdf") and page.locator(".gen-result").count() >= 1, f"{name} {pdf_pages(pdf)}쪽 {sec}초")
+            ok("만드는 동안 지금 하는 일과 걸린 시간이 보인다", re.search(r"PDF · .+ \(\d+초\)", seen[-1]), seen[-1])
+            hw, name, sec = download(page, result.get_by_role("button", name="한글 파일 받기"))
+            ok("'한글 파일 받기'를 누르면 뚝딱이 내보낸 한글 파일(.hwpx)이 그 이름 그대로 내려온다", hwpx_paragraphs(hw) == 21 and name == "뚝딱고등학교_2학년_대비_변형_문제.hwpx",
+               f"{name} 문단 {hwpx_paragraphs(hw)} {sec}초")
+            ok("서버의 브라우저는 뚝딱에서 읽기만 했다(설정 저장, 최근 자료, 사용 기록, 로그인 갱신 같은 쓰기는 뚝딱에 닿지 않았다)",
+               world.web_requests and {m for m, _ in world.web_requests} == {"GET"}, str(sorted(set(world.web_requests))))
 
             result.get_by_role("button", name="문항 넘겨 보기").click()
             viewer = page.locator(".viewer")
@@ -175,7 +223,24 @@ def main() -> None:
             viewer.get_by_role("button", name="정답과 해설 보기").click()
             ok("문항을 넘겨 보고 정답과 해설을 펼칠 수 있다", "2 / 20" in viewer.inner_text() and "정답 ②" in viewer.inner_text().replace("\n", " "), viewer.inner_text()[:200])
             page.screenshot(path=str(SHOTS / "4-viewer.png"))
+            pdf, name, _ = download(page, viewer.get_by_role("button", name="PDF 받기"))
+            hw, hname, _ = download(page, viewer.get_by_role("button", name="한글 파일 받기"))
+            ok("문항 넘겨 보기에서도 PDF 와 한글 파일을 받을 수 있다", pdf_pages(pdf) == 6 and hwpx_paragraphs(hw) == 21 and name.endswith(".pdf") and hname.endswith(".hwpx"), f"{name} {hname}")
             viewer.get_by_role("button", name="닫기").click()
+
+            # 대화에서 부탁하면 받기 카드가 붙고, 그 카드로 받는다
+            say(page, "방금 만든 거 한글 파일로 줘")
+            card = page.locator(".file-card").last
+            card.wait_for(timeout=15000)
+            ok("대화에서 '한글 파일로 줘'라고 하면 받기 카드가 붙는다", "변형문제 20문항" in card.inner_text() and "한글 파일(.hwpx) · 뚝딱에서 내보낸 그대로" in card.inner_text(), card.inner_text())
+            hw, name, _ = download(page, card.get_by_role("button", name="한글 파일 받기"))
+            say(page, "PDF 로도 줘")
+            card = page.locator(".file-card").last
+            pdf, pname, _ = download(page, card.get_by_role("button", name="PDF 받기"))
+            ok("'PDF 로 줘'라고 해도 받기 카드가 붙고, 두 카드 모두 파일이 내려온다", "PDF · 뚝딱 인쇄본 그대로" in card.inner_text() and pdf_pages(pdf) == 6 and hwpx_paragraphs(hw) == 21
+               and name.endswith(".hwpx") and pname.endswith(".pdf"), f"{name} {pname}")
+            page.wait_for_timeout(400)
+            page.screenshot(path=str(SHOTS / "9-file-card.png"))
 
             # ---------------------------------------------------------------- 일부 실패와 환불
             world.fail_next, world.item_sec = 2, 0.15
@@ -225,6 +290,13 @@ def main() -> None:
             t = wait_done(page, 4)
             ok("워크북도 끝까지 만들어 결과 카드를 남긴다", t["outcome"]["headline"] == "워크북 4개 다 만들었어요." and "워크북 4개 다 만들었어요." in page.locator(".msgs").inner_text()
                and world.starts()[-1]["taskType"] == "WORKBOOK")
+            book = page.locator(".gen-result").last
+            pdf, name, _ = download(page, book.get_by_role("button", name="PDF 받기"))
+            ok("워크북은 PDF 로 받는다(표지 1 + 본문 1 = 2쪽). 뚝딱이 워크북을 한글 파일로 내보내지 않아서 그 버튼은 없다",
+               pdf_pages(pdf) == 2 and name.endswith(".pdf") and "워크북" in name and book.get_by_role("button", name="한글 파일 받기").count() == 0, f"{name} {pdf_pages(pdf)}쪽")
+            say(page, "이 워크북 한글 파일로 줘")
+            body = reply(page, "내보내지 않는다")
+            ok("워크북을 한글 파일로 달라고 하면 안 되는 까닭과 PDF 를 말한다", "뚝딱이 이 자료를 한글 파일로 내보내지 않는다" in body and "PDF" in body and page.locator(".file-card").count() == 0, body)
 
             # ---------------------------------------------------------------- 뚝딱이 먼저 제안했을 때
             tab(page, "둘러보기")
@@ -267,6 +339,13 @@ def main() -> None:
             say(page, "저장해 둔 범위로 변형문제 5문제 만들어 줘")
             body = reply(page, "로그인이 만료")
             ok("뚝딱 로그인이 끝났으면 원인과 다음에 할 일(다시 로그인)을 말하고 아무것도 하지 않는다", "로그인이 만료" in body and "다시 로그인" in body and len(world.starts()) == n and pending.count() == 0, body)
+            tab(page, "맡긴 일")
+            first = page.locator(".gen-result").first
+            first.get_by_role("button", name="PDF 받기").click()
+            alert = first.locator(".file-note[role='alert']")
+            alert.wait_for(timeout=15000)
+            ok("뚝딱 로그인이 끝났으면 받기 버튼 아래에 까닭과 다시 로그인하라는 안내가 나온다", "뚝딱 로그인이 만료" in alert.inner_text() and "다시 로그인" in alert.inner_text(), alert.inner_text())
+            page.screenshot(path=str(SHOTS / "10-file-login-expired.png"))
             world.refresh_ok = True
 
             # ---------------------------------------------------------------- 다른 선생님
@@ -275,6 +354,8 @@ def main() -> None:
             ok("다른 선생님에게는 이 선생님의 대화, 맡긴 일, 제안이 보이지 않는다",
                all(other.request.get(f"{BASE}{p}").json() == [] for p in ("/api/threads", "/api/tasks", "/api/approvals", "/api/cards")))
             ok("남의 자료 번호로 문항을 읽을 수 없다", other.request.get(f"{BASE}/api/generations/{t['id']}/items").status == 404)
+            ok("남의 자료 번호로 파일을 받을 수도 없다", all(other.request.fetch(f"{BASE}/api/generations/{t['id']}/{fmt}", method=method).status == 404
+                                                    for fmt in ("pdf", "hwpx") for method in ("POST", "GET")))
             b.close()
     finally:
         os.killpg(app.pid, 15)

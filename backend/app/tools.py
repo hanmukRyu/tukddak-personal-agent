@@ -696,6 +696,43 @@ register(ToolSpec(
 ))
 
 
+def _export_file(ctx: Ctx, a: dict) -> dict:
+    """받기 카드를 붙인다. 파일은 선생님이 카드의 버튼을 누를 때 뚝딱에서 지금의 자료로 만든다(여기서 미리 만들지 않는다)."""
+    from . import export
+
+    fmt = a.get("format") if a.get("format") in export.FORMATS else "pdf"
+    label = export.FORMATS[fmt]["label"]
+    task_id = a.get("task_id") or export.latest_task(ctx.thread_id)
+    if not task_id:
+        return {"status": "error", "message": "파일로 줄 자료가 아직 없다. 이 앱에서 만든 자료만 파일로 줄 수 있다.", "ui_summary": "받을 자료가 없어요"}
+    try:
+        t = export.check(int(task_id), fmt)
+    except export.ExportError as e:
+        hint = {"NO_MATERIAL": "그 자료는 없거나, 만들어진 문항이 없다.",
+                "UNSUPPORTED": f"뚝딱이 이 자료를 {label}로 내보내지 않는다({e}). PDF 로는 받을 수 있으니 그렇게 권한다.",
+                "LOGIN": "뚝딱 로그인이 만료됐다. '나' 화면에서 로그아웃한 뒤 다시 로그인하고 같은 부탁을 다시 해 달라고 한다."}.get(e.code, f"지금은 받을 수 없다({e}). 잠시 뒤에 다시 해 보라고 한다.")
+        return {"status": "error", "message": hint, "ui_summary": {"UNSUPPORTED": "한글 파일로는 받을 수 없어요", "LOGIN": "뚝딱 로그인이 만료됐어요"}.get(e.code, "받을 수 없어요")}
+    return {"status": "ok", "title": t["title"], "format": fmt,
+            "message": f"{label} 받기 카드를 붙였다. 선생님이 카드의 버튼을 누르면 뚝딱에서 내보낸 파일 그대로 받는다(10~20초쯤 걸린다). "
+                       "표지와 정답지 같은 모양은 뚝딱에 저장된 그 자료의 설정을 따른다. 메일로 보내 주지는 못한다.",
+            "ui_summary": f"{label} 받기 카드를 붙였어요",
+            "ui_card": {"kind": "file", "format": fmt, "title": t["title"], "task_id": int(task_id),
+                        "sub": "PDF · 뚝딱 인쇄본 그대로" if fmt == "pdf" else "한글 파일(.hwpx) · 뚝딱에서 내보낸 그대로"}}
+
+
+register(ToolSpec(
+    name="tukddak_export_file", version="v1", tier="T0",
+    description="이 앱에서 만든 뚝딱 자료(변형문제, 워크북)를 파일로 받는 카드를 붙인다. 선생님이 PDF, 인쇄, 한글 파일(.hwpx, 한글에서 고치기), 파일로 받기를 말하면 쓴다. "
+                "format 은 pdf(인쇄용. 기본) 또는 hwpx(한글 파일). 파일은 뚝딱 웹에서 내보낸 것과 같은 파일이다(표지, 머리말, 정답지는 뚝딱에 저장된 설정대로). "
+                "한글 파일은 변형문제만 된다(워크북은 뚝딱이 한글 파일로 내보내지 않는다). task_id 를 비우면 가장 최근에 만든 자료다(지금 대화에서 만든 것이 먼저).",
+    parameters={"type": "object", "properties": {
+        "format": {"type": "string", "enum": ["pdf", "hwpx"], "description": "pdf: 인쇄용 PDF(기본). hwpx: 한글 파일"},
+        "task_id": {"type": "integer", "description": "맡긴 일 번호(#). 비우면 가장 최근에 만든 자료"}}, "required": []},
+    handler=_export_file,
+    preview=lambda a: "자료를 파일로 받기",
+))
+
+
 def tool_definitions() -> list[dict[str, Any]]:
     from .gateway import REGISTRY
 

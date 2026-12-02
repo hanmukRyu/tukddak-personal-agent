@@ -22,15 +22,9 @@ export async function send<T = Json>(path: string, method = 'POST', body?: unkno
   return r.json()
 }
 
-/** /api/chat 의 SSE 를 읽어 이벤트마다 콜백을 부른다. */
-export async function streamChat(threadId: number | null, text: string, onEvent: (ev: Json) => void) {
-  const r = seen(await fetch('/api/chat', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ thread_id: threadId, text }),
-  }))
-  if (!r.ok || !r.body) throw new Error(`${r.status}`)
-  const reader = r.body.getReader()
+/** SSE 응답을 읽어 이벤트마다 콜백을 부른다. */
+async function readEvents(r: Response, onEvent: (ev: Json) => void) {
+  const reader = r.body!.getReader()
   const dec = new TextDecoder()
   let buf = ''
   for (;;) {
@@ -45,6 +39,24 @@ export async function streamChat(threadId: number | null, text: string, onEvent:
       if (line) onEvent(JSON.parse(line.slice(6)))
     }
   }
+}
+
+/** /api/chat 의 SSE 를 읽어 이벤트마다 콜백을 부른다. */
+export async function streamChat(threadId: number | null, text: string, onEvent: (ev: Json) => void) {
+  const r = seen(await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ thread_id: threadId, text }),
+  }))
+  if (!r.ok || !r.body) throw new Error(`${r.status}`)
+  await readEvents(r, onEvent)
+}
+
+/** 오래 걸리는 일을 시키고 그 진행(SSE)을 읽는다. 시작하지 못했으면 서버가 준 까닭을 담아 던진다. */
+export async function streamPost(path: string, onEvent: (ev: Json) => void) {
+  const r = seen(await fetch(path, { method: 'POST' }))
+  if (!r.ok || !r.body) throw new Error(`${r.status} ${await r.text()}`)
+  await readEvents(r, onEvent)
 }
 
 export const stripMem = (t: string) => t.replace(/\[\[mem:[\d,\s]*\]\]/g, '').replace(/\[\[mem:[\d,\s]*$/, '')
