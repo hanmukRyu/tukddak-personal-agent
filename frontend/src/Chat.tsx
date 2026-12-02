@@ -100,6 +100,8 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`
   }, [input])
 
+  // 선택지는 “이 자료”를 보내므로, 서버가 가리키는 최신 첨부보다 오래된 카드는 실행하지 않는다.
+  const latestAttachment = msgs.reduce((last, m, i) => m.role === 'user' && m.meta?.attachments?.length ? i : last, -1)
   const files = useAttachments()
   const typed = useRef(false)
   typed.current = !!input.trim()
@@ -129,7 +131,7 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
           return (
             <div key={m.id ?? `l${i}`} className="msg-wrap">
               {stamp && <div className="stamp">{stamp}</div>}
-              <Message m={m} name={name} data={data} onChange={onChange} onPick={busy ? undefined : (t) => onSend(t)} />
+              <Message m={m} name={name} data={data} onChange={onChange} onPick={busy || i < latestAttachment ? undefined : (t) => onSend(t)} />
             </div>
           )
         })}
