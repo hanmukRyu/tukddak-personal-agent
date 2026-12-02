@@ -7,7 +7,7 @@ import { Icon } from './ui'
 export type Pending = {
   key: string
   name: string
-  state: 'uploading' | 'reading' | 'ready' | 'failed'
+  state: 'uploading' | 'reading' | 'ready' | 'failed' | 'removing' | 'removeFailed'
   progress: number          // 올라간 비율(0~1)
   id?: number               // 서버가 준 자료 번호
   kind?: string
@@ -19,56 +19,124 @@ export type Pending = {
 
 const MAX_FILES = 10
 const ACCEPT = 'image/*,.pdf,.hwpx,.hwp,.txt'
+const DELETE_ERROR = '자료를 지우지 못했어요. 다시 시도해 주세요.'
 
-/** 고른 파일을 올리고 서버가 다 읽을 때까지 지켜본다. 보내면 비운다. */
+type Draft = { item: Pending; cancelled?: boolean; deleting?: boolean }
+
+/** 고른 파일을 올리고 서버가 다 읽을 때까지 지켜본다. 보낸 파일은 삭제하지 않고 입력창에서만 비운다. */
 export function useAttachments() {
   const [items, setItems] = useState<Pending[]>([])
-  const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
-  const patch = useCallback((key: string, p: Partial<Pending>) => {
-    if (alive.current) setItems((all) => all.map((it) => (it.key === key ? { ...it, ...p } : it)))
+  const drafts = useRef(new Map<string, Draft>())
+  const nextKey = useRef(0)
+  const alive = useRef(false)
+
+  const sync = useCallback(() => {
+    if (alive.current) setItems(Array.from(drafts.current.values(), (d) => d.item))
   }, [])
+  const patch = useCallback((draft: Draft, fields: Partial<Pending>) => {
+    draft.item = { ...draft.item, ...fields }
+    sync()
+  }, [sync])
+  const forget = useCallback((draft: Draft) => {
+    if (!drafts.current.delete(draft.item.key)) return
+    if (draft.item.image) URL.revokeObjectURL(draft.item.image)
+    sync()
+  }, [sync])
+
+  const discard = useCallback(async (draft: Draft) => {
+    const { id, state, image } = draft.item
+    if (draft.deleting) return
+    draft.cancelled = true
+    if (!id && state === 'failed') return forget(draft)
+    if (image) URL.revokeObjectURL(image)
+    patch(draft, { state: 'removing', image: undefined })
+    if (!id) return  // POST가 이미 시작됐다면 응답에서 받은 ID로 지운다.
+    draft.deleting = true
+    try {
+      await send(`/api/attachments/${id}`, 'DELETE')
+      forget(draft)
+    } catch (e) {
+      if (alive.current) patch(draft, { state: 'removeFailed' })
+      else {
+        console.warn('화면을 떠난 뒤 미발송 자료를 지우지 못했어요.', id, e)
+        forget(draft)
+      }
+    } finally {
+      draft.deleting = false
+    }
+  }, [forget, patch])
+
+  useEffect(() => {
+    alive.current = true
+    const current = drafts.current
+    return () => {
+      alive.current = false
+      for (const draft of current.values()) void discard(draft)
+    }
+  }, [discard])
 
   const add = useCallback(async (files: File[]) => {
-    const room = MAX_FILES - items.length
-    const picked = files.slice(0, Math.max(0, room))
-    const fresh: Pending[] = picked.map((f, i) => ({
-      key: `${Date.now()}-${i}-${f.name}`, name: f.name || '사진.jpg', state: 'uploading', progress: 0,
+    const room = Math.max(0, MAX_FILES - drafts.current.size)
+    const picked = files.slice(0, room)
+    const put = (item: Omit<Pending, 'key'>): Draft => {
+      const key = String(nextKey.current++)
+      const draft = { item: { ...item, key } }
+      drafts.current.set(key, draft)
+      return draft
+    }
+    const fresh = picked.map((f) => put({
+      name: f.name || '사진.jpg', state: 'uploading', progress: 0,
       image: f.type.startsWith('image/') ? URL.createObjectURL(f) : undefined,
     }))
     if (files.length > picked.length) {
-      fresh.push({ key: `over-${Date.now()}`, name: `${files.length - picked.length}개는 못 넣었어요`, state: 'failed', progress: 0,
+      put({ name: `${files.length - picked.length}개는 못 넣었어요`, state: 'failed', progress: 0,
         error: `한 번에 ${MAX_FILES}개까지 보낼 수 있어요. 나머지는 다음 메시지로 보내 주세요.` })
     }
-    setItems((all) => [...all, ...fresh])
+    sync()
     await Promise.all(picked.map(async (f, i) => {
-      const key = fresh[i].key
+      const draft = fresh[i]
+      const active = () => !draft.cancelled && drafts.current.has(draft.item.key)
       try {
         const body = await shrinkImage(f)
-        const made = await uploadFile(body, f.name || '사진.jpg', (r) => patch(key, { progress: r }))
-        patch(key, { id: made.id, kind: made.kind, state: 'reading', progress: 1 })
-        for (let n = 0; n < 220 && alive.current; n++) {      // 서버가 읽는 동안 지켜본다(보통 5~20초)
+        if (!active()) return forget(draft)
+        const made = await uploadFile(body, draft.item.name, (r) => {
+          if (active()) patch(draft, { progress: r })
+        })
+        if (draft.cancelled) {
+          patch(draft, { id: made.id })
+          return discard(draft)
+        }
+        patch(draft, { id: made.id, kind: made.kind, state: 'reading', progress: 1 })
+        for (let n = 0; n < 220 && active(); n++) {      // 서버가 읽는 동안 지켜본다(보통 5~20초)
           await new Promise((r) => setTimeout(r, 800))
+          if (!active()) return
           const now = await get<Json>(`/api/attachments/${made.id}`)
-          if (now.status === 'ready') return patch(key, { state: 'ready', summary: now.summary, note: now.note })
-          if (now.status !== 'reading') return patch(key, { state: 'failed', error: now.error || '읽지 못했어요. 다시 보내 주세요.' })
+          if (!active()) return
+          if (now.status === 'ready') return patch(draft, { state: 'ready', summary: now.summary, note: now.note })
+          if (now.status !== 'reading') return patch(draft, { state: 'failed', error: now.error || '읽지 못했어요. 다시 보내 주세요.' })
         }
       } catch (e) {
-        patch(key, { state: 'failed', error: e instanceof Error ? e.message : '올리지 못했어요. 다시 보내 주세요.' })
+        if (active()) patch(draft, { state: 'failed', error: e instanceof Error ? e.message : '올리지 못했어요. 다시 보내 주세요.' })
+        else if (!draft.item.id) forget(draft)
       }
     }))
-  }, [items.length, patch])
+  }, [discard, forget, patch, sync])
 
-  const remove = useCallback((key: string) => setItems((all) => {
-    const it = all.find((x) => x.key === key)
-    if (it?.image) URL.revokeObjectURL(it.image)
-    if (it?.id) send(`/api/attachments/${it.id}`, 'DELETE').catch(() => {})      // 보내지 않기로 한 자료는 서버에서도 지운다
-    return all.filter((x) => x.key !== key)
-  }), [])
+  const remove = useCallback((key: string) => {
+    const draft = drafts.current.get(key)
+    if (draft) void discard(draft)
+  }, [discard])
 
-  const clear = useCallback(() => setItems((all) => { all.forEach((it) => it.image && URL.revokeObjectURL(it.image)); return [] }), [])
+  const clear = useCallback(() => {
+    for (const it of items) {
+      const draft = drafts.current.get(it.key)
+      if (!draft || draft.cancelled) continue  // 미발송 파일의 삭제와 재시도는 계속 유지한다.
+      if (it.id && it.state === 'failed') void discard(draft)
+      else forget(draft)
+    }
+  }, [discard, forget, items])
   const uploading = items.some((it) => it.state === 'uploading')
-  const sendable = items.filter((it) => it.id && it.state !== 'failed')
+  const sendable = items.filter((it) => it.id && (it.state === 'ready' || it.state === 'reading'))
   return { items, add, remove, clear, uploading, sendable }
 }
 
@@ -108,7 +176,9 @@ const STATE_TEXT = (it: Pending) =>
   it.state === 'uploading' ? `올리는 중 ${Math.round(it.progress * 100)}%`
     : it.state === 'reading' ? '읽는 중…'
       : it.state === 'ready' ? (it.summary || '읽었어요')
-        : (it.error ?? '읽지 못했어요')
+        : it.state === 'removing' ? '빼는 중…'
+          : it.state === 'removeFailed' ? DELETE_ERROR
+            : (it.error ?? '읽지 못했어요')
 
 /** 보내기 전의 자료들. 올리는 중, 읽는 중, 읽은 결과, 못 읽은 까닭이 칩마다 보인다. */
 export function AttachTray({ items, onRemove }: { items: Pending[]; onRemove: (key: string) => void }) {
@@ -123,7 +193,12 @@ export function AttachTray({ items, onRemove }: { items: Pending[]; onRemove: (k
             <small>{STATE_TEXT(it)}{it.state === 'ready' && it.note ? ` · ${it.note}` : ''}</small>
             {it.state === 'uploading' && <i className="attach-bar"><i style={{ width: `${Math.round(it.progress * 100)}%` }} /></i>}
           </div>
-          <button type="button" aria-label={`${it.name} 빼기`} onClick={() => onRemove(it.key)}><Icon name="close" size={16} /></button>
+          <button type="button" disabled={it.state === 'removing'}
+            aria-label={`${it.name} ${it.state === 'removeFailed' ? '삭제 다시 시도' : '빼기'}`}
+            title={it.state === 'removeFailed' ? '삭제 다시 시도' : undefined}
+            onClick={() => onRemove(it.key)}>
+            <Icon name={it.state === 'removeFailed' ? 'refresh' : 'close'} size={16} />
+          </button>
         </div>
       ))}
     </div>
@@ -152,13 +227,21 @@ export function SentFiles({ files, onChange }: { files: Json[]; onChange?: () =>
 
 function FileSheet({ f, onClose, onChange }: { f: Json; onClose: () => void; onChange?: () => void }) {
   const [asking, setAsking] = useState(false)
+  const [deletion, setDeletion] = useState<'idle' | 'deleting' | 'failed'>('idle')
   const remove = async () => {
-    await send(`/api/attachments/${f.id}`, 'DELETE').catch(() => {})
+    if (deletion === 'deleting') return
+    setDeletion('deleting')
+    try {
+      await send(`/api/attachments/${f.id}`, 'DELETE')
+    } catch {
+      setDeletion('failed')
+      return
+    }
     onChange?.()
     onClose()
   }
   return createPortal(
-    <div className="sheet-back" onClick={onClose}>
+    <div className="sheet-back" onClick={deletion === 'deleting' ? undefined : onClose}>
       <div className="file-sheet" role="dialog" aria-label={f.name} onClick={(e) => e.stopPropagation()}>
         {f.has_preview && <img src={`/api/attachments/${f.id}/preview`} alt="" />}
         <b>{f.name}</b>
@@ -166,8 +249,11 @@ function FileSheet({ f, onClose, onChange }: { f: Json; onClose: () => void; onC
         <small className="muted">올린 원본은 일주일 뒤에 지워져요. 지금 지우면 읽어 둔 내용도 함께 지워요.</small>
         {asking ? (
           <div className="card-actions">
-            <button type="button" className="pill white" onClick={() => setAsking(false)}>그대로 두기</button>
-            <button type="button" className="pill danger" onClick={remove}>지우기</button>
+            <button type="button" className="pill white" disabled={deletion === 'deleting'}
+              onClick={() => { setAsking(false); setDeletion('idle') }}>그대로 두기</button>
+            <button type="button" className="pill danger" disabled={deletion === 'deleting'} onClick={remove}>
+              {deletion === 'deleting' ? '지우는 중…' : deletion === 'failed' ? '다시 지우기' : '지우기'}
+            </button>
           </div>
         ) : (
           <div className="card-actions">
@@ -175,6 +261,7 @@ function FileSheet({ f, onClose, onChange }: { f: Json; onClose: () => void; onC
             <button type="button" className="pill black" onClick={onClose}>닫기</button>
           </div>
         )}
+        {deletion === 'failed' && <small role="alert" className="muted">{DELETE_ERROR}</small>}
       </div>
     </div>,
     document.body,

@@ -241,9 +241,11 @@ def test_similarity_separates_same_changed_and_different_passages():
     assert materials.SIMILAR <= materials.likeness(changed, fake.SAMPLE_PASSAGE) < materials.MATCH
     assert materials.likeness(fake.OWN_PASSAGE, fake.SAMPLE_PASSAGE) < 0.05
     assert all(p.count("%") == 7 and not any(ch in p for ch in ",.'") for p in materials.probes(fake.SAMPLE_PASSAGE))
-    q = {"correct_answer": "2", "choices": [{"label": c[0], "text": c[2:]} for c in fake.SAMPLE_CHOICES]}
+    marked = fake.SAMPLE_PASSAGE.replace("an evergreen tree", "<u>an evergreen tree</u>", 1)
+    q = {"correct_answer": "2", "instruction": fake.SAMPLE_INSTRUCTION, "passage_raw": marked,
+         "choices": [{"label": c[0], "text": c[2:]} for c in fake.SAMPLE_CHOICES]}
     same = {"where": "mock", "same": True, "question": q}
-    assert materials.official_answer({"choices": fake.SAMPLE_CHOICES}, same) == "②"
+    assert materials.official_answer({"choices": fake.SAMPLE_CHOICES, "instruction": fake.SAMPLE_INSTRUCTION, "passage": marked}, same) == "②"
     assert materials.official_answer({"choices": ["① my own", "② variant", "③ of", "④ the", "⑤ question"]}, same) is None      # 같은 지문으로 만든 다른 문제
 
 
