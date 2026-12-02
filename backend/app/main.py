@@ -59,7 +59,7 @@ async def lifespan(_app: FastAPI):
         DBOS.destroy()
 
 
-app = FastAPI(title="개인 비서 데모", lifespan=lifespan)
+app = FastAPI(title="뚝딱 조교", lifespan=lifespan)
 
 
 @app.middleware("http")
