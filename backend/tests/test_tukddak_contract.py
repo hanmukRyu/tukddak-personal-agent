@@ -125,6 +125,127 @@ def test_other_calls_match_their_functions():
     assert 'path="/worksheet"' in src("src/App.tsx")
 
 
+def test_file_export_presses_the_web_as_it_is_now():
+    """파일 받기(app/export.py)는 뚝딱 웹의 내보내기 메뉴를 서버의 브라우저로 누른다. 그때 찾는 버튼, 읽는 안내 문구, 인쇄 화면의 모양을 뚝딱 웹의 코드와 견준다."""
+    from app import export
+
+    menu, labels = src("src/pages/material/MaterialExportMenu.tsx"), src("src/pages/material/materialHandsOn.ts")
+    page, hook = src("src/pages/material/MaterialPage.tsx"), src("src/hooks/useHwpxExport.ts")
+    assert 'data-coachmark="export-button"' in menu and export.EXPORT_BUTTON == '[data-coachmark="export-button"]'
+    assert "<DropdownMenuItem" in menu      # 항목은 role=menuitem 으로 뜬다(Radix)
+    assert re.search(r"exportPdf: '([^']+)'", labels).group(1).startswith(export.MENU_ITEM["pdf"])
+    assert re.search(r"exportHwpx: '([^']+)'", labels).group(1) == export.MENU_ITEM["hwpx"]
+    assert "pdfLabel={MATERIAL_UI_LABELS.exportPdf}" in page      # 자료 화면은 이 문구로 메뉴를 띄운다
+    # 자료 화면의 주소와, 그 화면이 열리지 않는 폭
+    app = src("src/App.tsx")
+    assert f'path="{export.SHEET_PATH}"' in app and f'<Navigate to="{export.LOGIN_PATH}" replace />' in src("src/components/auth/ProtectedRoute.tsx")
+    assert "searchParams.get('project')" in page and "searchParams.get('sheet')" in page
+    assert int(re.search(r"MOBILE_BREAKPOINT = (\d+)", src("src/components/ui/use-mobile.ts")).group(1)) <= export.VIEWPORT["width"]
+    # 로그인 상태를 읽는 자리(supabase-js 의 기본 저장 이름)와, 처음 여는 자료의 제목 편집을 끄는 자리
+    assert "storageKey" not in src("src/utils/supabase/client.ts") and "/^sb-.+-auth-token$/" in src("src/utils/supabase/persistedSession.ts")
+    assert f"const KEY = '{export.TITLE_SEEN_KEY}'" in src("src/utils/sheetTitleEditSeen.ts")
+    # 인쇄: 인쇄 화면을 붙이고 window.print() 를 부르며, 끝 신호(afterprint, 인쇄 미디어 해제)에 걷는다. 용지와 여백은 @page 가 정한다
+    session, style = src("src/pages/material/usePrintSession.ts"), src("src/pages/material/materialPrintStyle.ts")
+    assert "window.print()" in session and "'afterprint'" in session and "matchMedia('print')" in session and "if (!event.matches) finish()" in session
+    assert f"PRINT_LAYER_CLASS = '{export.PRINT_LAYER[1:]}'" in style and "@page { size: ${width}mm ${height}mm; margin: 0; }" in style
+    assert "print-color-adjust: exact" in style and "[data-print-page]" in style and export.PRINT_PAGE == "[data-print-page]"
+    assert "data-print-page=" in src("src/pages/material/MaterialPrintLayer.tsx")
+    # 버튼을 눌렀을 때의 안내 문구: 다시 누를 것, 기다릴 것, 안 되는 것
+    for text in (*export.RETRY_TOASTS, *export.WAIT_TOASTS, "내보낼 문제가 없어요", export.GONE_TEXT):
+        assert text in page, text
+    unsupported = re.findall(r"return '([^']*지원하지 않아요)'", labels)
+    assert len(unsupported) == 2 and all("내보내기를 지원하지 않아요" in t for t in unsupported)
+    assert export.HWPX_WORKBOOK.startswith(re.search(r"kind === 'workbook'\) return '([^']+)'", labels).group(1))
+    assert "if (!isVariationOnly)" in page      # 한글 파일은 변형문제만
+    for needle in ("한글 파일로 내보내지 못했어요", "한글 템플릿을 불러오지 못했어요", "파일을 만들지 못했어요", "파일을 다운로드하지 못했어요", "네트워크 오류로 내보내지 못했어요"):
+        assert needle in hook and any(n in needle for n, _, _ in export.FAIL_TOASTS), needle
+    assert "downloadBlob(" in hook and "anchor.download = filename" in src("src/utils/hwpx/downloadBlob.ts")
+    # 지나가게 두는 읽기 호출이 뚝딱에 있고, 막아야 하는 쓰기 호출이 그 화면에서 실제로 나간다(막는 까닭이 지금도 유효하다)
+    for fn in export.READ_FN:
+        assert (REPO / "supabase/functions" / fn / "index.ts").exists(), fn
+    api = src("src/utils/api.ts")
+    for rpc in export.READ_RPC:
+        assert f"'{rpc}'" in api, rpc
+    auth_ctx, analytics = src("src/context/AuthContext.tsx"), src("src/utils/analytics.ts")
+    assert "rpc('grant_welcome_credits')" in auth_ctx and "rpc('claim_comeback_credits')" in auth_ctx
+    assert "trackBackend('material_export_click'" in analytics and "functions.invoke('track-event'" in analytics
+    assert "analytics.material.exportClick({ format: 'pdf'" in page and "analytics.material.exportClick({ format: 'hwpx'" in page
+    assert "markSheetOpened(" in page and "sheet-thumbnails" in src("src/utils/sheetThumbnailStorage.ts")
+    # 이번 파일만 다르게: '디자인 설정' 패널의 스위치를 이름(aria-label)으로 찾아 누른다. 문항을 불러오는 동안의 자리 표시가 걷힌 뒤에 한다
+    panel, view = src("src/pages/material/FirstMaterialDesignPanel.tsx"), src("src/pages/material/materialViewSettings.ts")
+    assert f"designSettings: '{export.DESIGN_BUTTON}'" in labels and f'<aside aria-label="{export.DESIGN_BUTTON}"' in page
+    assert "<Switch checked={checked} onCheckedChange={onChange} disabled={disabled} aria-label={label} />" in panel
+    for name in export.SWITCHES.values():
+        assert f'label="{name}"' in panel, name
+    assert 'data-slot="skeleton"' in src("src/components/ui/skeleton.tsx") and export.LOADING == '[data-slot="skeleton"]' and "<PaperLoadingSkeleton />" in page
+    for key, field in (("cover", "coverEnabled"), ("toc", "tocEnabled")):      # 표지와 목차는 한글 파일에 들어가지 않는다
+        assert key in export.PDF_ONLY and re.search(rf"hwpx 내보내기에는 미적용\) \*/\n\s+{field}: boolean", view), field
+    assert "showAnswerSheet: boolean" in view and "showExplanationSheet: boolean" in view
+    # 스위치가 아닌 칸: 글자 칸(이름은 aria-label), 숫자 단추('이름 줄이기/키우기'), 하나를 고르는 칸(radiogroup, 용지는 combobox)
+    for name in export.TEXTS.values():
+        assert f'aria-label="{name}"' in panel or f'ariaLabel="{name}"' in panel, name
+    assert "aria-label={`${label} 줄이기`}" in panel and "aria-label={`${label} 키우기`}" in panel
+    assert '<Stepper label="글자 크기" value={fontValue} min={8} max={24} step={0.5}' in panel and export.NUMBERS["font_size"] == ("글자 크기", 8.0, 24.0, 0.5)
+    assert re.search(r'label="줄 간격"\s+value=\{lineValue\}\s+display=\{lineValue\.toFixed\(2\)\}\s+min=\{1\.0\}\s+max=\{2\.5\}\s+step=\{0\.05\}', panel)
+    assert export.NUMBERS["line_height"] == ("줄 간격", 1.0, 2.5, 0.05)
+    layouts = re.findall(r"label: '([^']+)' \}", labels[labels.index("export function materialLayoutChoices"):labels.index("export function materialLayoutChoices") + 1200])
+    assert set(layouts) == set(export.CHOICES["layout"][1]) and "label: '단' | '양식'" in labels and export.CHOICES["layout"][0] == ("단", "양식")
+    assert "if (kind === 'workbook') return null;" in labels      # 워크북은 판형을 고르지 않는다
+    for key, const, name in (("paper", "PAGE_SIZE_OPTIONS", "용지"), ("theme", "ACCENT_COLOR_OPTIONS", "테마 색"), ("cover_design", "COVER_TEMPLATE_OPTIONS", "표지 디자인"),
+                             ("binding", "BINDING_SIDES_OPTIONS", "제본 방식")):
+        body = re.search(rf"export const {const}[^=]*= \[(.*?)\n\];", view, re.S).group(1)
+        assert tuple(re.findall(r"label: '([^']+)'", body)) == export.CHOICES[key][1], key
+        assert f'aria-label="{name}"' in panel or f'label="{name}"' in panel, name
+    assert "{settings.coverEnabled && (" in panel and '<MoreToggle label="고급"' in panel and export.ADVANCED_BUTTON == "고급"      # 표지 칸은 표지를 넣어야, 제본은 '고급' 안에
+    # 새 자료의 설정은 뚝딱이 기억한 것에서 출발한다: 이 학교 폴더의 직전 설정 → 계정의 최근 설정 → 화면 기본값
+    memory = src("src/utils/materialSettingsMemory.ts")
+    assert "export function recallMaterialSettings(" in memory and "recallMaterialSettings(memoryFolderKey)" in page
+
+
+def test_hwpx_options_follow_the_upstream_serializer():
+    from app import export
+
+    material = src("src/pages/material/materialHwpxExport.ts")
+    print_settings = src("src/types/print.ts")
+    page_properties = src("src/utils/hwpx/hwpxXmlPrimitives.ts")
+    maximum = re.search(r"fontSize: clamp\(raw.fontSize \?\? \d+, 8, (\d+)\)", print_settings)
+    assert maximum and export.HWPX_FONT_MAX == float(maximum.group(1))
+    assert "width=\"${A4_WIDTH_HWP}\" height=\"${A4_HEIGHT_HWP}\"" in page_properties
+    assert "view.layoutType === 'one_column' ? '1col' : '2col'" in material
+    assert "includeAnswers: viewSettings.showAnswerSheet" in src("src/pages/material/MaterialPage.tsx")
+    assert "if (!includeAnswers || answerPages.length === 0)" in src("src/utils/hwpx/buildDocumentXml.ts")
+
+
+def test_export_waits_for_the_upstream_editor_design_contract():
+    from app import export
+
+    page = src("src/pages/material/MaterialPage.tsx")
+    api = src("src/utils/api.ts")
+    prefs = src("src/utils/userPrefs.ts")
+    assert export.SETTINGS_FAILED in page
+    saved = api.split("fetchSheetMaterialSettings: async", 1)[1].split("\n  },", 1)[0]
+    inherited = api.split("fetchLatestProjectMaterialSettings: async", 1)[1].split("\n  },", 1)[0]
+    assert all(".from('worksheet_sheets')" in body and ".select('material_settings')" in body for body in (saved, inherited))
+    assert ".eq('id', sheetId)" in saved
+    assert ".eq('project_id', projectId)" in inherited and ".neq('id', excludeSheetId)" in inherited
+    project = api.split("getProjectMeta: async", 1)[1].split("\n  },", 1)[0]
+    assert ".from('projects')" in project and "school_id" in project and ".eq('id', projectId)" in project
+    assert "const TABLE = 'user_preferences'" in prefs and ".select('key, value')" in prefs and "const pageSize = 500" in prefs
+    # A new sheet's autosave carries the committed inherited design; its inhibited
+    # seed write is a different operation and cannot serve as that signal.
+    assert "settingsLoadFailed || (sheetSettingsMissing && !inheritedDesignLoaded)" in page
+    assert "if (skipNextSettingsSaveRef.current)" in page and "if (!sheetSettingsMissing) return;" in page
+    assert "headerEnabled: true" in src("src/pages/material/materialViewSettings.ts")
+    assert "headerEnabled: z.boolean().catch(DEFAULT_VIEW.headerEnabled)" in src("src/pages/material/materialSheetSettings.ts")
+    assert 'label="머리말" checked={settings.headerEnabled} onChange={(v) => set(\'headerEnabled\', v)}' in src("src/pages/material/FirstMaterialDesignPanel.tsx")
+    save = api.split("updateSheetMaterialSettings: async", 1)[1].split("\n  },", 1)[0]
+    assert ".update({ material_settings: settings })" in save and ".eq('id', sheetId)" in save
+    assert ("<" + export.PREVIEW.replace("[", " ").removesuffix("]")) in page
+    cover = src("src/pages/material/covers/coverPhotoStorage.ts")
+    assert "const BUCKET = 'uploads'" in cover and "covers/${crypto.randomUUID()}" in cover
+    assert ".createSignedUrl(path, SIGNED_URL_EXPIRY)" in cover
+
+
 def test_type_catalog_is_the_same_as_the_webs():
     """유형 목록(type_id, 주소, 이름, 난이도 고정 여부)을 뚝딱 웹의 카탈로그에서 다시 뽑아 견준다. node 와 뚝딱 저장소의 esbuild 가 있어야 한다."""
     esbuild = REPO / "node_modules/.bin/esbuild"

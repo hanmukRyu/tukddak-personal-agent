@@ -283,7 +283,7 @@ class FakeLLM:
         self.seen_inputs: list[list[dict]] = []   # 대본으로 답한 호출이 받은 입력
         self.seen_tools: list[list[str]] = []     # 그때 쓸 수 있던 도구 이름
         self.seen_json_inputs: list[str] = []
-        self.rules: list[Rule] = [_rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
+        self.rules: list[Rule] = [_rule_export, _rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
         self._n = 0
 
     def _next_id(self) -> str:
@@ -391,6 +391,24 @@ def _rule_tukddak(text: str, _input: list[dict]) -> LLMResult | None:
     if not re.search(r"(변형\s*문제|워크북).*만들", text):
         return None
     return LLMResult("", [ToolCall("", "tukddak_overview", {})])
+
+
+def _rule_export(text: str, _input: list[dict]) -> LLMResult | None:
+    """만든 자료를 PDF 나 한글 파일로 달라고 하면 받기 카드를 붙인다."""
+    if not re.search(r"(PDF|한글\s*파일|hwpx).*(줘|주세요|받)", text, re.I):
+        return None
+    args: dict[str, Any] = {"format": "hwpx" if re.search(r"한글\s*파일|hwpx", text, re.I) else "pdf"}
+    for key, label in (("cover", "표지"), ("answer_sheet", "정답지"), ("explanation_sheet", "해설지")):      # "표지 빼고", "해설지 넣어서"
+        m = re.search(rf"{label}\s*[는은를을도만]?\s*(빼|없이|넣|추가|포함)", text)
+        if m:
+            args[key] = m.group(1) not in ("빼", "없이")
+    if m := re.search(r"(1단|2단|모의고사형|교재형)", text):
+        args["layout"] = m.group(1)
+    if m := re.search(r"글자\s*크기\s*(\d+(?:\.\d+)?)", text):
+        args["font_size"] = float(m.group(1))
+    if m := re.search(r"표지\s*제목[은을]?\s*['\"“]([^'\"”]+)['\"”]", text):
+        args["cover_title"] = m.group(1)
+    return LLMResult("", [ToolCall("", "tukddak_export_file", args)])
 
 
 def _rule_school(text: str, _input: list[dict]) -> LLMResult | None:

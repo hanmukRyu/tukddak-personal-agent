@@ -103,9 +103,10 @@ def connected(user_id: str | None = None) -> bool:
     return bool(db.one("select 1 as x from connections where user_id=:u and provider=:p", u=user_id or db.uid(), p=PROVIDER))
 
 
-def access_token(force_refresh: bool = False) -> str:
+def access_token(force_refresh: bool = False, min_ttl: float = REFRESH_EARLY_SEC) -> str:
     """지금 사용자의 접근 토큰. 곧 만료되면 새로 받아 돌려준다.
-    force_refresh: 뚝딱이 방금 이 토큰을 거절했다(401). 만료 전이라도 새로 받는다."""
+    force_refresh: 뚝딱이 방금 이 토큰을 거절했다(401). 만료 전이라도 새로 받는다.
+    min_ttl: 적어도 이만큼(초)은 더 살아 있는 토큰을 달라(토큰을 쥐고 오래 걸리는 일을 할 때). 모자라면 새로 받는다."""
     user_id = db.uid()
     if _dev_token():
         if force_refresh:
@@ -117,7 +118,7 @@ def access_token(force_refresh: bool = False) -> str:
         tok = _load(user_id)
         if not tok:
             raise NotConnected("뚝딱에 로그인한 기록이 없어요")
-        if not force_refresh and tok["expires_at"] - time.time() > REFRESH_EARLY_SEC:
+        if not force_refresh and tok["expires_at"] - time.time() > max(min_ttl, REFRESH_EARLY_SEC):
             return tok["access_token"]
         if not tok.get("refresh_token"):
             if not force_refresh and tok["expires_at"] > time.time():

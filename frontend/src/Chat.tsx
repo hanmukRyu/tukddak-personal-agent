@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { fmtClock, fmtDay, fmtStamp, josa, sameDay, send, stripMem, type Json } from './api'
 import { Icon, Markdown, Rows } from './ui'
-import { GenResultCard } from './Generation'
+import { FileCard, GenResultCard } from './Generation'
 
 export type Msg = { id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
 /** 답을 이루는 조각. 말한 순서대로 놓인다: 문단(말풍선) 또는 도구 호출. */
@@ -304,6 +304,7 @@ function ToolCards({ tools, name, data, onChange }: { tools: Json[]; name: strin
         }
         if (t.card.kind === 'task') return <TaskCard key={i} task={data.tasks.find((x) => x.id === t.card.task_id)} title={t.card.title} name={name} onChange={onChange} inChat />
         if (t.card.kind === 'handoff') return <HandoffCard key={i} h={data.handoffs.find((x) => x.id === t.card.handoff_id) ?? { id: t.card.handoff_id, status: 'open', url: t.card.url, reason: t.card.body }} onChange={onChange} />
+        if (t.card.kind === 'file') return <FileCard key={i} c={t.card} />
         return <DoneCard key={i} t={t} notes={data.notes} onChange={onChange} />
       })}
     </div>

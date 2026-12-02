@@ -26,7 +26,9 @@ import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
+
+from . import tukddak_web_stub as web_stub
 
 RATE = {"mock": 5, "external": 15, "supplementary": 15, "workbook": 10, "webtoon": 50}
 TEACHER, OTHER = "11111111-aaaa-4bbb-8ccc-000000000001", "22222222-aaaa-4bbb-8ccc-000000000002"
@@ -61,6 +63,12 @@ class World:
         self.lose_reply = False  # True 면 접수는 하고(차감, 작업 생성) 답은 500 으로 준다. 요청이 처리된 뒤 답이 끊긴 상황이다
         self.cancel_down = 0     # 이만큼의 cancel-task 요청에 500 을 준다
         self.requests: list[tuple[str, str, dict]] = []     # (method, path, body) — 무엇이 나갔는지 시험이 확인한다
+        self.web_requests: list[tuple[str, str]] = []       # 가짜 뚝딱 웹 화면(tukddak_web_stub.py)이 보낸 요청. 서버의 브라우저가 쓰기를 막는지 시험이 본다
+        self.web_ready_ms = 400                             # 그 화면이 문항을 불러와 내보낼 준비가 되기까지
+        self.web_settings_ms = 0
+        self.web_commit_ms = 0
+        self.web_settings_error = self.web_inheritance_error = self.web_cover_error = False
+        self.user_preferences: list[dict] = []
         self.token_serial, self.valid_after, self.refresh_ok = 0, 0, True
         self.ended: set[int] = set()     # 로그아웃으로 끊긴 로그인(토큰 번호). 진짜 Supabase 처럼 그 접근 토큰과 갱신 토큰이 더는 통하지 않는다
         self.ledger: list[dict] = [{"id": str(uuid.uuid4()), "user_id": TEACHER, "amount": 1240, "type": "grant", "reference_id": None, "description": "시험용"},
@@ -331,8 +339,31 @@ def make_handler(world: World):
             self.end_headers()
             self.wfile.write(data)
 
+        def _raw(self, code: int, data: bytes, content_type: str, headers: dict | None = None) -> None:
+            self.send_response(code)
+            for k, v in {"content-type": content_type, "content-length": str(len(data)), "cache-control": "no-store", **(headers or {})}.items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _from_web(self, method: str, path: str) -> None:
+            if self.headers.get("x-from-web"):
+                world.web_requests.append((method, path))
+
         def do_OPTIONS(self):  # noqa: N802
             self._send(204)
+
+        def _web_hwpx(self, user: str, sheet_id: str, answers: bool = False, explanations: bool = False) -> None:
+            """가짜 뚝딱 웹의 한글 파일. 그 선생님의 문제지가 아니면 없다."""
+            sheet = next((s for s in world.worksheet_sheets if s["id"] == sheet_id and self._mine("worksheet_sheets", s, user)), None)
+            if not sheet:
+                return self._send(404, {"msg": "not found"})
+            project = next(p for p in world.projects if p["id"] == sheet["project_id"])
+            items = sorted((i for i in world.worksheet_sheet_items if i["sheet_id"] == sheet_id), key=lambda i: i["display_order"])
+            name = re.sub(r"[\s_]+", "_", f"{project['title']}_{sheet['title']}") + ".hwpx"
+            lines = [f"{i['display_order'] + 1}. {i['instruction']} {i['passage']}" for i in items]
+            self._raw(200, web_stub.hwpx(sheet["title"], lines, answers, explanations),
+                      "application/hwp+zip", {"x-filename": quote(name)})
 
         def _user(self) -> str | None:
             return world.who(self.headers.get("authorization", ""))
@@ -342,7 +373,18 @@ def make_handler(world: World):
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             if u.path == "/auth/v1/authorize":
                 return self._send(302, None, {"location": f"{q['redirect_to']}?code=stub-code"})
+            if u.path in ("/worksheet", "/login"):      # 가짜 뚝딱 웹(로그인은 화면이 localStorage 에서 읽는다)
+                return self._raw(200, (web_stub.page(world.web_ready_ms, world.web_commit_ms) if u.path == "/worksheet" else web_stub.LOGIN_PAGE).encode(), "text/html; charset=utf-8")
+            self._from_web("GET", u.path)
             user = self._user()
+            if u.path == "/fake-web/hwpx":
+                return (self._web_hwpx(user, q.get("sheet", ""), q.get("answers") == "1", q.get("explanations") == "1") if user
+                        else self._send(401, {"message": "JWT expired"}))
+            if u.path.startswith("/storage/v1/object/sign/uploads/covers/") and q.get("token") == "stub-cover":
+                world.web_requests.append(("GET", u.path))  # <img> does not use the stub fetch wrapper
+                if world.web_cover_error:
+                    return self._send(404)
+                return self._raw(200, b'<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><rect width="30" height="20" fill="purple"/></svg>', "image/svg+xml")
             if u.path == "/auth/v1/user":
                 return self._send(200, world.issue(user)["user"]) if user else self._send(401, {"msg": "invalid JWT"})
             if not user:
@@ -354,6 +396,13 @@ def make_handler(world: World):
                 if world.slow:
                     time.sleep(world.slow)
                 rows = getattr(world, table, None)
+                settings_read = table == "worksheet_sheets" and q.get("select") == "material_settings"
+                inheriting = settings_read and str(q.get("id")).startswith("neq.")
+                if settings_read:
+                    time.sleep(world.web_settings_ms / 1000)
+                    failed = world.web_inheritance_error if inheriting else world.web_settings_error
+                    if failed:
+                        return self._send(500, {"message": "settings unavailable"})
                 if world.rest_down:
                     return self._send(500, {"code": "XX000", "message": "database unavailable"})
                 if rows is None:
@@ -361,11 +410,18 @@ def make_handler(world: World):
                 with world.lock:
                     out = [r for r in rows if self._mine(table, r, user)
                            and all(_match(r, c, v) for c, v in q.items() if c not in ("select", "order", "limit", "offset"))]
+                    if inheriting:
+                        out = [r for r in out if r["id"] != q["id"][4:] and isinstance(r.get("material_settings"), dict)]
                     if q.get("order"):
                         col, _, direction = q["order"].partition(".")
                         out.sort(key=lambda r: str(r.get(col) or ""), reverse=direction == "desc")
                     start = int(q.get("offset", 0))
                     out = [{k: v for k, v in r.items() if not k.startswith("_")} for r in out[start: start + int(q.get("limit", 1000))]]
+                    if settings_read:
+                        out = [{"material_settings": r.get("material_settings", {"view": {
+                            "coverEnabled": True, "showAnswerSheet": True, "showExplanationSheet": True,
+                            "hwpxAnswerEndnotes": False,
+                        }})} for r in out]
                 return self._send(200, out)
             self._send(404, {"msg": "not found"})
 
@@ -373,6 +429,7 @@ def make_handler(world: World):
             u = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0)) or 0) or b"{}")
+            self._from_web("PATCH", u.path)
             user = self._user()
             if not user:
                 return self._send(401, {"message": "JWT expired"})
@@ -402,6 +459,9 @@ def make_handler(world: World):
             u = urlparse(self.path)
             body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0)) or 0) or b"{}")
             grant = parse_qs(u.query).get("grant_type", [""])[0]
+            self._from_web("POST", u.path)
+            if u.path.startswith("/storage/v1/object/sign/uploads/covers/") and self._user():
+                return self._send(200, {"signedURL": u.path.removeprefix("/storage/v1") + "?token=stub-cover"})
             if u.path == "/auth/v1/token" and grant == "password":
                 if body.get("email") in EMAILS and body.get("password") == "right-password":      # 시험용으로 정해 둔 값(실제 계정이 아니다)
                     return self._send(200, world.issue(EMAILS[body["email"]]))
