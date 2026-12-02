@@ -8,7 +8,9 @@
   환경변수로 같은 이름을 주면 그것을 쓴다. 값은 출력하지 않는다. SUPABASE_URL 이 stage 가 아니면 멈춘다.
 - 자료를 새로 만들지 않는다(크레딧이 나가지 않는다). 그 계정에 이미 있는 변형문제와 워크북 문제지를 골라, 이 앱이 만든 것처럼 '맡긴 일'에 올려 두고 받는다.
   --variant, --workbook 에 '<project id>:<sheet id>' 를 주면 그 문제지를 쓴다.
+- 대화에서 "표지 빼고 해설지도 빼고 PDF 로 줘"라고 해서, 이번 파일만 다르게 받는 것도 본다(뚝딱에 저장된 설정이 그대로인지까지).
 - --compare 는 뚝딱 웹을 선생님처럼 여는 것이라(화면이 보이는 Chrome, 막는 것 없음, 진짜 window.print()) 그 계정에 '최근 자료' 표시와 사용 기록이 남는다.
+  설정을 바꿔 견줄 때는 뚝딱 웹에서 스위치를 직접 바꾸므로 그 자료에 저장된다. 견준 뒤 원래대로 되돌리고 저장값을 확인한다.
   PDF 는 쪽수와 쪽마다의 글자를, 그리고 pdftoppm 과 Pillow 가 있으면 쪽마다의 화면(100dpi)을 견준다. 한글 파일은 압축 안의 파일을 하나씩 견준다.
 받은 파일과 견준 그림은 --out 폴더(기본: 임시 폴더)에 남는다.
 """
@@ -140,8 +142,54 @@ def pdf_pages(pdf: bytes) -> int:
 
 # ---------------------------------------------------------------- 견주기: 뚝딱 웹에서 직접 내보내기
 
-def direct(session: dict, web: str, project: str, sheet: str, fmt: str, out: Path) -> None:
-    """뚝딱 웹에서 선생님처럼 직접 내보낸다: 화면이 보이는 Chrome, 진짜 window.print()(인쇄 창 없이 'PDF 로 저장'으로 바로 찍는 --kiosk-printing)."""
+def stored_view(session: dict, sheet: str) -> dict:
+    """뚝딱에 저장된 그 자료의 화면 설정(스위치에 해당하는 것만)."""
+    r = httpx.get(f"{session['url']}/rest/v1/worksheet_sheets", params={"select": "material_settings", "id": f"eq.{sheet}"}, timeout=30,
+                  headers={"apikey": session["key"], "authorization": f"Bearer {session['access_token']}"})
+    view = ((r.json()[0].get("material_settings") or {}).get("view")) or {}
+    return {k: view.get(k) for k in ("coverEnabled", "tocEnabled", "dividerEnabled", "showAnswerSheet", "showExplanationSheet")}
+
+
+def set_switches(page: Page, want: dict[str, bool]) -> dict[str, bool]:
+    """뚝딱 웹의 '디자인 설정'에서 스위치를 맞춘다(선생님이 하듯). 바꾸기 전의 값을 돌려준다."""
+    from app import export
+
+    if not page.locator(f'aside[aria-label="{export.DESIGN_BUTTON}"]').count():
+        page.get_by_role("button", name=export.DESIGN_BUTTON).first.click()
+        page.locator(f'aside[aria-label="{export.DESIGN_BUTTON}"]').wait_for()
+    before = {}
+    for label, on in want.items():
+        sw = page.get_by_role("switch", name=label, exact=True).first
+        before[label] = sw.get_attribute("aria-checked") == "true"
+        if before[label] != on:
+            sw.click()
+            page.wait_for_timeout(1500)
+    page.wait_for_timeout(4000)      # 뚝딱이 저장할 시간
+    return before
+
+
+def restore(session: dict, web: str, project: str, sheet: str, want: dict[str, bool]) -> None:
+    """견주느라 바꾼 스위치를 뚝딱 웹에서 원래대로 되돌린다(새로 열어서. 내보낸 직후의 화면에서는 저장이 안 될 때가 있었다)."""
+    from app import export
+
+    key = f"sb-{httpx.URL(session['url']).host.split('.')[0]}-auth-token"
+    stored = {k: session[k] for k in ("access_token", "refresh_token", "expires_at", "expires_in", "token_type", "user")}
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        ctx = b.new_context(viewport=export.VIEWPORT, locale="ko-KR")
+        ctx.add_init_script(f"if (location.origin === {json.dumps(web)}) localStorage.setItem({json.dumps(key)}, {json.dumps(json.dumps(stored))})")
+        page = ctx.new_page()
+        page.goto(f"{web}{export.SHEET_PATH}?project={project}&sheet={sheet}", wait_until="domcontentloaded")
+        page.locator(export.EXPORT_BUTTON).wait_for(state="visible", timeout=60000)
+        page.wait_for_timeout(6000)
+        page.keyboard.press("Escape")
+        set_switches(page, want)
+        b.close()
+
+
+def direct(session: dict, web: str, project: str, sheet: str, fmt: str, out: Path, toggles: dict[str, bool] | None = None) -> dict[str, bool]:
+    """뚝딱 웹에서 선생님처럼 직접 내보낸다: 화면이 보이는 Chrome, 진짜 window.print()(인쇄 창 없이 'PDF 로 저장'으로 바로 찍는 --kiosk-printing).
+    toggles 를 주면 내보내기 전에 '디자인 설정'의 스위치를 그렇게 맞춘다. 바꾸기 전의 값을 돌려준다."""
     from app import export
 
     work = Path(tempfile.mkdtemp(prefix="pa-direct-"))
@@ -165,6 +213,7 @@ def direct(session: dict, web: str, project: str, sheet: str, fmt: str, out: Pat
             page.locator(export.EXPORT_BUTTON).wait_for(state="visible", timeout=60000)
             page.wait_for_timeout(6000)      # 선생님은 화면이 다 뜬 뒤에 누른다
             page.keyboard.press("Escape")    # 처음 여는 자료의 제목 편집 상태를 닫는다(글자는 넣지 않는다)
+            before = set_switches(page, toggles) if toggles else {}
             page.locator(export.EXPORT_BUTTON).click()
             item = page.get_by_role("menuitem", name=re.compile(export.MENU_ITEM[fmt]))
             item.wait_for(state="visible")
@@ -182,6 +231,7 @@ def direct(session: dict, web: str, project: str, sheet: str, fmt: str, out: Pat
             ctx.close()
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    return before
 
 
 def compare_pdf(name: str, ours: Path, theirs: Path, out: Path) -> None:
@@ -257,6 +307,10 @@ def main() -> None:
             picks = {k: tuple(v.split(":")) if v else None for k, v in (("variant", args.variant), ("workbook", args.workbook))}
             made = seed(user_id, picks)
             ok("stage 계정에 받을 변형문제와 워크북이 있다(새로 만들지 않았다)", set(made) == {"variant", "workbook"}, str({k: (v["title"], v["sheet"][:8]) for k, v in made.items()}))
+            r = httpx.post(f"{settings.supabase_url}/auth/v1/token", params={"grant_type": "password"}, headers={"apikey": settings.supabase_key},
+                           json={"email": email, "password": password}, timeout=20)      # 뚝딱의 저장값을 읽어 보고, 견줄 때 선생님 자신의 브라우저처럼 쓰는 로그인
+            session = {**r.json(), "url": settings.supabase_url, "key": settings.supabase_key}
+            saved = stored_view(session, made["variant"]["sheet"])
             page.get_by_role("navigation", name="화면 이동").get_by_role("button", name="맡긴 일").click()
             page.locator(".gen-result").first.wait_for(timeout=15000)
             cards = {k: page.locator(".gen-result", has_text=v["title"]).first for k, v in made.items()}
@@ -303,20 +357,37 @@ def main() -> None:
                     ok(f"그 카드의 '{label}'로 파일이 내려온다", len(data) > 1000 and cname.endswith(".pdf" if "PDF" in label else ".hwpx"), f"{cname} · {csec}초")
             page.screenshot(path=str(out / "phone-chat-cards.png"))
 
+            # 이번 파일만 다르게: 표지와 해설지를 빼 달라고 한다
+            page.locator("textarea").fill("표지 빼고 해설지도 빼고 PDF 로 줘")
+            page.locator("textarea").press("Enter")
+            page.locator(".composer[data-busy='1']").wait_for(timeout=5000)
+            page.locator(".composer[data-busy='0']").wait_for(timeout=90000)
+            card = page.locator(".file-card").last
+            ok("대화에서 \"표지 빼고 해설지도 빼고 PDF 로 줘\"라고 하면 그 부탁이 적힌 받기 카드가 붙는다", "표지 빼고" in card.inner_text() and "해설지 빼고" in card.inner_text(),
+               card.inner_text().replace("\n", " · "))
+            opt, _, osec, notes = download(page, card.get_by_role("button", name="PDF 받기"))
+            (out / "variant.options.pdf").write_bytes(opt)
+            ok("그 카드로 받은 PDF 는 표지와 해설지가 빠져 쪽수가 준다", 0 < pdf_pages(opt) < pdf_pages(pdf), f"{pdf_pages(pdf)}쪽 → {pdf_pages(opt)}쪽 · {osec}초 · {' → '.join(notes)}")
+            ok("이 앱에서 설정을 바꿔 받은 뒤에도 뚝딱에 저장된 그 자료의 설정은 그대로다", stored_view(session, made["variant"]["sheet"]) == saved, str(saved))
+            page.screenshot(path=str(out / "phone-options-card.png"))
+
             # 다른 사람(로그인하지 않은 브라우저)은 받을 수 없다
             anon = b.new_context().request
             ok("로그인하지 않으면 받을 수 없다", anon.get(f"{BASE}/api/generations/{made['variant']['task_id']}/pdf").status == 401)
             b.close()
 
         if args.compare:
-            r = httpx.post(f"{settings.supabase_url}/auth/v1/token", params={"grant_type": "password"}, headers={"apikey": settings.supabase_key},
-                           json={"email": email, "password": password}, timeout=20)      # 견줄 때는 따로 로그인한다(선생님 자신의 브라우저처럼)
-            session = {**r.json(), "url": settings.supabase_url}
             for kind, fmt in (("variant", "pdf"), ("variant", "hwpx"), ("workbook", "pdf")):
                 direct(session, web, made[kind]["project"], made[kind]["sheet"], fmt, out / f"{kind}.web.{fmt}")
             compare_pdf("variant", out / "variant.pdf", out / "variant.web.pdf", out)
             compare_pdf("workbook", out / "workbook.pdf", out / "workbook.web.pdf", out)
             compare_hwpx(out / "variant.hwpx", out / "variant.web.hwpx")
+            # 설정을 바꾼 파일도 견준다: 뚝딱 웹에서 같은 스위치를 직접 끄고 내보낸 것과. 그 뒤 원래대로 되돌린다
+            v = made["variant"]
+            before = direct(session, web, v["project"], v["sheet"], "pdf", out / "variant.options.web.pdf", {"표지": False, "해설지": False})
+            compare_pdf("variant(표지·해설지 빼고)", out / "variant.options.pdf", out / "variant.options.web.pdf", out)
+            restore(session, web, v["project"], v["sheet"], before)
+            ok("견주느라 뚝딱 웹에서 바꾼 스위치를 원래대로 되돌렸다", stored_view(session, v["sheet"]) == saved, f"{stored_view(session, v['sheet'])} (전: {saved})")
     finally:
         os.killpg(app.pid, 15)
     failed = [n for n, p, _ in results if not p]

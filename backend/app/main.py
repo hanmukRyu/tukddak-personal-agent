@@ -486,7 +486,7 @@ def generation_items(task_id: int) -> dict:
 
 
 @app.post("/api/generations/{task_id}/{fmt}")
-def generation_export(task_id: int, fmt: Literal["pdf", "hwpx"]) -> StreamingResponse:
+def generation_export(task_id: int, fmt: Literal["pdf", "hwpx"], request: Request) -> StreamingResponse:
     """뚝딱에서 만든 자료를 뚝딱의 내보내기로 파일(PDF, 한글)로 만들어 둔다. 10~20초 걸려서, 지금 무엇을 하는지 흘려보내고 끝에 받을 주소를 알려 준다.
     받을 수 없는 까닭이 처음부터 분명하면(남의 자료, 로그인 만료, 뚝딱이 그 형식을 내보내지 않음) 시작하지 않고 그 까닭으로 답한다."""
     from . import export
@@ -495,12 +495,14 @@ def generation_export(task_id: int, fmt: Literal["pdf", "hwpx"]) -> StreamingRes
         export.check(task_id, fmt)
     except export.ExportError as e:
         raise HTTPException(export.STATUS.get(e.code, 500), str(e)) from None
+    options = export.options_from(request.query_params)      # 이번 파일에만 다르게 할 설정(?cover=1&explanation_sheet=0). 없으면 뚝딱이 쓰는 그대로
+    query = "?" + "&".join(f"{k}={int(v)}" for k, v in options.items()) if options else ""
     events: queue.Queue[dict] = queue.Queue()
 
     def work() -> None:      # 브라우저를 모는 일은 한 스레드에서 처음부터 끝까지 한다(조각마다 스레드가 바뀌는 응답 쪽에서 하지 않는다)
         try:
-            made = export.make(task_id, fmt, step=lambda text: events.put({"step": text}))
-            events.put({"done": True, "url": f"/api/generations/{task_id}/{fmt}", "name": made["name"], "pages": made["pages"], "sec": made["sec"]})
+            made = export.make(task_id, fmt, step=lambda text: events.put({"step": text}), options=options)
+            events.put({"done": True, "url": f"/api/generations/{task_id}/{fmt}{query}", "name": made["name"], "pages": made["pages"], "sec": made["sec"]})
         except export.ExportError as e:
             events.put({"error": str(e), "code": e.code})
         except Exception:  # noqa: BLE001
@@ -524,12 +526,12 @@ def generation_export(task_id: int, fmt: Literal["pdf", "hwpx"]) -> StreamingRes
 
 
 @app.get("/api/generations/{task_id}/{fmt}")
-def generation_file(task_id: int, fmt: Literal["pdf", "hwpx"]) -> Response:
+def generation_file(task_id: int, fmt: Literal["pdf", "hwpx"], request: Request) -> Response:
     """만들어 둔 파일을 첨부로 내준다. 화면은 이 주소로 가서 받는다. 이 서버에 없으면(다른 서버가 만들었다) 지금 만들어 내준다."""
     from . import export
 
     try:
-        got = export.fetch(task_id, fmt)
+        got = export.fetch(task_id, fmt, export.options_from(request.query_params))
     except export.ExportError as e:      # 주소로 바로 온 것이라, 화면에 그대로 보일 글로 답한다
         return HTMLResponse(f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
                             f'<p style="font:16px/1.6 sans-serif;margin:24px">{html.escape(str(e))}</p>'

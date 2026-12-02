@@ -53,8 +53,8 @@ def made(real, monkeypatch):
     """같은 상태에서 브라우저만 가짜로 바꾼다(무엇을 열라고 했는지 적어 두고, 정해 둔 파일을 돌려준다)."""
     real.runs = []
 
-    def run(url, sheet_id, token, fmt, step):
-        real.runs.append({"url": url, "sheet": sheet_id, "token": token, "fmt": fmt})
+    def run(url, sheet_id, token, fmt, step, options=None):
+        real.runs.append({"url": url, "sheet": sheet_id, "token": token, "fmt": fmt, "options": options or {}})
         step("뚝딱 여는 중")
         step("문항 불러오는 중")
         if fmt == "pdf":
@@ -148,6 +148,20 @@ def test_the_button_exports_from_tukddak_and_serves_the_file(made):
     assert made.c.post(f"/api/generations/{tid}/docx").status_code == 422      # 그 밖의 형식은 없다
 
 
+def test_this_file_only_settings_go_to_the_browser_and_are_kept_apart(made):
+    tid = made.task["id"]
+    # 주소의 참/거짓만 받는다. 모르는 이름과 이상한 값은 버린다
+    assert export.options_from({"cover": "1", "explanation_sheet": "0", "answer_sheet": "true", "toc": "maybe", "evil": "1", "header": False}) == {
+        "cover": True, "answer_sheet": True, "explanation_sheet": False, "header": False}
+    assert export.describe({"cover": True, "explanation_sheet": False}) == "표지 넣고 · 해설지 빼고" and export.describe({}) == ""
+    done = stream(made.c.post(f"/api/generations/{tid}/pdf?cover=1&explanation_sheet=0&nonsense=1"))[-1]
+    assert done["done"] and done["url"] == f"/api/generations/{tid}/pdf?cover=1&explanation_sheet=0"
+    assert made.runs[-1]["options"] == {"cover": True, "explanation_sheet": False}
+    assert made.c.get(done["url"]).status_code == 200 and len(made.runs) == 1          # 같은 설정으로 만든 파일을 내준다
+    # 설정을 말하지 않고 받으면 다른 파일이다(뚝딱이 쓰는 설정 그대로). 앞의 것을 내주지 않고 새로 만든다
+    assert made.c.get(f"/api/generations/{tid}/pdf").status_code == 200 and len(made.runs) == 2 and made.runs[-1]["options"] == {}
+
+
 def test_another_teacher_cannot_get_the_files(made):
     tid = made.task["id"]
     assert stream(made.c.post(f"/api/generations/{tid}/pdf"))[-1]["done"]      # 주인이 만들어 둔 파일이 서버에 있어도
@@ -212,6 +226,27 @@ def test_asking_in_chat_attaches_a_download_card(made):
     made.fake.script = []
     assert [e["card"]["format"] for e in say(made.c, "한글 파일로 줘", made.thread) if e["type"] == "tool"] == ["hwpx"]
     assert [e["card"]["format"] for e in say(made.c, "PDF 로 줘", made.thread) if e["type"] == "tool"] == ["pdf"]
+    [tool] = [e for e in say(made.c, "표지 빼고 해설지 넣어서 PDF 로 줘", made.thread) if e["type"] == "tool"]
+    assert tool["card"]["options"] == {"cover": False, "explanation_sheet": True} and tool["card"]["sub"] == "PDF · 표지 빼고 · 해설지 넣고"
+
+
+def test_asking_for_a_different_layout_puts_it_on_the_card(made):
+    made.fake.script = [call("tukddak_export_file", format="pdf", cover=True, explanation_sheet=False), LLMResult("표지를 넣고 해설지는 뺀 PDF 카드를 붙였어요.")]
+    [tool] = [e for e in say(made.c, "표지 넣고 해설지는 빼서 PDF 로 줘", made.thread) if e["type"] == "tool"]
+    assert tool["status"] == "ok" and tool["card"]["options"] == {"cover": True, "explanation_sheet": False}
+    assert tool["card"]["sub"] == "PDF · 표지 넣고 · 해설지 빼고" and made.runs == []
+    # 그 카드의 버튼이 부르는 주소로 받으면 그 설정이 브라우저까지 간다
+    assert stream(made.c.post(f"/api/generations/{made.task['id']}/pdf?cover=1&explanation_sheet=0"))[-1]["done"]
+    assert made.runs[-1]["options"] == {"cover": True, "explanation_sheet": False}
+    # 한글 파일에는 표지와 목차가 들어가지 않는다(뚝딱이 그렇게 내보낸다). 빼고 붙이고, 그렇게 알린다
+    made.fake.script = [call("tukddak_export_file", format="hwpx", cover=True, answer_sheet=False), LLMResult("표지는 한글 파일에 들어가지 않아요. 정답지를 뺀 카드를 붙였어요.")]
+    events = say(made.c, "표지 넣고 정답지 빼서 한글 파일로 줘", made.thread)
+    [tool] = [e for e in events if e["type"] == "tool"]
+    assert tool["card"]["options"] == {"answer_sheet": False} and tool["card"]["sub"] == "한글 파일(.hwpx) · 정답지 빼고"
+    # 말하지 않았으면 아무 설정도 붙지 않는다(뚝딱이 쓰는 그대로)
+    made.fake.script = [call("tukddak_export_file"), LLMResult("카드를 붙였어요.")]
+    [tool] = [e for e in say(made.c, "PDF 로 줘", made.thread) if e["type"] == "tool"]
+    assert "options" not in tool["card"] and tool["card"]["sub"] == "PDF · 뚝딱 인쇄본 그대로"
 
 
 def test_a_workbook_has_no_hwpx_because_tukddak_does_not_export_one(made):
@@ -260,12 +295,42 @@ def test_real_browser_presses_export_and_brings_back_both_files(real):
     hw = stream(real.c.post(f"/api/generations/{tid}/hwpx"))[-1]
     assert hw.get("done"), hw
     file = real.c.get(hw["url"])
-    assert export.check_hwpx(file.content) == {"sections": 1, "paragraphs": 31, "files": 6} and hw["name"] == "뚝딱고등학교_2학년_대비_변형_문제.hwpx"
+    # 제목 1 + 문항 30 + 정답 1 = 32문단
+    assert export.check_hwpx(file.content) == {"sections": 1, "paragraphs": 32, "files": 6} and hw["name"] == "뚝딱고등학교_2학년_대비_변형_문제.hwpx"
     # 화면이 보내려던 쓰기(설정 저장, 최근 자료, 환영 크레딧, 사용 기록, 썸네일, 로그인 갱신)는 하나도 뚝딱에 닿지 않았다
     assert real.world.web_requests and {m for m, _ in real.world.web_requests} == {"GET"}
     assert {p for _, p in real.world.web_requests} == {"/rest/v1/worksheet_sheets", "/rest/v1/worksheet_sheet_items", "/fake-web/hwpx"}
     assert not [r for r in real.world.requests if r[1] in ("/auth/v1/token", "/auth/v1/logout")]
     assert real.c.get(f"/api/generations/{tid}/items").status_code == 200      # 서버가 보관한 선생님의 로그인은 그대로 살아 있다
+
+
+@needs_chromium
+def test_real_browser_changes_the_design_switches_for_this_file_only(real):
+    tid, sheet_id = real.task["id"], real.task["outcome"]["sheet_id"]
+    sheet = next(s for s in real.world.worksheet_sheets if s["id"] == sheet_id)
+    sheet["material_settings"] = {"view": {"coverEnabled": True, "showAnswerSheet": True, "showExplanationSheet": False}}      # 뚝딱에 저장돼 있는 설정
+    real.world.web_ready_ms = 1200      # 저장된 설정은 문항과 함께 늦게 도착한다. 그 전에 스위치를 누르면 덮인다
+    # 표지를 빼고 해설지를 넣는다: 문항 5쪽 + 정답 1쪽 + 해설 1쪽 = 7쪽 (그대로면 표지 1 + 5 + 정답 1 = 7쪽이라, 표지만 뺀 6쪽도 함께 본다)
+    events = stream(real.c.post(f"/api/generations/{tid}/pdf?cover=0"))
+    assert events[-1].get("done") and events[-1]["pages"] == 6, events
+    assert [e["step"] for e in events[:-1]] == ["뚝딱 여는 중", "문항 불러오는 중", "설정 바꾸는 중", "PDF 로 찍는 중"]
+    done = stream(real.c.post(f"/api/generations/{tid}/pdf?cover=0&answer_sheet=0&explanation_sheet=1"))[-1]
+    assert done.get("done") and done["pages"] == 6 and done["url"].endswith("?cover=0&answer_sheet=0&explanation_sheet=1")      # 5 + 해설 1
+    assert stream(real.c.post(f"/api/generations/{tid}/pdf"))[-1]["pages"] == 7                                               # 말하지 않으면 저장된 대로
+    # 한글 파일: 정답지를 빼면 정답 문단이 빠진다(32 → 31)
+    hw = stream(real.c.post(f"/api/generations/{tid}/hwpx?answer_sheet=0"))[-1]
+    assert hw.get("done") and export.check_hwpx(real.c.get(hw["url"]).content)["paragraphs"] == 31
+    # 뚝딱에 저장된 설정은 그대로다. 스위치를 바꿀 때 화면이 보내는 저장 요청도 뚝딱에 닿지 않았다
+    assert sheet["material_settings"] == {"view": {"coverEnabled": True, "showAnswerSheet": True, "showExplanationSheet": False}}
+    assert {m for m, _ in real.world.web_requests} == {"GET"}
+    # 그 자료에 없는 설정을 바꾸라고 하면 다른 모양의 파일을 내주지 않고 까닭을 말한다
+    with db.acting_as(TEACHER):
+        t = export.target(tid)
+        token = export._token()
+    sheet["type"] = "workbook"      # 워크북의 설정 패널에는 '난이도'가 없다
+    with pytest.raises(export.ExportError) as e:
+        export._run(f"{auth.cfg.supabase_url}/worksheet?project={t['project_id']}&sheet={sheet_id}", sheet_id, token, "pdf", lambda s: None, {"difficulty": False})
+    assert e.value.code == "UNSUPPORTED" and "'난이도' 설정이 없어서" in str(e.value)
 
 
 @needs_chromium

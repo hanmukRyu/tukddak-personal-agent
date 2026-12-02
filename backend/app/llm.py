@@ -397,7 +397,12 @@ def _rule_export(text: str, _input: list[dict]) -> LLMResult | None:
     """만든 자료를 PDF 나 한글 파일로 달라고 하면 받기 카드를 붙인다."""
     if not re.search(r"(PDF|한글\s*파일|hwpx).*(줘|주세요|받)", text, re.I):
         return None
-    return LLMResult("", [ToolCall("", "tukddak_export_file", {"format": "hwpx" if re.search(r"한글\s*파일|hwpx", text, re.I) else "pdf"})])
+    args: dict[str, Any] = {"format": "hwpx" if re.search(r"한글\s*파일|hwpx", text, re.I) else "pdf"}
+    for key, label in (("cover", "표지"), ("answer_sheet", "정답지"), ("explanation_sheet", "해설지")):      # "표지 빼고", "해설지 넣어서"
+        m = re.search(rf"{label}\s*[는은를을도만]?\s*(빼|없이|넣|추가|포함)", text)
+        if m:
+            args[key] = m.group(1) not in ("빼", "없이")
+    return LLMResult("", [ToolCall("", "tukddak_export_file", args)])
 
 
 def _rule_school(text: str, _input: list[dict]) -> LLMResult | None:

@@ -5,7 +5,9 @@
 - PDF: 메뉴의 'PDF로 저장 · 인쇄'를 누르면 뚝딱이 인쇄 화면(표지, 머리말, 제본 여백)을 붙이고 window.print() 를 부른다.
   그 순간의 화면을 Chromium 이 PDF 로 찍는다. 선생님이 Chrome 인쇄 창에서 'PDF 로 저장'을 누른 것과 같은 길이다.
 - 한글: 메뉴의 '한글 파일로 저장'을 누르면 뚝딱이 파일을 만들어 내려 준다. 그 파일을 그대로 받는다. 뚝딱은 변형문제만 한글 파일로 내보낸다.
-- 표지, 정답지, 글자 크기 같은 것은 선생님이 뚝딱에 저장해 둔 그 자료의 설정을 따른다. 여기서 바꾸지 않는다.
+- 표지, 정답지, 머리말 같은 모양은 뚝딱이 그 자료에 쓰는 설정을 따른다(저장된 설정, 없으면 뚝딱이 기억한 그 학교 폴더의 직전 설정).
+  선생님이 이번 파일만 다르게 달라고 하면("해설지 빼고", "표지 넣어서") 뚝딱의 '디자인 설정' 스위치를 그 브라우저 안에서만 바꾼 뒤 내보낸다.
+  쓰기를 막고 있으므로 뚝딱에 저장된 설정은 바뀌지 않는다.
 
 선생님 계정으로 여는 브라우저라서, 화면을 여는 것만으로 선생님의 계정에 생기는 일을 모두 막는다(_Guard).
 - 뚝딱 웹은 자료를 열기만 해도 '최근 자료' 표시, 화면 설정 저장, 홈 썸네일, 환영 크레딧 확인, 사용 기록(분석 이벤트)을 보낸다.
@@ -93,6 +95,13 @@ FAIL_TOASTS: tuple[tuple[str, str, str], ...] = (
     ("파일을 만들지 못했어요", "WEB", ""),
     ("파일을 다운로드하지 못했어요", "WEB", ""),
 )
+DESIGN_BUTTON = "디자인 설정"                                # materialHandsOn.ts 의 MATERIAL_UI_LABELS.designSettings. 누르면 aside[aria-label="디자인 설정"] 이 열린다
+LOADING = '[data-slot="skeleton"]'                           # 문항을 불러와 쪽을 나누는 동안의 자리 표시(src/components/ui/skeleton.tsx)
+# 그 패널의 스위치(src/pages/material/FirstMaterialDesignPanel.tsx 의 ToggleLine: role=switch, aria-label 이 이름). 왼쪽이 이 앱에서 부르는 이름이다
+SWITCHES = {"cover": "표지", "toc": "목차", "dividers": "간지", "answer_sheet": "정답지", "explanation_sheet": "해설지",
+            "hwpx_endnotes": "한글 파일에서 정답을 미주로", "difficulty": "난이도", "type": "유형", "source": "출처", "glossary": "어휘 풀이",
+            "header": "머리말", "footer": "바닥글", "page_numbers": "쪽수"}
+PDF_ONLY = ("cover", "toc")                                  # 뚝딱은 표지와 목차를 한글 파일에 넣지 않는다(materialViewSettings.ts)
 HWPX_WORKBOOK = "워크북은 아직 한글(.hwpx) 내보내기를 지원하지 않아요. PDF 로 받아 주세요."     # materialHandsOn.ts 의 hwpxUnsupportedMessage
 # 화면을 그리는 데 필요한, 읽기만 하는 호출. 여기에 없는 호출은 막는다(뚝딱이 새 호출을 넣으면 내보내기가 실패하고, 그때 로그에 막힌 호출이 남는다).
 READ_RPC = {"count_workbook_items_by_sheet", "get_sheet_item_counts"}
@@ -286,6 +295,64 @@ def _export(page: Any, fmt: str, done: Callable[[], bool], deadline: float, quie
     raise ExportError("TIMEOUT", "뚝딱이 파일을 만드는 데 너무 오래 걸려서 그만뒀어요. 잠시 뒤에 다시 받아 주세요.")
 
 
+def options_from(raw: Any) -> dict[str, bool]:
+    """이번 파일에만 다르게 할 설정. 아는 이름의 참/거짓만 남긴다(주소의 ?cover=1&explanation_sheet=0, 도구의 인자 모두 여기를 지난다)."""
+    out: dict[str, bool] = {}
+    for key in SWITCHES:
+        v = raw.get(key) if raw is not None else None
+        if isinstance(v, str):
+            v = {"1": True, "true": True, "0": False, "false": False}.get(v.lower())
+        if isinstance(v, bool):
+            out[key] = v
+    return out
+
+
+def describe(options: dict[str, bool]) -> str:
+    """ "표지 넣고 · 해설지 빼고" """
+    return " · ".join(f"{SWITCHES[k]} {'넣고' if v else '빼고'}" for k, v in options.items() if k in SWITCHES)
+
+
+def _switch_states(page: Any, options: dict[str, bool]) -> dict[str, bool | None]:
+    """지금 화면의 스위치 상태. 그 스위치가 이 자료에 없으면 None."""
+    out: dict[str, bool | None] = {}
+    for key in options:
+        sw = page.get_by_role("switch", name=SWITCHES[key], exact=True)
+        out[key] = (sw.first.get_attribute("aria-checked") == "true") if sw.count() else None
+    return out
+
+
+def _apply(page: Any, options: dict[str, bool], deadline: float) -> None:
+    """뚝딱의 '디자인 설정' 패널에서 스위치를 원하는 쪽으로 맞춘다. 문항과 저장된 설정을 다 불러온 뒤에 한다(먼저 바꾸면 뒤늦게 온 저장값이 덮는다)."""
+    while page.locator(LOADING).count():
+        if time.monotonic() > deadline:
+            raise ExportError("TIMEOUT", "뚝딱이 문항을 불러오는 데 너무 오래 걸려서 그만뒀어요. 잠시 뒤에 다시 받아 주세요.")
+        page.wait_for_timeout(200)
+    panel = page.locator(f'aside[aria-label="{DESIGN_BUTTON}"]')
+    if not panel.count():
+        page.get_by_role("button", name=DESIGN_BUTTON).first.click(timeout=5000)
+        panel.wait_for(state="visible", timeout=5000)
+    for _ in range(4):      # 바꾼 뒤 잠깐 두고 다시 본다. 뒤늦게 온 값이 되돌렸으면 한 번 더 맞춘다
+        states = _switch_states(page, options)
+        for key, want in options.items():
+            if states[key] is None:
+                raise ExportError("UNSUPPORTED", f"뚝딱의 이 자료에는 '{SWITCHES[key]}' 설정이 없어서 그렇게 내보낼 수 없어요.")
+            if states[key] != want:
+                sw = page.get_by_role("switch", name=SWITCHES[key], exact=True).first
+                if sw.is_disabled():
+                    raise ExportError("UNSUPPORTED", f"뚝딱에서 이 자료의 '{SWITCHES[key]}'은(는) 지금 바꿀 수 없게 돼 있어요.")
+                sw.click(timeout=3000)
+        page.wait_for_timeout(500)
+        if _switch_states(page, options) == options:
+            return
+    raise ExportError("WEB", "뚝딱의 설정을 바꾸지 못했어요. 잠시 뒤에 다시 받아 주세요.")
+
+
+def _confirm(page: Any, options: dict[str, bool]) -> None:
+    """파일이 만들어진 순간에도 스위치가 원하는 쪽이었는지 본다. 아니면 그 파일을 내주지 않는다(부탁과 다른 모양의 파일이 나가지 않게)."""
+    if options and _switch_states(page, options) != options:
+        raise ExportError("WEB", "뚝딱의 설정이 바뀌지 않은 채로 파일이 만들어져서 내주지 않았어요. 다시 받아 주세요.")
+
+
 def check_hwpx(data: bytes) -> dict:
     """받은 것이 열리는 한글 파일인지 본다: 압축 구조와, 안에 든 문서(XML)가 온전한지. 문단 수를 돌려준다."""
     try:
@@ -310,8 +377,9 @@ def check_hwpx(data: bytes) -> dict:
         raise ExportError("WEB", "뚝딱이 내준 한글 파일이 온전하지 않아요. 잠시 뒤에 다시 받아 주세요.") from e
 
 
-def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], None]) -> dict:
-    """뚝딱 웹의 자료 화면을 열어 내보내기를 누르고 파일을 받아 온다. {data, name, pages}."""
+def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], None], options: dict[str, bool] | None = None) -> dict:
+    """뚝딱 웹의 자료 화면을 열어 (부탁이 있으면 설정 스위치를 맞추고) 내보내기를 누르고 파일을 받아 온다. {data, name, pages}."""
+    options = options or {}
     from playwright.sync_api import Error as PWError
     from playwright.sync_api import TimeoutError as PWTimeout
     from playwright.sync_api import sync_playwright
@@ -344,12 +412,16 @@ def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], No
                     if time.monotonic() > deadline - TOTAL_SEC / 2:
                         raise ExportError("WEB", "뚝딱의 자료 화면이 열리지 않았어요. 잠시 뒤에 다시 받아 주세요.")
                 step("문항 불러오는 중")
+                if options:
+                    step("설정 바꾸는 중")
+                    _apply(page, options, deadline)
                 if fmt == "pdf":
                     _export(page, fmt, lambda: page.evaluate("window.__paPrint > 0"), deadline, quiet=5)
                     step("PDF 로 찍는 중")
                     pages = page.evaluate(LAYER_READY_JS, [PRINT_LAYER, PRINT_PAGE])
                     if not pages:
                         raise ExportError("WEB", "뚝딱의 인쇄 화면이 뜨지 않았어요. 잠시 뒤에 다시 받아 주세요.")
+                    _confirm(page, options)
                     data = page.pdf(prefer_css_page_size=True)      # 용지와 여백은 뚝딱의 인쇄 화면이 정한 대로(@page)
                     page.evaluate("window.__paHold = false; window.dispatchEvent(new Event('afterprint'))")
                     if not data.startswith(b"%PDF"):
@@ -359,6 +431,7 @@ def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], No
                 _export(page, fmt, lambda: bool(downloads), deadline, quiet=30)
                 got = downloads[0]
                 data = Path(got.path()).read_bytes()
+                _confirm(page, options)
                 check_hwpx(data)
                 return {"data": data, "name": got.suggested_filename, "pages": None}
             finally:
@@ -442,8 +515,8 @@ def disposition(name: str, fmt: str) -> str:
     return f"attachment; filename=\"{FORMATS[fmt]['fallback']}\"; filename*=UTF-8''{quote(name)}"
 
 
-def _key(task_id: int, fmt: str) -> str:
-    return hashlib.sha256(f"{db.uid()}\0{task_id}\0{fmt}".encode()).hexdigest()[:32]
+def _key(task_id: int, fmt: str, options: dict[str, bool] | None = None) -> str:
+    return hashlib.sha256(f"{db.uid()}\0{task_id}\0{fmt}\0{json.dumps(options or {}, sort_keys=True)}".encode()).hexdigest()[:32]
 
 
 def _lock(key: str) -> threading.Lock:
@@ -460,24 +533,26 @@ def _sweep() -> None:
             pass
 
 
-def stored(task_id: int, fmt: str) -> dict | None:
-    """조금 전에 만들어 둔 파일. 없거나 오래됐으면 None. 내 자료인지는 부르는 쪽이 target() 으로 먼저 본다."""
-    meta = _DIR / f"{_key(task_id, fmt)}.json"
+def stored(task_id: int, fmt: str, options: dict[str, bool] | None = None) -> dict | None:
+    """조금 전에 만들어 둔 파일(같은 설정으로 만든 것). 없거나 오래됐으면 None. 내 자료인지는 부르는 쪽이 target() 으로 먼저 본다."""
+    meta = _DIR / f"{_key(task_id, fmt, options)}.json"
     try:
         m = json.loads(meta.read_text())
         if time.time() - m["made_at"] > KEEP_SEC:
             return None
-        return {**m, "data": (_DIR / f"{_key(task_id, fmt)}.{FORMATS[fmt]['ext']}").read_bytes()}
+        return {**m, "data": (_DIR / f"{_key(task_id, fmt, options)}.{FORMATS[fmt]['ext']}").read_bytes()}
     except (OSError, ValueError, KeyError):
         return None
 
 
-def make(task_id: int, fmt: str, step: Callable[[str], None] = lambda s: None) -> dict:
-    """뚝딱에서 지금의 자료를 내보내 받아 둔다. {name, pages, bytes, sec, made_at}. 안 되면 ExportError."""
+def make(task_id: int, fmt: str, step: Callable[[str], None] = lambda s: None, options: dict[str, bool] | None = None) -> dict:
+    """뚝딱에서 지금의 자료를 내보내 받아 둔다. {name, pages, bytes, sec, made_at}. 안 되면 ExportError.
+    options: 이번 파일에만 다르게 할 설정(SWITCHES 의 이름 → 넣기/빼기). 말하지 않은 것은 뚝딱이 쓰는 그대로다."""
     t = check(task_id, fmt)
-    key, asked = _key(task_id, fmt), time.time()
+    options = options_from(options)
+    key, asked = _key(task_id, fmt, options), time.time()
     with _lock(key):
-        m = stored(task_id, fmt)
+        m = stored(task_id, fmt, options)
         if m and m["made_at"] >= asked:      # 기다리는 사이에 같은 부탁이 먼저 끝났다(버튼을 두 번 눌렀다)
             return {k: v for k, v in m.items() if k != "data"}
         if not _gate.acquire(timeout=GATE_WAIT_SEC):
@@ -485,26 +560,27 @@ def make(task_id: int, fmt: str, step: Callable[[str], None] = lambda s: None) -
         started = time.monotonic()
         try:
             url = f"{settings.tukddak_web_url}{SHEET_PATH}?project={quote(t['project_id'])}&sheet={quote(t['sheet_id'])}"
-            got = _run(url, t["sheet_id"], _token(), fmt, step)
+            got = _run(url, t["sheet_id"], _token(), fmt, step, options)
         finally:
             _gate.release()
         meta = {"name": got["name"] or filename(t["title"], fmt), "pages": got["pages"], "bytes": len(got["data"]),
-                "sec": round(time.monotonic() - started, 1), "made_at": time.time(), "title": t["title"], "kind": t["kind"]}
+                "sec": round(time.monotonic() - started, 1), "made_at": time.time(), "title": t["title"], "kind": t["kind"], "options": options}
         _DIR.mkdir(parents=True, exist_ok=True)
         _sweep()
         (_DIR / f"{key}.{FORMATS[fmt]['ext']}").write_bytes(got["data"])
         (_DIR / f"{key}.json").write_text(json.dumps(meta))
-        log.info("export %s task=%s: %s bytes, %s pages, %.1fs (blocked writes are not sent)", fmt, task_id, meta["bytes"], meta["pages"], meta["sec"])
+        log.info("export %s task=%s: %s bytes, %s pages, %.1fs, options=%s", fmt, task_id, meta["bytes"], meta["pages"], meta["sec"], options)
         return meta
 
 
-def fetch(task_id: int, fmt: str) -> dict:
+def fetch(task_id: int, fmt: str, options: dict[str, bool] | None = None) -> dict:
     """내려 줄 파일. 조금 전에 만든 것이 이 서버에 있으면 그것을, 없으면(다른 서버가 만들었거나 서버가 새로 떴다) 지금 만든다."""
     check(task_id, fmt)
-    got = stored(task_id, fmt)
+    options = options_from(options)
+    got = stored(task_id, fmt, options)
     if not got:
-        make(task_id, fmt)
-        got = stored(task_id, fmt)
+        make(task_id, fmt, options=options)
+        got = stored(task_id, fmt, options)
     if not got:
         raise ExportError("WEB", "파일을 만들어 두지 못했어요. 잠시 뒤에 다시 받아 주세요.")
     return got
