@@ -228,6 +228,10 @@ def thread_messages(tid: int) -> list[dict]:
         for r in rows:
             if (r.get("meta") or {}).get("attachments"):
                 r["meta"] = {**r["meta"], "attachments": [now.get(int(a["id"]), {**a, "status": "deleted"}) for a in r["meta"]["attachments"]]}
+    for row in rows:
+        if isinstance(row.get("meta"), dict):
+            # Model replay is internal state, not part of the chat UI contract.
+            row["meta"].pop("items", None)
     return rows
 
 
@@ -319,7 +323,7 @@ def attachment_preview(aid: int) -> Response:
     data = materials.preview(aid)
     if data is None:
         raise HTTPException(404)
-    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.delete("/api/attachments/{aid}")

@@ -94,7 +94,8 @@ class World:
         for q in self.original_questions:
             q.update(choices=None, correct_answer=None)
             if q["number"] == 30:
-                q.update(instruction=fake.SAMPLE_INSTRUCTION, passage_refined=fake.SAMPLE_PASSAGE, passage_raw=fake.SAMPLE_PASSAGE, correct_answer="2",
+                q.update(instruction=fake.SAMPLE_INSTRUCTION, passage_refined=fake.SAMPLE_PASSAGE,
+                         passage_raw=fake.SAMPLE_PASSAGE.replace("an evergreen tree", "<u>an evergreen tree</u>", 1), correct_answer="2",
                          choices=[{"label": c[0], "text": c[2:]} for c in fake.SAMPLE_CHOICES])
         self.agent_down = False      # True 면 지문 분석 서비스가 500 을 낸다
         self.agent_sec = 0.0         # 지문 하나를 분석하는 데 걸리는 시간

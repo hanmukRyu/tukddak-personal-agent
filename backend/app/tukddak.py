@@ -264,7 +264,7 @@ def ext_passages(source_id: str, indices: list[int] | None = None, with_text: bo
 
 def mock_by_text(pattern: str) -> list[dict]:
     """본문에 그 토막이 든 모의고사 문항. pattern 은 ilike 모양('%낱말%낱말%')."""
-    return data_query("original_questions", "question_id,exam_id,number,instruction,passage_raw,passage_refined,choices,correct_answer,is_excluded",
+    return data_query("original_questions", "question_id,exam_id,number,instruction,passage_raw,passage_raw_1,passage_raw_2,passage_refined,underlines,choices,correct_answer,is_excluded",
                       [("passage_raw", "ilike", pattern)], limit=3)
 
 
