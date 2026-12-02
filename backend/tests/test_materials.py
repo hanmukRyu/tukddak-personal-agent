@@ -98,6 +98,18 @@ def test_pages_cut_across_a_break_are_joined():
     assert [i["number"] for i in got] == ["21", "22"] and got[0]["passage"] == "First half of the passage." and got[0]["choices"] == ["① a", "② b"] and got[0]["cut"] == ""
 
 
+def test_a_question_split_over_two_photos_is_worked_on_as_one(tk):  # noqa: F811
+    first = {"kind": "exam", "items": [{"number": "32", "instruction": "다음 빈칸에 들어갈 말로 가장 적절한 것은?", "passage": fake.OWN_PASSAGE[:260], "choices": [], "cut": "end"}]}
+    second = {"kind": "exam", "items": [{"number": "", "instruction": "", "passage": fake.OWN_PASSAGE[260:], "choices": ["① a", "② b", "③ c", "④ d", "⑤ e"], "cut": "start"}]}
+    with db.acting_as(TEACHER):
+        ids = [db.one("insert into attachments (user_id, kind, name, status, reading) values (:u,'image',:n,'ready',cast(:r as jsonb)) returning id",
+                      u=TEACHER, n=f"{i}.jpg", r=materials._tidy(r))["id"] for i, r in enumerate((first, second))]
+        atts, picked = materials.pick(None, ids)
+    assert len(atts) == 2 and len(picked) == 1 and picked[0]["number"] == "32" and picked[0]["cut"] == ""
+    assert materials.likeness(fake.OWN_PASSAGE, picked[0]["passage"]) > 0.95 and len(picked[0]["choices"]) == 5
+    assert not materials.is_question({"instruction": "Unit 3 본문 해석 학습지", "choices": []}) and materials.is_question({"instruction": "어법상 틀린 것을 고르시오.", "choices": []})
+
+
 # ---------------------------------------------------------------- 올리기와 읽기
 
 def test_upload_is_stored_read_and_shown_only_to_its_owner(tk):  # noqa: F811
@@ -345,3 +357,49 @@ def test_tool_list_tells_the_model_when_to_use_each_material_tool():
     assert all(gateway.REGISTRY[n].tier == "T0" for n in ("material_solve", "material_translate", "material_find_source", "material_choices", "material_text"))
     assert "아직 여기서 못 한다" not in agent.SYSTEM.split("# 선생님이 보낸 자료")[1].split("# 웹에서 온 내용")[0]
     unused = (LLMResult, ToolCall, workflows)      # noqa: F841
+
+
+def test_a_file_address_is_downloaded_without_following_redirects_blindly(tk, monkeypatch):  # noqa: F811
+    """주소가 파일을 가리키면 받아서 읽는다. 다른 주소로 넘기면 그 주소가 밖에 열린 곳인지 먼저 본다."""
+    import http.server
+    import threading
+
+    from app import browser
+
+    body = samples.photo(EXAM)
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):  # noqa: N802
+            if self.path.startswith("/moved"):
+                self.send_response(302)
+                self.send_header("location", "/inside/secret.jpg")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("content-type", "image/jpeg")
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    seen: list[str] = []
+
+    def guard(url: str) -> None:
+        seen.append(url)
+        if "/inside/" in url:
+            raise ValueError("안쪽 주소")
+
+    monkeypatch.setattr(browser, "assert_public_url", guard)
+    try:
+        with db.acting_as(TEACHER):
+            got = materials.from_url(f"{base}/files/시험지.jpg")
+            assert got["chip"]["kind"] == "image" and got["page"] is None
+            with pytest.raises(ValueError):
+                materials.from_url(f"{base}/moved/시험지.jpg")
+        assert seen[-1].endswith("/inside/secret.jpg")
+    finally:
+        srv.shutdown()

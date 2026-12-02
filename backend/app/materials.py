@@ -319,8 +319,10 @@ READER = """당신은 영어 선생님을 돕는 비서 팀의 '자료 담당'�
   korean 은 그 문항 곁에 함께 적힌 한국어 해석이나 해설이다. 없으면 빈 문자열.
   cut 은 쪽이 잘려 이 칸의 앞부분이 없으면 "start", 뒷부분이 없으면 "end", 둘 다면 "both", 온전하면 빈 문자열.
   note 는 이 칸에 대해 알아 둘 것(흐려서 못 읽은 낱말, 그림이나 표가 있다는 것)을 짧게. 없으면 빈 문자열.
-- kind 는 자료 전체의 종류다: 문제가 있으면 exam, 문제 없이 영어 지문만 있으면 passage, 지문에 해석·해설·어휘가 붙은 학습지면 worksheet,
-  단어와 뜻이 줄지어 있으면 vocab, 영어 수업 자료가 아니면(공지, 영수증, 일반 기사, 사진) other.
+- kind 는 자료 전체의 종류다: 문제가 있으면 exam, 문제 없이 영어로 된 글만 있으면 passage(교재 본문, 영어 기사, 책의 한 대목, 연설문 모두 지문으로 쓸 수 있다),
+  지문에 해석·해설·어휘가 붙은 학습지면 worksheet, 단어와 뜻이 줄지어 있으면 vocab, 영어로 된 글이 없으면(한국어 공지, 일정표, 영수증, 풍경 사진) other.
+- 웹페이지의 글은 본문만 옮긴다. 메뉴, 광고, 댓글, 목차, 각주 번호([1]), '편집' 같은 링크 글자, 참고 문헌 목록은 뺀다.
+  본문이 길면 내용이 이어지는 문단 두세 개(150~300낱말)씩 묶어 한 칸으로 나눈다. 제목은 title 에 적는다.
 - title 은 자료 맨 위에 적힌 제목이나 머리말, source_hint 는 자료에 적힌 출처 표시다(예: "2026학년도 9월 고2 전국연합학력평가", "수능특강 영어 3강"). 없으면 빈 문자열. 짐작해서 쓰지 않는다.
 - summary 는 무엇이 들어 있는지 한국어 한 문장으로(예: "빈칸 추론 문제 3개(31~33번)가 있는 모의고사 한 쪽이에요"). other 면 무슨 글인지 한 문장으로.
 - other_text 는 kind 가 other 일 때의 본문이다(1500자까지). 그 밖에는 빈 문자열.
@@ -357,24 +359,29 @@ def _in_parallel(jobs: list[Callable[[], Any]], workers: int = 3) -> list[Any]:
         return [f.result() for f in [pool.submit(j) for j in jobs]]
 
 
+def stitch(items: list[dict]) -> list[dict]:
+    """쪽이나 사진이 넘어가며 잘린 문항을 이어 붙인다: 앞 칸의 뒤가 잘렸고 다음 칸의 앞이 잘렸으면 한 문항이다."""
+    out: list[dict] = []
+    for it in items:
+        it = {**it}
+        prev = out[-1] if out else None
+        if prev and prev.get("cut") in ("end", "both") and it.get("cut") in ("start", "both") and (not it.get("number") or it.get("number") == prev.get("number")):
+            prev["passage"] = (prev.get("passage") or "").rstrip() + " " + (it.get("passage") or "").lstrip()
+            prev["choices"] = (prev.get("choices") or []) + (it.get("choices") or [])
+            prev["instruction"] = prev.get("instruction") or it.get("instruction") or ""
+            prev["korean"] = " ".join(x for x in (prev.get("korean"), it.get("korean")) if x)
+            prev["cut"] = "end" if it.get("cut") == "both" else ("start" if prev["cut"] == "both" else "")
+            continue
+        out.append(it)
+    return out
+
+
 def _join(parts: list[dict]) -> dict:
     """나눠 읽은 덩이를 하나로 잇는다. 쪽이 넘어가며 잘린 문항은 이어 붙인다."""
     parts = [p for p in parts if p]
     if not parts:
         return {"kind": "other", "title": "", "source_hint": "", "summary": "", "items": [], "other_text": "", "handwriting": "", "unreadable": "", "injected": ""}
-    items: list[dict] = []
-    for p in parts:
-        for it in p.get("items") or []:
-            it = {**it}
-            prev = items[-1] if items else None
-            if prev and prev.get("cut") in ("end", "both") and it.get("cut") in ("start", "both") and (not it.get("number") or it.get("number") == prev.get("number")):
-                prev["passage"] = (prev.get("passage") or "").rstrip() + " " + (it.get("passage") or "").lstrip()
-                prev["choices"] = (prev.get("choices") or []) + (it.get("choices") or [])
-                prev["instruction"] = prev.get("instruction") or it.get("instruction") or ""
-                prev["korean"] = " ".join(x for x in (prev.get("korean"), it.get("korean")) if x)
-                prev["cut"] = "end" if it.get("cut") == "both" else ("start" if prev["cut"] == "both" else "")
-                continue
-            items.append(it)
+    items = stitch([it for p in parts for it in p.get("items") or []])
     kinds = [p.get("kind") or "other" for p in parts]
     kind = next((k for k in ("exam", "worksheet", "passage", "vocab") if k in kinds), "other")
 
@@ -395,7 +402,8 @@ def english(text: str) -> int:
 
 
 def is_question(it: dict) -> bool:
-    return bool(it.get("choices")) or bool((it.get("instruction") or "").strip())
+    """문제인가: 선지가 있거나, 지시문이 무언가를 묻거나 시킨다(학습지의 제목 줄은 문제가 아니다)."""
+    return bool(it.get("choices")) or bool(re.search(r"\?|시오|하라\.?$|쓰세요|고르세요|답하세요", (it.get("instruction") or "").strip()))
 
 
 def has_passage(it: dict) -> bool:
@@ -508,7 +516,10 @@ def _numbers(items: list[dict]) -> str:
     nums = [it["number"] for it in items if it.get("number")]
     if not nums:
         return ""
-    return f"{nums[0]}번" if len(nums) == 1 else f"{nums[0]}~{nums[-1]}번"
+    ints = [int(n) for n in nums if n.isdigit()]
+    if len(nums) > 2 and len(ints) == len(nums) and ints == list(range(ints[0], ints[0] + len(ints))):
+        return f"{nums[0]}~{nums[-1]}번"      # 이어진 번호만 범위로 적는다
+    return ", ".join(nums[:4]) + ("번" if len(nums) <= 4 else "번 등")
 
 
 def brief(reading: dict | None) -> str:
@@ -618,9 +629,12 @@ def pick(thread_id: int | None, ids: list | None, numbers: list | None = None) -
         for i, it in enumerate(items):
             src = items[it.get("passage_of", i)] if it.get("passage_of", i) < len(items) else it
             picked.append({**it, "passage": it.get("passage") or src.get("passage") or "", "att": a["id"], "index": i})
+    picked = stitch(picked)      # 사진 여러 장에 걸친 문항: 앞 장에서 잘린 문항과 다음 장의 이어지는 부분을 붙인다
     nums = {re.sub(r"\D", "", str(n)) for n in numbers or [] if re.sub(r"\D", "", str(n))}
     if nums:
         only = [p for p in picked if re.sub(r"\D", "", p.get("number") or "") in nums or any(n in re.findall(r"\d+", p.get("number") or "") for n in nums)]
+        if not only and not any(p.get("number") for p in picked):      # 번호가 없는 자료(지문만, 기사): 몇 번째 지문인지로 고른다
+            only = [p for i, p in enumerate(picked) if str(i + 1) in nums]
         if only:
             picked = only
     return atts, picked
@@ -983,17 +997,25 @@ def from_url(url: str) -> dict:
     if FILE_EXT.search(url):      # 파일을 가리키는 주소: 받아서 파일로 읽는다
         import httpx
 
-        with httpx.stream("GET", url, timeout=30, follow_redirects=True, headers={"user-agent": "Mozilla/5.0"}) as r:
-            if r.status_code >= 400:
-                raise Rejected("FETCH", f"그 주소에서 파일을 받지 못했어요({r.status_code}). 파일을 직접 보내 주세요.")
-            assert_public_url(str(r.url))
-            data = b""
-            for block in r.iter_bytes():
-                data += block
-                if len(data) > MAX_BYTES:
-                    raise Rejected("TOO_BIG", f"그 주소의 파일이 너무 커요({MAX_BYTES // 1024 // 1024}MB 까지 받을 수 있어요).")
+        at, data, mime = url, b"", ""
+        for _ in range(4):      # 다른 주소로 넘기면 그 주소도 밖에 열린 곳인지 보고 나서 따라간다(안쪽 망으로 돌려보내는 주소를 막는다)
+            with httpx.stream("GET", at, timeout=30, follow_redirects=False, headers={"user-agent": "Mozilla/5.0"}) as r:
+                if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                    at = str(r.url.join(r.headers["location"]))
+                    assert_public_url(at)
+                    continue
+                if r.status_code >= 400:
+                    raise Rejected("FETCH", f"그 주소에서 파일을 받지 못했어요({r.status_code}). 파일을 직접 보내 주세요.")
+                mime = r.headers.get("content-type", "")
+                for block in r.iter_bytes():
+                    data += block
+                    if len(data) > MAX_BYTES:
+                        raise Rejected("TOO_BIG", f"그 주소의 파일이 너무 커요({MAX_BYTES // 1024 // 1024}MB 까지 받을 수 있어요).")
+                break
+        else:
+            raise Rejected("FETCH", "그 주소가 다른 주소로 계속 넘겨서 파일을 받지 못했어요. 파일을 직접 보내 주세요.")
         name = re.sub(r"[?#].*", "", url).rstrip("/").rsplit("/", 1)[-1] or "받은 파일"
-        made = create(name, data, r.headers.get("content-type", ""))
+        made = create(name, data, mime)
         db.q("update attachments set url=:url where id=:i and user_id=:u", url=url, i=made["id"], u=db.uid())
         return {"chip": made, "page": None}
     page = get_browser().fetch(url, max_chars=MAX_TEXT)
