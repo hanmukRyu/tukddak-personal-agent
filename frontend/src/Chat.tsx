@@ -2,7 +2,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { fmtClock, fmtDay, fmtStamp, josa, sameDay, send, stripMem, type Json } from './api'
 import { Icon, Markdown, Rows } from './ui'
-import { Mascot, type MascotState } from './Mascot'
 import { GenResultCard } from './Generation'
 
 export type Msg = { id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
@@ -14,9 +13,6 @@ export type ChatData = { approvals: Json[]; tasks: Json[]; handoffs: Json[]; not
 
 type Props = {
   name: string
-  color?: string
-  look?: string
-  mood?: MascotState    // 캐릭터가 지금 하고 있는 일(헤더의 캐릭터와 같다)
   now?: string
   tainted?: boolean
   tukddak?: boolean      // 뚝딱에 이어져 있다(대화에서 변형문제와 워크북을 만들 수 있다)
@@ -39,7 +35,7 @@ const STARTERS = [
   '매일 아침 8시에 그날 일정 브리핑 해 줘',
 ]
 
-export function Chat({ name, color, look, mood, now, tainted, tukddak, note, msgs, live, busy, empty, data, onSend, onChange, onTyping }: Props) {
+export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empty, data, onSend, onChange, onTyping }: Props) {
   const [input, setInput] = useState('')
   // 글자를 칠 때마다 '쓰는 중'으로 알리고, 1.5초 동안 멈추거나 입력창이 비면 거둔다.
   useEffect(() => {
@@ -56,8 +52,10 @@ export function Chat({ name, color, look, mood, now, tainted, tukddak, note, msg
   const liveSize = live ? live.parts.length + (live.steps?.length ?? 0) + live.parts.reduce((n, p) => n + ('text' in p ? p.text.length : 0), 0) : 0
   const cardCount = msgs.reduce((n, m) => n + (m.meta?.links?.length ?? 0), 0)
   useEffect(() => {
+    // 첫 화면은 인사가 보이게 맨 위에 둔다. 화면이 짧을 때 맨 아래로 내리면 인사가 헤더 밑으로 잘려 들어간다.
+    if (empty) { bottom.current?.parentElement?.scrollTo({ top: 0 }); return }
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [msgs.length, liveSize, cardCount])
+  }, [msgs.length, liveSize, cardCount, empty])
 
   // 입력창 높이를 내용에 맞춘다(최대 다섯 줄쯤).
   useEffect(() => {
@@ -76,7 +74,7 @@ export function Chat({ name, color, look, mood, now, tainted, tukddak, note, msg
   return (
     <div className="chat">
       <div className="msgs">
-        {empty && <Welcome name={name} color={color} look={look} mood={mood} tukddak={tukddak} note={note} onPick={onSend} />}
+        {empty && <Welcome name={name} tukddak={tukddak} note={note} onPick={onSend} />}
         {tainted && !empty && (
           <div className="line gray">웹에서 읽은 내용이 섞인 대화예요. 남에게 닿는 일과 기억은 한 번 더 확인받아요.</div>
         )}
@@ -121,11 +119,10 @@ export function Chat({ name, color, look, mood, now, tainted, tukddak, note, msg
 /** 뚝딱에 이어져 있을 때 맨 위에 보여 주는 부탁. 저장해 둔 범위와 지난 유형 조합으로 짐작해 확인 카드를 띄운다. */
 const TUKDDAK_STARTERS = ['이번 시험 범위로 변형문제 20문제 만들어 줘', '저장해 둔 범위로 워크북 만들어 줘']
 
-function Welcome({ name, color, look, mood, tukddak, note, onPick }: { name: string; color?: string; look?: string; mood?: MascotState; tukddak?: boolean; note?: Props['note']; onPick: (t: string) => void }) {
+function Welcome({ name, tukddak, note, onPick }: { name: string; tukddak?: boolean; note?: Props['note']; onPick: (t: string) => void }) {
   const starters = tukddak ? [...TUKDDAK_STARTERS, ...STARTERS.slice(0, 2)] : STARTERS
   return (
     <div className="welcome">
-      <Mascot look={look} color={color} size={84} state={mood} />
       <h2>안녕하세요, 선생님. {josa(name, '이에요', '예요')}.</h2>
       <p>{tukddak
         ? '변형문제와 워크북 만들기, 일정 챙기기, 찾아보고 견주기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'

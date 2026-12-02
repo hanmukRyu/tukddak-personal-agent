@@ -209,7 +209,7 @@ export default function App() {
         <main className="view">
           {tab === 'chat' && (
             <Chat
-              name={name} color={color} look={look} mood={mood} now={status?.now_kst} tainted={thread?.tainted} tukddak={status?.tukddak?.connected}
+              name={name} now={status?.now_kst} tainted={thread?.tainted} tukddak={status?.tukddak?.connected}
               note={fresh ? { title: fresh.title === '뚝딱 사용 기록 정리' ? '뚝딱 기록을 정리해 뒀어요' : '선생님, 반가워요! 인사 남겨 뒀어요', onOpen: () => openThread(fresh.id) }
                 : status?.usage?.running ? { title: '뚝딱 기록을 정리하고 있어요', sub: '끝나면 여기서 알려 드릴게요. 그동안 평소처럼 쓰셔도 돼요.' } : null}
               msgs={msgs} live={live} busy={busy} empty={!threadId && msgs.length === 0}
