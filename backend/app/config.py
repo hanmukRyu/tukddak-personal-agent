@@ -43,6 +43,8 @@ class Settings:
     session_secret: str | None  # 세션 쿠키 서명 키
     tukddak_web_url: str        # 뚝딱 웹 주소("뚝딱에서 열기"가 여는 곳)
     tukddak_dev_token: str | None   # 로그인을 끈 서버(로컬 개발, 평가)에서만 쓰는 뚝딱 토큰. 로그인이 켜지면 무시한다
+    llm_reader_model: str           # 자료 담당의 모델(사진·문서 읽기, 풀이, 해석). 비우면 대화 모델
+    attach_keep_days: int           # 선생님이 올린 원본 파일을 보관하는 날 수
 
     @property
     def public(self) -> bool:
@@ -53,6 +55,18 @@ class Settings:
 def _tukddak_web(supabase_url: str) -> str:
     """'뚝딱에서 열기'가 여는 뚝딱 웹. 로그인에 쓰는 Supabase 가 stage 면 stage 웹, 아니면 운영 웹이다(TUKDDAK_WEB_URL 로 바꿀 수 있다)."""
     return "https://whip-up-staging-1027491237350.asia-northeast1.run.app" if "stqhhbefqkxconbabpmv" in supabase_url else "https://tukddak.com"
+
+
+def tukddak_agent(supabase_url: str) -> str:
+    """뚝딱의 지문 분석 서비스 주소. 뚝딱 웹(src/config/passageAgentTargets.ts)과 같이 로그인하는 Supabase 로 stage 와 운영을 가린다.
+    그 밖(가짜 뚝딱 서버)은 그 서버의 /api/v1 이다. TUKDDAK_AGENT_URL 로 바꿀 수 있다."""
+    if os.getenv("TUKDDAK_AGENT_URL"):
+        return os.environ["TUKDDAK_AGENT_URL"].rstrip("/")
+    if "stqhhbefqkxconbabpmv" in supabase_url:
+        return "https://tukddak-agent-api-staging-oop35x7c2q-du.a.run.app/api/v1"
+    if "wrkrikojpklgpqeytkou" in supabase_url:
+        return "https://tukddak-agent-api-prod-oop35x7c2q-du.a.run.app/api/v1"
+    return supabase_url.rstrip("/") + "/api/v1"
 
 
 def load() -> Settings:
@@ -88,6 +102,8 @@ def load() -> Settings:
         session_secret=os.getenv("SESSION_SECRET") or None,
         tukddak_web_url=(os.getenv("TUKDDAK_WEB_URL") or _tukddak_web(os.getenv("SUPABASE_URL") or "")).rstrip("/"),
         tukddak_dev_token=os.getenv("TUKDDAK_DEV_TOKEN") or None,
+        llm_reader_model=os.getenv("LLM_READER_MODEL") or os.getenv("LLM_MODEL", "gpt-6.1-terra"),
+        attach_keep_days=int(os.getenv("ATTACH_KEEP_DAYS", "7")),
     )
 
 
