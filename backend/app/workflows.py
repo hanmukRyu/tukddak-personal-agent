@@ -6,6 +6,7 @@
 - 기억 추출
 - 아침 브리핑
 - 선제 제안 카드
+- 첫 화면에 실을 부탁 고르기
 """
 
 from __future__ import annotations
@@ -366,7 +367,10 @@ def _usage_run(reason: str, force: bool) -> dict:
 @DBOS.workflow()
 def usage_wf(user_id: str, reason: str, force: bool = False) -> dict:
     with db.acting_as(user_id):
-        return _usage_run(reason, force)
+        out = _usage_run(reason, force)
+        if out.get("ran"):      # 사용 습관의 기억이 달라졌다. 첫 화면 담당이 다시 고른다
+            _starter_request("usage")
+        return out
 
 
 def start_usage(reason: str, force: bool = False) -> None:
@@ -382,6 +386,48 @@ def start_usage(reason: str, force: bool = False) -> None:
         DBOS.start_workflow(usage_wf, db.uid(), reason, force)
 
 
+# ---------------------------------------------------------------- 첫 화면 담당
+
+@DBOS.step()
+def _starter_run(reason: str, force: bool) -> dict:
+    from . import starter
+
+    return starter.run(reason, force)
+
+
+def _starter_request(reason: str) -> None:
+    """워크플로 안에서 부른다: 첫 화면 담당이 다시 고를 일이 생겼다(자식 워크플로로 시작한다)."""
+    from . import starter
+
+    starter.request(reason)
+
+
+@DBOS.workflow()
+def starter_wf(user_id: str, reason: str, force: bool = False) -> dict:
+    with db.acting_as(user_id):
+        out: dict = {}
+        try:
+            for _ in range(3):      # 고르는 사이에 또 고를 일이 생겼으면(기억 정리가 끝났다, 선생님이 눌렀다) 이어서 한 번 더 고른다
+                out = _starter_run(reason, force)
+                if not out.get("again"):
+                    break
+        finally:
+            db.ukv_set("starter:running", 0)
+        return out
+
+
+def start_starters(reason: str, force: bool = False) -> Any:
+    """첫 화면 담당에게 실을 부탁을 다시 고르라고 맡긴다(뒤에서 돈다). 같은 선생님 것을 이미 고르는 중이면 새로 시작하지 않는다."""
+    from . import starter
+
+    if starter.running() and not force:
+        return None
+    db.ukv_set("starter:running", time.time())
+    who = hashlib.sha256(db.uid().encode()).hexdigest()[:10]
+    with SetWorkflowID(f"{db.install_id()}-starter-{who}-{db.epoch()}-{time.time_ns() // 1_000_000}"):
+        return DBOS.start_workflow(starter_wf, db.uid(), reason, force)
+
+
 # ---------------------------------------------------------------- 기억 추출
 
 @DBOS.step(retries_allowed=True, max_attempts=3)
@@ -395,6 +441,7 @@ def extract_wf(user_id: str, thread_id: int) -> list[dict]:
         applied = _extract(thread_id)
         if applied:
             _notify_extract(applied)
+            _starter_request("memory")      # 기억이 달라졌다. 첫 화면 담당이 다시 고른다
         return applied
 
 
@@ -725,7 +772,10 @@ def proactive_wf(user_id: str) -> int:
     with db.acting_as(user_id):
         data = _gather_proactive()
         cards = _enrich_cards(_plan_cards(_make_cards(data)))
-        return _store_cards(cards)
+        n = _store_cards(cards)
+        if n:      # 새 제안이 생겼다. 첫 화면 담당이 그것을 후보로 옮겨 본다
+            _starter_request("card")
+        return n
 
 
 def start_proactive(key: str) -> None:
@@ -807,6 +857,11 @@ def _tick_user(proactive: bool = True) -> None:
     if proactive and (last is None or time.time() - float(last) > 3600):
         db.ukv_set("proactive_last", time.time())
         start_proactive(f"auto-{int(time.time() // 3600)}")
+    # 첫 화면 담당: 고를 일이 생겼거나 날짜가 바뀌었으면 선생님이 열기 전에 미리 골라 둔다(최근에 다녀간 선생님만)
+    from . import starter
+
+    if proactive and starter.stale(by_age=False) and starter.can_try():
+        start_starters("tick")
 
 
 def start_scheduler(stop: threading.Event, interval: float = 15.0) -> threading.Thread:

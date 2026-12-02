@@ -20,7 +20,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import agent, auth, calendar as cal, db, gateway, memory, tools, vault  # noqa: F401  (tools: 도구 등록)
+from . import agent, auth, calendar as cal, db, gateway, memory, starter, tools, vault  # noqa: F401  (tools: 도구 등록)
 from . import workflows
 from .browser import get_browser
 from .config import settings
@@ -148,6 +148,7 @@ def auth_session(body: SessionIn, request: Request, response: Response) -> dict:
         vault.save(user.id, body.access_token, body.refresh_token, user.sid)
         with db.acting_as(user.id):      # 뚝딱 담당이 이 선생님의 사용 기록을 뒤에서 살펴본다. 로그인은 기다리지 않는다
             workflows.start_usage("login")
+            starter.request("login")      # 첫 화면 담당도 뒤에서 실을 부탁을 골라 둔다
     except Exception:  # noqa: BLE001  (보관이나 정리 시작에 실패해도 로그인은 된다. 뚝딱에 닿는 기능만 다시 로그인을 청한다)
         log.warning("tukddak token not stored for %s", auth.mask_id(user.id))
     response.set_cookie(auth.COOKIE, auth.make_cookie(user), max_age=auth.SESSION_DAYS * 86400, httponly=True,
@@ -191,10 +192,17 @@ def status() -> dict:
 
 # ---------------------------------------------------------------- 대화
 
+class FirstScreen(BaseModel):
+    """새 대화의 첫마디가 첫 화면에서 왔을 때 화면이 함께 알려 주는 것."""
+    view: int | None = None          # 제안이 보였다고 적어 둔 번호(/api/starters/seen 의 답). 2초가 되기 전에 보냈으면 없다
+    picked: int | None = None        # 누른 제안. 직접 써서 보냈으면 없다
+
+
 class ChatIn(BaseModel):
     thread_id: int | None = None
     text: str = ""
     attachments: list[int] = []      # 함께 보내는 자료(먼저 /api/attachments 로 올려 받은 번호)
+    first_screen: FirstScreen | None = None
 
 
 @app.get("/api/threads")
@@ -248,6 +256,11 @@ def chat(body: ChatIn) -> StreamingResponse:
         tid = agent.ensure_thread(body.thread_id, body.text.strip() or f"보낸 자료: {sent[0]['name']}")
     except agent.NotYours:
         raise HTTPException(404) from None
+    if body.thread_id is None and body.first_screen is not None:      # 첫 화면의 제안을 눌렀는지, 직접 썼는지를 첫 화면 담당이 적어 둔다
+        try:
+            starter.first_message(body.text, body.first_screen.view, body.first_screen.picked)
+        except Exception:  # noqa: BLE001  (적지 못해도 대화는 그대로 간다)
+            log.warning("starter feedback not recorded")
     user_id = db.uid()
 
     def gen():
@@ -347,7 +360,9 @@ def memories(include_invalid: bool = False) -> list[dict]:
 
 @app.post("/api/memories")
 def add_memory(body: MemIn) -> dict:
-    return memory.remember(body.content, body.kind, "user_said", None, person=body.person, due=body.due)
+    out = memory.remember(body.content, body.kind, "user_said", None, person=body.person, due=body.due)
+    starter.request("memory")
+    return out
 
 
 @app.patch("/api/memories/{mid}")
@@ -355,12 +370,15 @@ def edit_memory(mid: int, body: MemIn) -> dict:
     new = memory.edit(mid, body.content)
     if not new:
         raise HTTPException(404)
+    starter.request("memory")
     return new
 
 
 @app.delete("/api/memories/{mid}")
 def delete_memory(mid: int) -> dict:
-    return {"ok": memory.hard_delete(mid)}
+    ok = memory.hard_delete(mid)
+    starter.request("memory")
+    return {"ok": ok}
 
 
 # ---------------------------------------------------------------- 설정·루틴
@@ -446,7 +464,7 @@ class ResetIn(BaseModel):
 
 
 RESET_TABLES = ("threads", "memories", "tasks", "approvals", "proactive_cards", "notifications", "handoffs",
-                "fake_calendar_events", "notes")   # messages 는 threads 를 지우면 함께 지워진다
+                "fake_calendar_events", "notes", "starters", "starter_views", "starter_runs")   # messages 는 threads 를 지우면 함께 지워진다
 
 
 @app.post("/api/demo/reset")
@@ -772,6 +790,7 @@ def card_action(cid: int, action: str) -> dict:
                     and (:s <> 'accepted' or status = 'new') returning *""", s=status, i=cid, u=db.uid())
     if not row:
         return {}
+    starter.card_decided(row)      # 이 제안을 첫 화면에도 실어 두었으면 내린다
     out = _iso(row)
     if status == "accepted" and row.get("action"):
         # 자료 만들기 제안: '만들기' 버튼이 승인이다. 대화를 하나 열어 확인 카드와 진행을 거기에 남긴다.
@@ -779,6 +798,30 @@ def card_action(cid: int, action: str) -> dict:
 
         out["generation"] = generation.accept_card(row)
     return out
+
+
+# ---------------------------------------------------------------- 첫 화면의 제안
+
+class SeenIn(BaseModel):
+    ids: list[int]
+
+
+@app.get("/api/starters")
+def starters() -> dict:
+    """빈 대화 첫 화면에 실을 부탁(많아야 세 개). 골라 둔 것을 꺼내기만 한다. pending 이면 뒤에서 다시 고르는 중이다."""
+    return starter.serve()
+
+
+@app.post("/api/starters/seen")
+def starters_seen(body: SeenIn) -> dict:
+    """제안이 화면에 2초 넘게 떠 있었다. 이때부터 '보였다'로 친다."""
+    return {"view": starter.seen(body.ids[:starter.MAX_SHOWN])}
+
+
+@app.get("/api/starters/why")
+def starters_why() -> dict:
+    """왜 이 제안이 나왔고 왜 저 유형이 빠졌는지: 유형별 상태와 마지막으로 고를 때의 후보별 판정."""
+    return starter.why()
 
 
 @app.get("/api/notifications")

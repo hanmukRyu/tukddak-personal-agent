@@ -58,6 +58,7 @@ def start_app(**more: str) -> subprocess.Popen:
            "LOGIN_ALLOWED_EMAILS": "", "LLM_PROVIDER": "fake", "BROWSER_MODE": "fake", "PUBLIC_BASE_URL": BASE,
            "TOKEN_ENCRYPTION_KEY": base64.urlsafe_b64encode(os.urandom(32)).decode(), "TUKDDAK_WEB_URL": f"http://localhost:{STUB}",
            "GENERATION_POLL_SEC": "0.5", "USAGE_ANALYSIS": "0",      # 사용 기록 정리는 usage_flow_check.py 가 따로 본다
+           "STARTERS": "0",                                         # 첫 화면의 제안 고르기는 starter_flow_check.py 가 따로 본다
             "GENERATION_REFUND_WAIT_SEC": "3", "TUKDDAK_DEV_TOKEN": "",
            "DATABASE_URL": f"postgresql+psycopg://{PG}/{db}", "DBOS_SYSTEM_DATABASE_URL": f"postgresql://{PG}/{db}_dbos"}
     env.update(more)

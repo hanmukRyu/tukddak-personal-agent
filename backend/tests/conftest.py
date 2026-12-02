@@ -16,7 +16,8 @@ from app import workflows  # noqa: E402,F401  (워크플로 등록)
 from app.main import init_dbos  # noqa: E402
 
 TABLES = ["messages", "threads", "memories", "tasks", "approvals", "side_effect_ledger", "proactive_cards",
-          "notifications", "handoffs", "fake_calendar_events", "kv", "notes", "link_previews", "usage_profiles", "attachments", "material_works"]
+          "notifications", "handoffs", "fake_calendar_events", "kv", "notes", "link_previews", "usage_profiles", "attachments", "material_works",
+          "starters", "starter_views", "starter_runs"]
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -39,10 +40,11 @@ def clean():
     db.q("delete from routines where user_id <> 'demo'")
     db.q("delete from connections")
     db.ensure_user("demo")
-    from app import main, steward
+    from app import main, starter, steward
 
     main._known_users.clear()
     steward.ENABLED = False      # 뚝딱 담당(사용 기록 정리)은 그것을 보는 테스트에서만 켠다. 다른 테스트의 대화와 제안에 섞이지 않게
+    starter.ENABLED = False      # 첫 화면 담당도 그것을 보는 테스트에서만 켠다(다른 테스트가 세는 모델 호출에 섞이지 않게)
     db.q("update settings set memory_enabled=true, time_offset_minutes=0, proactive_daily_cap=3")
     fake = llm.FakeLLM()
     llm.set_llm(fake)
