@@ -35,7 +35,7 @@ create table if not exists threads (
   id bigserial primary key,
   user_id text not null,
   title text not null default '새 대화',
-  kind text not null default 'chat',  -- chat | briefing
+  kind text not null default 'chat',  -- chat | briefing | usage(뚝딱 담당이 남긴 정리)
   tainted boolean not null default false, -- 신뢰할 수 없는 외부 내용을 읽은 대화
   ended_at timestamptz,
   extracted_at timestamptz,
@@ -233,6 +233,17 @@ create table if not exists link_previews (
 -- 뚝딱 자료 만들기: 끝난 작업의 결과(만든 수, 환불, 문제지 주소, 첫 문항)와, 제안 카드에 붙는 만들기 계획
 alter table tasks add column if not exists outcome jsonb;
 alter table proactive_cards add column if not exists action jsonb;
+
+-- 뚝딱 담당이 정리한 사용 기록(app/steward.py). 선생님마다 한 줄. issued 는 이 담당이 적은 기억 줄(항목 → 기억 번호)이다.
+create table if not exists usage_profiles (
+  user_id text primary key,
+  state text not null,                -- history | few | no_sheets | no_folder
+  data jsonb not null,
+  fingerprint text not null,
+  issued jsonb not null default '{}',
+  announced jsonb not null default '{}',
+  analyzed_at timestamptz not null
+);
 
 -- 사용자별 데이터 분리
 alter table settings add column if not exists last_seen_at timestamptz not null default now();   -- 마지막으로 들어온 때(뒤에서 도는 제안은 최근에 온 사람 것만 만든다)
