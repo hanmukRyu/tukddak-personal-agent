@@ -286,12 +286,16 @@ function useTypedLines(lines: string[], start: boolean) {
   }
 }
 
-// 돌아온 선생님께 건네는 인사. 때에 맞춰 맞는다. "다시 오셨네요"처럼 돌아왔다는 사실을 짚는 말은 쓰지 않는다(방금 나눈 대화 바로 밑에 뜨면 어색하다).
-function backGreeting(hour: number): string {
-  if (hour >= 5 && hour < 11) return '좋은 아침이에요, 선생님.'
-  if (hour >= 11 && hour < 17) return '선생님, 오셨어요.'
-  if (hour >= 17 && hour < 22) return '좋은 저녁이에요, 선생님.'
-  return '늦은 시간이네요, 선생님.'
+// 돌아온 선생님께 건네는 인사. 때에 맞춰, 바로 일할 준비가 된 조교의 말투로 맞는다(싹싹하게).
+// "다시 오셨네요"처럼 돌아왔다는 사실을 짚는 말은 쓰지 않는다(방금 나눈 대화 바로 밑에 뜨면 어색하다).
+// 이름이 뚝딱일 때만 이름을 살린 말("뚝딱 해 둘게요")을 쓴다. 선생님이 이름을 바꿨으면 "바로"라고 한다.
+// asks: 바로 뒤에 뚝딱이 건네는 한마디(챙길 일, 맞춤 제안)가 이어지는가. 저녁 인사의 "하나만 끝내 둘까요?"는 건넬 일이 있을 때만 말이 된다.
+function backGreeting(hour: number, name: string, asks: boolean): string {
+  const quick = name === '뚝딱' ? '뚝딱' : '바로'
+  if (hour >= 5 && hour < 11) return `좋은 아침이에요, 선생님! 오늘도 ${quick} 도울게요.`
+  if (hour >= 11 && hour < 17) return `선생님, 오셨어요! 말씀만 하세요. ${quick} 해 둘게요.`
+  if (hour >= 17 && hour < 22) return asks ? `선생님, 퇴근 전에 하나만 ${quick} 끝내 둘까요?` : `선생님, 오셨어요! 퇴근 전에 맡기실 일 있으면 ${quick} 해 둘게요.`
+  return `선생님, 늦게까지 고생 많으세요! 얼른 ${quick} 끝내 둘게요.`
 }
 
 function Welcome({ mode, top, name, now, tukddak, note, batch, loaded, onPick }: {
@@ -307,7 +311,7 @@ function Welcome({ mode, top, name, now, tukddak, note, batch, loaded, onPick }:
     ? [`안녕하세요, 선생님. ${josa(name, '이에요', '예요')}.`, lead || (tukddak
       ? '변형문제와 워크북 만들기, 일정 챙기기, 찾아보고 견주기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
       : '일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.')]
-    : [backGreeting(hour), ...(lead ? [lead] : [])]
+    : [backGreeting(hour, name, Boolean(lead)), ...(lead ? [lead] : [])]
   const camera = mode === 'first' && !lead
   if (camera) lines.push(`시험지나 교재 사진, PDF, 한글 파일, 주소를 보내 주시면 풀이, 해석본, 출처 찾기${tukddak ? ', 자료함에 넣기' : ''}를 해 드려요.`)
   const typed = useTypedLines(lines, loaded || late)
