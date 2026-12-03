@@ -172,6 +172,18 @@ def test_when_the_router_cannot_decide_time_decides(chat, monkeypatch):
     assert out["how"] == "fallback" and out["thread"] != first["thread"]
 
 
+def test_when_time_decides_it_follows_what_the_teacher_last_said_not_a_notice_from_another_story(chat, monkeypatch):
+    a = chat.say("제주 숙소 후보 조사해 줘")["thread"]
+    b = chat.say("토요일 저녁 7시에 지수랑 약속 잡아 줘", to=None)["thread"]
+    workflows.add_event_message(a, "작업 카드 완료: 제주 숙소 후보", {"kind": "task_done"})      # 다른 이야기의 알림이 채팅의 끝에 왔다
+    assert segments.current()["id"] == a and segments.last_said()["id"] == b
+    monkeypatch.setattr(segments, "ROUTER", False)      # 가리는 담당 없이 시간으로만 정한다
+    out = chat.say("7시 반으로 바꿔 줘")
+    assert (out["thread"], out["how"]) == (b, "fallback")      # 알림이 온 이야기가 아니라 선생님이 하던 이야기에 잇는다
+    clock(45)
+    assert chat.say("내일 일정 알려 줘")["thread"] not in (a, b)
+
+
 def test_the_api_can_pin_a_segment_for_checks_and_evals(chat):
     a = chat.say("내일 일정 알려 줘")["thread"]
     b = chat.say("새로 시작", route="new")
@@ -184,6 +196,13 @@ def test_the_api_can_pin_a_segment_for_checks_and_evals(chat):
     c = chat.say("새 이야기")
     assert c["thread"] not in (a, b["thread"]) and c["how"] == "given"
     assert chat.say("그 이야기를 잇는 말")["thread"] == c["thread"]
+
+
+def test_the_new_story_switch_is_used_up_by_the_very_first_message(chat):
+    assert chat.client.post("/api/demo/new-story").json() == {"ok": True}
+    first = chat.say("이 자료 봐 줘")      # 빈 채팅의 첫마디가 그 표시를 쓴다
+    assert first["how"] == "first"
+    assert chat.say("문제 풀어 줘")["thread"] == first["thread"]      # 둘째 말이 엉뚱하게 새 이야기로 가지 않는다
 
 
 # ---------------------------------------------------------------- 맥락 전환: A → 관계없는 B → 다시 A
@@ -284,6 +303,27 @@ def test_model_input_stays_within_its_budget_however_long_the_chat(chat):
     assert len(chat.client.get("/api/chat/messages?limit=100000").json()["messages"]) == segments.PAGE_MAX
 
 
+def test_a_long_text_the_teacher_pasted_is_shortened_not_dropped_on_the_next_turn(chat):
+    notes = "\n".join(f"{n}번 학생: 수업 시간에 발표를 자주 하고 모둠 활동을 이끈다. " + "관찰 내용 " * 90 for n in range(1, 41))
+    assert len(notes) > 20000
+    chat.fake.script = [LLMResult("세특 초안을 써 봤어요. " + "초안 문장 " * 700)]
+    a = chat.say(notes + "\n이 관찰 기록으로 세특 초안 써 줘")
+    chat.fake.script = [LLMResult("2번 학생 것을 길게 다시 썼어요.")]
+    out = chat.say("2번 학생 것만 더 길게", to=a["thread"])
+    assert "2번 학생: 수업 시간에 발표를 자주 하고" in out["input"] and "이 글의 뒤쪽은 길어서 줄였다" in out["input"]      # 통째로 빠지지 않는다
+    inp, cut = agent.history_window(a["thread"])
+    assert cut and len(json.dumps(inp, ensure_ascii=False)) <= agent.HISTORY_CHARS + 2000
+
+
+def test_the_start_of_a_long_story_can_still_be_found(chat):
+    long = seed("demo", "기말 대비", [("user", "이번 기말 범위는 영어Ⅰ 5과부터 7과까지야"), ("assistant", "5과부터 7과로 적어 둘게요.")]
+                + [("user" if j % 2 == 0 else "assistant", f"{j}번째 말. 유형 이야기를 계속한다.") for j in range(60)])
+    assert agent.history_start(long) is not None and "5과부터 7과" not in json.dumps(agent.history_window(long)[0], ensure_ascii=False)
+    found = segments.recall("기말 범위 몇 과", long)["found"]
+    assert found[0]["when"] == "지금 이야기의 앞부분" and any("5과부터 7과까지야" in line for line in found[0]["said"])
+    assert segments.recall("기말 범위 몇 과", new_thread())["found"][0]["about"] == "기말 대비"      # 다른 이야기에서는 지난 이야기로 찾는다
+
+
 # ---------------------------------------------------------------- 신뢰 표시는 외부 내용을 따라다닌다
 
 @pytest.fixture
@@ -359,9 +399,9 @@ def test_what_was_forgotten_does_not_come_back_through_summaries_or_search(chat)
     a = chat.say("내 전 회사 얘기 좀 하자", to=None)
     chat.fake.script = [call("memory_forget", what="전 회사 이름", memory_ids=[mid], exact_terms=["한빛소프트"]), LLMResult("잊었어요.")]
     chat.say("전 회사 이름은 잊어 줘", to=a["thread"])
-    rows = {r["id"]: r for r in db.q("select id, private, summary, notes, keywords from threads")}
-    assert rows[old] == {"id": old, "private": True, "summary": None, "notes": None, "keywords": []}      # 그 낱말이 남은 요약, 메모, 찾는 낱말을 지우고 구간을 닫는다
-    assert rows[a["thread"]]["private"] and not rows[kept]["private"] and db.q("select 1 as x from memories") == []
+    rows = {r["id"]: r for r in db.q("select id, private, closed, summary, notes, keywords from threads")}
+    assert rows[old] == {"id": old, "private": True, "closed": True, "summary": None, "notes": None, "keywords": []}      # 그 낱말이 남은 요약, 메모, 찾는 낱말을 지우고 구간을 닫는다
+    assert rows[a["thread"]]["closed"] and not rows[kept]["private"] and db.q("select 1 as x from memories") == []
 
     # 잊어 달라고 한 이야기는 닫힌다: 구간을 가리는 담당이 그 구간을 골라도 이어지지 않고 새 이야기로 시작한다
     nxt = chat.say("그럼 내일 일정 알려 줘", to=a["thread"])
@@ -378,13 +418,30 @@ def test_what_was_forgotten_does_not_come_back_through_summaries_or_search(chat)
     assert any("한빛소프트" in m["content"] for m in chat.client.get("/api/chat/messages").json()["messages"])
 
 
-def test_deleting_a_memory_closes_the_story_it_came_from(chat):
+def test_a_forgotten_word_in_a_title_closes_that_story_too(chat):
+    """말 없이 보낸 파일처럼 본문에는 없고 제목에만 그 낱말이 있는 이야기. 요약이 없으면 제목이 지난 이야기 목록에 실리므로 함께 닫는다."""
+    titled = seed("demo", "보낸 자료: 한빛소프트_경력증명서.pdf", [("user", ""), ("assistant", "경력증명서네요.")])
+    a = chat.say("내 서류 얘기 좀 하자", to=None)
+    chat.fake.script = [call("memory_forget", what="전 회사 이름", exact_terms=["한빛소프트"]), LLMResult("잊었어요.")]
+    chat.say("전 회사 이름은 잊어 줘", to=a["thread"])
+    assert db.one("select private, closed from threads where id=:t", t=titled) == {"private": True, "closed": True}
+    nxt = chat.say("내일 일정 알려 줘")
+    assert "한빛소프트" not in nxt["prompt"] and segments.recall("한빛소프트 경력증명서", nxt["thread"])["found"] == []
+
+
+def test_deleting_a_memory_hides_its_stories_from_others_but_does_not_cut_the_one_in_progress(chat):
+    """나 > 기억에서 지우거나 방금 한 기억을 되돌렸을 때. 그 기억이 나온 이야기는 다른 이야기에서 참고하지 않지만, 하던 이야기는 이어 갈 수 있다."""
     a = chat.say("나는 지수랑 다음 주에 교토에 간다고 기억해")
     mid = db.one("select id from memories")["id"]
     assert main.delete_memory(mid) == {"ok": True}
-    assert db.one("select private from threads where id=:t", t=a["thread"])["private"]
-    nxt = chat.say("내일 일정 알려 줘")      # 이을 수 있는 구간이 없으니 가리는 담당을 부르지도 않는다
-    assert nxt["thread"] != a["thread"] and nxt["how"] == "closed" and "교토" not in nxt["prompt"] and not chat.fake.seen_route_inputs
+    assert db.one("select private, closed from threads where id=:t", t=a["thread"]) == {"private": True, "closed": False}
+    same = chat.say("숙소는 어디가 좋을까", to=a["thread"])
+    assert (same["thread"], same["how"]) == (a["thread"], "continue")      # 하던 이야기가 끊기지 않는다
+    # 다른 이야기로 넘어간 뒤에는 목록에도, 찾기에도, 돌아갈 구간으로도 나오지 않는다
+    b = chat.say("내일 일정 알려 줘", to=None)
+    assert "교토" not in b["prompt"] and segments.recall("교토 지수", b["thread"])["found"] == []
+    back = chat.say("아까 그 교토 얘기 이어서 하자", to=a["thread"])
+    assert back["thread"] == b["thread"] and back["how"] == "fallback" and f"#{a['thread']} " not in chat.fake.seen_route_inputs[-1]
 
 
 # ---------------------------------------------------------------- 기억 정리가 구간의 요약과 메모를 함께 적는다

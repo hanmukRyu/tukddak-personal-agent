@@ -12,7 +12,9 @@
 대화 경계에 걸려 있던 것들은 구간에 그대로 걸린다.
 - 신뢰 표시(threads.tainted): 웹이나 보낸 자료를 읽은 구간에 붙는다. 표시는 그 내용을 따라다닌다. 새 구간의 입력에는 그 내용이 없으므로 표시도 없고,
   그 구간으로 돌아오거나 chat_recall 로 그 구간의 내용을 불러오면 표시가 다시 붙는다. 표시가 붙은 구간의 요약과 메모는 선생님이 직접 한 말로만 만든다.
-- 잊기(threads.private): 잊어 달라는 말이 오간 구간은 닫힌다. 다시 이어지지 않고, 요약 목록과 찾기와 구간 고르기에서 빠진다.
+- 잊기: 잊어 달라는 말이 오간 구간과 잊을 낱말이 남은 구간은 닫힌다(threads.closed). 다시 이어지지 않고, 요약 목록과 찾기와 구간 고르기에서 빠진다.
+  지운 기억이 나왔거나 쓰인 구간은 그보다 약하게 다룬다(threads.private): 요약 목록과 찾기에서 빠지고 다른 이야기에서 그리로 돌아갈 수 없지만,
+  선생님이 바로 그 이야기를 하던 중이면 이어 갈 수 있다.
 - 본 주소(seen_urls), "이 자료"(그 구간에서 가장 최근에 보낸 자료), 확인 카드, 기억 정리는 모두 구간 단위다.
 모든 조회는 지금 사용자(db.uid())의 구간만 본다.
 """
@@ -72,15 +74,16 @@ def ago(at: datetime, now: datetime | None = None) -> str:
     return f"{days}일 전" if days < 7 else db.fmt(at.astimezone(db.KST), "%m/%d({wd})")
 
 
-def _all(limit: int = SEARCH_SEGMENTS) -> list[dict]:
-    """이 선생님의 구간(잊기로 닫힌 것은 빼고, 메시지가 있는 것만), 최근 순. first 는 그 구간의 첫마디다."""
+def _all(limit: int = SEARCH_SEGMENTS, keep: int | None = None) -> list[dict]:
+    """이 선생님의 구간(메시지가 있는 것만), 최근 순. first 는 그 구간의 첫마디다. private 인 구간은 뺀다.
+    keep 은 예외로 남길 구간이다: 선생님이 하던 이야기(채팅의 끝 구간)는 private 이어도 닫히지(closed) 않았으면 이어 갈 수 있다."""
     return db.q(
         """select t.id, t.kind, t.title, t.summary, t.notes, t.keywords, t.tainted, x.last_id, x.last_at, first.content as first_content, first.meta as first_meta
            from threads t
            join lateral (select max(id) as last_id, max(created_at) as last_at from messages where thread_id=t.id) x on true
            left join lateral (select content, meta from messages where thread_id=t.id and role='user' order by id limit 1) first on true
-           where t.user_id=:u and not t.private and x.last_id is not null
-           order by x.last_id desc limit :n""", u=db.uid(), n=limit)
+           where t.user_id=:u and (not t.private or (t.id = cast(:k as bigint) and not t.closed)) and x.last_id is not null
+           order by x.last_id desc limit :n""", u=db.uid(), n=limit, k=keep)
 
 
 def label(seg: dict) -> str:
@@ -148,13 +151,19 @@ def timeline(limit: int = PAGE, before: int | None = None) -> dict:
 
 def current() -> dict | None:
     """채팅의 맨 끝 메시지가 속한 구간. 선생님이 다음 말을 하면 보통 이 구간에 이어진다."""
-    return db.one("""select t.id, t.kind, t.tainted, t.private, m.created_at as last_at from messages m join threads t on t.id=m.thread_id
+    return db.one("""select t.id, t.kind, t.tainted, t.private, t.closed, m.created_at as last_at from messages m join threads t on t.id=m.thread_id
                      where t.user_id=:u order by m.id desc limit 1""", u=db.uid())
+
+
+def last_said() -> dict | None:
+    """선생님이 마지막으로 말한 구간과 그 시각. 앱이 남긴 알림이나 브리핑은 세지 않는다."""
+    return db.one("""select t.id, m.created_at as at from messages m join threads t on t.id=m.thread_id
+                     where t.user_id=:u and m.role='user' order by m.id desc limit 1""", u=db.uid())
 
 
 def state() -> dict:
     cur = current()
-    return {"segment": cur["id"] if cur else None, "tainted": bool(cur and cur["tainted"] and not cur["private"])}
+    return {"segment": cur["id"] if cur else None, "tainted": bool(cur and cur["tainted"] and not cur["closed"])}
 
 
 def welcome() -> str | None:
@@ -251,20 +260,23 @@ def route(text: str, files: int = 0) -> dict:
     def done(thread_id: int | None, how: str) -> dict:
         return {"thread_id": thread_id, "how": how, "ms": int((time.time() - started) * 1000)}
 
+    if db.ukv_get("route:new"):      # 화면 검사용(/api/demo/new-story): 이번 말은 새 이야기로 시작한다(빈 채팅의 첫마디에서도 표시를 거둔다)
+        db.ukv_set("route:new", 0)
+        return done(None, "given" if cur else "first")
     if not cur:
         return done(None, "first")
-    if db.ukv_get("route:new"):      # 화면 검사용(/api/demo/new-story): 이번 말은 새 이야기로 시작한다
-        db.ukv_set("route:new", 0)
-        return done(None, "given")
-    segs = _all()
+    segs = _all(keep=cur["id"])
     cands = _pick(segs, text, ROUTE_RECENT, ROUTE_RELEVANT)
     if not cands:
-        return done(None, "closed" if cur["private"] else "new")
-    open_end = not cur["private"] and any(c["id"] == cur["id"] for c in cands)
+        return done(None, "closed" if cur["closed"] else "new")
+    open_end = any(c["id"] == cur["id"] for c in cands)
     decided, seg = _ask_router(text, files, cands, cur) if ROUTER else (False, None)
     if not decided:
-        keep = open_end and db.now() - cur["last_at"] < FALLBACK_CONTINUE
-        return done(cur["id"] if keep else None, "fallback")
+        # 시간으로 정할 때는 선생님이 마지막으로 말한 구간을 본다. 채팅의 끝이 다른 구간의 알림(조사 완료, 승인 결과, 브리핑)이어도
+        # 선생님이 하던 이야기에 잇는다(알림이 온 구간으로 끌려가지 않게).
+        said = last_said()
+        keep = bool(said) and any(c["id"] == said["id"] for c in cands) and db.now() - said["at"] < FALLBACK_CONTINUE
+        return done(said["id"] if keep else None, "fallback")
     if seg is None:
         return done(None, "new" if open_end else "closed")
     return done(seg, "continue" if seg == cur["id"] else "resume")
@@ -317,16 +329,32 @@ def _recall_line(m: dict) -> str | None:
     return f"{db.fmt(m['created_at'].astimezone(db.KST), '%m/%d')} {who}: {body[:RECALL_LINE]}" if body else None
 
 
+def _head_lines(thread_id: int | None, query: str, pats: list[str]) -> list[str]:
+    """지금 구간에서 모델 입력에 싣지 못한 앞부분(오래된 메시지)에서 query 와 맞는 말."""
+    from . import agent
+
+    start = agent.history_start(thread_id) if thread_id else None
+    if not start or not pats or not db.one("select 1 as x from threads where id=:t and user_id=:u and not private", t=thread_id, u=db.uid()):
+        return []
+    rows = db.q("""select id, thread_id, role, content, meta, created_at from messages
+                   where thread_id=:t and id < :s and content ilike any(:p) order by id desc limit 100""", t=thread_id, s=start, p=pats)
+    best = sorted(rows, key=lambda m: -overlap(query, m["content"][:2000]))[:RECALL_LINES]
+    return [x for x in (_recall_line(m) for m in sorted(best, key=lambda m: m["id"])) if x]
+
+
 def recall(query: str, thread_id: int | None) -> dict:
-    """지난 구간에서 query 와 맞는 이야기를 찾아 요약, 메모, 그때 오간 말 몇 줄을 돌려준다. 잊기로 닫힌 구간은 찾지 않는다.
+    """지난 구간에서 query 와 맞는 이야기를 찾아 요약, 메모, 그때 오간 말 몇 줄을 돌려준다. private 인 구간은 찾지 않는다.
+    지금 구간도 길어져 앞부분이 모델 입력에서 빠졌으면 그 앞부분에서 함께 찾는다.
     웹이나 보낸 자료를 읽은 구간의 말이 실리면 taints 를 세운다(그 내용이 지금 구간의 입력에 들어오므로 신뢰 표시도 따라온다)."""
     query = (query or "").strip()
-    segs = [s for s in _all() if s["id"] != thread_id]
-    if not query or not segs:
-        return {"status": "ok", "found": [], "message": "지난 이야기에서 찾지 못했다. 지어내지 말고 선생님께 묻는다."}
-    by_id = {s["id"]: s for s in segs}
     words = [w for w in re.findall(r"[0-9A-Za-z가-힣]+", query) if len(w) >= 2][:8]
     pats = list(dict.fromkeys([f"%{w}%" for w in words] + [f"%{w[:-1]}%" for w in words if len(w) >= 3]))      # 조사가 붙은 낱말은 끝 글자를 떼고도 찾는다
+    head = _head_lines(thread_id, query, pats) if query else []
+    earlier = [{"when": "지금 이야기의 앞부분", "about": "지금 나누는 이야기에서 아래 대화보다 먼저 오간 말", "said": head}] if head else []
+    segs = [s for s in _all() if s["id"] != thread_id]
+    if not query or not segs:
+        return {"status": "ok", "found": earlier, **({} if earlier else {"message": "지난 이야기에서 찾지 못했다. 지어내지 말고 선생님께 묻는다."})}
+    by_id = {s["id"]: s for s in segs}
     hits = db.q("""select id, thread_id, role, content, meta, created_at from messages
                    where thread_id = any(:ids) and content ilike any(:p) order by id desc limit 400""", ids=list(by_id), p=pats) if pats else []
     best: dict[int, float] = {s["id"]: overlap(query, _doc(s)) for s in segs}
@@ -345,6 +373,7 @@ def recall(query: str, thread_id: int | None) -> dict:
         said = [x for x in (_recall_line(m) for m in sorted(picked, key=lambda m: m["id"])) if x]
         tainted = tainted or (s["tainted"] and any(m["role"] != "user" for m in picked))
         found.append({"when": db.fmt(s["last_at"].astimezone(db.KST), "%m/%d({wd})"), "about": label(s), **({"notes": s["notes"]} if s.get("notes") else {}), "said": said})
+    found = earlier + found
     if not found:
         return {"status": "ok", "found": [], "message": "지난 이야기에서 찾지 못했다. 지어내지 말고 선생님께 묻는다."}
     out: dict[str, Any] = {"status": "ok", "found": found}
