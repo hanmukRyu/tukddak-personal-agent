@@ -1125,7 +1125,7 @@ def steward_habits() -> dict | None:
         return None
 
 
-def proactive_context() -> dict | None:
+def proactive_context(*, starter_ranges: bool = False) -> dict | None:
     """제안 카드를 만드는 모델에게 주는 뚝딱 쪽 재료. 뚝딱에 이어져 있지 않으면 None."""
     try:
         if not tukddak.vault.connected():
@@ -1136,13 +1136,16 @@ def proactive_context() -> dict | None:
             drafts.append({"kind": {"workbook": "워크북", "variation": "변형문제", "combined": "변형문제+워크북"}.get(v.get("materialType"), "자료"),
                            "folder": _folder_label(v.get("folderKey") or ""), "saved_on": str(v.get("updatedAt") or "")[:10]})
         lt = last_types()
-        return {"balance": tukddak.balance()["balance"], "exam_dates": exam_dates(),
-                "saved_ranges": [{"range_key": r["key"], "folder": r["folder"], "season": r["season"], "sources": r["sources"], "passages": len(r["refs"])} for r in saved_ranges()],
+        bal = tukddak.balance()
+        ranges = saved_ranges()
+        return {**bal, "exam_dates": exam_dates(),
+                "saved_ranges": [{"range_key": r["key"], "folder": r["folder"], "season": r["season"], "sources": r["sources"], "passages": len(r["refs"])} for r in ranges],
+                **({"_starter_ranges": ranges} if starter_ranges else {}),
                 "recent_materials": [{"title": s["title"], "kind": {"workbook": "워크북", "mock": "동형모의고사"}.get(s.get("type") or "", "변형문제"),
                                       "made_on": str(s["created_at"])[:10]} for s in tukddak.sheets(limit=8)],
                 "unfinished_drafts": drafts, "last_variant_types": [TYPES[i]["label"] for i in lt.get("variant_type_ids", [])],
                 "habits": steward_habits(),
-                "prices": {"모의고사 변형 한 문항": 5, "부교재·외부지문 변형 한 문항": 15, "워크북 하나": 10}}
+                "prices": {"모의고사 변형 한 문항": RATE["mock"], "부교재·외부지문 변형 한 문항": RATE["external"], "워크북 하나": RATE["workbook"]}}
     except Exception:  # noqa: BLE001  (뚝딱을 못 읽어도 다른 제안은 만든다)
         return None
 
