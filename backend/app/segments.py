@@ -121,6 +121,7 @@ def timeline(limit: int = PAGE, before: int | None = None) -> dict:
     sent = [int(a["id"]) for r in rows for a in ((r["meta"] or {}).get("attachments") or [])]
     chips = {a["id"]: materials.chip(a) for a in materials.many(sent)} if sent else {}      # 보낸 자료는 지금 상태로 보여 준다(지웠으면 지운 것으로)
     approvals, tasks, handoffs = set(), set(), set()
+    undo: dict[str, set[int]] = {"memory": set(), "note": set(), "calendar_event": set()}      # '되돌리기'가 붙은 일
     for r in rows:
         meta = dict(r["meta"] or {})
         meta.pop("items", None)      # 모델에 다시 넣는 도구 기록은 화면의 것이 아니다
@@ -128,6 +129,9 @@ def timeline(limit: int = PAGE, before: int | None = None) -> dict:
             meta["attachments"] = [chips.get(int(a["id"]), {**a, "status": "deleted"}) for a in meta["attachments"]]
         for t in meta.get("tools") or []:
             card = t.get("card") or {}
+            u = t.get("undo") or {}
+            if u.get("kind") in undo and str(u.get("id") or "").isdigit():
+                undo[u["kind"]].add(int(u["id"]))
             if t.get("type") == "approval" and (t.get("approval") or {}).get("id"):
                 approvals.add(int(t["approval"]["id"]))
             elif card.get("kind") == "task" and card.get("task_id"):
@@ -143,10 +147,25 @@ def timeline(limit: int = PAGE, before: int | None = None) -> dict:
     tasks |= {int(a["result"]["watch_generation"]) for a in a_rows if isinstance(a.get("result"), dict) and a["result"].get("watch_generation")}
     return {
         "messages": rows, "more": more, "state": state(),
-        "refs": {"approvals": [gateway.approval_view(a) for a in a_rows],
+        "refs": {"undone": _undone(undo), "approvals": [gateway.approval_view(a) for a in a_rows],
                  "tasks": db.q("select * from tasks where user_id=:u and id = any(:i)", u=db.uid(), i=list(tasks)) if tasks else [],
                  "handoffs": db.q("select * from handoffs where user_id=:u and id = any(:i)", u=db.uid(), i=list(handoffs)) if handoffs else []},
     }
+
+
+def _undone(undo: dict[str, set[int]]) -> list[str]:
+    """'되돌리기'가 붙은 일 가운데 이미 없어진 것("종류:번호"). 화면이 그 카드를 '되돌렸어요'로 보여 준다(다시 들어와도 되돌리기 버튼이 되살아나지 않게).
+    일정은 이 앱의 캘린더(가짜)일 때만 안다. 구글 캘린더의 일정은 여기서 확인하지 않는다."""
+    from .calendar import get_calendar
+
+    tables = {"memory": "memories", "note": "notes", **({"calendar_event": "fake_calendar_events"} if get_calendar().is_fake else {})}
+    gone: list[str] = []
+    for kind, table in tables.items():
+        ids = undo[kind]
+        if ids:      # 표 이름은 위의 셋뿐이다
+            alive = {r["id"] for r in db.q(f"select id from {table} where user_id=:u and id = any(:i)", u=db.uid(), i=list(ids))}
+            gone += [f"{kind}:{i}" for i in sorted(ids - alive)]
+    return gone
 
 
 def current() -> dict | None:
