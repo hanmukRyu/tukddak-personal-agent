@@ -20,7 +20,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import agent, auth, calendar as cal, db, gateway, memory, starter, tools, vault  # noqa: F401  (tools: 도구 등록)
+from . import agent, auth, calendar as cal, db, gateway, memory, segments, starter, tools, vault  # noqa: F401  (tools: 도구 등록)
 from . import workflows
 from .browser import get_browser
 from .config import settings
@@ -193,22 +193,32 @@ def status() -> dict:
 # ---------------------------------------------------------------- 대화
 
 class FirstScreen(BaseModel):
-    """새 대화의 첫마디가 첫 화면에서 왔을 때 화면이 함께 알려 주는 것."""
+    """인사와 제안이 떠 있는 동안 보낸 말일 때 화면이 함께 알려 주는 것."""
     view: int | None = None          # 제안이 보였다고 적어 둔 번호(/api/starters/seen 의 답). 2초가 되기 전에 보냈으면 없다
     picked: int | None = None        # 누른 제안. 직접 써서 보냈으면 없다
 
 
 class ChatIn(BaseModel):
-    thread_id: int | None = None
     text: str = ""
     attachments: list[int] = []      # 함께 보내는 자료(먼저 /api/attachments 로 올려 받은 번호)
     first_screen: FirstScreen | None = None
+    # 아래 둘은 검사와 평가가 구간을 직접 정할 때만 쓴다. 화면은 보내지 않고, 그러면 서버가 어느 구간에 이어지는지 가린다(app/segments.py).
+    thread_id: int | None = None
+    route: Literal["auto", "new"] = "auto"
+
+
+@app.get("/api/chat/messages")
+def chat_messages(limit: int = segments.PAGE, before: int | None = None) -> dict:
+    """선생님의 채팅 하나. 끝에서부터 limit 개를 주고, before 를 주면 그보다 앞의 것을 준다(위로 올려 볼 때)."""
+    out = segments.timeline(limit, before)
+    return {**out, "messages": [_iso(m) for m in out["messages"]], "refs": {k: [_iso(r) for r in v] for k, v in out["refs"].items()}}
 
 
 @app.get("/api/threads")
 def threads() -> list[dict]:
-    return [_iso(r) for r in db.q("select id, title, kind, tainted, updated_at, extracted_at from threads where user_id=:u order by updated_at desc limit 50",
-                                  u=db.uid())]
+    """구간 목록(검사·평가용. 화면에는 대화 목록이 없다)."""
+    return [_iso(r) for r in db.q("""select id, title, kind, tainted, private, summary, updated_at, extracted_at from threads
+                                     where user_id=:u order by updated_at desc, id desc limit 50""", u=db.uid())]
 
 
 def _own_thread(tid: int) -> None:
@@ -237,7 +247,7 @@ def thread_messages(tid: int) -> list[dict]:
 
 @app.post("/api/threads/{tid}/end")
 def end_thread(tid: int) -> dict:
-    """대화 마치기: 바로 기억 추출을 시작한다(평소에는 10분 동안 조용하면 시작)."""
+    """그 구간의 기억 정리를 지금 하고 끝날 때까지 기다린다(검사·평가용. 평소에는 답할 때마다, 그리고 10분 동안 조용하면 뒤에서 돈다)."""
     _own_thread(tid)
     db.q("update threads set ended_at=:n where id=:t", t=tid, n=db.now())
     workflows.wait_for_extractions(timeout=30)
@@ -256,21 +266,29 @@ def chat(body: ChatIn) -> StreamingResponse:
     sent = materials.many(body.attachments[:materials.MAX_FILES])      # 자기 자료만 보인다. 남의 번호는 없는 것으로 친다
     if not body.text.strip() and not sent:
         raise HTTPException(400, "빈 메시지")
-    try:
-        tid = agent.ensure_thread(body.thread_id, body.text.strip() or f"보낸 자료: {sent[0]['name']}")
-    except agent.NotYours:
-        raise HTTPException(404) from None
-    if body.thread_id is None and body.first_screen is not None:      # 첫 화면의 제안을 눌렀는지, 직접 썼는지를 첫 화면 담당이 적어 둔다
+    if body.thread_id is not None and not agent.own_thread(body.thread_id):
+        raise HTTPException(404)
+    if body.first_screen is not None:      # 인사와 제안이 떠 있는 동안 보낸 말이다. 제안을 눌렀는지, 직접 썼는지를 첫 화면 담당이 적어 둔다
         try:
             starter.first_message(body.text, body.first_screen.view, body.first_screen.picked)
         except Exception:  # noqa: BLE001  (적지 못해도 대화는 그대로 간다)
             log.warning("starter feedback not recorded")
     user_id = db.uid()
+    title = body.text.strip() or f"보낸 자료: {sent[0]['name']}"
 
     def gen():
         # 답을 흘려보내는 동안에도 같은 사용자로 돈다. 조각마다 다른 스레드에서 이어질 수 있어서, 조각을 만들 때마다 사용자를 건다.
-        yield f"data: {json.dumps({'type': 'thread', 'thread_id': tid})}\n\n"
-        turn = agent.run_turn(tid, body.text, [a["id"] for a in sent])
+        with db.acting_as(user_id):
+            # 이 말이 어느 구간에 이어지는지 먼저 가린다. 관계없는 새 이야기면 새 구간을 연다(예전의 '새 대화'를 서버가 대신한다).
+            if body.thread_id is not None:
+                routed = {"thread_id": body.thread_id, "how": "given", "ms": 0}
+            elif body.route == "new":
+                routed = {"thread_id": None, "how": "given", "ms": 0}
+            else:
+                routed = segments.route(body.text, len(sent))
+            tid = routed["thread_id"] or agent.ensure_thread(None, title)
+        yield f"data: {json.dumps({'type': 'thread', 'thread_id': tid, 'how': routed['how']})}\n\n"
+        turn = agent.run_turn(tid, body.text, [a["id"] for a in sent], routed)
         while True:
             with db.acting_as(user_id):
                 try:
@@ -831,8 +849,13 @@ class SeenIn(BaseModel):
 
 @app.get("/api/starters")
 def starters() -> dict:
-    """빈 대화 첫 화면에 실을 부탁(많아야 세 개). 골라 둔 것을 꺼내기만 한다. pending 이면 뒤에서 다시 고르는 중이다."""
-    return starter.serve()
+    """인사와 함께 띄울 부탁(많아야 세 개). 골라 둔 것을 꺼내기만 한다. pending 이면 뒤에서 다시 고르는 중이다.
+    welcome 은 지금 띄울 것인지다: first(아직 한마디도 안 한 선생님. 채팅 맨 위에 소개와 함께), back(마지막으로 말한 지 한 시간이 넘었다. 채팅 맨 아래에),
+    없으면 이야기하는 중이라 띄우지 않는다(이때는 고르지도 않는다)."""
+    mode = segments.welcome()
+    if mode is None:
+        return {"welcome": None, "mode": "none", "items": [], "pending": False}
+    return {**starter.serve(), "welcome": mode}
 
 
 @app.post("/api/starters/seen")

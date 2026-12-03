@@ -1,11 +1,11 @@
-/** 대화 화면: 말풍선, 대화 속 카드(한 일·확인·진행 중인 일), 입력창. */
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+/** 대화 화면: 하나로 이어지는 채팅의 말풍선, 대화 속 카드(한 일·확인·진행 중인 일), 들어왔을 때의 인사와 제안, 입력창. */
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { fmtClock, fmtDay, fmtStamp, get, josa, sameDay, send, stripMem, type FirstScreen, type Json } from './api'
 import { Icon, Markdown, Rows } from './ui'
 import { FileCard, GenResultCard } from './Generation'
 import { AttachButton, AttachTray, ChoicesCard, SentFiles, useAttachments, WorkCard } from './Attachments'
 
-export type Msg = { id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
+export type Msg = { id?: number; thread_id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
 /** 답을 이루는 조각. 말한 순서대로 놓인다: 문단(말풍선) 또는 도구 호출. */
 export type Part = { text: string } | { tool: Json }
 export type Live = { parts: Part[]; working?: boolean; steps?: string[] } | null   // working: 도구를 부르는 중(글자가 아직 안 오는 동안). steps: 그 도구가 알려 온 진행 상황
@@ -15,21 +15,28 @@ export type ChatData = { approvals: Json[]; tasks: Json[]; handoffs: Json[]; not
 type Props = {
   name: string
   now?: string
-  tainted?: boolean
+  tainted?: boolean      // 지금 이야기에 웹이나 보낸 자료에서 읽은 내용이 섞여 있다
   tukddak?: boolean      // 뚝딱에 이어져 있다(대화에서 변형문제와 워크북을 만들 수 있다)
-  // 첫 화면에 보여 줄 한 줄: 뚝딱 담당이 정리해 둔 것이 있을 때(누르면 열린다), 또는 지금 정리하는 중일 때(onOpen 이 없다)
-  note?: { title: string; sub?: string; onOpen?: () => void } | null
+  // 인사 아래에 보여 줄 한 줄: 뚝딱 담당이 지금 사용 기록을 정리하는 중일 때
+  note?: { title: string; sub?: string } | null
   msgs: Msg[]
   live: Live
   busy: boolean
-  empty: boolean
+  loaded: boolean        // 채팅을 한 번 읽어 왔다(그 전에는 비어 있는지 알 수 없다)
+  more: boolean          // 지금 보이는 것보다 앞의 이야기가 더 있다
+  onOlder: () => Promise<void>
+  jump: number | null    // 이 이야기의 마지막 메시지가 보이게 한다('대화에서 보기')
+  onJumped: () => void
   data: ChatData
-  onSend: (text: string, files?: Json[], firstScreen?: FirstScreen) => void      // files: 함께 보내는 자료(이미 올려 둔 것). firstScreen: 첫 화면에서 보낸 첫마디일 때
+  onSend: (text: string, files?: Json[], firstScreen?: FirstScreen) => void      // files: 함께 보내는 자료(이미 올려 둔 것). firstScreen: 인사와 제안이 떠 있는 동안 보낸 말일 때
   onChange: () => void
   onTyping?: (typing: boolean) => void    // 입력창에 글을 쓰는 동안 true(캐릭터가 듣는 자세를 한다)
 }
 
-/** 첫 화면의 제안 하나. 첫 화면 담당(backend/app/starter.py)이 선생님의 기억에서 골라 둔 것이고, 많아야 세 개다.
+/** 인사와 제안을 언제 띄우는가(서버가 정한다): first 는 아직 한마디도 안 한 선생님, back 은 마지막으로 말한 지 한 시간이 넘어 돌아온 선생님. 이야기하는 중에는 띄우지 않는다. */
+type WelcomeMode = 'first' | 'back' | null
+
+/** 인사와 함께 뜨는 제안 하나. 첫 화면 담당(backend/app/starter.py)이 선생님의 기억에서 골라 둔 것이고, 많아야 세 개다.
     source 가 intro 인 것은 누구에게나 같은 기본 문구다(기억이 거의 없는 새 선생님, 기억 기능을 꺼 둔 선생님). */
 type Starter = { id: number | null; type: string; text: string; hint?: string; lead?: string; source?: string }
 const SEEN_MS = 2000      // 제안이 이만큼 화면에 떠 있어야 '보였다'고 알린다(잠깐 스친 것을 안 누른 것으로 세지 않게)
@@ -39,11 +46,13 @@ const starterBatch = (items: Starter[]): StarterBatch => ({ items, view: { curre
 const sameStarter = (a: Starter, b: Starter) =>
   a.id === b.id && a.text === b.text && a.hint === b.hint && a.lead === b.lead && a.type === b.type && a.source === b.source
 
-/** 골라 둔 제안을 읽고, 다시 고르는 중이거나 탭으로 돌아왔을 때 갱신한다.
+/** 골라 둔 제안과 지금 띄울지를 읽고, 다시 고르는 중이거나 탭으로 돌아왔을 때 갱신한다.
     글을 쓰거나 이미 본 목록에는 새 버튼만 추가하지 않는다. 서버가 뺀 버튼은 이때도 철회한다. */
 function useStarters(on: boolean, typing: { current: boolean }) {
   const [batch, setBatch] = useState(() => starterBatch([]))
   const [loaded, setLoaded] = useState(false)      // 첫 응답이 왔다(인사를 이때 쓰기 시작한다)
+  const [mode, setMode] = useState<WelcomeMode>(null)
+  const dismissed = useRef(false)      // 선생님이 말을 보냈다. 다시 들어오거나 탭으로 돌아올 때까지는 늦게 온 응답으로 인사를 되살리지 않는다
   const current = useRef(batch)
   useEffect(() => {
     const replace = (items: Starter[]) => {
@@ -60,8 +69,9 @@ function useStarters(on: boolean, typing: { current: boolean }) {
     let timer = 0
     const load = (n: number) => {
       const request = ++latest
-      get<{ items: Starter[]; pending: boolean }>('/api/starters').then((r) => {
-        if (dead || request !== latest) return
+      get<{ items: Starter[]; pending: boolean; welcome?: WelcomeMode }>('/api/starters').then((r) => {
+        if (dead || request !== latest || dismissed.current) return
+        setMode(r.welcome ?? null)
         const { items, view } = current.current
         const free = n === 0 || (!typing.current && (view.current === null || items.every((i) => i.source === 'intro')))
         const removed = items.some((i) => !r.items.some((next) => sameStarter(i, next)))
@@ -74,15 +84,24 @@ function useStarters(on: boolean, typing: { current: boolean }) {
     const back = () => {
       if (document.visibilityState !== 'visible') return
       clearTimeout(timer)
+      dismissed.current = false
       load(1)
     }
     document.addEventListener('visibilitychange', back)
     return () => { dead = true; clearTimeout(timer); document.removeEventListener('visibilitychange', back) }
   }, [on, typing])
-  return { batch, current, loaded }
+  /** 선생님이 말을 보냈다. 인사와 제안을 거둔다(다시 들어오거나 한참 뒤에 돌아올 때까지). */
+  const hide = () => {
+    dismissed.current = true
+    setMode(null)
+    const next = starterBatch([])
+    current.current = next
+    setBatch(next)
+  }
+  return { batch, current, loaded, mode, hide }
 }
 
-export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empty, data, onSend, onChange, onTyping }: Props) {
+export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, loaded, more, onOlder, jump, onJumped, data, onSend, onChange, onTyping }: Props) {
   const [input, setInput] = useState('')
   // 글자를 칠 때마다 '쓰는 중'으로 알리고, 1.5초 동안 멈추거나 입력창이 비면 거둔다.
   useEffect(() => {
@@ -98,11 +117,40 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
 
   const liveSize = live ? live.parts.length + (live.steps?.length ?? 0) + live.parts.reduce((n, p) => n + ('text' in p ? p.text.length : 0), 0) : 0
   const cardCount = msgs.reduce((n, m) => n + (m.meta?.links?.length ?? 0), 0)
+  const empty = loaded && msgs.length === 0
+  const lastKey = msgs.length ? msgs[msgs.length - 1].id ?? `new${msgs.length}` : null
+  const firstKey = msgs.length ? msgs[0].id ?? null : null
+  const opened = useRef(false)      // 채팅을 열고 맨 아래로 한 번 내려갔다
   useEffect(() => {
-    // 첫 화면은 인사가 보이게 맨 위에 둔다. 화면이 짧을 때 맨 아래로 내리면 인사가 헤더 밑으로 잘려 들어간다.
-    if (empty) { bottom.current?.parentElement?.scrollTo({ top: 0 }); return }
+    const box = bottom.current?.parentElement
+    if (!box) return
+    // 빈 채팅은 인사가 보이게 맨 위에 둔다. 화면이 짧을 때 맨 아래로 내리면 인사가 헤더 밑으로 잘려 들어간다.
+    if (empty) { box.scrollTo({ top: 0 }); return }
+    if (!msgs.length) return
+    if (!opened.current) { opened.current = true; bottom.current?.scrollIntoView({ block: 'end' }); return }
+    // 위로 올려 지난 이야기를 읽는 중이면 새 알림이 와도 끌어내리지 않는다. 답을 받는 중에는 따라 내려간다.
+    if (!busy && box.scrollHeight - box.scrollTop - box.clientHeight > 700) return
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [msgs.length, liveSize, cardCount, empty])
+  }, [lastKey, liveSize, cardCount, empty]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 앞의 이야기를 더 읽어 와도 보던 자리가 그대로 있게 한다.
+  const keep = useRef<{ height: number; top: number } | null>(null)
+  const older = async () => {
+    const box = bottom.current?.parentElement
+    if (box) keep.current = { height: box.scrollHeight, top: box.scrollTop }
+    await onOlder()
+  }
+  useLayoutEffect(() => {
+    const box = bottom.current?.parentElement
+    if (box && keep.current) box.scrollTop = box.scrollHeight - keep.current.height + keep.current.top
+    keep.current = null
+  }, [firstKey])
+  // '대화에서 보기': 그 이야기의 마지막 메시지로 간다(읽어 둔 범위 안에 있을 때).
+  useEffect(() => {
+    if (jump == null || !msgs.length) return
+    const at = [...(bottom.current?.parentElement?.querySelectorAll<HTMLElement>(`[data-thread="${jump}"]`) ?? [])].pop()
+    at?.scrollIntoView({ block: 'center' })
+    onJumped()
+  }, [jump, msgs.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 입력창 높이를 내용에 맞춘다(최대 다섯 줄쯤).
   useEffect(() => {
@@ -117,34 +165,43 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
   const files = useAttachments()
   const typed = useRef(false)
   typed.current = !!input.trim()
-  const starters = useStarters(empty, typed)
+  const starters = useStarters(true, typed)
+  const welcome: WelcomeMode = loaded ? starters.mode : null
+  // 어디서 보냈든(제안 카드 수락, 고르는 카드) 말이 나가면 인사와 제안을 거둔다.
+  const hideWelcome = starters.hide
+  useEffect(() => { if (busy) hideWelcome() }, [busy]) // eslint-disable-line react-hooks/exhaustive-deps
   const submit = () => {
     if (busy || files.uploading) return
     const sending = files.sendable
     if (!input.trim() && !sending.length) return
-    // 첫 화면에서 직접 써서 보내는 첫마디다. 제안을 보고도 누르지 않은 것인지 서버가 가릴 수 있게, 보였다고 적어 둔 번호를 함께 보낸다.
+    // 인사와 제안이 떠 있는 동안 직접 써서 보내는 말이다. 제안을 보고도 누르지 않은 것인지 서버가 가릴 수 있게, 보였다고 적어 둔 번호를 함께 보낸다.
     onSend(input, sending.map((f) => ({ id: f.id, name: f.name, kind: f.kind, status: f.state, summary: f.summary, has_preview: !!f.image })),
-      empty ? { view: starters.current.current.view.current, picked: null } : undefined)
+      welcome ? { view: starters.current.current.view.current, picked: null } : undefined)
+    starters.hide()
     setInput('')
     files.clear()
   }
 
+  // 인사와 제안. 빈 채팅에서는 맨 위에, 이어지는 채팅에서는 맨 아래(마지막 메시지와 입력창 사이)에 선다.
+  const greeting = welcome && (
+    <Welcome mode={welcome} top={empty} name={name} now={now} tukddak={tukddak} note={note} batch={starters.batch} loaded={starters.loaded}
+      onPick={(s) => {
+        if (starters.current.current !== starters.batch) return
+        onSend(s.text, undefined, { view: starters.batch.view.current, picked: s.id })
+        starters.hide()
+      }} />
+  )
+
   return (
     <div className="chat">
       <div className="msgs">
-        {empty && <Welcome name={name} tukddak={tukddak} note={note} batch={starters.batch} loaded={starters.loaded}
-          onPick={(s) => {
-            if (starters.current.current !== starters.batch) return
-            onSend(s.text, undefined, { view: starters.batch.view.current, picked: s.id })
-          }} />}
-        {tainted && !empty && (
-          <div className="line gray">웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화예요. 남에게 닿는 일과 기억은 한 번 더 확인받아요.</div>
-        )}
+        {welcome && empty && greeting}
+        {more && <button type="button" className="text-btn older" onClick={older}>앞의 이야기 더 보기</button>}
         {msgs.map((m, i) => {
           const prev = msgs[i - 1]
           const stamp = m.created_at && (!prev?.created_at || !sameDay(prev.created_at, m.created_at)) ? fmtStamp(m.created_at, now) : null
           return (
-            <div key={m.id ?? `l${i}`} className="msg-wrap">
+            <div key={m.id ?? `l${i}`} className="msg-wrap" data-thread={m.thread_id}>
               {stamp && <div className="stamp">{stamp}</div>}
               <Message m={m} name={name} data={data} onChange={onChange} onPick={busy || i < latestAttachment ? undefined : (t) => onSend(t)} />
             </div>
@@ -159,6 +216,10 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
             )}
           </div>
         )}
+        {tainted && !live && !welcome && (
+          <div className="line gray">지금 이야기에는 웹이나 보내 주신 자료에서 읽은 내용이 섞여 있어요. 남에게 닿는 일과 기억은 한 번 더 확인받아요.</div>
+        )}
+        {welcome && !empty && !live && greeting}
         <div ref={bottom} className="bottom-pad" />
       </div>
       <form className="composer" data-busy={busy ? '1' : '0'} onSubmit={(e) => { e.preventDefault(); submit() }}>
@@ -184,7 +245,7 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
   )
 }
 
-/** 첫 화면의 인사를 뚝딱의 말풍선으로 한 글자씩 쓴다. 쓰는 동안에는 점 세 개, 다 쓰면 done.
+/** 인사를 뚝딱의 말풍선으로 한 글자씩 쓴다. 쓰는 동안에는 점 세 개, 다 쓰면 done.
     다 쓴 뒤에 글이 바뀌면(맞춤 제안이 늦게 왔다) 다시 쓰지 않고 바로 바꾼다. 움직임을 줄인 화면에서는 곧바로 다 보인다. */
 function useTypedLines(lines: string[], start: boolean) {
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -223,18 +284,28 @@ function useTypedLines(lines: string[], start: boolean) {
   }
 }
 
-function Welcome({ name, tukddak, note, batch, loaded, onPick }: {
-  name: string; tukddak?: boolean; note?: Props['note']; batch: StarterBatch; loaded: boolean; onPick: (s: Starter) => void
+function Welcome({ mode, top, name, now, tukddak, note, batch, loaded, onPick }: {
+  mode: 'first' | 'back'; top: boolean; name: string; now?: string; tukddak?: boolean; note?: Props['note']; batch: StarterBatch; loaded: boolean; onPick: (s: Starter) => void
 }) {
-  // 맨 위 맞춤 제안이 가져온 한마디가 있으면 그것으로, 없으면 하는 일을 소개한다. 첫 응답을 1.2초까지만 기다린다.
+  // 맨 위 맞춤 제안이 가져온 한마디가 있으면 그것으로 말을 건다. 첫 응답을 1.2초까지만 기다린다.
   const lead = batch.items.find((s) => s.source !== 'intro' && s.lead)?.lead
   const [late, setLate] = useState(false)
   useEffect(() => { const t = setTimeout(() => setLate(true), 1200); return () => clearTimeout(t) }, [])
-  const lines = [`안녕하세요, 선생님. ${josa(name, '이에요', '예요')}.`, lead || (tukddak
-    ? '변형문제와 워크북 만들기, 일정 챙기기, 찾아보고 견주기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
-    : '일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.')]
-  if (!lead) lines.push(`시험지나 교재 사진, PDF, 한글 파일, 주소를 보내 주시면 풀이, 해석본, 출처 찾기${tukddak ? ', 자료함에 넣기' : ''}를 해 드려요.`)
+  // 처음 온 선생님에게는 누구인지와 하는 일을 소개하고, 돌아온 선생님에게는 짧게 맞는다.
+  const hour = (now ? new Date(now) : new Date()).getHours()
+  const lines = mode === 'first'
+    ? [`안녕하세요, 선생님. ${josa(name, '이에요', '예요')}.`, lead || (tukddak
+      ? '변형문제와 워크북 만들기, 일정 챙기기, 찾아보고 견주기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
+      : '일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.')]
+    : [hour >= 5 && hour < 11 ? '좋은 아침이에요, 선생님.' : '선생님, 다시 오셨네요.', ...(lead ? [lead] : [])]
+  const camera = mode === 'first' && !lead
+  if (camera) lines.push(`시험지나 교재 사진, PDF, 한글 파일, 주소를 보내 주시면 풀이, 해석본, 출처 찾기${tukddak ? ', 자료함에 넣기' : ''}를 해 드려요.`)
   const typed = useTypedLines(lines, loaded || late)
+  // 이어지는 채팅의 맨 아래에 설 때는, 인사가 써지고 제안이 나타나는 만큼 따라 내려가 가려지지 않게 한다.
+  const shown = typed.parts.length + (typed.done ? 1 + batch.items.length : 0)
+  useEffect(() => {
+    if (!top) document.querySelector('.chat .bottom-pad')?.scrollIntoView({ block: 'end' })
+  }, [top, shown])
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const buttons = list.current?.querySelectorAll<HTMLButtonElement>('button[data-starter-id]')
@@ -299,26 +370,19 @@ function Welcome({ name, tukddak, note, batch, loaded, onPick }: {
     }
   }, [batch, typed.done])
   return (
-    <div className="welcome">
+    <div className={'welcome' + (top ? '' : ' back')}>
       <div className="msg assistant welcome-talk" aria-live="polite">
         <div className="bubbles">
           {typed.parts.map((p, i) => (
-            <div key={i} className={'bubble' + (i === 2 ? ' soft' : '')}>
+            <div key={i} className={'bubble' + (camera && i === 2 ? ' soft' : '')}>
               {p.dots
                 ? <span className="dots" aria-label="쓰는 중"><span /><span /><span /></span>
-                : <>{i === 2 && <Icon name="camera" size={15} />}{p.text}{p.typing && <span className="caret" aria-hidden="true" />}</>}
+                : <>{camera && i === 2 && <Icon name="camera" size={15} />}{p.text}{p.typing && <span className="caret" aria-hidden="true" />}</>}
             </div>
           ))}
         </div>
       </div>
-      {note && note.onOpen && (
-        <button type="button" className="welcome-note" onClick={note.onOpen}>
-          <span className="box"><Icon name="note" size={18} /></span>
-          <span><b>{note.title}</b><small>눌러서 보기</small></span>
-          <Icon name="chevron" size={18} />
-        </button>
-      )}
-      {note && !note.onOpen && (
+      {note && (
         <div className="welcome-note pending" role="status">
           <span className="box"><span className="spin" aria-hidden="true" /></span>
           <span><b>{note.title}</b><small>{note.sub}</small></span>
@@ -334,7 +398,7 @@ function Welcome({ name, tukddak, note, batch, loaded, onPick }: {
           ))}
         </div>
       )}
-      {typed.done && <small>전화와 메일, 결제는 아직 못 해요.</small>}
+      {typed.done && mode === 'first' && <small>전화와 메일, 결제는 아직 못 해요.</small>}
     </div>
   )
 }

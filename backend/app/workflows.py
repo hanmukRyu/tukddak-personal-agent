@@ -589,10 +589,9 @@ def tidy_lines(text: str) -> str:
 @DBOS.step()
 def _post_briefing(text: str, date_str: str) -> None:
     text = tidy_lines(text)
-    th = db.one("select id from threads where user_id=:u and kind='briefing' order by id desc limit 1", u=db.uid())
-    if not th:
-        th = db.one("insert into threads (user_id, title, kind, created_at, updated_at) values (:u, '아침 브리핑', 'briefing', :n, :n) returning id",
-                    u=db.uid(), n=db.now())
+    # 브리핑은 그날의 구간 하나로 채팅에 선다. 선생님이 거기에 답하면 그 구간에서 이야기가 이어진다(app/segments.py).
+    th = db.one("insert into threads (user_id, title, kind, created_at, updated_at) values (:u, :t, 'briefing', :n, :n) returning id",
+                u=db.uid(), t=f"{date_str[5:7]}/{date_str[8:10]} 아침 브리핑", n=db.now())
     db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)",
          t=th["id"], c=text, m={"briefing_date": date_str}, n=db.now())
     db.q("update threads set updated_at=:n where id=:t", t=th["id"], n=db.now())
@@ -850,8 +849,11 @@ def _tick_user(proactive: bool = True) -> None:
             if claimed:
                 start_briefing(f"{r['id']}-{db.epoch()}-{today}")   # 루틴 id 는 사용자마다 다르고, 초기화하면 회차가 올라간다
     idle_before = db.now() - timedelta(minutes=int(os.getenv("EXTRACT_IDLE_MIN", "10")))
-    for th in db.q("""select id, updated_at from threads where user_id=:u and kind='chat' and updated_at < :b
-                      and (extracted_at is null or extracted_at < updated_at)""", u=db.uid(), b=idle_before):
+    # 선생님의 새 말이 있는 구간만(브리핑이나 뚝딱 담당의 정리처럼 비서만 말한 구간은 정리할 것이 없다)
+    for th in db.q("""select t.id, t.updated_at from threads t where t.user_id=:u and t.updated_at < :b
+                      and (t.extracted_at is null or t.extracted_at < t.updated_at)
+                      and exists (select 1 from messages m where m.thread_id=t.id and m.role='user'
+                                  and (t.extracted_at is null or m.created_at > t.extracted_at))""", u=db.uid(), b=idle_before):
         start_extract(th["id"], str(int(th["updated_at"].timestamp())))
     # 뚝딱 담당: 이미 정리해 둔 선생님의 기록이 달라졌는지 몇 시간마다 들여다본다(처음 정리는 로그인할 때 한다).
     from . import steward

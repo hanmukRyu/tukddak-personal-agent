@@ -1,17 +1,26 @@
-/** 앱 틀: 위쪽 캐릭터와 이름표, 아래 탭 네 개(대화 · 둘러보기 · 맡긴 일 · 나), 대화 목록 서랍, 알림. */
+/** 앱 틀: 위쪽 캐릭터와 이름표, 아래 탭 네 개(대화 · 둘러보기 · 맡긴 일 · 나), 알림.
+    선생님마다 채팅은 하나다. 새 대화를 여는 길도 대화 목록도 없고, 들어오면 그 채팅이 이어진다(이야기가 바뀌는 것은 서버가 가린다). */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fmtDay, get, send, streamChat, type FirstScreen, type Json } from './api'
+import { fmtDay, get, streamChat, type FirstScreen, type Json } from './api'
 import { Chat, type Live, type Msg } from './Chat'
 import { Explore } from './Explore'
 import { Inbox } from './Inbox'
 import { Me, type MePage } from './Me'
 import { themeVars } from './theme'
-import { Icon, RoundBtn } from './ui'
+import { Icon } from './ui'
 import { Mascot, type MascotState } from './Mascot'
 import { usePoll } from './hooks'
 import './App.css'
 
 type Tab = 'chat' | 'explore' | 'inbox' | 'me'
+
+/** 채팅 한 쪽: 메시지(번호순), 그보다 앞에 더 있는지, 지금 이야기의 상태, 메시지 속 카드가 가리키는 것들의 지금 상태. */
+type Refs = { approvals: Json[]; tasks: Json[]; handoffs: Json[] }
+type Timeline = { messages: Msg[]; more: boolean; state?: { tainted: boolean }; refs?: Refs }
+const NO_REFS: Refs = { approvals: [], tasks: [], handoffs: [] }
+const PAGE = 60
+/** 자주 읽는 최근 목록에, 오래된 메시지의 카드가 가리키는 것을 더한다(최근 목록에 없으면 카드가 옛 상태로 굳어 보인다). */
+const withRefs = (fresh: Json[], refs: Json[]) => [...fresh, ...refs.filter((r) => !fresh.some((f) => f.id === r.id))]
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: 'chat', label: '대화', icon: 'chat' },
@@ -23,7 +32,6 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
 export default function App() {
   const [status] = usePoll<Json>('/api/status', 10000, null)
   const [settings, reloadSettings] = usePoll<Json>('/api/settings', 8000, null)
-  const [threads, reloadThreads] = usePoll<Json[]>('/api/threads', 5000, [])
   const [approvals, reloadApprovals] = usePoll<Json[]>('/api/approvals', 2000, [])
   const [tasks, reloadTasks] = usePoll<Json[]>('/api/tasks', 2000, [])
   const [cards, reloadCards] = usePoll<Json[]>('/api/cards', 3000, [])
@@ -35,9 +43,10 @@ export default function App() {
 
   const [tab, setTab] = useState<Tab>('chat')
   const [mePage, setMePage] = useState<MePage>(null)
-  const [drawer, setDrawer] = useState(false)
-  const [threadId, setThreadId] = useState<number | null>(null)
   const [msgs, setMsgs] = useState<Msg[]>([])
+  const [chat, setChat] = useState<{ loaded: boolean; more: boolean; tainted: boolean; refs: Refs }>({ loaded: false, more: false, tainted: false, refs: NO_REFS })
+  const olderMore = useRef<boolean | null>(null)      // 위로 올려 본 적이 있으면, 그보다 앞에 더 있는지
+  const [jump, setJump] = useState<number | null>(null)      // '대화에서 보기'로 찾아갈 이야기(그 이야기의 마지막 메시지로 간다)
   const [busy, setBusy] = useState(false)
   const [live, setLive] = useState<Live>(null)
   const [toast, setToast] = useState<Json | null>(null)
@@ -63,24 +72,41 @@ export default function App() {
     }
   }, [tasks, showFlash])
 
-  const loadMsgs = useCallback((tid: number | null) => {
-    if (!tid) return setMsgs([])
-    get<Msg[]>(`/api/threads/${tid}/messages`).then(setMsgs).catch(() => {})
+  // 채팅의 끝부분을 읽는다. 위로 올려 보느라 더 읽어 둔 앞부분은 그대로 두고, 끝부분만 새것으로 바꾼다.
+  const loadMsgs = useCallback(() => {
+    get<Timeline>(`/api/chat/messages?limit=${PAGE}`).then((r) => {
+      setMsgs((prev) => {
+        if (!r.messages.length) { olderMore.current = null; return [] }
+        const first = r.messages[0].id!
+        const older = prev.filter((m) => m.id != null && m.id < first)
+        if (!older.length) olderMore.current = null
+        return [...older, ...r.messages]
+      })
+      setChat({ loaded: true, more: r.more, tainted: !!r.state?.tainted, refs: r.refs ?? NO_REFS })
+    }).catch(() => {})
   }, [])
+  const loadOlder = useCallback(async () => {
+    const first = msgs.find((m) => m.id != null)?.id
+    if (first == null) return
+    const r = await get<Timeline>(`/api/chat/messages?limit=${PAGE}&before=${first}`).catch(() => null)
+    if (!r) return
+    olderMore.current = r.more
+    setMsgs((prev) => [...r.messages.filter((m) => !prev.some((x) => x.id === m.id)), ...prev])
+  }, [msgs])
 
-  useEffect(() => { loadMsgs(threadId) }, [threadId, loadMsgs])
+  useEffect(() => { loadMsgs() }, [loadMsgs])
   useEffect(() => {
-    if (busy || !threadId) return
-    const t = setInterval(() => loadMsgs(threadId), 3000)
+    if (busy) return
+    const t = setInterval(loadMsgs, 3000)
     return () => clearInterval(t)
-  }, [busy, threadId, loadMsgs])
+  }, [busy, loadMsgs])
 
   // 새 알림은 화면 위쪽에 잠깐 띄운다(웹 데모의 '푸시').
   useEffect(() => {
     if (!notifications.length) return
     const top = notifications[0]
-    // 지금 보고 있는 대화에서 생긴 일은 대화 안의 카드가 이미 보여 주므로 따로 띄우지 않는다.
-    const here = tab === 'chat' && top.ref?.thread_id != null && top.ref.thread_id === threadId
+    // 채팅에서 생긴 일은 채팅을 보고 있으면 그 안의 카드가 이미 보여 주므로 따로 띄우지 않는다.
+    const here = tab === 'chat' && top.ref?.thread_id != null
     if (lastNote.current && top.id > lastNote.current && !here) setToast(top)
     lastNote.current = Math.max(lastNote.current, top.id)
   }, [notifications]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -91,26 +117,22 @@ export default function App() {
   }, [toast])
 
   const reloadAll = () => {
-    reloadThreads(); reloadApprovals(); reloadTasks(); reloadCalendar(); reloadMemories(); reloadNotes(); reloadSettings(); reloadHandoffs()
+    reloadApprovals(); reloadTasks(); reloadCalendar(); reloadMemories(); reloadNotes(); reloadSettings(); reloadHandoffs()
   }
 
-  async function submit(text: string, from: number | null = threadId, files: Json[] = [], firstScreen?: FirstScreen) {
+  async function submit(text: string, files: Json[] = [], firstScreen?: FirstScreen) {
     if ((!text.trim() && !files.length) || busy) return
     setBusy(true)
-    setMsgs((m) => [...(from ? m : []), { role: 'user', content: text, meta: files.length ? { attachments: files } : undefined }])
+    setMsgs((m) => [...m, { role: 'user', content: text, meta: files.length ? { attachments: files } : undefined }])
     setLive({ parts: [] })
-    let tid = from
     let did = 0, asked = false, failed = false      // 이번 답에서 해낸 일(읽기만 한 것은 빼고), 승인을 물은 일, 마지막 도구가 잘 안 됐는지
     try {
-      await streamChat(from, text, (ev) => {
+      await streamChat(text, (ev) => {
         if (ev.type === 'attachments') {      // 서버가 다 읽은 자료(읽은 결과가 칩에 붙는다)
           setMsgs((m) => m.map((x, i) => (i === m.length - 1 && x.role === 'user' ? { ...x, meta: { ...x.meta, attachments: ev.items } } : x)))
           return
         }
-        if (ev.type === 'thread') {
-          tid = ev.thread_id
-          if (!from) setThreadId(ev.thread_id)
-        } else if (ev.type === 'text') {
+        if (ev.type === 'text') {
           // 글자는 마지막 문단에 이어 붙이고, 도구 호출 뒤에 오는 글자는 새 문단으로 시작한다.
           setLive((l) => {
             const parts = [...(l?.parts ?? [])]
@@ -140,27 +162,15 @@ export default function App() {
     } finally {
       setLive(null)
       setBusy(false)
-      loadMsgs(tid)
+      loadMsgs()
       reloadAll()
     }
   }
 
-  const newChat = () => { setThreadId(null); setMsgs([]); setTab('chat'); setDrawer(false) }
-  const openThread = (id: number) => { setThreadId(id); setTab('chat'); setDrawer(false) }
-  // 뚝딱 담당이 남긴 정리(kind='usage')는 한 번 열어 볼 때까지 첫 화면에 길을 보여 준다. 열어 봤는지는 이 기기에만 적어 둔다.
-  const [seen, setSeen] = useState<number[]>(() => { try { return JSON.parse(localStorage.getItem('pa-seen-usage') ?? '[]') } catch { return [] } })
-  const markSeen = (id: number) => setSeen((s) => {
-    if (s.includes(id)) return s
-    const next = [...s, id].slice(-20)
-    try { localStorage.setItem('pa-seen-usage', JSON.stringify(next)) } catch { /* 저장소를 못 쓰면 이번 화면에서만 기억한다 */ }
-    return next
-  })
-  // 열어 봤다고 적는 것은 뚝딱 담당의 대화뿐이다(다른 대화까지 적으면 목록이 밀려 이미 본 안내가 다시 뜬다)
-  const openKind = threads.find((t) => t.id === threadId)?.kind
-  useEffect(() => { if (threadId != null && openKind === 'usage') markSeen(threadId) }, [threadId, openKind])  // eslint-disable-line react-hooks/exhaustive-deps
-  const fresh = threads.find((t) => t.kind === 'usage' && !seen.includes(t.id) && Date.now() - new Date(t.updated_at).getTime() < 7 * 86400000)
-  /** 새 대화를 열고 바로 한마디를 보낸다(제안 수락, 맡겨 볼 일 누르기). */
-  const ask = (prompt: string) => { setThreadId(null); setMsgs([]); setTab('chat'); submit(prompt, null) }
+  /** 채팅으로 가서 바로 한마디를 보낸다(제안 수락, 맡겨 볼 일 누르기). 새 이야기인지는 서버가 가린다. */
+  const ask = (prompt: string) => { setTab('chat'); submit(prompt) }
+  /** 채팅으로 간다. thread 를 주면 그 이야기의 마지막 메시지가 보이게 한다. */
+  const goChat = (thread?: number) => { setTab('chat'); setJump(thread ?? null); loadMsgs() }
   const go = (t: Tab) => { setTab(t); if (t === 'me') setMePage(null) }
 
   const openToast = () => {
@@ -168,7 +178,7 @@ export default function App() {
     setToast(null)
     if (!n) return
     const tid = n.ref?.thread_id
-    if (['approval', 'approval_done', 'approval_failed', 'task_done', 'briefing', 'handoff', 'usage'].includes(n.kind) && tid) openThread(tid)
+    if (['approval', 'approval_done', 'approval_failed', 'task_done', 'briefing', 'handoff', 'usage'].includes(n.kind) && tid) goChat(tid)
     else if (['approval', 'task_done', 'handoff'].includes(n.kind)) setTab('inbox')
     else if (n.kind === 'card') setTab('explore')
     else if (n.kind === 'memory') { setTab('me'); setMePage('memory') }
@@ -176,7 +186,6 @@ export default function App() {
 
   const name: string = settings?.persona_name ?? '…'
   const color: string | undefined = settings?.persona_color
-  const thread = threads.find((t) => t.id === threadId)
   const waiting = approvals.filter((a) => a.status === 'pending').length + handoffs.filter((h) => h.status === 'open').length
   const running = tasks.filter((t) => ['queued', 'running'].includes(t.status)).length
   const newCards = cards.filter((c) => c.status === 'new').length
@@ -193,12 +202,12 @@ export default function App() {
       <div className="app" data-tab={tab}>
         {!sub && (
           <header className="top">
-            <RoundBtn icon="menu" label="대화 목록" onClick={() => setDrawer(true)} />
+            <span className="round-gap" />
             <button type="button" className="who" onClick={() => { setTab('me'); setMePage('persona') }} aria-label={`${name} 캐릭터 설정`}>
               <span className="face"><Mascot look={look} color={color} size={46} state={mood} /></span>
               <span className="name-tag">{name}</span>
             </button>
-            {tab === 'chat' ? <RoundBtn icon="plus" label="새 대화" onClick={newChat} /> : <span className="round-gap" />}
+            <span className="round-gap" />
             {settings?.time_offset_minutes ? <span className="clock-chip">데모 시계 {status ? `${fmtDay(status.now_kst)}` : ''}</span> : null}
           </header>
         )}
@@ -213,23 +222,23 @@ export default function App() {
         <main className="view">
           {tab === 'chat' && (
             <Chat
-              name={name} now={status?.now_kst} tainted={thread?.tainted} tukddak={status?.tukddak?.connected}
-              note={fresh ? { title: fresh.title === '뚝딱 사용 기록 정리' ? '뚝딱 기록을 정리해 뒀어요' : '선생님, 반가워요! 인사 남겨 뒀어요', onOpen: () => openThread(fresh.id) }
-                : status?.usage?.running ? { title: '뚝딱 기록을 정리하고 있어요', sub: '끝나면 여기서 알려 드릴게요. 그동안 평소처럼 쓰셔도 돼요.' } : null}
-              msgs={msgs} live={live} busy={busy} empty={!threadId && msgs.length === 0}
-              data={{ approvals, tasks, handoffs, notes }}
-              onSend={(t, files, firstScreen) => submit(t, threadId, files, firstScreen)}
-              onChange={() => { reloadAll(); loadMsgs(threadId) }}
+              name={name} now={status?.now_kst} tainted={chat.tainted} tukddak={status?.tukddak?.connected}
+              note={status?.usage?.running ? { title: '뚝딱 기록을 정리하고 있어요', sub: '끝나면 여기서 알려 드릴게요. 그동안 평소처럼 쓰셔도 돼요.' } : null}
+              msgs={msgs} live={live} busy={busy} loaded={chat.loaded} more={olderMore.current ?? chat.more} onOlder={loadOlder}
+              jump={jump} onJumped={() => setJump(null)}
+              data={{ approvals: withRefs(approvals, chat.refs.approvals), tasks: withRefs(tasks, chat.refs.tasks), handoffs: withRefs(handoffs, chat.refs.handoffs), notes }}
+              onSend={(t, files, firstScreen) => submit(t, files, firstScreen)}
+              onChange={() => { reloadAll(); loadMsgs() }}
               onTyping={setTyping}
             />
           )}
-          {tab === 'explore' && <Explore cards={cards} reload={reloadCards} onAsk={ask} onOpenThread={(id) => { openThread(id); reloadAll() }} />}
-          {tab === 'inbox' && <Inbox name={name} approvals={approvals} tasks={tasks} handoffs={handoffs} calendar={calendar} notes={notes} reload={reloadAll} openThread={openThread} />}
+          {tab === 'explore' && <Explore cards={cards} reload={reloadCards} onAsk={ask} onOpenThread={(id) => { goChat(id); reloadAll() }} />}
+          {tab === 'inbox' && <Inbox name={name} approvals={approvals} tasks={tasks} handoffs={handoffs} calendar={calendar} notes={notes} reload={reloadAll} openThread={goChat} />}
           {tab === 'me' && (
             <Me
               page={mePage} setPage={setMePage} settings={settings} status={status} memories={memories} notifications={notifications}
               reloadSettings={reloadSettings} reloadMemories={reloadMemories} reloadNotifications={reloadNotifications}
-              onReset={() => { setThreadId(null); setMsgs([]); reloadAll(); reloadCards(); reloadNotifications() }}
+              onReset={() => { setMsgs([]); loadMsgs(); reloadAll(); reloadCards(); reloadNotifications() }}
             />
           )}
         </main>
@@ -246,37 +255,6 @@ export default function App() {
           </nav>
         )}
 
-        {drawer && (
-          <div className="drawer-wrap" onClick={() => setDrawer(false)}>
-            <aside className="drawer" onClick={(e) => e.stopPropagation()}>
-              <div className="drawer-head">
-                <h2>대화</h2>
-                <RoundBtn icon="close" label="닫기" onClick={() => setDrawer(false)} />
-              </div>
-              <button type="button" className="pill black block new-chat" onClick={newChat}>새 대화</button>
-              <ul className="threads">
-                {threads.length === 0 && <li className="empty">아직 나눈 대화가 없어요.</li>}
-                {threads.map((t) => (
-                  <li key={t.id}>
-                    <button type="button" className={`thread ${t.id === threadId ? 'on' : ''}`} onClick={() => openThread(t.id)}>
-                      <span className="t-icon"><Icon name={t.kind === 'briefing' ? 'sun' : t.kind === 'usage' ? 'note' : 'chat'} size={17} /></span>
-                      <span className="t-title">{t.title}</span>
-                      {t.tainted && <span className="taint" title="웹에서 읽은 내용이 섞인 대화예요. 남에게 닿는 일과 기억은 한 번 더 확인받아요.">웹</span>}
-                      <small>{fmtDay(t.updated_at)}</small>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {threadId && thread?.kind !== 'briefing' && (
-                <button type="button" className="text-btn end-chat" onClick={() => {
-                  setDrawer(false)
-                  setToast({ title: '대화를 마무리할게요', body: '이 대화에서 기억할 것을 정리하고 있어요.' })
-                  send(`/api/threads/${threadId}/end`).then(reloadMemories)
-                }}>지금 대화 마무리하고 기억 정리하기</button>
-              )}
-            </aside>
-          </div>
-        )}
       </div>
     </div>
   )
