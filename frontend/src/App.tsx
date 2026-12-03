@@ -50,6 +50,12 @@ export default function App() {
   // (새로 만들어지면 그사이 열어 둔 보낸 자료 창이 닫힌다).
   const sentKey = useRef<string | null>(null)
   const keys = useRef(new Map<number, string>())
+  // 메시지 속 카드가 가리키는 확인·작업·넘기기의 지금 상태. 위로 올려 읽은 쪽의 것도 모아 둔다(끝부분만 다시 읽어도 사라지지 않게).
+  const refs = useRef<{ [K in keyof Refs]: Map<number, Json> }>({ approvals: new Map(), tasks: new Map(), handoffs: new Map() })
+  const keepRefs = (r?: Refs): Refs => {
+    for (const k of ['approvals', 'tasks', 'handoffs'] as const) for (const x of r?.[k] ?? []) refs.current[k].set(x.id, x)
+    return { approvals: [...refs.current.approvals.values()], tasks: [...refs.current.tasks.values()], handoffs: [...refs.current.handoffs.values()] }
+  }
   const [jump, setJump] = useState<number | null>(null)      // '대화에서 보기'로 찾아갈 이야기(그 이야기의 마지막 메시지로 간다)
   const [busy, setBusy] = useState(false)
   const [live, setLive] = useState<Live>(null)
@@ -86,13 +92,16 @@ export default function App() {
       }
       const latest = r.messages.map((m) => (m.id != null && keys.current.has(m.id) ? { ...m, key: keys.current.get(m.id) } : m))
       setMsgs((prev) => {
-        if (!latest.length) { olderMore.current = null; return [] }
+        // 방금 보낸 말(아직 번호가 없다)은 답이 끝나 다시 읽을 때까지 남긴다. 보내기 직전에 떠난 읽기가 늦게 돌아와 그 말풍선을 지우지 않게 한다.
+        const unsent = sent ? [] : prev.filter((m) => m.id == null)
+        if (!latest.length) { olderMore.current = null; return unsent }
         const first = latest[0].id!
         const older = prev.filter((m) => m.id != null && m.id < first)
         if (!older.length) olderMore.current = null
-        return [...older, ...latest]
+        return [...older, ...latest, ...unsent]
       })
-      setChat({ loaded: true, more: r.more, tainted: !!r.state?.tainted, refs: r.refs ?? NO_REFS })
+      if (!r.messages.length) for (const m of Object.values(refs.current)) m.clear()
+      setChat({ loaded: true, more: r.more, tainted: !!r.state?.tainted, refs: keepRefs(r.refs) })
     }).catch(() => {})
   }, [])
   const loadOlder = useCallback(async () => {
@@ -102,6 +111,7 @@ export default function App() {
     if (!r) return
     olderMore.current = r.more
     setMsgs((prev) => [...r.messages.filter((m) => !prev.some((x) => x.id === m.id)), ...prev])
+    setChat((c) => ({ ...c, refs: keepRefs(r.refs) }))
   }, [msgs])
 
   useEffect(() => { loadMsgs() }, [loadMsgs])
@@ -130,7 +140,8 @@ export default function App() {
     reloadApprovals(); reloadTasks(); reloadCalendar(); reloadMemories(); reloadNotes(); reloadSettings(); reloadHandoffs()
   }
 
-  async function submit(text: string, files: Json[] = [], firstScreen?: FirstScreen) {
+  /** thread 는 고르는 카드의 선택지를 누를 때만 준다: 그 카드가 있는 이야기에서 답해야 "이 자료"가 맞는다. */
+  async function submit(text: string, files: Json[] = [], firstScreen?: FirstScreen, thread?: number) {
     if ((!text.trim() && !files.length) || busy) return
     setBusy(true)
     sentKey.current = `sent-${Date.now()}`
@@ -164,7 +175,7 @@ export default function App() {
           }
           setLive((l) => ({ parts: [...(l?.parts ?? []), { tool: ev }], working: true }))
         }
-      }, files.map((f) => f.id), firstScreen)
+      }, files.map((f) => f.id), firstScreen, thread)
       if (failed) showFlash('fail')
       else if (did && !asked) showFlash('done')
     } catch (e) {
@@ -238,7 +249,7 @@ export default function App() {
               msgs={msgs} live={live} busy={busy} loaded={chat.loaded} more={olderMore.current ?? chat.more} onOlder={loadOlder}
               jump={jump} onJumped={() => setJump(null)}
               data={{ approvals: withRefs(approvals, chat.refs.approvals), tasks: withRefs(tasks, chat.refs.tasks), handoffs: withRefs(handoffs, chat.refs.handoffs), notes }}
-              onSend={(t, files, firstScreen) => submit(t, files, firstScreen)}
+              onSend={(t, files, firstScreen, thread) => submit(t, files, firstScreen, thread)}
               onChange={() => { reloadAll(); loadMsgs() }}
               onTyping={setTyping}
             />

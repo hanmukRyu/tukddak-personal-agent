@@ -202,7 +202,8 @@ class ChatIn(BaseModel):
     text: str = ""
     attachments: list[int] = []      # 함께 보내는 자료(먼저 /api/attachments 로 올려 받은 번호)
     first_screen: FirstScreen | None = None
-    # 아래 둘은 검사와 평가가 구간을 직접 정할 때만 쓴다. 화면은 보내지 않고, 그러면 서버가 어느 구간에 이어지는지 가린다(app/segments.py).
+    # 구간을 직접 정할 때. 화면은 고르는 카드의 선택지를 누를 때만 그 카드가 있는 구간을 보낸다("이 자료"가 그 구간의 자료이기 때문이다).
+    # 그 밖에는 보내지 않고, 서버가 어느 구간에 이어지는지 가린다(app/segments.py). route 는 검사와 평가가 새 이야기를 강제할 때 쓴다.
     thread_id: int | None = None
     route: Literal["auto", "new"] = "auto"
 

@@ -212,7 +212,8 @@ def hard_delete(memory_id: int) -> bool:
         row = db.one("delete from memories where id=:i and user_id=:u returning source_thread_id", i=memory_id, u=db.uid())
         if not row:
             return False
-        # 그 기억이 나온 대화 및 그 기억을 쓴 대화는 다른 대화에서 참고하지 않는다.
+        # 그 기억이 나온 구간과 그 기억을 쓴 구간은 다른 이야기에서 참고하지 않는다(private): 지난 이야기 목록과 찾기에서 빠지고, 그리로 돌아갈 수 없다.
+        # 닫지는(closed) 않는다. 기억 하나를 지우거나 되돌렸다고 선생님이 하던 이야기까지 끊기면 안 되기 때문이다.
         used_in = db.q("""select distinct m.thread_id from messages m join threads t on t.id=m.thread_id
                           where t.user_id=:u and jsonb_path_exists(m.meta, '$.used_memories[*] ? (@.id == $mid)',
                                 jsonb_build_object('mid', cast(:i as bigint)))""", i=memory_id, u=db.uid())
@@ -242,7 +243,7 @@ def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: li
     """사용자가 잊어 달라고 한 것. 해당 기억을 지우거나(memory_ids) 잊을 부분만 빼고 다시 쓴다(rewrites).
     무엇을 잊기로 했는지(내용이 아니라 설명)만 남겨 추출이 다시 만들지 않게 한다.
     exact_terms(예: 회사 이름)는 이번 한 번만 써서, 그 낱말이 남은 기억과 대화 요약을 찾아 지우고 저장하지 않는다.
-    그 말이 오간 구간은 닫는다(private): 다시 이어지지 않고, 지난 이야기 목록과 찾기에서 빠진다(app/segments.py)."""
+    그 말이 오간 구간은 닫는다(private + closed): 다시 이어지지 않고, 지난 이야기 목록과 찾기에서 빠진다(app/segments.py)."""
     from . import starter
 
     n, changed_threads = 0, False
@@ -257,8 +258,9 @@ def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: li
             summaries = db.q("""update threads set summary=null, notes=null, keywords='[]'
                                 where user_id=:u and (summary ilike :p or notes ilike :p or cast(keywords as text) ilike :p or title ilike :p) returning id""",
                              u=db.uid(), p=f"%{term}%")
-            private = db.q("""update threads set private=true where user_id=:u and not private
-                              and id in (select thread_id from messages where content ilike :p) returning id""",
+            # 그 낱말이 말이나 제목(첫마디, 보낸 파일의 이름)에 남은 구간은 닫는다. 제목은 요약이 없을 때 지난 이야기 목록에 그대로 실리기 때문이다.
+            private = db.q("""update threads set private=true, closed=true where user_id=:u and not (private and closed)
+                              and (title ilike :p or id in (select thread_id from messages where content ilike :p)) returning id""",
                            u=db.uid(), p=f"%{term}%")
             changed_threads = changed_threads or bool(summaries or private)
         n += sum(1 for i in memory_ids if hard_delete(int(i)))
@@ -266,7 +268,7 @@ def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: li
         reqs.append(what.strip()[:200])
         db.ukv_set("forget_requests", reqs[-20:])
         if thread_id:
-            private = db.q("update threads set private=true where user_id=:u and id=:t and not private returning id",
+            private = db.q("update threads set private=true, closed=true where user_id=:u and id=:t and not (private and closed) returning id",
                            u=db.uid(), t=thread_id)
             changed_threads = changed_threads or bool(private)
         if changed_threads:

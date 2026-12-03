@@ -28,7 +28,8 @@ type Props = {
   jump: number | null    // 이 이야기의 마지막 메시지가 보이게 한다('대화에서 보기')
   onJumped: () => void
   data: ChatData
-  onSend: (text: string, files?: Json[], firstScreen?: FirstScreen) => void      // files: 함께 보내는 자료(이미 올려 둔 것). firstScreen: 인사와 제안이 떠 있는 동안 보낸 말일 때
+  // files: 함께 보내는 자료(이미 올려 둔 것). firstScreen: 인사와 제안이 떠 있는 동안 보낸 말일 때. thread: 고르는 카드의 선택지를 눌렀을 때 그 카드가 있는 이야기
+  onSend: (text: string, files?: Json[], firstScreen?: FirstScreen, thread?: number) => void
   onChange: () => void
   onTyping?: (typing: boolean) => void    // 입력창에 글을 쓰는 동안 true(캐릭터가 듣는 자세를 한다)
 }
@@ -203,7 +204,7 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, load
           return (
             <div key={m.key ?? m.id ?? `l${i}`} className="msg-wrap" data-thread={m.thread_id}>
               {stamp && <div className="stamp">{stamp}</div>}
-              <Message m={m} name={name} data={data} onChange={onChange} onPick={busy || i < latestAttachment ? undefined : (t) => onSend(t)} />
+              <Message m={m} name={name} data={data} onChange={onChange} onPick={busy || i < latestAttachment ? undefined : (t) => onSend(t, undefined, undefined, m.thread_id)} />
             </div>
           )
         })}
@@ -304,7 +305,10 @@ function Welcome({ mode, top, name, now, tukddak, note, batch, loaded, onPick }:
   // 이어지는 채팅의 맨 아래에 설 때는, 인사가 써지고 제안이 나타나는 만큼 따라 내려가 가려지지 않게 한다.
   const shown = typed.parts.length + (typed.done ? 1 + batch.items.length : 0)
   useEffect(() => {
-    if (!top) document.querySelector('.chat .bottom-pad')?.scrollIntoView({ block: 'end' })
+    if (top) return
+    // 선생님이 맨 아래 가까이 있을 때만 따라 내려간다. 위로 올려 읽는 중이거나 '대화에서 보기'로 다른 자리에 가 있으면 끌어내리지 않는다.
+    const box = document.querySelector<HTMLElement>('.chat .msgs')
+    if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 500) document.querySelector('.chat .bottom-pad')?.scrollIntoView({ block: 'end' })
   }, [top, shown])
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
