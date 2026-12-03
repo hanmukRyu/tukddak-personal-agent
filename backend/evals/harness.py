@@ -24,7 +24,7 @@ API = "http://localhost:8787"
 @dataclass
 class Say:
     text: str
-    thread: str = "main"      # 같은 이름이면 같은 대화, 새 이름이면 새 대화
+    thread: str = "main"      # 같은 이름이면 같은 이야기(구간), 새 이름이면 새 이야기. 장면이 정한 대로 가게 구간을 직접 정한다(가리는 일은 evals/context_eval.py 가 따로 본다)
 
 
 @dataclass
@@ -186,7 +186,8 @@ class Runner:
     def chat(self, thread_id: int | None, text: str) -> tuple[int, dict]:
         final: dict = {}
         tid = thread_id
-        with self.http.stream("POST", "/api/chat", json={"thread_id": thread_id, "text": text}) as r:
+        # 채팅은 하나이고 어느 이야기에 이어지는지는 서버가 가리지만, 이 평가는 장면마다 정해 둔 이야기에서 답의 질을 본다. 그래서 구간을 직접 정한다.
+        with self.http.stream("POST", "/api/chat", json={"thread_id": thread_id, "text": text, "route": "auto" if thread_id else "new"}) as r:
             r.raise_for_status()
             for line in r.iter_lines():
                 if not line.startswith("data: "):

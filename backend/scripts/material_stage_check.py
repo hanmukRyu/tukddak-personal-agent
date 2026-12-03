@@ -57,8 +57,8 @@ def send(page: Page, text: str = "", timeout: int = 240000) -> float:
 
 
 def new_chat(page: Page) -> None:
-    page.get_by_role("button", name="새 대화").click()
-    page.locator(".welcome h2").wait_for()
+    page.request.post(f"{BASE}/api/demo/new-story")      # 채팅은 하나다. 다음 말을 새 이야기로 시작하게 한다
+    page.locator(".welcome-talk").wait_for()
 
 
 def last(page: Page) -> str:

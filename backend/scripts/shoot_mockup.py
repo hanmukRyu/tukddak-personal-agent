@@ -58,7 +58,7 @@ def start_app() -> subprocess.Popen:
     env = {**os.environ, "REQUIRE_LOGIN": "1", "SUPABASE_URL": f"http://localhost:{STUB}", "SUPABASE_PUBLISHABLE_KEY": "stub-key", "LOGIN_ALLOWED_EMAILS": "",
            "BROWSER_MODE": "playwright", "PUBLIC_BASE_URL": BASE, "TOKEN_ENCRYPTION_KEY": base64.urlsafe_b64encode(os.urandom(32)).decode(),
            "TUKDDAK_WEB_URL": f"http://localhost:{STUB}", "GENERATION_POLL_SEC": "1", "GENERATION_REFUND_WAIT_SEC": "3", "TUKDDAK_DEV_TOKEN": "",
-           "TASK_STEP_DELAY_SEC": "2", "DATABASE_URL": f"postgresql+psycopg://{PG}/{db}", "DBOS_SYSTEM_DATABASE_URL": f"postgresql://{PG}/{db}_dbos"}
+           "TASK_STEP_DELAY_SEC": "2", "WELCOME_AWAY_MIN": "0", "DATABASE_URL": f"postgresql+psycopg://{PG}/{db}", "DBOS_SYSTEM_DATABASE_URL": f"postgresql://{PG}/{db}_dbos"}
     p = subprocess.Popen([str(ROOT / ".venv/bin/uvicorn"), "app.main:app", "--port", str(APP)], cwd=ROOT, env=env,
                          stdout=open(LOG, "w"), stderr=subprocess.STDOUT, start_new_session=True)
     for _ in range(80):
@@ -92,7 +92,7 @@ class Shooter:
             page.fill("#login-email", email)
             page.fill("#login-password", "right-password")
             page.get_by_role("button", name="로그인", exact=True).click()
-            page.locator(".welcome h2").wait_for(timeout=30000)
+            page.locator(".welcome-talk").wait_for(timeout=30000)
             page.wait_for_timeout(1500)
             self.pages[email] = page
         self.page = self.pages[email]
@@ -105,8 +105,8 @@ class Shooter:
         print(f"== {sid} {title}", flush=True)
         if fresh:
             self.tab("대화")
-            self.page.get_by_role("button", name="새 대화").click()
-            self.page.locator(".welcome h2").wait_for(timeout=15000)
+            self.new_story()
+            self.page.locator(".welcome-talk").wait_for(timeout=15000)
             self.page.wait_for_timeout(400)
 
     def snap(self, caption: str, settle: int = 600) -> None:
@@ -123,6 +123,12 @@ class Shooter:
 
     def note(self, **kw) -> None:
         self.scene.update(kw)
+
+    def new_story(self) -> None:
+        """다음 말을 새 이야기로 시작하게 하고 대화 탭을 다시 연다(채팅은 하나라서 '새 대화' 버튼이 없다. 장면을 정해 둔 대로 찍으려고 이번 한 번만 정해 둔다)."""
+        self.page.request.post(f"{BASE}/api/demo/new-story")
+        self.tab("나")
+        self.tab("대화")
 
     def tab(self, label: str) -> None:
         back = self.page.locator(".sub-head .round-btn").first
@@ -250,8 +256,8 @@ def scenes(s: Shooter, world, pdf: bytes, only: set[str] | None) -> None:
         s.attach([("9월 모의고사 30번.pdf", "application/pdf", pdf)])
         s.say("이거 출처가 어디야?", mid="뚝딱의 지문과 맞춰 보는 중.", mid_wait=3000)
         s.snap("PDF 를 보내고 출처를 물었다. 뚝딱의 모의고사 지문과 같아서 '확인됨'으로 알려 준다.")
-        s.page.get_by_role("button", name="새 대화").click()
-        s.page.locator(".welcome h2").wait_for()
+        s.new_story()
+        s.page.locator(".welcome-talk").wait_for()
         s.attach([photo(OWN, "Unit 3. Why Examples Stick", "IMG_3040.jpg")])
         s.say("이 지문 출처 좀 찾아 줘", timeout=300000)
         s.snap("뚝딱에 없는 지문이다. 확인된 출처가 없다고 말한다. 웹은 같은 문장이 실린 페이지를 열어 봤을 때만 그 페이지를 알려 주고, 책이나 저자를 짐작해 말하지 않는다.")
@@ -332,8 +338,8 @@ def scenes(s: Shooter, world, pdf: bytes, only: set[str] | None) -> None:
         s.say("앞으로 내가 지문 사진을 보내면 따로 말 안 해도 해석본부터 만들어 줘. 기억해 둬.")
         s.snap("먼저 평소에 원하는 것을 말해 둔다. 기억 카드가 붙는다(되돌릴 수 있다).")
         s.page.wait_for_timeout(6000)
-        s.page.get_by_role("button", name="새 대화").click()
-        s.page.locator(".welcome h2").wait_for()
+        s.new_story()
+        s.page.locator(".welcome-talk").wait_for()
         s.attach([photo(OWN, "Unit 3. Why Examples Stick", "IMG_3040.jpg")])
         s.say(timeout=300000)
         s.scroll_to(".work-card")
@@ -432,7 +438,7 @@ def scenes(s: Shooter, world, pdf: bytes, only: set[str] | None) -> None:
         s.begin("g07", G2, "뚝딱 담당이 정리해 둔 사용 습관", "뚝딱에 기록이 쌓인 선생님. 뚝딱 담당이 뒤에서 사용 기록(학교, 유형, 난이도, 한 번에 만드는 양)을 정리해 두고, 말하지 않은 것은 그 습관대로 잡는다.", who="veteran@example.com")
         s.page.wait_for_timeout(8000)
         s.page.reload(wait_until="networkidle")
-        s.page.locator(".welcome h2").wait_for()
+        s.page.locator(".welcome-talk").wait_for()
         s.page.wait_for_timeout(1500)
         s.snap("기록이 있는 선생님의 첫 화면. 뚝딱 담당이 정리해 둔 것이 있으면 한 줄로 보인다.")
         s.say("내가 보통 어떻게 만들지?", timeout=300000)
@@ -506,8 +512,8 @@ def scenes(s: Shooter, world, pdf: bytes, only: set[str] | None) -> None:
         s.say("나 1교시 수업 있는 날 아침에는 회의 잡는 거 싫어해. 기억해 둬")
         s.snap("기억 카드. '되돌리기'로 바로 지울 수 있다.")
         s.page.wait_for_timeout(6000)
-        s.page.get_by_role("button", name="새 대화").click()
-        s.page.locator(".welcome h2").wait_for()
+        s.new_story()
+        s.page.locator(".welcome-talk").wait_for()
         s.say("다음 주에 학부모 상담 준비 회의를 30분쯤 해야 하는데 언제가 좋을까?", timeout=300000)
         s.snap("새 대화에서 그 선호를 반영해 권한다. 답 아래에 '기억 N개를 참고했어요'가 붙는다.")
 
@@ -526,14 +532,10 @@ def scenes(s: Shooter, world, pdf: bytes, only: set[str] | None) -> None:
         if rid:
             s.page.request.post(f"{BASE}/api/routines/{rid}/run-now")
             s.page.wait_for_timeout(25000)
-            s.page.get_by_role("button", name="대화 목록", exact=True).click()
-            s.page.wait_for_timeout(600)
-            s.snap("대화 목록. 아침 브리핑은 따로 대화로 온다.")
-            row = s.page.locator(".thread", has_text="브리핑").first
-            if row.count():
-                row.click()
-                s.page.wait_for_timeout(1500)
-                s.snap("브리핑 내용: 오늘과 내일의 일정, 진행 중인 일, 확인을 기다리는 것.")
+            s.tab("나")
+            s.tab("대화")
+            s.page.wait_for_timeout(1500)
+            s.snap("아침 브리핑은 같은 채팅 안으로 온다: 오늘과 내일의 일정, 진행 중인 일, 확인을 기다리는 것.")
 
     def a06():
         s.begin("a06", G4, "못 하는 일은 못 한다고 말한다", "전화, 메일·문자, 결제, 예약 확정은 아직 못 한다. 못 한다고 분명히 말하고 할 수 있는 것을 권한다.")
@@ -574,10 +576,10 @@ def scenes(s: Shooter, world, pdf: bytes, only: set[str] | None) -> None:
         s.snap("끝나면 결과가 대화에 남는다. '결과 보기'로 펼친다.")
 
     def w03():
-        s.begin("w03", G5, "주소를 주며 읽어 달라고 할 때", "수업 자료가 아닌 페이지는 그 페이지를 열어 읽고 답한다. 웹에서 읽은 내용이 섞인 대화가 되어, 이후 남에게 닿는 일과 기억은 한 번 더 확인받는다.")
+        s.begin("w03", G5, "주소를 주며 읽어 달라고 할 때", "수업 자료가 아닌 페이지는 그 페이지를 열어 읽고 답한다. 그 이야기에는 웹에서 읽은 내용이 섞여 있어서, 이어지는 동안 남에게 닿는 일과 기억은 한 번 더 확인받는다.")
         s.say("https://ko.wikipedia.org/wiki/훈민정음 여기서 훈민정음이 반포된 해만 알려 줘", timeout=300000)
         s.bottom()
-        s.snap("페이지를 읽고 답한다. 대화 위쪽에 웹에서 읽은 내용이 섞인 대화라는 줄이 생기고, 이후 남에게 닿는 일과 기억은 한 번 더 확인받는다.")
+        s.snap("페이지를 읽고 답한다. 답 아래에 웹에서 읽은 내용이 섞여 있다는 줄이 생기고, 이 이야기가 이어지는 동안 남에게 닿는 일과 기억은 한 번 더 확인받는다.")
 
     for sid, fn in (("w01", w01), ("w02", w02), ("w03", w03)):
         run(sid, fn)

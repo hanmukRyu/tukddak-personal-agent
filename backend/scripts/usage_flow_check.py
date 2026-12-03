@@ -39,20 +39,19 @@ def main() -> None:
             # ---------------------------------------------------------------- 기록이 있는 선생님
             page = b.new_context(**phone).new_page()
             world.slow = 0.35                                            # 기록을 읽는 데 몇 초 걸리게 한다
-            g.login(page, "veteran@example.com")
+            g.login(page, "veteran@example.com", typed=False)         # 정리하는 동안의 안내를 보려고 인사를 다 쓰기를 기다리지 않는다
             pending = page.locator(".welcome-note.pending")
             pending.wait_for(timeout=15000)
             ok("처음 정리하는 동안 첫 화면에 '정리하고 있어요'가 보이고, 그동안에도 쓸 수 있다", "뚝딱 기록을 정리하고 있어요" in pending.inner_text()
                and "그동안 평소처럼 쓰셔도 돼요" in pending.inner_text() and page.locator("textarea").is_enabled(), pending.inner_text())
             page.screenshot(path=str(SHOTS / "0-analyzing.png"))
             world.slow = 0.0
-            note = page.locator("button.welcome-note")
+            note = page.locator(".msg-wrap", has_text="뚝딱에서 자료 만드신 기록을 정리해 뒀어요")
             note.wait_for(timeout=40000)
-            ok("로그인하면 뒤에서 정리하고, 끝나면 첫 화면에서 한 번 알린다", "뚝딱 기록을 정리해 뒀어요" in note.inner_text(), note.inner_text())
-            note.click()
-            page.locator(".msg.assistant").first.wait_for(timeout=10000)
+            ok("로그인하면 뒤에서 정리하고, 끝나면 정리한 글이 같은 채팅 안으로 온다(따로 열 대화가 없다)", note.count() == 1
+               and page.locator("button.welcome-note").count() == 0, note.inner_text()[:80])
             text = page.locator(".msgs").inner_text()
-            ok("누르면 정리한 내용이 대화로 열린다", "뚝딱에서 자료 만드신 기록을 정리해 뒀어요" in text and "한빛고등학교 2학년(8개)" in text
+            ok("정리한 내용이 채팅에 그대로 보인다", "뚝딱에서 자료 만드신 기록을 정리해 뒀어요" in text and "한빛고등학교 2학년(8개)" in text
                and "일요일 저녁(18~22시)" in text and "한 번에 보통 20문항" in text and "'나 > 기억'에서 고치거나 지우시면 돼요" in text, text[:300])
             page.wait_for_timeout(500)
             page.screenshot(path=str(SHOTS / "1-summary.png"))
@@ -79,8 +78,8 @@ def main() -> None:
 
             page.get_by_role("button", name="뒤로").click()
             g.tab(page, "대화")
-            page.get_by_role("button", name="새 대화").click()
-            ok("한 번 열어 본 정리는 첫 화면에 다시 뜨지 않는다", page.locator(".welcome h2").count() == 1 and page.locator(".welcome-note").count() == 0)
+            g.new_story(page)
+            ok("정리한 글은 한 번만 온다", page.locator(".welcome-talk").count() == 1 and page.locator(".msg-wrap", has_text="뚝딱에서 자료 만드신 기록을 정리해 뒀어요").count() == 1)
             g.say(page, "저장해 둔 범위로 변형문제 만들어 줘")            # 유형도, 문항 수도, 난이도도 말하지 않았다
             pending = page.locator(".card.approval.pending")
             pending.wait_for(timeout=30000)
@@ -96,11 +95,10 @@ def main() -> None:
             # ---------------------------------------------------------------- 처음 온 선생님(학교도, 만든 자료도 없다)
             page = b.new_context(**phone).new_page()
             g.login(page, "new@example.com")
-            page.locator("button.welcome-note").wait_for(timeout=30000)
-            ok("처음 온 선생님의 첫 화면은 인사로 맞는다", "선생님, 반가워요! 인사 남겨 뒀어요" in page.locator("button.welcome-note").inner_text())
-            page.locator("button.welcome-note").click()
-            page.locator(".msg.assistant").first.wait_for(timeout=10000)
-            text = page.locator(".msgs").inner_text()
+            hello = page.locator(".msg-wrap", has_text="선생님, 반가워요!")
+            hello.wait_for(timeout=30000)
+            ok("처음 온 선생님은 채팅 안의 첫인사로 맞는다", hello.count() == 1 and page.locator("button.welcome-note").count() == 0)
+            text = hello.inner_text()
             ok("첫인사는 반가움과 도울 일부터 말하고, 학교나 등록을 꺼내지 않는다", "선생님, 반가워요! 오늘부터 선생님 수업 준비를 옆에서 도울 조교" in text
                and "가볍게 하나 만들어 보실래요?" in text and not any(w in text for w in ("없어요", "등록", "학교", "PC")), text[:300])
             page.screenshot(path=str(SHOTS / "4-hello.png"))
@@ -133,12 +131,10 @@ def main() -> None:
             page = b.new_context(**phone).new_page()
             before = len(world.starts())
             g.login(page, "teacher@example.com")
-            page.locator("button.welcome-note").wait_for(timeout=30000)
-            page.locator("button.welcome-note").click()
             offer = page.locator(".card.approval.pending")
-            offer.wait_for(timeout=15000)
+            offer.wait_for(timeout=40000)
             text = page.locator(".msgs").inner_text()
-            ok("만든 자료가 없는 선생님에게는 인사와 함께, 가진 재료로 준비한 첫 자료의 확인 카드를 한 대화에 건넨다", "선생님, 반가워요!" in text
+            ok("만든 자료가 없는 선생님에게는 인사와 함께, 가진 재료로 준비한 첫 자료의 확인 카드를 채팅 안에 건넨다", "선생님, 반가워요!" in text
                and "뚝딱고등학교 2학년 폴더와 등록해 두신 '영어Ⅰ 3과 본문' 지문, 잘 봤어요." in text and "변형문제 5문항" in text
                and "75크레딧으로 만들까요?" in text and len(world.starts()) == before, text[:400])
             page.screenshot(path=str(SHOTS / "8-first-material.png"))

@@ -382,7 +382,7 @@ function DemoTools({ settings, status, routine, reload, onReset, onBack }: { set
         <button type="button" onClick={() => advance('days=3', '사흘')}>사흘 뒤로</button>
         <button type="button" disabled={!offset} onClick={() => send('/api/demo/reset-clock').then(() => { reload(); say('시계를 되돌렸어요.') })}>시계 되돌리기</button>
       </div>
-      {routine && <div className="chips wrap"><button type="button" onClick={() => send(`/api/routines/${routine.id}/run-now`).then(() => say('아침 브리핑을 쓰고 있어요. 곧 대화 목록에 도착해요.'))}>지금 아침 브리핑 받기</button></div>}
+      {routine && <div className="chips wrap"><button type="button" onClick={() => send(`/api/routines/${routine.id}/run-now`).then(() => say('아침 브리핑을 쓰고 있어요. 곧 대화에 도착해요.'))}>지금 아침 브리핑 받기</button></div>}
       {msg && <p className="hint ok-text">{msg}</p>}
 
       <h3 className="section">지금 이어져 있는 것</h3>

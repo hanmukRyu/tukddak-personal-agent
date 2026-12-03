@@ -1,4 +1,4 @@
-"""첫 화면의 제안(첫 화면 담당)을 실제 브라우저(휴대폰 크기)로 확인한다. 뚝딱은 흉내 서버, 모델은 가짜(규칙)다.
+"""인사와 함께 뜨는 제안(첫 화면 담당)을 실제 브라우저(휴대폰 크기)로 확인한다. 뚝딱은 흉내 서버, 모델은 가짜(규칙)다.
 
     .venv/bin/python scripts/starter_flow_check.py        # 화면은 frontend/dist 를 쓴다(먼저 npm run build)
 확인하는 것: 로그인하면 기다리지 않고 첫 화면이 뜨고, 뒤에서 고른 맞춤 제안이 기본 문구의 자리를 차지한다 → 기억이 쌓이면 기본 문구로 채우지 않는다
@@ -40,9 +40,7 @@ def first_screen(page: Page) -> None:
     """다른 탭에 다녀와 첫 화면을 새로 연다(제안을 다시 읽는다)."""
     g.tab(page, "나")
     g.tab(page, "대화")
-    if page.locator(".welcome h2").count() == 0:
-        page.get_by_role("button", name="새 대화").click()
-    page.locator(".welcome h2").wait_for()
+    page.locator(".welcome-talk").wait_for()
 
 
 def until(page: Page, cond, timeout: float = 20) -> bool:
@@ -80,11 +78,17 @@ def main() -> None:
             for body in ({"content": "뚝딱고등학교 2학년 영어를 가르친다", "kind": "profile"}, {"content": "아침 회의를 싫어한다", "kind": "preference"},
                          {"content": "올해 안에 10km 마라톤 완주가 목표다", "kind": "goal"}, {"content": "생활기록부 세특 초안을 써야 한다", "kind": "todo", "due": due}):
                 page.request.post(f"{g.BASE}/api/memories", data=body)
-            until(page, lambda: len(page.request.get(f"{g.BASE}/api/starters").json()["items"]) == 2 and not page.request.get(f"{g.BASE}/api/starters").json()["pending"])
+            personal = lambda: [i for i in page.request.get(f"{g.BASE}/api/starters").json()["items"] if i["source"] != "intro"]
+            until(page, lambda: len(personal()) == 2 and not page.request.get(f"{g.BASE}/api/starters").json()["pending"])
+            leads = {i["lead"] for i in personal() if i["lead"]}      # 화면이 인사를 쓰기 시작할 때 맨 위 제안이 가져온 한마디(그 뒤에 서버의 제안이 바뀔 수 있다)
             first_screen(page)
-            until(page, lambda: len(buttons(page)) == 2)
-            ok("기억이 쌓이면 기억에서 고른 것만 싣는다(기본 문구로 자리를 채우지 않는다)", len(buttons(page)) == 2 and any(VARIANT in t for t in buttons(page))
-               and any("세특 초안" in t and "마감" in t for t in buttons(page)), str(buttons(page)))
+            until(page, lambda: len(buttons(page)) == 3)
+            leads |= {i["lead"] for i in personal() if i["lead"]}
+            ok("기억이 쌓이면 기억에서 고른 것을 먼저 싣고, 빈자리는 기본 문구로 채운다", len(buttons(page)) == 3 and "변형문제" in buttons(page)[0]
+               and "세특 초안" in buttons(page)[1] and "마감" in buttons(page)[1], str(buttons(page)))
+            talk = page.locator(".welcome-talk .bubble").all_inner_texts()
+            ok("첫 화면의 인사는 뚝딱의 말풍선이고, 맨 위 제안이 가져온 한마디를 건넨다",
+               len(talk) == 2 and talk[0].startswith("안녕하세요, 선생님.") and talk[1] in leads, f"{talk} / {leads}")
             page.screenshot(path=str(SHOTS / "2-from-memory.png"))
 
             before = standing(page)
@@ -95,19 +99,20 @@ def main() -> None:
                and (now["variant"]["passes"], now["deadline"]["passes"]) == (1, 1) and now["variant"]["misses"] == 1.0, str({k: now[k] for k in ("variant", "deadline")}))
             ok("한 번 안 눌렀다고 유형이 내려가지 않는다", now["variant"]["state"] == "ok" and now["variant"]["weight"] == 1.0)
 
-            page.get_by_role("button", name="새 대화").click()
+            g.new_story(page)
             page.locator(".starters button").first.wait_for()
             g.say(page, "안녕하세요")                                      # 2초가 되기 전에 써서 보냈다(제안을 볼 틈이 없었다)
             ok("잠깐 스친 제안은 안 누른 것으로 적히지 않는다", standing(page)["variant"]["passes"] == 1 and standing(page)["deadline"]["passes"] == 1, str(standing(page)["variant"]))
 
-            page.get_by_role("button", name="새 대화").click()
-            target = page.locator(".starters button", has_text=VARIANT)
+            g.new_story(page)
+            target = page.locator('.starters button[data-type="variant"]')     # 같은 일을 먼저 건네는 제안 카드가 잡으면 글이 그 카드의 것으로 바뀐다
             target.wait_for()
+            picked_text = target.evaluate("el => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')")      # 꼬리표를 뺀 버튼의 글
             page.wait_for_timeout(2600)
             target.click()
             card = page.locator(".card.approval.pending")
             card.wait_for(timeout=30000)
-            ok("제안을 누르면 그 글이 선생님의 말로 보내지고, 비서가 확인 카드까지 띄운다", VARIANT in page.locator(".msg.user").first.inner_text()
+            ok("제안을 누르면 그 글이 선생님의 말로 보내지고, 비서가 확인 카드까지 띄운다", picked_text in page.locator(".msg.user").last.inner_text()
                and "변형문제" in card.inner_text() and "만들까요?" in card.inner_text() and world.starts() == [], card.inner_text()[:160])
             page.locator(".composer[data-busy='0']").wait_for(timeout=60000)
             now = standing(page)
@@ -117,7 +122,7 @@ def main() -> None:
             page.screenshot(path=str(SHOTS / "3-picked.png"))
 
             until(page, lambda: not page.request.get(f"{g.BASE}/api/starters").json()["pending"])
-            page.get_by_role("button", name="새 대화").click()
+            g.new_story(page)
             page.locator(".starters button").first.wait_for()
             ok("누른 제안은 다음 첫 화면에 다시 나오지 않는다", not any(VARIANT in t for t in buttons(page)) and any("세특 초안" in t for t in buttons(page)), str(buttons(page)))
             why = page.request.get(f"{g.BASE}/api/starters/why").json()["last_run"]["candidates"]
@@ -140,7 +145,7 @@ def main() -> None:
             page.wait_for_timeout(2600)
             g.say(page, "안녕하세요")
             ok("기본 문구는 안 눌러도 무시로 세지 않는다", all(s["misses"] == 0 for s in standing(page).values()))
-            page.get_by_role("button", name="새 대화").click()
+            g.new_story(page)
             page.locator(".starters button").first.wait_for()
             page.screenshot(path=str(SHOTS / "6-newcomer.png"))
             ok("고르는 동안 뚝딱에는 읽기만 했다", all(m == "GET" or p.endswith(("/credit-balance", "/data-query", "/auth/v1/token")) for m, p, _ in world.requests),

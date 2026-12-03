@@ -128,8 +128,9 @@ class MockAPI:
                 self.messages.append({"id": len(self.messages) + 1, "role": "assistant", "content": "",
                                       "meta": {"tools": [{"type": "tool", "card": card}]}})
             return route.fulfill(content_type="text/event-stream", body='data: {"type":"thread","thread_id":1}\n\n')
-        if p == "/api/threads/1/messages":
-            return route.fulfill(json=self.messages)
+        if p == "/api/chat/messages":      # 채팅은 하나다. 화면은 이 주소 하나로 읽는다
+            return route.fulfill(json={"messages": self.messages, "more": False, "state": {"tainted": False},
+                                       "refs": {"approvals": [], "tasks": [], "handoffs": []}})
         return route.fulfill(json=[])
 
     def release(self, name: str) -> int:

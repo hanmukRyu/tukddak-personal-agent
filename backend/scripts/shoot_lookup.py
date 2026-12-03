@@ -45,7 +45,7 @@ def main() -> None:
         page.goto(BASE, wait_until="domcontentloaded")
         page.wait_for_selector(".composer textarea", timeout=20000)
         for name, q in QUESTIONS:
-            page.get_by_role("button", name="새 대화", exact=True).click()
+            page.request.post(f"{BASE}/api/demo/new-story")      # 다음 말을 새 이야기로 시작한다
             page.wait_for_timeout(400)
             box = page.locator(".composer textarea")
             box.fill(q)

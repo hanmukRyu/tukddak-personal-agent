@@ -16,7 +16,7 @@ from playwright.sync_api import Page, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ui import API, MOBILE, WEB, inbox, me, new_chat, say, tab  # noqa: E402
+from ui import API, MOBILE, WEB, inbox, me, new_story, say, tab  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[2] / "docs" / "demo" / "pickle-ui"
 
@@ -72,7 +72,7 @@ def main() -> None:
         shot(page, "04-chat-approved")
 
         # 대화: 시간이 걸리는 조사(진행 카드 → 결과)
-        new_chat(page)
+        new_story(page)
         say(page, "다음 달 제주 2박 3일 숙소 후보 조사해 줘. 조용한 곳, 1박 20만 원 이하. 시간 걸려도 괜찮아")
         end = time.time() + 120
         while time.time() < end and api("GET", "/api/tasks")[0]["progress"] < 35:
