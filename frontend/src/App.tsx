@@ -1,6 +1,6 @@
 /** 앱 틀: 위쪽 캐릭터와 이름표, 아래 탭 네 개(대화 · 둘러보기 · 맡긴 일 · 나), 대화 목록 서랍, 알림. */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fmtDay, get, send, streamChat, type Json } from './api'
+import { fmtDay, get, send, streamChat, type FirstScreen, type Json } from './api'
 import { Chat, type Live, type Msg } from './Chat'
 import { Explore } from './Explore'
 import { Inbox } from './Inbox'
@@ -94,7 +94,7 @@ export default function App() {
     reloadThreads(); reloadApprovals(); reloadTasks(); reloadCalendar(); reloadMemories(); reloadNotes(); reloadSettings(); reloadHandoffs()
   }
 
-  async function submit(text: string, from: number | null = threadId, files: Json[] = []) {
+  async function submit(text: string, from: number | null = threadId, files: Json[] = [], firstScreen?: FirstScreen) {
     if ((!text.trim() && !files.length) || busy) return
     setBusy(true)
     setMsgs((m) => [...(from ? m : []), { role: 'user', content: text, meta: files.length ? { attachments: files } : undefined }])
@@ -131,7 +131,7 @@ export default function App() {
           }
           setLive((l) => ({ parts: [...(l?.parts ?? []), { tool: ev }], working: true }))
         }
-      }, files.map((f) => f.id))
+      }, files.map((f) => f.id), firstScreen)
       if (failed) showFlash('fail')
       else if (did && !asked) showFlash('done')
     } catch (e) {
@@ -218,7 +218,7 @@ export default function App() {
                 : status?.usage?.running ? { title: '뚝딱 기록을 정리하고 있어요', sub: '끝나면 여기서 알려 드릴게요. 그동안 평소처럼 쓰셔도 돼요.' } : null}
               msgs={msgs} live={live} busy={busy} empty={!threadId && msgs.length === 0}
               data={{ approvals, tasks, handoffs, notes }}
-              onSend={(t, files) => submit(t, threadId, files)}
+              onSend={(t, files, firstScreen) => submit(t, threadId, files, firstScreen)}
               onChange={() => { reloadAll(); loadMsgs(threadId) }}
               onTyping={setTyping}
             />

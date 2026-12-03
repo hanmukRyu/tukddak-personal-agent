@@ -293,3 +293,78 @@ create table if not exists material_works (
   created_at timestamptz not null default now()
 );
 create index if not exists material_works_user on material_works (user_id, id desc);
+
+-- 첫 화면 담당(app/starter.py): 빈 대화 첫 화면에 보여 줄 부탁.
+create table if not exists starters (
+  id bigserial primary key,
+  user_id text not null,
+  batch text not null,                -- 한 번에 고른 묶음(starter_runs.batch). 처음 온 선생님께 보여 주는 기본 문구는 'intro'
+  source text not null default 'agent',   -- agent: 기억에서 고른 것 | card: 먼저 건네는 제안(proactive_cards)을 옮긴 것 | intro: 기본 문구
+  type text not null,                 -- 유형(starter.TYPES). 선생님의 반응은 유형별로 모은다
+  text text not null,                 -- 버튼의 글. 누르면 선생님의 말로 그대로 보내진다
+  hint text not null default '',      -- 왜 지금인지 한마디(버튼 위에 작게 보인다)
+  reason text not null default '',    -- 고른 까닭(기록용. 화면에 보이지 않는다)
+  basis jsonb not null default '[]',  -- 근거로 삼은 것(mem:12, exam:…, card:3)
+  key text not null,                  -- 같은 제안을 가리는 열쇠(유형:대상:날짜)
+  score real not null default 0,
+  expires_on date,                    -- 이 날이 지나면 권하지 않는다(마감, 시험 날짜)
+  card_id bigint,                     -- source='card' 일 때 그 제안 카드
+  status text not null default 'ready',   -- ready | replaced(새 묶음이 대신함) | picked(누름) | missed(같은 일을 직접 써서 부탁함) | worn(여러 날 보고도 안 누름) | closed(근거가 사라짐)
+  created_at timestamptz not null,
+  decided_at timestamptz
+);
+create index if not exists starters_user on starters (user_id, status, id desc);
+
+-- 첫 화면의 제안이 선생님 눈에 실제로 보인 한 번(화면에 2초 넘게 떠 있었다)과 그 뒤에 선생님이 한 일.
+create table if not exists starter_views (
+  id bigserial primary key,
+  user_id text not null,
+  shown jsonb not null,               -- 그때 보인 것: [{id, type, source}]; 모델 문구와 key를 복제하지 않는다
+  outcome text not null default 'open',   -- open(아직 아무것도 안 함. 그대로 시간이 지나면 '보고 떠남'으로 센다) | picked | typed_same | typed_other
+  picked_id bigint,
+  asked_type text,                    -- 누른 제안의 유형, 또는 직접 써서 보낸 첫마디의 유형(가릴 수 있을 때)
+  seen_at timestamptz not null,
+  decided_at timestamptz
+);
+create index if not exists starter_views_user on starter_views (user_id, id desc);
+
+-- 고를 때마다 남기는 기록: 그때의 유형별 상태와, 후보마다 왜 실었고 왜 뺐는지.
+create table if not exists starter_runs (
+  id bigserial primary key,
+  user_id text not null,
+  batch text not null,
+  reason text not null,               -- 무엇 때문에 다시 골랐는가(login, memory, picked, tick …)
+  fingerprint text not null,          -- 재료가 그대로인지 가리는 값. 같으면 모델을 부르지 않는다
+  standing jsonb not null default '{}',   -- 유형별 상태(무시 점수, 덜 권함·쉼, 까닭)
+  candidates jsonb not null default '[]', -- 후보와 판정(kept | dropped + 까닭)
+  created_at timestamptz not null
+);
+create index if not exists starter_runs_user on starter_runs (user_id, id desc);
+
+-- 같은 사용자 설정 행으로 기억 삭제/설정 변경과 첫 화면 게시를 직렬화한다.
+alter table settings add column if not exists starter_revision bigint not null default 0;
+alter table settings add column if not exists starter_feedback_revision bigint not null default 0;
+alter table proactive_cards add column if not exists starter_revision bigint not null default -1;
+alter table proactive_cards alter column starter_revision set default -1;
+alter table starter_runs add column if not exists decision_fingerprint text;
+-- 예전 선택 결과는 삭제된 입력의 출처와 게시 시점을 증명할 수 없다.
+-- 배치/노출만 한 번 폐기한다. 대화, 기억, 제안 카드 원본 및 선호는 바꾸지 않는다.
+do $$
+begin
+  if not exists (select 1 from kv where key='migration:starter-privacy-v1') then
+    delete from kv where key in (
+      select 'u:' || user_id || ':starter:ran' from starter_runs where decision_fingerprint is null
+    );
+    delete from starters s where s.source <> 'intro' and not exists (
+      select 1 from starter_runs r
+      where r.user_id=s.user_id and r.batch=s.batch and r.decision_fingerprint is not null
+    );
+    delete from starter_runs where decision_fingerprint is null;
+    -- 예전 버전이 복제한 모델의 자유 텍스트 key를 노출 기록에서 지운다.
+    update starter_views v
+    set shown = (select coalesce(jsonb_agg(e.value - 'key' order by e.n), '[]'::jsonb)
+                 from jsonb_array_elements(v.shown) with ordinality e(value, n))
+    where jsonb_path_exists(v.shown, '$[*].key');
+    insert into kv (key, value) values ('migration:starter-privacy-v1', 'true'::jsonb) on conflict do nothing;
+  end if;
+end $$;
