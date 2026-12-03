@@ -152,8 +152,20 @@ def known_teacher() -> list[str]:
         ("한빛고등학교 2학년 영어를 가르친다", "profile"), ("아침 회의를 싫어한다", "preference"), ("올해 안에 10km 마라톤 완주가 목표다", "goal"))]
 
 
+def event(summary: str = "학년 협의회", minutes: int = 1) -> int:
+    """캘린더에 곧 시작하는 일정 하나를 넣는다(이번 주에 남은 일정이 있는 선생님)."""
+    start = db.now() + timedelta(minutes=minutes)
+    return db.one("insert into fake_calendar_events (user_id, summary, start_at, end_at) values (:u,:s,:a,:b) returning id",
+                  u=db.uid(), s=summary, a=start, b=start + timedelta(hours=1))["id"]
+
+
+SAMPLE = starter.SAMPLE[1]      # 아직 한마디도 안 한 선생님에게만 보이는, 한 번 눌러 볼 부탁
+WEEK = ("이번 주 일정 좀 봐 줘", "다음 주 일정 좀 봐 줘")      # 일요일 자정 가까이에 돌리면 다음 주가 된다
+BRIEFING = "매일 아침 8시에 그날 일정 브리핑 해 줘"
+
+
 def items(client: TestClient) -> list[dict]:
-    """맞춤 제안만. 빈자리는 기본 문구(source='intro')로 채워지는데 그것은 따로 본다."""
+    """맞춤 제안만. 빈자리에는 조건에 맞는 기본 문구(source='intro')가 놓이는데 그것은 따로 본다(tests/test_starter_state.py)."""
     return [i for i in client.get("/api/starters").json()["items"] if i["source"] != "intro"]
 
 
@@ -180,7 +192,7 @@ def test_picks_from_memory_and_the_first_screen_only_reads(on):
     got = on.client.get("/api/starters").json()
     assert [(i["type"], i["text"], i["hint"], i["source"]) for i in got["items"]] == [
         ("deadline", "세특 초안 금요일까지 어떻게 나눠 쓸지 정리해 줘", "3일 뒤 마감", "agent"),
-        ("schedule", "이번 주 일정 좀 봐 줘", "", "intro"), ("routine", "매일 아침 8시에 그날 일정 브리핑 해 줘", "", "intro")]   # 빈자리는 기본 문구로 채운다
+        ("lookup", SAMPLE, "", "intro")]      # 빈자리에는 이 선생님이 지금 눌러도 되는 기본 문구만 놓는다(일정이 없어 일정 버튼은 없다)
     assert got["mode"] == "mixed" and len(on.fake.seen_json_inputs) == calls                              # 화면이 읽을 때는 모델을 부르지 않는다
 
 
@@ -189,9 +201,11 @@ def test_fewer_than_three_when_little_is_worth_it_and_never_more_than_three(on):
     t = todo()
     pick_from(on.fake, [cand("deadline", "세특 초안 어떻게 나눠 쓸지 정리해 줘", [t], value=0.9), cand("goal", "10km 완주 계획 다시 짜 줘", [refs[2]], value=0.4)])
     assert [i["type"] for i in items(on.client)] == ["deadline"]                              # 약한 제안으로 자리를 채우지 않는다
+    event()
     pick_from(on.fake, [])
-    got = on.client.get("/api/starters").json()                                               # 맞춤 제안이 없어도 첫 화면은 비지 않는다
+    got = on.client.get("/api/starters").json()                                               # 맞춤 제안이 없으면 조건에 맞는 기본 문구가 자리를 채운다
     assert got["mode"] == "intro" and not got["pending"] and [i["source"] for i in got["items"]] == ["intro"] * 3
+    assert got["items"][0]["text"] in WEEK and [i["text"] for i in got["items"][1:]] == [BRIEFING, SAMPLE]
     many = [cand(k, f"{k} 관련해서 정리해 줘", [t], value=0.9 - i / 100) for i, k in enumerate(("deadline", "goal", "schedule", "prepare", "lookup"))]
     many.append(cand("deadline", "세특 말고 다른 마감도 정리해 줘", [t], value=0.95))
     pick_from(on.fake, many)
@@ -353,12 +367,13 @@ def test_a_starter_goes_away_when_its_grounds_do(on):
 
 def test_memory_off_shows_only_default_lines_and_records_nothing(on):
     known_teacher()
+    event()
     pick_from(on.fake, [cand("deadline", "세특 초안 어떻게 나눠 쓸지 정리해 줘", [todo()])])
     db.q("update settings set memory_enabled=false")
     calls = len(on.fake.seen_json_inputs)
     got = on.client.get("/api/starters").json()
     assert got["mode"] == "intro" and not got["pending"] and all(i["id"] is None for i in got["items"])
-    assert [i["text"] for i in got["items"]] == ["이번 주 일정 좀 봐 줘", "매일 아침 8시에 그날 일정 브리핑 해 줘", "다음 달 제주 2박 3일 숙소 후보 조사해 줘. 조용한 곳, 1박 20만 원 이하"]
+    assert got["items"][0]["text"] in WEEK and [i["text"] for i in got["items"][1:]] == [BRIEFING, SAMPLE]      # 기억을 꺼도 기본 문구는 상태에 맞는 것만
     assert on.client.post("/api/starters/seen", json={"ids": [1]}).json() == {"view": None}
     say(on.client, "이번 주 일정 좀 봐 줘", view=None, picked=None)
     assert starter.run("tick")["why"] == "off" and not starter.stale()
@@ -367,19 +382,20 @@ def test_memory_off_shows_only_default_lines_and_records_nothing(on):
 
 
 def test_a_new_teacher_gets_default_lines_until_there_is_something_to_go_on(on):
-    got = on.client.get("/api/starters").json()                                               # 기억이 없다
+    got = on.client.get("/api/starters").json()                                               # 기억도 일정도 없다
     assert got["mode"] == "intro" and got["pending"] and on.started == ["open"]
-    assert [i["type"] for i in got["items"]] == ["schedule", "routine", "lookup"] and all(i["id"] for i in got["items"])
-    shown, v = see(on.client)
-    say(on.client, "안녕하세요", view=v)                                                       # 기본 문구는 안 눌러도 무시로 세지 않는다
+    assert [(i["type"], i["text"]) for i in got["items"]] == [("lookup", SAMPLE)] and all(i["id"] for i in got["items"])
+    shown = got["items"]
+    v = on.client.post("/api/starters/seen", json={"ids": [i["id"] for i in shown]}).json()["view"]
+    say(on.client, "안녕하세요", view=v)                                                       # 기본 문구는 안 눌러도 유형의 무시 점수로 세지 않는다
     assert all(s["misses"] == 0 for s in starter.why()["standing"].values())
+    assert on.client.get("/api/starters").json()["items"] == []                               # 한마디라도 한 선생님에게는 '한 번 눌러 볼 것'을 다시 보이지 않는다
     t = todo()
-    pick_from(on.fake, [cand("schedule", "세특 쓸 시간 이번 주 일정에서 찾아 줘", [t])])
+    event()
+    pick_from(on.fake, [cand("deadline", "세특 쓸 시간 이번 주 일정에서 찾아 줘", [t])])
     got = on.client.get("/api/starters").json()
-    assert got["mode"] == "mixed" and [(i["type"], i["source"]) for i in got["items"]] == [("schedule", "agent"), ("routine", "intro"), ("lookup", "intro")]
-    say(on.client, got["items"][1]["text"], view=None, picked=got["items"][1]["id"])          # 기본 문구를 눌렀다: 그 줄은 그대로 남는다
-    assert db.one("select status from starters where id=:i", i=got["items"][1]["id"])["status"] == "ready"
-    known_teacher()                                                                           # 기억이 쌓여도 빈자리는 기본 문구로 채운다
+    assert got["mode"] == "mixed" and [(i["type"], i["source"]) for i in got["items"]] == [("deadline", "agent"), ("schedule", "intro"), ("routine", "intro")]
+    known_teacher()                                                                           # 기억이 쌓여도 빈자리에는 조건에 맞는 기본 문구가 놓인다
     assert [i["source"] for i in on.client.get("/api/starters").json()["items"]] == ["agent", "intro", "intro"]
 
 
@@ -466,11 +482,11 @@ def test_the_first_screen_does_not_wait_and_the_picking_runs_behind(monkeypatch,
     client = TestClient(main.app)
     calls = len(clean.seen_json_inputs)
     got = client.get("/api/starters").json()
-    assert got["mode"] == "intro" and got["pending"] and [i["source"] for i in got["items"]] == ["intro"] * 3   # 아직 고른 것이 없어도 기본 문구로 바로 답한다
+    assert got["mode"] == "intro" and got["pending"] and [i["text"] for i in got["items"]] == [SAMPLE]   # 아직 고른 것이 없어도 기다리지 않고 바로 답한다
     assert len(clean.seen_json_inputs) == calls or starter.run_log()                          # 답하는 길에서는 모델을 부르지 않는다(뒤에서 이미 돌기 시작했을 수는 있다)
     wait_for(lambda: starter.run_log())
     got = wait_for(lambda: (g := client.get("/api/starters").json())["items"][0]["source"] == "agent" and g)
-    assert [i["type"] for i in got["items"]] == ["deadline", "schedule", "routine"] and not got["pending"]
+    assert [i["type"] for i in got["items"]] == ["deadline", "lookup"] and not got["pending"]
 
 
 # ---------------------------------------------------------------- 뚝딱에 이어진 선생님 (흉내 서버)
@@ -514,7 +530,8 @@ def test_a_teacher_with_an_exam_coming_is_offered_the_material_and_a_tap_starts_
     c = tk.login(TEACHER)                                                                     # 시험이 8일 남았고 저장해 둔 범위가 있다
     got = picked_for(c, TEACHER)
     assert (got[0]["type"], got[0]["text"], got[0]["hint"], got[0]["source"]) == ("variant", "뚝딱고등학교 2학년 시험 범위로 변형문제 만들어 줘", "시험 8일 전", "agent")
-    assert [(i["type"], i["source"]) for i in got[1:]] == [("workbook", "intro"), ("schedule", "intro")]      # 기억이 아직 없는 선생님이라 빈자리는 기본 문구가 채운다
+    # 빈자리: 범위와 크레딧을 확인한 워크북, 그리고 아직 한마디도 안 한 선생님이 눌러 볼 것 하나. 일정이 없어 일정 버튼은 없다
+    assert [(i["type"], i["text"], i["source"]) for i in got[1:]] == [("workbook", "저장해 둔 범위로 워크북 만들어 줘", "intro"), ("lookup", SAMPLE, "intro")]
     with db.acting_as(TEACHER):
         sent = json.loads(next(x for x in tk.fake.seen_json_inputs if '"allowed_types"' in x))
         assert {"exam:뚝딱고등학교_2|2026-s2final", "range:뚝딱고등학교_2|2026-s2final", "credit"} <= {e["id"] for e in sent["evidence"]}
@@ -532,8 +549,8 @@ def test_a_teacher_new_to_tukddak_gets_the_first_material_line(tk, monkeypatch):
     c = tk.login(NEWBIE)                                                                      # 학교도, 만든 자료도 없다
     wait_for(lambda: c.get("/api/usage").json()["state"] == "no_folder", timeout=20)
     got = picked_for(c, NEWBIE)
-    assert [(i["type"], i["text"], i["source"]) for i in got][0] == ("variant", "모의고사 변형문제 5문항 만들어 줘", "intro")
-    assert len(got) == 3
+    # 무엇으로 만들지 모르는 "모의고사 변형문제 5문항 만들어 줘"는 비서가 되물을 수밖에 없어 싣지 않는다. 일정도 없으니 눌러 볼 것 하나만 남는다
+    assert [(i["type"], i["text"], i["source"]) for i in got] == [("lookup", SAMPLE, "intro")]
 
 
 def test_no_material_starters_when_there_are_no_credits_to_make_them(tk):

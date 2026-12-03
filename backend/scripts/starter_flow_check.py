@@ -1,9 +1,10 @@
 """인사와 함께 뜨는 제안(첫 화면 담당)을 실제 브라우저(휴대폰 크기)로 확인한다. 뚝딱은 흉내 서버, 모델은 가짜(규칙)다.
 
     .venv/bin/python scripts/starter_flow_check.py        # 화면은 frontend/dist 를 쓴다(먼저 npm run build)
-확인하는 것: 로그인하면 기다리지 않고 첫 화면이 뜨고, 뒤에서 고른 맞춤 제안이 기본 문구의 자리를 차지한다 → 기억이 쌓이면 기본 문구로 채우지 않는다
+확인하는 것: 로그인하면 기다리지 않고 첫 화면이 뜨고, 뒤에서 고른 맞춤 제안이 맨 위에 실린다 → 빈자리에는 이 선생님이 지금 눌러도 되는 기본 문구만 놓인다(일정이 없으면 일정 버튼이 없다)
 → 제안이 2초 넘게 보인 뒤 다른 것을 써서 보내면 '안 눌렀다'가 유형별로 적힌다 → 잠깐 스치기만 했으면 적히지 않는다 → 누르면 그 글로 대화가 시작되고
-비서가 확인 카드까지 띄우며 '눌렀다'가 적힌다 → 누른 제안은 다음 첫 화면에 다시 나오지 않는다 → 기억 기능을 끄면 기본 문구만 보인다.
+비서가 확인 카드까지 띄우며 '눌렀다'가 적힌다 → 누른 제안은 다음 첫 화면에 다시 나오지 않는다 → 기억 기능을 끄면 맞춤 제안 없이 기본 문구만 보인다
+→ 처음 온 선생님에게는 눌러 볼 것 하나만 뜨고, 한마디라도 한 뒤에는 다시 뜨지 않는다 → 일정을 넣으면 그 일정을 보여 달라는 버튼이 뜬다.
 여기서 보는 것은 흐름이다. 제안의 글이 정말 누를 만한지는 실제 모델로 따로 본다(evals/starter_eval.py).
 화면은 docs/demo/starters/ 에 남는다.
 """
@@ -22,10 +23,21 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import generation_flow_check as g  # noqa: E402
-from evals.tukddak_stub import serve  # noqa: E402
+from evals.tukddak_stub import NEWBIE, serve  # noqa: E402
 
 SHOTS = ROOT.parent / "docs" / "demo" / "starters"
 VARIANT = "뚝딱고등학교 2학년 시험 범위로 변형문제 만들어 줘"
+SAMPLE = "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘"      # 아직 한마디도 안 한 선생님에게만 보이는 기본 문구(app/starter.py 의 SAMPLE)
+SEE_SCHEDULE = "일정 좀 봐 줘"                                            # "이번 주 일정 좀 봐 줘", "다음 주 일정 좀 봐 줘"
+
+
+def add_event(user: str, summary: str) -> None:
+    """그 선생님의 캘린더에 한 시간 뒤의 일정을 넣는다. 가짜 모델이 "잡아줘"에 잡는 일정은 날짜가 먼 훗날로 정해져 있어서, 이번 주의 일정은 DB 에 직접 넣는다."""
+    from sqlalchemy import create_engine, text
+
+    with create_engine(f"postgresql+psycopg://{g.PG}/agent_eval_{g.APP}", isolation_level="AUTOCOMMIT").connect() as c:
+        c.execute(text("""insert into fake_calendar_events (user_id, summary, start_at, end_at)
+                          values (:u, :s, now() + interval '1 hour', now() + interval '2 hours')"""), {"u": user, "s": summary})
 
 
 def buttons(page: Page) -> list[str]:
@@ -69,8 +81,9 @@ def main() -> None:
             ok("로그인하면 첫 화면이 제안을 기다리지 않고 뜬다", time.time() - started < 10, f"{time.time() - started:.1f}초")
             ok("뒤에서 고른 맞춤 제안이 첫 화면에 실린다(근거 꼬리표와 함께)", until(page, lambda: any(VARIANT in t and "시험 8일 전" in t for t in buttons(page))), str(buttons(page)))
             got = page.request.get(f"{g.BASE}/api/starters").json()
-            ok("기억이 거의 없는 선생님이라 빈자리는 기본 문구가 채우고, 모두 세 개를 넘지 않는다",
-               got["mode"] == "mixed" and [i["source"] for i in got["items"]] == ["agent", "intro", "intro"] and len(buttons(page)) == 3, str(got))
+            ok("빈자리에는 기본 문구가 놓이고, 모두 세 개를 넘지 않는다",
+               got["mode"] == "mixed" and got["items"][0]["source"] == "agent" and {i["source"] for i in got["items"][1:]} == {"intro"} and len(buttons(page)) <= 3, str(got))
+            ok("일정이 없는 선생님에게 일정을 보여 달라는 버튼은 뜨지 않는다", not any(SEE_SCHEDULE in t or "브리핑" in t for t in buttons(page)), str(buttons(page)))
             page.wait_for_timeout(600)
             page.screenshot(path=str(SHOTS / "1-first-login.png"))
 
@@ -132,7 +145,7 @@ def main() -> None:
             page.request.put(f"{g.BASE}/api/settings", data={"memory_enabled": False})      # 기억 기능을 껐다
             first_screen(page)
             page.locator(".starters button").first.wait_for()
-            ok("기억 기능을 끄면 누구에게나 같은 기본 문구만 보인다", not any("세특" in t or "뚝딱고등학교" in t for t in buttons(page)) and 1 <= len(buttons(page)) <= 3
+            ok("기억 기능을 끄면 맞춤 제안 없이 기본 문구만 보인다", not any("세특" in t or "뚝딱고등학교" in t for t in buttons(page)) and 1 <= len(buttons(page)) <= 3
                and page.request.get(f"{g.BASE}/api/starters").json()["mode"] == "intro", str(buttons(page)))
             page.screenshot(path=str(SHOTS / "5-memory-off.png"))
             page.request.put(f"{g.BASE}/api/settings", data={"memory_enabled": True})
@@ -140,14 +153,23 @@ def main() -> None:
             # ---------------------------------------------------------------- 처음 온 선생님(학교도, 만든 자료도, 기억도 없다)
             page = b.new_context(**phone).new_page()
             g.login(page, "new@example.com")
-            ok("처음 온 선생님에게는 처음 해 볼 만한 것을 기본 문구로 보여 준다", until(page, lambda: any("모의고사 변형문제 5문항 만들어 줘" in t for t in buttons(page)))
-               and len(buttons(page)) <= 3, str(buttons(page)))
+            ok("처음 온 선생님에게는 눌러 볼 것 하나만 보여 준다(무엇으로 만들지 모르는 자료 버튼도, 일정 버튼도 없다)",
+               until(page, lambda: buttons(page) == [SAMPLE]), str(buttons(page)))
+            page.wait_for_timeout(600)
+            page.screenshot(path=str(SHOTS / "6-newcomer.png"))
             page.wait_for_timeout(2600)
             g.say(page, "안녕하세요")
             ok("기본 문구는 안 눌러도 무시로 세지 않는다", all(s["misses"] == 0 for s in standing(page).values()))
             g.new_story(page)
-            page.locator(".starters button").first.wait_for()
-            page.screenshot(path=str(SHOTS / "6-newcomer.png"))
+            page.wait_for_timeout(2500)                                   # 인사를 다 쓸 때까지
+            ok("한마디라도 한 선생님에게는 눌러 볼 것을 다시 띄우지 않는다. 일정이 없으니 인사만 뜬다", buttons(page) == []
+               and page.request.get(f"{g.BASE}/api/starters").json()["items"] == [], str(buttons(page)))
+            add_event(NEWBIE, "학년 협의회")                               # 캘린더에 일정이 생겼다
+            g.new_story(page)
+            ok("일정이 생기면 그 일정을 보여 달라는 버튼과 아침 브리핑 버튼이 뜬다", until(page, lambda: any(SEE_SCHEDULE in t for t in buttons(page)))
+               and any("브리핑" in t for t in buttons(page)), str(buttons(page)))
+            page.wait_for_timeout(600)
+            page.screenshot(path=str(SHOTS / "7-with-events.png"))
             ok("고르는 동안 뚝딱에는 읽기만 했다", all(m == "GET" or p.endswith(("/credit-balance", "/data-query", "/auth/v1/token")) for m, p, _ in world.requests),
                str([(m, p) for m, p, _ in world.requests if m != "GET"][:5]))
             b.close()
