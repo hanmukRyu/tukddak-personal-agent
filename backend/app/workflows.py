@@ -104,6 +104,8 @@ def approval_wf(user_id: str, approval_id: int) -> dict:
             _ask_school(row["thread_id"])
         if res.get("refresh_usage"):         # 폴더가 달라졌다. 뚝딱 담당이 조용히 다시 정리한다
             start_usage("made")
+        if row["tool"].startswith("calendar_"):      # 일정이 달라졌다. 첫 화면 담당이 다시 고른다(도구는 단계 안에서 돌아 표시만 해 두었다)
+            _starter_request("calendar")
         if row["tool"] == "tukddak_register_passage" and res.get("status") == "ok":      # 자료함에 넣었다. 이어서 만들기로 했으면 만들기 확인 카드를 띄운다
             _after_register(row["thread_id"], res)
         return res
