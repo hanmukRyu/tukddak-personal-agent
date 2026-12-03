@@ -38,7 +38,8 @@ type Props = {
 type WelcomeMode = 'first' | 'back' | null
 
 /** 인사와 함께 뜨는 제안 하나. 첫 화면 담당(backend/app/starter.py)이 선생님의 기억에서 골라 둔 것이고, 많아야 세 개다.
-    source 가 intro 인 것은 누구에게나 같은 기본 문구다(기억이 거의 없는 새 선생님, 기억 기능을 꺼 둔 선생님). */
+    source 가 intro 인 것은 글이 정해져 있는 기본 문구다. 서버가 이 선생님의 상태에 맞는 줄만 보낸다(일정이 있을 때만 일정 버튼).
+    그래서 세 개보다 적거나 하나도 없을 수 있다(그때는 인사만 뜬다). */
 type Starter = { id: number | null; type: string; text: string; hint?: string; lead?: string; source?: string }
 const SEEN_MS = 2000      // 제안이 이만큼 화면에 떠 있어야 '보였다'고 알린다(잠깐 스친 것을 안 누른 것으로 세지 않게)
 

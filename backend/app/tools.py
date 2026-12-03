@@ -10,6 +10,7 @@ T2 남에게 닿는 행동: 승인 카드 / T3 돈·되돌릴 수 없는 행동:
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime, timedelta
 from typing import Any
@@ -218,8 +219,20 @@ def _event_rows(ev: dict, attendees: list[str] | None = None) -> list[list[str]]
     return [r for r in rows if r[1]]
 
 
+def _calendar_changed() -> None:
+    """일정이 생기거나 바뀌거나 지워졌다. 첫 화면 담당이 다시 고르도록 표시해 둔다(일정을 근거로 한 제안과 일정을 보여 달라는 버튼이 지금 상태에 맞게).
+    여기서 고르기를 바로 시작하지는 않는다. 승인한 도구는 DBOS 단계 안에서 돌아 워크플로를 시작할 수 없다. 표시는 승인 워크플로(approval_wf)와 스케줄러, 다음 첫 화면이 본다."""
+    from . import starter
+
+    try:
+        starter.mark()
+    except Exception:  # noqa: BLE001  (표시하지 못해도 일정은 이미 바뀌었다. 하던 일은 그대로 간다)
+        logging.getLogger(__name__).warning("starter not marked after a calendar change")
+
+
 def _add(ctx: Ctx, a: dict) -> dict:
     ev = get_calendar().add(a["summary"], parse_dt(a["start"]), parse_dt(a["end"]), a.get("location"))
+    _calendar_changed()
     return {"status": "ok", "event": ev,
             "ui_summary": f"캘린더에 넣었어요 · {ev['summary']} {_fmt_range(ev['start'], ev['end'])}",
             "ui_card": {"kind": "calendar", "title": "캘린더에 넣었어요", "rows": _event_rows(ev)},
@@ -248,6 +261,7 @@ def _update(ctx: Ctx, a: dict) -> dict:
     if start and not end:  # 시작만 바꾸면 길이를 유지한다
         end = start + (parse_dt(old["end"]) - parse_dt(old["start"]))
     ev = cal.update(str(a["event_id"]), a.get("summary"), start, end, a.get("location"))
+    _calendar_changed()
     return {"status": "ok", "event": ev, "before": {k: old[k] for k in ("summary", "start", "end", "location")},
             "ui_summary": f"일정을 바꿨어요 · {ev['summary']} {_fmt_range(ev['start'], ev['end'])}" + (f" · {ev['location']}" if ev.get("location") else ""),
             "ui_card": {"kind": "calendar", "title": "일정을 바꿨어요",
@@ -287,6 +301,7 @@ register(ToolSpec(
 
 def _invite(ctx: Ctx, a: dict) -> dict:
     ev = get_calendar().add(a["summary"], parse_dt(a["start"]), parse_dt(a["end"]), a.get("location"), a["attendees"])
+    _calendar_changed()
     return {"status": "ok", "event": ev, "ui_summary": f"초대를 보냈어요 · {ev['summary']} ({', '.join(a['attendees'])})"}
 
 
@@ -314,6 +329,7 @@ def _cancel_rows(a: dict) -> list[list[str]]:
 
 def _cancel(ctx: Ctx, a: dict) -> dict:
     ok = get_calendar().delete(str(a["event_id"]))
+    _calendar_changed()
     return {"status": "ok" if ok else "error", "ui_summary": "일정을 지웠어요" if ok else "일정을 찾지 못했어요"}
 
 

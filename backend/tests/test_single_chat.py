@@ -479,7 +479,7 @@ def test_notes_are_kept_per_story_and_respect_memory_off(chat):
 
 def test_greeting_and_suggestions_show_for_a_new_teacher_and_on_coming_back(chat):
     got = chat.client.get("/api/starters").json()
-    assert got["welcome"] == "first" and [i["source"] for i in got["items"]] == ["intro"] * 3      # 아직 한마디도 안 했다
+    assert got["welcome"] == "first" and [i["source"] for i in got["items"]] == ["intro"]      # 아직 한마디도 안 했다(일정이 없어 눌러 볼 것 하나만 뜬다)
     workflows._post_briefing("좋은 아침이에요.", "2026-12-03")
     assert chat.client.get("/api/starters").json()["welcome"] == "first"      # 비서만 말한 채팅도 처음이다
     chat.say("내일 일정 알려 줘")
@@ -488,7 +488,11 @@ def test_greeting_and_suggestions_show_for_a_new_teacher_and_on_coming_back(chat
     assert chat.client.get("/api/starters").json()["welcome"] is None
     clock(61)      # 마지막으로 말한 지 한 시간이 넘었다
     got = chat.client.get("/api/starters").json()
-    assert got["welcome"] == "back" and len(got["items"]) == 3
+    assert got["welcome"] == "back" and got["items"] == []      # 돌아왔다. 일정이 없는 선생님에게는 일정 버튼을 띄우지 않는다(인사만 뜬다)
+    start = db.now() + timedelta(minutes=5)
+    db.q("insert into fake_calendar_events (user_id, summary, start_at, end_at) values ('demo','학년 협의회',:a,:b)", a=start, b=start + timedelta(hours=1))
+    got = chat.client.get("/api/starters").json()
+    assert got["welcome"] == "back" and got["items"]      # 일정이 있으면 그 일정을 다루는 버튼이 뜬다(무엇이 뜨는지는 tests/test_starter_state.py 가 본다)
 
 
 def test_reactions_to_suggestions_are_still_recorded_in_the_ongoing_chat(chat, monkeypatch):
