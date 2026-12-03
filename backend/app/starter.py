@@ -97,7 +97,11 @@ CANNOT = re.compile(r"전화\s*(?:좀\s*)?(해|걸|넣)|(메일|문자|카톡|�
                     r"주문해|예매해|예약\s*(해\s*줘|해\s*주|잡아|확정)|동형\s*모의고사.*(만들|제작|생성)")
 # 누르면 빈 답으로 끝나는 부탁을 가리는 낱말(dead_end). 일정을 '보여 달라, 정리해 달라'는 일정이 있어야 답이 나온다.
 # "일정에서 시간을 찾아 잡아 줘"처럼 일정을 새로 넣는 부탁은 여기에 걸리지 않는다(빈 캘린더에서도 된다).
-VIEW_SCHEDULE = re.compile(r"(일정(?!표)|스케줄|캘린더)[^.?!]{0,14}(봐|보여|알려|브리핑|확인해|정리해|훑어)|겹치는\s*(일정|약속)")
+VIEW_SCHEDULE = re.compile(r"(일정(?!표)|스케줄|캘린더)[^.?!]{0,14}((?<![아어])봐|보여|알려|브리핑|확인해|정리해|훑어)|겹치는\s*(일정|약속)")
+# 일정을 새로 넣거나 시간을 찾아 달라는 부탁. 캘린더가 비어 있어도 일이 진행되므로 '보여 달라'로 읽지 않는다("찾아봐 줘"의 '봐'는 위에서 이미 뺀다)
+MAKE_SCHEDULE = re.compile(r"잡아|잡고|잡을|넣어|넣고|추가해|등록해|비워|빈\s*시간|시간[^.?!]{0,8}(찾아|내\s*줘|마련)")
+THIS_WEEK = re.compile(r"오늘|이번\s*주|금주")
+NEXT_WEEK = re.compile(r"다음\s*주|차주|내주")
 TURN_ON_BRIEFING = re.compile(r"브리핑[^.?!]{0,12}(해\s*줘|켜|보내|시작)")
 ASSISTANT_VOICE = re.compile(r"(까요|게요|드려요|습니다)[.!?~]*$")      # 비서나 안내문의 말투. 버튼의 글은 선생님이 하는 부탁이다
 # 선생님이 직접 써서 보낸 첫마디가 어느 유형인지(가릴 수 있을 때만). 위에서부터 먼저 맞는 것.
@@ -365,23 +369,55 @@ def revoke_personal() -> None:
     """
     u = db.uid()
     db.q("update settings set starter_revision=starter_revision+1 where user_id=:u", u=u)
-    db.q("delete from starters where user_id=:u and source <> 'intro'", u=u)
+    # 기본 문구의 줄도 함께 지운다. 첫 자료를 권하는 줄에는 등록해 둔 지문의 이름이나 학년이 들어 있다(다음에 화면을 열 때 지금 상태로 다시 만든다).
+    db.q("delete from starters where user_id=:u", u=u)
     db.q("delete from starter_runs where user_id=:u", u=u)
     db.q("delete from starter_views where user_id=:u", u=u)
-    db.q("delete from kv where key in (:ran, :failed)", ran=f"u:{u}:starter:ran", failed=f"u:{u}:starter:failed")
+    db.q("delete from kv where key in (:ran, :failed, :checked)", ran=f"u:{u}:starter:ran", failed=f"u:{u}:starter:failed", checked=f"u:{u}:starter:checked")
 
 
 # ---------------------------------------------------------------- 선생님의 지금 상태 (이 버튼을 눌러도 되는가)
 
+def _next_monday(now: datetime) -> datetime:
+    return (now + timedelta(days=7 - now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)      # 다음 월요일 0시
+
+
+def _last_end(events: list[dict]) -> str | None:
+    """이 일정들 가운데 가장 늦게 끝나는 때. 읽을 수 없는 값이 섞여 있으면 None(모른다)."""
+    try:
+        ends = [datetime.fromisoformat(e["end"]) for e in events]
+        return max(e if e.tzinfo else e.replace(tzinfo=db.KST) for e in ends).isoformat() if ends else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _still(cal: dict | None) -> dict | None:
+    """앞서 세어 둔 캘린더 수를 지금 써도 되게 고쳐 읽는다. 일정 수는 '센 때부터 그 주 일요일까지'라서 시간이 흐르면 틀린다.
+    주가 바뀌었으면 모르는 것으로 두고(None), 이번 주의 마지막 일정이 이미 끝났으면 이번 주에 남은 일정은 없다."""
+    if not cal:
+        return None
+    now = db.now_kst()
+    if cal.get("week") != _next_monday(now).isoformat():
+        return None
+    try:
+        over = bool(cal["this_week"]) and bool(cal.get("until")) and now >= datetime.fromisoformat(cal["until"])
+    except (TypeError, ValueError):
+        return None
+    return {**cal, "this_week": 0, "until": None} if over else cal
+
+
 def calendar_counts() -> dict | None:
-    """지금부터 이번 주 일요일까지 남은 일정 수와 다음 주(월~일)의 일정 수. 캘린더를 읽지 못했으면 None(모른다)."""
+    """지금부터 이번 주 일요일까지 남은 일정 수와 다음 주(월~일)의 일정 수. 캘린더를 읽지 못했으면 None(모른다).
+    센 것을 나중에 다시 쓸 때(_still) 시간이 흐른 만큼 고쳐 읽도록, 어느 주를 셌는지(week)와 이번 주의 마지막 일정이 끝나는 때(until)도 함께 적는다."""
     from .calendar import get_calendar
 
     now = db.now_kst()
-    week = (now + timedelta(days=7 - now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)      # 다음 월요일 0시
+    week = _next_monday(now)
     try:
         cal = get_calendar()
-        return {"this_week": len(cal.list(now, week)), "next_week": len(cal.list(week, week + timedelta(days=7)))}
+        this = cal.list(now, week)
+        return {"this_week": len(this), "next_week": len(cal.list(week, week + timedelta(days=7))),
+                "week": week.isoformat(), "until": _last_end(this)}
     except (httpx.HTTPError, RuntimeError) as exc:
         log.warning("starter calendar unavailable: %s", type(exc).__name__)      # 원격 응답·일정 내용을 로그에 복제하지 않는다
         return None
@@ -395,8 +431,15 @@ def dead_end(text: str, state: dict) -> str | None:
     """이 글을 누르면 일이 진행되지 않고 빈 답으로 끝날 것을 선생님의 상태로 미리 알 수 있는가. 알 수 있으면 그 까닭, 아니면 None.
     상태를 모를 때(캘린더를 읽지 못했다)는 막지 않는다. 자료 만들기는 범위와 크레딧을 따로 확인한다(_material_allowed)."""
     cal = state.get("calendar")
-    if cal is not None and not (cal["this_week"] or cal["next_week"]) and VIEW_SCHEDULE.search(text):
-        return "캘린더에 다음 주까지 일정이 하나도 없는데 일정을 보여 달라고 한다"
+    if cal is not None and VIEW_SCHEDULE.search(text) and not MAKE_SCHEDULE.search(text):
+        if not (cal["this_week"] or cal["next_week"]):
+            return "캘린더에 다음 주까지 일정이 하나도 없는데 일정을 보여 달라고 한다"
+        # 글이 어느 주를 가리키면 그 주에 일정이 있어야 한다(다음 주에만 일정이 있는데 '이번 주 일정'을 보여 달라면 빈 답이다)
+        this, coming = bool(THIS_WEEK.search(text)), bool(NEXT_WEEK.search(text))
+        if this and not coming and not cal["this_week"]:
+            return "이번 주에 남은 일정이 없는데 이번 주 일정을 보여 달라고 한다"
+        if coming and not this and not cal["next_week"]:
+            return "다음 주에 일정이 없는데 다음 주 일정을 보여 달라고 한다"
     if state.get("briefing_on") and TURN_ON_BRIEFING.search(text):
         return "아침 브리핑이 이미 켜져 있다"
     return None
@@ -408,10 +451,15 @@ def facts(last: dict | None) -> dict:
     from . import segments, vault
     from .calendar import get_calendar
 
-    checked = (last["standing"] or {}) if last else {}
-    fresh = checked.get("_v") == CHECK_VERSION and 0 <= time.time() - float((db.ukv_get("starter:ran") or {}).get("at") or 0) < CHECK_FRESH_SEC
-    return {"connected": vault.connected(), "fresh": fresh, "briefing_on": _briefing_on(),
-            "calendar": calendar_counts() if get_calendar().is_fake else checked.get("_calendar") if fresh else None,
+    if _recording():
+        checked = (last["standing"] or {}) if last else {}
+        at = float((db.ukv_get("starter:ran") or {}).get("at") or 0)
+    else:      # 기억을 끈 선생님은 고르지 않는다. 지금 상태만 따로 확인해 둔 것(check_only)을 쓴다
+        checked = db.ukv_get("starter:checked") or {}
+        at = float(checked.get("at") or 0)
+    fresh = checked.get("_v") == CHECK_VERSION and 0 <= time.time() - at < CHECK_FRESH_SEC
+    return {"connected": vault.connected(), "fresh": fresh, "briefing_on": _briefing_on(), "checked_at": at,
+            "calendar": calendar_counts() if get_calendar().is_fake else _still(checked.get("_calendar")) if fresh else None,
             "materials": [(kind, text) for kind, text in checked.get("_intro_materials") or []] if fresh else [],
             "first": segments.welcome() == "first"}      # 아직 한마디도 안 한 선생님인가
 
@@ -556,14 +604,19 @@ def _material_text(text: str, kind: str, rng: dict, ranges: list[dict]) -> str |
     모델은 "한빛고 2학년 기말 범위로", "9월 모의고사와 3과로"처럼 범위를 여러 가지로 부르는데, 그 글로는 무엇을 얼마에 만들지 확인할 수 없다."""
     scope = f"{rng['folder']} 시험 범위" if sum(r["folder"] == rng["folder"] for r in ranges) == 1 else f"{rng['folder']} {rng['season']} 시험 범위"
     if kind == "variant":
-        count = re.search(r"(\d{1,3})\s*(?:문항|문제|개)", text)
+        # 문항 수는 변형문제에 붙은 수만 읽는다. "지문 12개로 변형문제 20문항"의 12 는 지문 수다
+        count = (re.search(r"변형\s*(?:문제|문항)(?:를|을)?\s*(\d{1,3})\s*(?:문항|문제|개)", text) or re.search(r"(\d{1,3})\s*(?:문항|문제)", text))
         return f"{scope}로 변형문제{f' {count[1]}문항' if count else ''} 만들어 줘"
     labels = [label for _, label in generation.WORKBOOK.values()]
-    asked = re.search(r"(?:으로|로)\s+(.+?)\s*워크북", text)
+    # 유형의 이름은 '워크북' 바로 앞, 마지막 '~로' 뒤에 온다("새로 저장한 범위로 워크북"의 '새로'에서 끊지 않는다)
+    asked = re.search(r".*(?:으로|로)\s+(?:(.+?)\s*)?워크북", text)
     picked: list[str] = []
-    for piece in re.split(r"\s*(?:,|·|과(?=\s)|와(?=\s)|그리고(?=\s))\s*", asked[1]) if asked else []:
+    for piece in re.split(r"\s*(?:,|·|과(?=\s)|와(?=\s)|그리고(?=\s))\s*", asked[1]) if asked and asked[1] else []:
+        words = [word for word in piece.split() if not word.endswith("용")]      # "복습용", "수업용"은 유형이 아니라 쓰임새다
+        if not words:
+            continue
         # "암기 빈칸"처럼 꾸미는 말이 섞여도, 낱말 하나가 유형 하나만 가리키면 그 유형으로 읽는다("빈칸" → 빈칸 채우기). "어법"은 두 유형에 걸쳐 가릴 수 없다.
-        named = {found[0] for word in piece.split() if len(word) >= 2
+        named = {found[0] for word in words if len(word) >= 2
                  for found in [[label for label in labels if word in label.replace(" ", "")]] if len(found) == 1}
         if len(named) != 1:
             return None
@@ -839,13 +892,17 @@ def run(reason: str = "open", force: bool = False) -> dict:
 
     with db.transaction():
         state = privacy_state(lock=True)
-        if not ENABLED or not state or not state["memory_enabled"]:
+        if not ENABLED or not state:
             return {"ran": False, "why": "off", "again": False}
-        revision = state["starter_revision"]
-        now = db.now()
-        views = _views()
-        misses = _recent_misses(views, now)
-        _wear(misses, now)
+        off = not state["memory_enabled"]
+        if not off:
+            revision = state["starter_revision"]
+            now = db.now()
+            views = _views()
+            misses = _recent_misses(views, now)
+            _wear(misses, now)
+    if off:
+        return check_only(state, started)
     ev = gather()
     st = standing(views, now)
     allowed, blocked = allowed_types(ev, st)
@@ -853,7 +910,7 @@ def run(reason: str = "open", force: bool = False) -> dict:
     # 시각 문구는 같은 날에만 재사용한다. 근거/제약/이미 보여 준 글이 바뀌면 새 초안이 필요하다.
     fp = _fingerprint([CHECK_VERSION, INSTRUCTIONS, ev["today"], ev["items"], _state_note(ev), allowed, sorted(blocked),
                        [c["text"] for c in cards], [a["text"] for a in avoid]])
-    decision = _fingerprint([fp, {k: st[k]["weight"] for k in TYPES}, sorted(misses), ev["materials"], cards, avoid])
+    decision = _fingerprint([fp, {k: st[k]["weight"] for k in TYPES}, sorted(misses), ev["materials"], ev["calendar"], cards, avoid])
     last = _last_run()
     cached = last and last["fingerprint"] == fp and not force
     same = cached and last["decision_fingerprint"] == decision
@@ -895,6 +952,25 @@ def run(reason: str = "open", force: bool = False) -> dict:
         return done({"ran": True, "batch": batch, "kept": sum(v["verdict"] == "kept" for v in verdicts), "candidates": len(verdicts), "reason": reason})
 
 
+def check_only(state: dict, started: float) -> dict:
+    """기억을 끈 선생님: 고르지도 세지도 않는다. 다만 기본 문구가 지금 상태에 맞게 뜨도록, 화면을 열 때 바로 읽을 수 없는 것만 확인해 둔다
+    (뚝딱의 범위와 크레딧으로 만들 수 있는 자료, 구글 캘린더의 일정 수). 기억이나 대화는 읽지 않고 모델도 부르지 않는다. 기억을 지우면 이것도 지운다(revoke_personal)."""
+    from . import vault
+
+    try:
+        tk = generation.proactive_context(starter_ranges=True) if vault.connected() else None
+        checked = {"at": started, "_v": CHECK_VERSION, "_intro_materials": _intro_materials(tk, {}), "_calendar": calendar_counts()}
+    except Exception as exc:  # noqa: BLE001  (뚝딱이 답하지 않았다. 확인해 둔 것 없이 둔다. 화면은 모르는 것으로 보고 그 줄을 띄우지 않는다)
+        log.warning("starter state check failed: %s", type(exc).__name__)
+        db.ukv_set("starter:failed", time.time())
+        return {"ran": False, "why": "check_failed", "again": False}
+    with db.transaction():
+        if privacy_state(lock=True) != state:      # 그사이 기억을 켜거나 지웠다. 확인한 것을 남기지 않는다
+            return {"ran": False, "why": "privacy_changed", "again": _recording()}
+        db.ukv_set("starter:checked", checked)
+    return {"ran": False, "why": "off", "checked": True, "again": False}
+
+
 def stale(by_age: bool = True) -> bool:
     """다시 고를 때가 됐는가: 고를 일이 생겼다는 표시가 있거나, 한 번도 안 골랐거나, 날짜가 바뀌었거나, (by_age) 고른 지 오래됐다."""
     if not _recording():
@@ -914,18 +990,29 @@ def running() -> bool:
     return 0 <= time.time() - float(db.ukv_get("starter:running") or 0) < RUNNING_SEC
 
 
-def request(reason: str) -> None:
-    """다시 고를 일이 생겼다. 표시해 두고 뒤에서 고르기를 시작한다. 이미 고르는 중이면 새로 시작하지 않는다(고르던 쪽이 표시를 보고 한 번 더 고른다).
-    그래도 놓친 표시는 스케줄러와 다음 첫 화면이 보고 다시 고른다."""
-    if not _recording():
-        return
-    db.ukv_set("starter:dirty", time.time())
+def mark() -> None:
+    """다시 고를 일이 생겼다고 표시만 해 둔다. 고르기를 바로 시작할 수 없는 자리(DBOS 단계 안에서 도는 도구)에서 쓴다.
+    표시는 그 일을 맡긴 워크플로와 스케줄러, 다음 첫 화면이 보고 다시 고른다."""
+    if _recording():
+        db.ukv_set("starter:dirty", time.time())
+
+
+def _start(reason: str) -> None:
     try:
         from . import workflows
 
         workflows.start_starters(reason)
     except Exception:  # noqa: BLE001  (시작하지 못해도 하던 일은 그대로 간다)
         traceback.print_exc()
+
+
+def request(reason: str) -> None:
+    """다시 고를 일이 생겼다. 표시해 두고 뒤에서 고르기를 시작한다. 이미 고르는 중이면 새로 시작하지 않는다(고르던 쪽이 표시를 보고 한 번 더 고른다).
+    그래도 놓친 표시는 스케줄러와 다음 첫 화면이 보고 다시 고른다. DBOS 단계 안에서는 부르지 않는다(워크플로를 시작할 수 없다). 거기서는 mark() 를 쓴다."""
+    if not _recording():
+        return
+    mark()
+    _start(reason)
 
 
 # ---------------------------------------------------------------- 첫 화면에 내주기
@@ -941,7 +1028,7 @@ def _intro_materials(tk: dict | None, plans: dict) -> list[tuple[str, str]]:
     p = steward.profile()
     ranges = tk.get("_starter_ranges", [])
     if not ranges or p and p["state"] != "history":
-        first = steward.first_material(p) if p else None
+        first = steward.first_material({**(p["data"] or {}), "state": p["state"]}) if p else None      # 등록한 지문이 있는지는 data 안에 있다
         if not first:
             return []
         _, _, ask = first      # 계획이 세워졌다: 재료가 있고 크레딧도 된다
@@ -986,13 +1073,13 @@ def _resting_lines(views: list[dict], now: datetime) -> dict[int, str]:
     missed: dict[int, list[tuple[datetime, date]]] = {}
     for v in views:
         at = now if v["outcome"] == "open" else v["decided_at"]
+        if v["outcome"] == "picked" and v["picked_id"]:      # 누른 것은 화면 기록의 picked_id 로 센다(뜬 지 2초가 안 돼 '보였다'에 못 든 줄을 눌러도 쉰다)
+            picked[v["picked_id"]] = max(at, picked.get(v["picked_id"], at))
         for s in v["shown"]:
-            if s.get("source") != "intro":
+            if s.get("source") != "intro" or v["outcome"] == "picked" and v["picked_id"] == s["id"]:
                 continue
             since = _exposed_at(v, s)
-            if v["outcome"] == "picked" and v["picked_id"] == s["id"]:
-                picked[s["id"]] = max(at, picked.get(s["id"], at))
-            elif now - timedelta(days=AVOID_DAYS) < since and (v["outcome"] in ("typed_same", "typed_other") or since + LEFT_AFTER <= at):
+            if now - timedelta(days=AVOID_DAYS) < since and (v["outcome"] in ("typed_same", "typed_other") or since + LEFT_AFTER <= at):
                 missed.setdefault(s["id"], []).append((since, since.astimezone(db.KST).date()))
     out = {i: f"최근에 눌렀다({PICKED_AVOID_DAYS}일 쉰다)" for i, at in picked.items() if now - at < timedelta(days=PICKED_AVOID_DAYS)}
     for i, seen_on in missed.items():
@@ -1060,29 +1147,38 @@ def _ready(last: dict | None, revision: int, blocked_types: set[str], f: dict) -
 def serve() -> dict:
     """골라 둔 것을 읽는다. 뒤에서 시작하는 네트워크 작업은 DB 잠금 밖이다.
     mode: personal(맞춤 제안만) | mixed(맞춤 제안과 기본 문구) | intro(기본 문구만, 또는 보일 것이 없다). items 는 비어 있을 수 있다."""
+    from .calendar import get_calendar
+
+    worn = 0
     with db.transaction():
         state = privacy_state(lock=True)
         stopped = _stopped_categories()
         blocked_types = {kind for kind, category in TYPE_CATEGORY.items() if category in stopped}
         last = _last_run()
         f = facts(last)
-        if not ENABLED or not state or not state["memory_enabled"]:
-            return {"mode": "intro", "items": _intro(record=False, f=f, blocked_types=blocked_types), "pending": False}
-
-        now = db.now()
-        views = _views()
-        blocked_types |= {k for k, status in standing(views, now).items() if status["state"] == "rest"}
-        worn = _wear(_recent_misses(views, now), now)
-        outdated = bool(last) and (last["standing"] or {}).get("_v") != CHECK_VERSION      # 예전 기준으로 골라 둔 것이다. 뒤에서 다시 고른다
-        pending = bool(worn) or stale() or outdated
-        items = _ready(last, state["starter_revision"], blocked_types, f)
-        # 맞춤 제안이 세 개가 안 되면 빈자리에 기본 문구를 놓는다. 첫 화면이 비어 보이면 무엇을 부탁할지 막막하기 때문이다.
-        # 다만 이 선생님이 지금 눌러도 되는 줄만 놓는다(_lines). 맞는 줄이 없으면 빈자리는 비워 둔다. 눌러서 빈 답이 돌아오는 버튼은 빈 화면보다 나쁘다.
-        fill = _intro(record=True, f=f, blocked_types=blocked_types | {i["type"] for i in items}, resting=_resting_lines(views, now),
-                      room=MAX_SHOWN - len(items)) if len(items) < MAX_SHOWN else []
-        mode = "intro" if not items else "mixed" if fill else "personal"
-        items = items + fill
-    if pending and can_try():
+        off = not ENABLED or not state or not state["memory_enabled"]
+        if off:
+            # 기억을 껐다: 고르지 않고 기본 문구만 놓는다. 바로 읽을 수 없는 상태(뚝딱의 범위와 크레딧, 구글 캘린더)는 뒤에서 확인해 두고 쓴다(check_only).
+            mode, items = "intro", _intro(record=False, f=f, blocked_types=blocked_types)
+            pending = (ENABLED and bool(state) and (f["connected"] or not get_calendar().is_fake)
+                       and not 0 <= time.time() - f["checked_at"] < REFRESH_SEC and can_try())
+        else:
+            now = db.now()
+            views = _views()
+            blocked_types |= {k for k, status in standing(views, now).items() if status["state"] == "rest"}
+            worn = _wear(_recent_misses(views, now), now)
+            outdated = bool(last) and (last["standing"] or {}).get("_v") != CHECK_VERSION      # 예전 기준으로 골라 둔 것이다. 뒤에서 다시 고른다
+            pending = bool(worn) or stale() or outdated
+            items = _ready(last, state["starter_revision"], blocked_types, f)
+            # 맞춤 제안이 세 개가 안 되면 빈자리에 기본 문구를 놓는다. 첫 화면이 비어 보이면 무엇을 부탁할지 막막하기 때문이다.
+            # 다만 이 선생님이 지금 눌러도 되는 줄만 놓는다(_lines). 맞는 줄이 없으면 빈자리는 비워 둔다. 눌러서 빈 답이 돌아오는 버튼은 빈 화면보다 나쁘다.
+            fill = _intro(record=True, f=f, blocked_types=blocked_types | {i["type"] for i in items}, resting=_resting_lines(views, now),
+                          room=MAX_SHOWN - len(items)) if len(items) < MAX_SHOWN else []
+            mode = "intro" if not items else "mixed" if fill else "personal"
+            items = items + fill
+    if off and pending:
+        _start("check")
+    elif pending and can_try():
         request("worn" if worn else "open")
     return {"mode": mode, "items": items, "pending": pending}
 

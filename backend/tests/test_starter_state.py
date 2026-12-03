@@ -39,6 +39,11 @@ def event(summary: str, days: float, hour: int = 15) -> int:
                   u=db.uid(), s=summary, a=start, b=start + timedelta(hours=1))["id"]
 
 
+def counts(cal: dict | None = None) -> tuple[int, int]:
+    cal = cal or starter.calendar_counts()
+    return cal["this_week"], cal["next_week"]
+
+
 def shown(client) -> list[str]:
     """화면에 뜬 버튼의 글 전부. 뜬 것 가운데 눌러도 빈 답으로 끝날 것이 하나도 없어야 한다."""
     got = client.get("/api/starters").json()["items"]
@@ -133,7 +138,7 @@ def test_two_teachers_get_lines_for_their_own_calendars(tuesday):
         assert [i["text"] for i in starter.serve()["items"]] == [THIS_WEEK, BRIEFING, SAMPLE]
     with db.acting_as("teacher-b"):                                                            # 다른 선생님의 일정이 근거로 섞이지 않는다
         assert [i["text"] for i in starter.serve()["items"]] == [SAMPLE]
-        assert starter.calendar_counts() == {"this_week": 0, "next_week": 0}
+        assert counts() == (0, 0)
 
 
 def test_a_calendar_the_screen_cannot_read_at_once_goes_by_what_was_checked_behind(tuesday, monkeypatch):
@@ -154,7 +159,14 @@ def test_a_calendar_the_screen_cannot_read_at_once_goes_by_what_was_checked_behi
     say(tuesday.client, "안녕하세요")
     assert shown_without_reading(tuesday.client, Remote) == []                                 # 아직 뒤에서 확인한 적이 없다. 모르면 띄우지 않는다
     pick_from(tuesday.fake, [])                                                                # 뒤에서 고를 때 캘린더를 읽어 세어 둔다
-    assert starter.run_log()["standing"]["_calendar"] == {"this_week": 1, "next_week": 0}
+    assert counts(starter.run_log()["standing"]["_calendar"]) == (1, 0)
+    assert shown_without_reading(tuesday.client, Remote) == [THIS_WEEK, BRIEFING]
+    clock(1.3)                                                                                 # 수요일 오후: 세어 둔 일정(수요일 아침)이 이미 끝났다
+    assert shown_without_reading(tuesday.client, Remote) == []                                 # 센 뒤로 시간이 흐른 만큼 고쳐 읽는다
+    assert "남은 일정 0개" in lines(tuesday.client)[THIS_WEEK]["why"]
+    clock(6.5)                                                                                 # 다음 주 월요일: '이번 주'와 '다음 주'가 가리키는 주가 달라졌다
+    assert shown_without_reading(tuesday.client, Remote) == [] and "모른다" in lines(tuesday.client)[THIS_WEEK]["why"]
+    clock(0)
     assert shown_without_reading(tuesday.client, Remote) == [THIS_WEEK, BRIEFING]
     ran = db.ukv_get("starter:ran")
     db.ukv_set("starter:ran", {**ran, "at": time.time() - starter.CHECK_FRESH_SEC - 60})      # 세어 둔 지 하루가 넘었다
@@ -347,3 +359,137 @@ def test_memory_on_its_own_does_not_ground_a_schedule_view(tuesday):
     m = memory.remember("다음 주에 학부모 상담 주간이 있다", "fact", "user_said", None)
     pick_from(tuesday.fake, [cand("schedule", "다음 주 상담 일정 좀 보여 줘", [f"mem:{m['id']}"])])
     assert starter.run_log()["candidates"][0]["verdict"] == "dropped" and shown(tuesday.client) == []
+
+
+# ---------------------------------------------------------------- 코드 리뷰에서 나온 것
+
+def test_a_schedule_view_names_a_week_that_has_events(tuesday):
+    """다음 주에만 일정이 있는데 '이번 주 일정'을 보여 달라는 글은 빈 답으로 끝난다. 글이 가리키는 주에 일정이 있어야 싣는다."""
+    known_teacher()
+    t = todo()
+    event("학부모 상담", days=8)
+    say(tuesday.client, "안녕하세요")
+    pick_from(tuesday.fake, [cand("schedule", "이번 주 일정 겹치는 것 정리해 줘", [t], key="this"),
+                             cand("schedule", "다음 주 일정 정리해서 알려 줘", [t], value=0.8, key="next")])
+    by = {c["key"]: c for c in starter.run_log()["candidates"]}
+    assert by["this"]["verdict"] == "dropped" and "이번 주에 남은 일정이 없는데" in by["this"]["why"]
+    assert by["next"]["verdict"] == "kept"
+    state = {"calendar": {"this_week": 2, "next_week": 0}}
+    assert starter.dead_end("다음 주 일정 좀 봐 줘", state) and not starter.dead_end("이번 주 일정 좀 봐 줘", state)
+    assert not starter.dead_end("이번 주와 다음 주 일정 한꺼번에 보여 줘", state)                # 두 주를 함께 말하면 한쪽에만 있어도 보여 줄 것이 있다
+
+
+def test_asking_to_find_or_book_time_is_not_a_schedule_view():
+    """캘린더가 비어 있어도 시간을 찾거나 일정을 넣어 달라는 부탁은 일이 진행된다. '찾아봐 줘'의 '봐'를 '보여 달라'로 읽지 않는다."""
+    empty = {"calendar": {"this_week": 0, "next_week": 0}}
+    for text in ("세특 쓸 시간 일정에서 찾아봐 줘", "상담 일정 잡고 알려 줘", "금요일 오후 일정에 운동 넣어 줘", "이번 주 일정에서 빈 시간 알려 줘"):
+        assert starter.dead_end(text, empty) is None, text
+    for text in ("이번 주 일정 좀 봐 줘", "다음 주 일정 정리해서 알려 줘", "오늘 일정 브리핑 해 줘", "겹치는 일정 찾아 줘"):
+        assert starter.dead_end(text, empty), text
+
+
+def test_a_rewritten_material_request_reads_only_what_the_text_says_about_the_material():
+    rng = {"folder": "한빛고등학교 2학년", "season": "기말"}
+    scope = "한빛고등학교 2학년 시험 범위로"
+
+    def variant(text: str) -> str | None:
+        return starter._material_text(text, "variant", rng, [rng])
+
+    def workbook(text: str) -> str | None:
+        return starter._material_text(text, "workbook", rng, [rng])
+
+    assert variant("기말 범위 지문 12개로 변형문제 20문항 만들어 줘") == f"{scope} 변형문제 20문항 만들어 줘"      # 12 는 지문 수다
+    assert variant("지문 8개로 변형문제 만들어 줘") == f"{scope} 변형문제 만들어 줘"
+    assert variant("기말 범위로 20문제짜리 변형문제 만들어 줘") == f"{scope} 변형문제 20문항 만들어 줘"
+    assert variant("기말 범위로 변형문제 15개 만들어 줘") == f"{scope} 변형문제 15문항 만들어 줘"
+    assert workbook("한빛고 2학년 기말 범위로 복습용 워크북 만들어 줘") == f"{scope} 워크북 만들어 줘"              # 쓰임새를 말했을 뿐 유형을 고른 것이 아니다
+    assert workbook("새로 저장한 범위로 워크북 만들어 줘") == f"{scope} 워크북 만들어 줘"                          # '새로'에서 끊어 읽지 않는다
+    assert workbook("새로 저장한 범위로 단어장과 빈칸 워크북 만들어 줘") == f"{scope} 단어장, 빈칸 채우기 워크북 만들어 줘"
+    assert workbook("기말 범위로 웹툰 워크북 만들어 줘") is None and workbook("기말 범위로 어법 워크북 만들어 줘") is None
+
+
+def test_a_default_line_tapped_before_it_counted_as_seen_still_rests(tuesday):
+    """뜬 지 2초가 안 돼 '보였다'에 들지 못한 줄을 눌러도, 누른 줄은 쉰다."""
+    known_teacher()
+    event("학년 협의회", days=1)
+    say(tuesday.client, "안녕하세요")
+    got = tuesday.client.get("/api/starters").json()["items"]
+    assert [i["text"] for i in got] == [THIS_WEEK, BRIEFING]
+    view = tuesday.client.post("/api/starters/seen", json={"ids": [got[1]["id"]]}).json()["view"]      # 브리핑 줄만 '보였다'에 들었다
+    say(tuesday.client, THIS_WEEK, view=view, picked=got[0]["id"])
+    clock(0.1)
+    assert THIS_WEEK not in shown(tuesday.client) and "최근에 눌렀다" in lines(tuesday.client)[THIS_WEEK]["why"]
+
+
+def test_wiping_memory_also_removes_default_lines_that_name_the_teachers_material(tuesday):
+    known_teacher()
+    event("학년 협의회", days=1)
+    say(tuesday.client, "안녕하세요")
+    shown(tuesday.client)
+    db.q("""insert into starters (user_id, batch, source, type, text, key, created_at)
+            values ('demo','intro','intro','variant','등록해 둔 ''김ΟΟ 내신 프린트'' 지문으로 변형문제 5문항 만들어 줘','intro:x',:n)""", n=db.now())
+    with db.transaction():
+        starter.revoke_personal()
+    assert db.q("select 1 as x from starters where user_id='demo'") == []
+    assert shown(tuesday.client) == [THIS_WEEK, BRIEFING]                                      # 다음에 열면 지금 상태로 다시 만든다
+
+
+def test_approving_a_calendar_change_starts_a_new_pick(clean, monkeypatch):
+    """승인한 일정 삭제는 DBOS 단계 안에서 돈다. 거기서는 표시만 해 두고, 승인 워크플로가 고르기를 시작한다(단계 안에서 워크플로를 시작하면 실패한다)."""
+    from app import gateway, workflows
+
+    monkeypatch.setattr(starter, "ENABLED", True)
+    known_teacher()
+    start = db.now() + timedelta(days=1)
+    eid = db.one("insert into fake_calendar_events (user_id, summary, start_at, end_at) values ('demo','학년 협의회',:a,:b) returning id",
+                 a=start, b=start + timedelta(hours=1))["id"]
+    tid = db.one("insert into threads (user_id, title, created_at, updated_at) values ('demo','t',:n,:n) returning id", n=db.now())["id"]
+    out, _ = gateway.call(gateway.Ctx(thread_id=tid, call_id="c1"), "calendar_cancel_event", {"event_id": str(eid)})
+    assert out["status"] == "approval_required" and starter.run_log() is None
+    workflows.approve(out["approval_id"])
+    wait_for(lambda: starter.run_log() is not None and not starter.running(), timeout=20)     # 승인 워크플로가 시작한 고르기가 끝났다
+    assert db.q("select 1 as x from fake_calendar_events where id=:i", i=eid) == []
+    assert starter.run_log()["reason"] == "calendar" and not starter.stale(by_age=False)
+
+
+def test_memory_off_still_gets_material_lines_from_a_check_that_reads_no_memory(tk, monkeypatch):  # noqa: F811 (tk: fixture)
+    """기억을 끄면 고르지도 세지도 않는다. 그래도 뚝딱의 범위와 크레딧은 뒤에서 확인해 두어, 자료를 만들자는 기본 문구가 하루 뒤에 사라지지 않게 한다."""
+    client = tk.login(TEACHER)
+    assert [i["type"] for i in picked_for(client, TEACHER)][:2] == ["variant", "workbook"]
+    with db.acting_as(TEACHER):
+        with db.transaction():
+            starter.revoke_personal()                                                          # 기억을 지웠다: 골라 둔 것도 확인해 둔 것도 없다
+        db.q("update settings set memory_enabled=false where user_id=:u", u=TEACHER)
+        calls = len(tk.fake.seen_json_inputs)
+    first = client.get("/api/starters").json()
+    assert first["pending"] and not [i for i in first["items"] if i["type"] in ("variant", "workbook")]      # 아직 확인한 것이 없다. 뒤에서 확인을 시작한다
+    with db.acting_as(TEACHER):
+        wait_for(lambda: db.ukv_get("starter:checked") is not None and not starter.running(), timeout=20)
+        served = starter.serve()
+        assert not served["pending"] and [i["type"] for i in served["items"]][:2] == ["variant", "workbook"]
+        assert all(i["id"] is None for i in served["items"])                                   # 기억을 끈 동안에는 화면에 뜬 것을 적어 두지 않는다
+        assert starter.run_log() is None and len(tk.fake.seen_json_inputs) == calls            # 고르지 않았고 모델도 부르지 않았다
+        checked = db.ukv_get("starter:checked")
+        db.ukv_set("starter:checked", {**checked, "at": time.time() - starter.CHECK_FRESH_SEC - 60})
+        monkeypatch.setattr(starter, "_start", lambda reason: None)
+        served = starter.serve()                                                               # 확인한 지 하루가 넘었으면 다시 확인할 때까지 싣지 않는다
+        assert served["pending"] and not [i for i in served["items"] if i["type"] in ("variant", "workbook")]
+        with db.transaction():
+            starter.revoke_personal()
+        assert db.ukv_get("starter:checked") is None
+
+
+def test_a_teacher_with_registered_passages_is_offered_those_passages_first(tk, monkeypatch):  # noqa: F811 (tk: fixture)
+    """등록해 둔 지문이 있으면 첫 자료는 그 지문으로 권한다(뚝딱 담당의 첫인사가 준비한 것과 같다). 모의고사로 바꿔 권하지 않는다."""
+    monkeypatch.setattr(steward, "ENABLED", True)
+    src = str(uuid.uuid4())
+    tk.world.user_passage_sources.append({"id": src, "user_id": OTHER, "source_name": "1학년 내신 프린트", "total_passages": 4, "deleted_at": None,
+                                          "created_at": "2026-11-25T00:00:00Z"})
+    tk.world.user_passages += [{**x, "id": str(uuid.uuid4()), "user_id": OTHER, "source_id": src} for x in tk.world.user_passages[:4]]
+    c = tk.login(OTHER)
+    wait_for(lambda: c.get("/api/usage").json()["state"] == "no_sheets", timeout=20)
+    picked_for(c, OTHER)
+    with db.acting_as(OTHER):
+        assert starter.run("test", force=True)["ran"]
+        first = next(i for i in starter.serve()["items"] if i["type"] == "variant")
+        assert (first["source"], first["text"]) == ("intro", "등록해 둔 '1학년 내신 프린트' 지문으로 변형문제 5문항 만들어 줘")
