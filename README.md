@@ -120,7 +120,7 @@ Homebrew `postgresql@17` 은 keg-only 라서 `initdb` 가 데이터 폴더를 �
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q             # 417개. 가짜 모델, 테스트 DB(agent_test). 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다
+.venv/bin/python -m pytest -q             # 418개. 가짜 모델, 테스트 DB(agent_test). 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다
 .venv/bin/python scripts/login_flow_check.py   # 로그인 흐름 13가지를 실제 브라우저로 확인(뚝딱 Supabase 대신 흉내 서버를 띄운다)
 .venv/bin/python scripts/generation_flow_check.py   # 뚝딱 자료 만들기와 파일 받기 44가지를 실제 브라우저로 확인(흉내 서버 상대. 화면은 docs/demo/generation/)
 .venv/bin/python scripts/export_stage_check.py --compare   # 파일 받기를 실제 뚝딱 stage 에서 확인하고, 뚝딱 웹에서 직접 내보낸 파일과 견준다(테스트 계정은 Doppler 에서)

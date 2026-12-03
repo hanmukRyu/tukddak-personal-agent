@@ -118,6 +118,18 @@ def test_cards_in_old_messages_show_their_present_state(chat):
     assert [(a["id"], a["status"]) for a in refs["approvals"]] == [(out["approval_id"], "rejected")]      # 메시지에 굳은 '기다리는 중'이 아니라 지금 상태
 
 
+def test_a_card_already_undone_is_reported_so_its_button_does_not_come_back(chat):
+    chat.say("내일 오후 3시에 치과 잡아줘")
+    chat.say("나는 아침 회의를 싫어한다고 기억해")
+    tools = [t for m in chat.client.get("/api/chat/messages").json()["messages"] for t in m["meta"].get("tools") or []]
+    event, mem = (next(t["undo"] for t in tools if (t.get("undo") or {}).get("kind") == k) for k in ("calendar_event", "memory"))
+    assert chat.client.get("/api/chat/messages").json()["refs"]["undone"] == []
+    assert chat.client.post(f"/api/calendar/events/{event['id']}/undo").json() == {"ok": True}
+    assert chat.client.get("/api/chat/messages").json()["refs"]["undone"] == [f"calendar_event:{event['id']}"]
+    assert chat.client.post(f"/api/memories/{mem['id']}/undo").json() == {"ok": True}
+    assert chat.client.get("/api/chat/messages").json()["refs"]["undone"] == [f"memory:{mem['id']}", f"calendar_event:{event['id']}"]
+
+
 def test_briefings_and_usage_notes_arrive_inside_the_chat(chat, monkeypatch):
     chat.say("내일 일정 알려 줘")
     workflows._post_briefing("좋은 아침이에요.\n- 15:00 치과", "2026-12-03")
