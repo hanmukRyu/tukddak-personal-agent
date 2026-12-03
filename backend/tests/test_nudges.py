@@ -1,0 +1,307 @@
+"""챙길 일(app/nudges.py): 선생님의 뚝딱 사용 상태에서 찾아 첫 화면에서 먼저 건네는 권유.
+
+권유마다 세 가지를 본다. 그 상태일 때 뜬다, 그 상태가 아니면(이미 했으면) 뜨지 않는다, 누른 뒤의 일이 실제로 된다(도구가 뚝딱에 적는다).
+그리고 여럿일 때의 차례, 쉬는 규칙, 기억을 껐을 때, 선생님마다 따로인지, 뚝딱이 건넨 한마디에 답하면 그 말이 대화에 남는지를 본다.
+뚝딱은 흉내 서버다. 비서가 버튼을 받고 실제로 그 도구를 부르는지는 실제 모델 평가(evals/starter_eval.py)가 본다.
+"""
+
+import time
+from datetime import date, timedelta
+
+import pytest
+
+from app import db, gateway, generation, nudges, starter, steward, workflows
+from evals.tukddak_stub import NEWBIE, OTHER, TEACHER, VETERAN
+from tests.conftest import wait_for
+from tests.test_starters import clock, tk  # noqa: F401 (tk: fixture)
+
+SCHOOL = "뚝딱에 우리 학교 폴더 만들어 줘"
+EXAM_OTHER = "다른고등학교 1학년 2학기 기말고사 날짜 등록할게"
+RECEIVE = "지난번에 만든 변형문제 PDF로 받을게"
+SEASON_KEY = "home_seasons:seasons:다른고등학교_1|2026-s2final"
+
+
+@pytest.fixture
+def account(tk, monkeypatch):  # noqa: F811
+    """뚝딱에 이어진 선생님들. 시험철은 2학기 기말로 세운다(테스트를 돌리는 날짜에 따라 달라지지 않게)."""
+    monkeypatch.setattr(steward, "ENABLED", True)
+    monkeypatch.setattr(generation, "calendar_season", lambda today: "2026-s2final")
+    monkeypatch.setattr(generation, "EXAM_ASK_UNTIL", {})
+    yield tk
+    db.q("update settings set time_offset_minutes=0")
+
+
+def say(c, user: str, text: str, **first_screen) -> None:
+    r = c.post("/api/chat", json={"text": text, "first_screen": first_screen})
+    assert r.status_code == 200, r.text
+    with db.acting_as(user):
+        workflows.wait_for_extractions()
+
+
+def used(tk, user: str, state: str):  # noqa: F811
+    """로그인해 한마디 해 본 선생님(첫 화면의 소개를 이미 지났다). 뒤에서 고르기까지 끝낸다."""
+    c = tk.login(user)
+    wait_for(lambda: c.get("/api/usage").json()["state"] == state, timeout=20)
+    say(c, user, "안녕하세요")
+    picked_for_user(user)
+    return c
+
+
+def picked_for_user(user: str) -> None:
+    with db.acting_as(user):
+        wait_for(lambda: not starter.running(), timeout=20)
+        starter.run("test", force=True)
+
+
+def shown(user: str) -> list[dict]:
+    with db.acting_as(user):
+        return starter.serve()["items"]
+
+
+def keys(user: str) -> list[str]:
+    """지금 화면에 뜨는 챙길 일의 이름(차례대로)."""
+    with db.acting_as(user):
+        texts = [i["text"] for i in starter.serve()["items"]]
+        return [x["nudge"] for x in starter.why()["default_lines"] if x.get("nudge") and x["shown"] and x["text"] in texts]
+
+
+def call(user: str, tool: str, args: dict) -> dict:
+    with db.acting_as(user):
+        tid = db.one("insert into threads (user_id, title, created_at, updated_at) values (:u,'t',:n,:n) returning id", u=user, n=db.now())["id"]
+        out, _ = gateway.call(gateway.Ctx(thread_id=tid, call_id=f"c{time.time_ns()}"), tool, args)
+        return out
+
+
+def made(user: str, kind: str = "variant", days_ago: float = 1, sheet: str = "sheet-1") -> int:
+    """이 앱에서 자료 하나를 만들어 둔 것으로 한다(받은 기록은 이틀 전부터 적고 있었다)."""
+    with db.acting_as(user):
+        db.ukv_set("export:since", time.time() - 2 * 86400)
+        at = db.now() - timedelta(days=days_ago)
+        return db.one("""insert into tasks (user_id, title, kind, input, status, outcome, created_at, updated_at)
+                         values (:u,'2학년 변형문제 20문항','generation','{}','done',cast(:o as jsonb),:a,:a) returning id""",
+                      u=user, o=db.jsonb({"sheet_id": sheet, "kind": kind}), a=at)["id"]
+
+
+# ---------------------------------------------------------------- 권유마다: 그 상태일 때 뜨고, 하고 나면 사라진다
+
+def test_a_teacher_without_a_school_folder_is_offered_to_set_one_and_setting_it_ends_the_offer(account):
+    used(account, NEWBIE, "no_folder")
+    first = shown(NEWBIE)[0]
+    assert (first["type"], first["text"], first["source"]) == ("setup", SCHOOL, "intro")
+    assert "학교와 학년을 알려 주시면" in first["lead"]                                          # 여쭙는 말은 버튼이 아니라 뚝딱이 건네는 한마디에 있다
+    out = call(NEWBIE, "tukddak_set_school", {"school": "한빛고", "grade": 2})
+    assert out["status"] == "ok"
+    with db.acting_as(NEWBIE):
+        wait_for(lambda: steward.profile()["state"] != "no_folder", timeout=20)                # 뚝딱 담당이 달라진 폴더를 다시 정리한다
+    picked_for_user(NEWBIE)
+    assert keys(NEWBIE) == ["exam_date"]                                                       # 학교는 끝났다. 이제 그 폴더의 시험일을 여쭌다
+    assert SCHOOL not in [i["text"] for i in shown(NEWBIE)]
+
+
+def test_a_folder_without_an_exam_date_is_asked_for_one_and_the_date_goes_to_tukddak(account):
+    account.world.user_preferences.append({"user_id": OTHER, "key": SEASON_KEY, "updated_at": "2026-11-01T00:00:00Z", "value": {"name": "기말"}})
+    used(account, OTHER, "no_sheets")
+    first = shown(OTHER)[0]
+    assert (first["type"], first["text"]) == ("setup", EXAM_OTHER) and "언제예요" in first["lead"]
+    day = (db.now_kst().date() + timedelta(days=10)).isoformat()
+    assert call(OTHER, "tukddak_set_exam_date", {})["status"] == "error"                       # 날짜 없이는 적지 않는다(비서가 한 번 여쭌다)
+    out = call(OTHER, "tukddak_set_exam_date", {"date": day})
+    assert (out["status"], out["folder"], out["season"], out["days_left"]) == ("ok", "다른고등학교 1학년", "2학기 기말고사", 10)
+    row = next(r for r in account.world.user_preferences if r["user_id"] == OTHER and r["key"] == SEASON_KEY)
+    assert row["value"] == {"name": "기말", "examDate": day, "skipped": False}                  # 뚝딱 웹이 쓰는 모양 그대로, 철의 이름은 지우지 않는다
+    writes = [p for m, p, _ in account.world.requests if m == "POST" and p.startswith("/rest/v1/")]
+    assert writes == ["/rest/v1/user_preferences"]
+    picked_for_user(OTHER)
+    assert "exam_date" not in keys(OTHER)
+    with db.acting_as(OTHER):
+        assert [(e["exam_date"], e["days_left"]) for e in generation.exam_dates()] == [(day, 10)]      # 이제 남은 날에 맞춰 챙길 수 있다
+
+
+def test_a_teacher_who_does_not_know_the_date_yet_is_not_asked_again(account):
+    used(account, OTHER, "no_sheets")
+    assert keys(OTHER) == ["exam_date"]
+    assert call(OTHER, "tukddak_set_exam_date", {"unknown": True})["status"] == "ok"
+    row = next(r for r in account.world.user_preferences if r["user_id"] == OTHER and r["key"] == SEASON_KEY)
+    assert row["value"] == {"examDate": None, "skipped": True}                                 # 뚝딱 웹의 '아직 몰라요'와 같은 값이다
+    picked_for_user(OTHER)
+    assert "exam_date" not in keys(OTHER)
+
+
+def test_exam_dates_are_asked_only_in_an_exam_season_and_only_for_the_right_folder(tk, monkeypatch):  # noqa: F811
+    account = tk
+    monkeypatch.setattr(steward, "ENABLED", True)
+    season = generation.calendar_season
+    assert [season(date(2026, *md)) for md in ((2, 28), (3, 1), (4, 30), (5, 1), (7, 31), (8, 1), (10, 14), (10, 15), (12, 31))] == [
+        "2026-winter", "2026-s1mid", "2026-s1mid", "2026-s1final", "2026-s1final", "2026-s2mid", "2026-s2mid", "2026-s2final", "2026-s2final"]
+    c = account.login(VETERAN)
+    wait_for(lambda: c.get("/api/usage").json()["state"] == "history", timeout=20)
+    with db.acting_as(VETERAN):
+        monkeypatch.setattr(generation, "calendar_season", lambda today: "2026-s2final")
+        monkeypatch.setattr(generation, "EXAM_ASK_UNTIL", {})
+        assert [(m["folder"], m["season"]) for m in generation.exam_date_missing()] == [("한빛고등학교 2학년", "2학기 기말고사"), ("한빛고등학교 1학년", "2학기 기말고사")]
+        assert call(VETERAN, "tukddak_set_exam_date", {"date": (db.now_kst().date() + timedelta(days=5)).isoformat()})["status"] == "choose"      # 폴더가 둘이면 어느 폴더인지 여쭌다
+        assert call(VETERAN, "tukddak_set_exam_date", {"date": (db.now_kst().date() + timedelta(days=5)).isoformat(), "folder": "한빛고등학교 1학년"})["status"] == "ok"
+        assert [m["folder"] for m in generation.exam_date_missing()] == ["한빛고등학교 2학년"]
+        monkeypatch.setattr(generation, "calendar_season", lambda today: "2027-winter")       # 방학에는 시험일을 여쭙지 않는다
+        assert generation.exam_date_missing() == []
+        monkeypatch.setattr(generation, "calendar_season", lambda today: "2026-s2final")
+        monkeypatch.setattr(generation, "EXAM_ASK_UNTIL", {"s2final": (1, 1)})                # 기말이 이미 끝났을 때도 여쭙지 않는다
+        assert generation.exam_date_missing() == []
+
+
+def test_a_material_made_here_and_not_received_is_brought_up_until_it_is_received(account):
+    used(account, TEACHER, "no_sheets")
+    assert "receive" not in keys(TEACHER)
+    task = made(TEACHER)
+    got = shown(TEACHER)
+    item = next(i for i in got if i["type"] == "receive")                                      # 기억에서 고른 맞춤 제안이 앞에 서고, 챙길 일은 그 뒤의 빈자리에 선다
+    assert (item["text"], item["hint"], item["source"]) == (RECEIVE, "어제 만든 자료", "intro") and len(got) <= starter.MAX_SHOWN
+    assert item["lead"] == "어제 만드신 변형문제, 여기서는 아직 파일로 받지 않으셨어요. 잊으신 건 아닌지 해서요."
+    assert keys(TEACHER)[0] == "receive"                                                       # 챙길 일 가운데서는 방금 한 일의 마무리가 가장 먼저다
+    with db.acting_as(TEACHER):
+        nudges.received(task)                                                                  # 받기 버튼을 눌러 파일이 만들어졌다(export.make 가 적는다)
+    assert "receive" not in keys(TEACHER)
+
+
+def test_a_material_is_not_brought_up_when_it_is_old_or_was_opened_on_the_tukddak_web(account):
+    used(account, TEACHER, "no_sheets")
+    made(TEACHER, days_ago=nudges.RECEIVE_DAYS + 1)
+    assert "receive" not in keys(TEACHER)                                                      # 일주일이 넘은 자료는 필요 없었던 것으로 본다
+    made(TEACHER, sheet="sheet-2")
+    assert keys(TEACHER)[0] == "receive"
+    account.world.user_preferences.append({"user_id": TEACHER, "key": "home_seasons:opened:sheet-2", "updated_at": "2026-12-02T00:00:00Z", "value": "2026-12-02T00:00:00Z"})
+    picked_for_user(TEACHER)
+    assert "receive" not in keys(TEACHER)                                                      # 뚝딱 웹에서 열어 봤다. 거기서 처리한 것으로 본다
+    with db.acting_as(TEACHER):
+        db.ukv_set("export:since", None)
+        assert nudges.receive() == [] and db.ukv_get("export:since")                           # 받은 기록을 적기 전에 만든 자료는 받았는지 모른다. 권하지 않는다
+
+
+def test_materials_a_teacher_has_never_made_are_offered_only_with_a_button_that_was_checked():
+    hello = time.time() - 10 * 86400
+    ready = [("variant", "등록해 둔 '3과 본문' 지문으로 변형문제 5문항 만들어 줘")]
+    new = {"state": "no_sheets", "data": {"made": 0, "kinds": {}}, "announced": {"start": hello}}
+    assert [n["key"] for n in nudges.from_account(new, ready)] == ["first_material"]
+    assert nudges.from_account(new, ready)[0]["text"] == ready[0][1]                           # 범위와 크레딧을 확인한 그 버튼에 한마디를 붙일 뿐이다
+    assert nudges.from_account(new, []) == []                                                  # 지금 만들 수 있는 것이 없으면 권하지 않는다
+    assert nudges.from_account({**new, "announced": {"start": time.time()}}, ready) == []      # 뚝딱 담당의 첫인사가 방금 같은 것을 권했다
+    both = [("variant", "이번 시험 범위로 변형문제 20문제 만들어 줘"), ("workbook", "저장해 둔 범위로 워크북 만들어 줘")]
+    only_variants = {"state": "history", "data": {"made": 6, "kinds": {"variant": 6}}, "announced": {}}
+    got = nudges.from_account(only_variants, both)
+    assert [(n["key"], n["type"], n["text"]) for n in got] == [("try_workbook", "workbook", both[1][1])] and "변형문제는 6번" in got[0]["lead"]
+    only_workbooks = {"state": "few", "data": {"made": 2, "kinds": {"workbook": 2}}, "announced": {}}
+    assert [n["key"] for n in nudges.from_account(only_workbooks, both)] == ["try_variant"]
+    assert nudges.from_account({"state": "history", "data": {"made": 8, "kinds": {"variant": 6, "workbook": 2, "mock": 1}}, "announced": {}}, both) == []
+    assert nudges.from_account({"state": "history", "data": {"made": 8}, "announced": {}}, both) == []      # 종류별 수를 모르는 예전 기록으로는 권하지 않는다
+
+
+def test_a_teacher_who_has_made_nothing_gets_the_first_material_with_a_word_from_tukddak(account):
+    account.world.original_exams.append({"exam_id": "2026-06-g1", "year": 2026, "month": 6, "grade": 1, "organization": "부산광역시교육청"})
+    account.world.original_questions += [{**q, "question_id": f"g1-{q['number']}", "exam_id": "2026-06-g1"} for q in account.world.original_questions if 20 <= q["number"] <= 24]
+    used(account, OTHER, "no_sheets")
+    assert keys(OTHER) == ["exam_date"]                                                        # 첫인사가 방금 같은 자료를 권했다. 한마디로 되풀이하지 않는다
+    with db.acting_as(OTHER):
+        db.q("update usage_profiles set announced = jsonb_set(announced, '{start}', to_jsonb(cast(:t as float8))) where user_id=:u",
+             t=time.time() - (nudges.HELLO_WAIT_DAYS + 1) * 86400, u=OTHER)
+    picked_for_user(OTHER)
+    assert keys(OTHER) == ["exam_date", "first_material"]
+    item = next(i for i in shown(OTHER) if i["type"] == "variant")
+    assert item["text"] == "2026년 6월 고1 모의고사 20~24번으로 변형문제 5문항 만들어 줘" and "아직 만들어 보신 자료가 없네요" in item["lead"]
+    made(OTHER)                                                                                # 그 뒤에 이 앱에서 자료를 만들었다(뚝딱 담당은 아직 사용 기록을 다시 정리하지 않았다)
+    assert "first_material" not in keys(OTHER)                                                 # 방금 만든 선생님에게 '아직 만들어 보신 자료가 없네요'라고 하지 않는다
+    assert all("아직 만들어 보신" not in i["lead"] for i in shown(OTHER))
+
+
+def test_an_offer_steps_aside_when_a_personal_suggestion_already_covers_the_same_kind(account):
+    used(account, TEACHER, "no_sheets")                                                        # 시험이 8일 남아, 모델이 그 범위의 변형문제를 이미 골랐다
+    with db.acting_as(TEACHER):
+        db.q("update usage_profiles set announced = jsonb_set(announced, '{start}', to_jsonb(cast(:t as float8))) where user_id=:u", t=0.0, u=TEACHER)
+    picked_for_user(TEACHER)
+    got = shown(TEACHER)
+    assert [i["type"] for i in got].count("variant") == 1 and got[0]["source"] != "intro"      # 같은 종류를 두 번 권하지 않는다. 맞춤 제안이 먼저다
+
+
+# ---------------------------------------------------------------- 차례, 쉼, 기억을 껐을 때, 선생님마다 따로
+
+def test_several_things_come_in_order_and_tukddak_speaks_of_only_the_first(account):
+    used(account, OTHER, "no_sheets")
+    made(OTHER)
+    got = shown(OTHER)
+    assert [i["text"] for i in got][:2] == [RECEIVE, EXAM_OTHER] and len(got) <= starter.MAX_SHOWN
+    with db.acting_as(OTHER):
+        assert db.ukv_get("starter:said")["text"] == got[0]["lead"]                            # 건네는 한마디는 맨 앞의 것 하나다
+    assert nudges.ORDER.index("receive") < nudges.ORDER.index("exam_date") < nudges.ORDER.index("school") < nudges.ORDER.index("first_material")
+
+
+def test_a_tapped_offer_rests_and_one_passed_over_on_two_days_rests_for_long(account):
+    c = used(account, NEWBIE, "no_folder")
+
+    def visit(days: float, text: str | None = None, pick: bool = False) -> list[str]:
+        clock(days)
+        got = c.get("/api/starters").json()["items"]
+        if got and (text or pick):
+            view = c.post("/api/starters/seen", json={"ids": [i["id"] for i in got]}).json()["view"]
+            say(c, NEWBIE, text or got[0]["text"], view=view, **({"picked": got[0]["id"]} if pick else {}))
+        return [i["text"] for i in got]
+
+    assert SCHOOL in visit(1, pick=True)                                                       # 눌렀다
+    assert SCHOOL not in visit(2)                                                              # 누른 권유는 사흘 쉰다
+    assert SCHOOL in visit(6, text="오늘 날씨 어때")                                            # 다시 떴고, 다른 말을 했다
+    assert SCHOOL in visit(7, text="점심 뭐 먹지")                                              # 이튿날에도 지나쳤다
+    assert SCHOOL not in visit(8) and SCHOOL not in visit(30)                                  # 한 번 권하면 되는 것은 두 달 쉰다(평소의 14일이 아니다)
+    with db.acting_as(NEWBIE):
+        line = next(x for x in starter.why()["default_lines"] if x.get("nudge") == "school")
+        assert not line["shown"] and f"{nudges.REST_ONCE_DAYS}일 쉰다" in line["why"]
+    assert SCHOOL in visit(7 + nudges.REST_ONCE_DAYS + 1)
+
+
+def test_memory_off_gets_no_offers_because_they_could_not_be_rested(account):
+    used(account, NEWBIE, "no_folder")
+    assert keys(NEWBIE) == ["school"]
+    with db.acting_as(NEWBIE):
+        db.q("update settings set memory_enabled=false where user_id=:u", u=NEWBIE)
+        got = starter.serve()["items"]
+    assert SCHOOL not in [i["text"] for i in got] and all(not i["lead"] for i in got)
+
+
+def test_each_teacher_gets_offers_from_their_own_account_and_their_own_records(account):
+    used(account, NEWBIE, "no_folder")
+    used(account, OTHER, "no_sheets")
+    task = made(OTHER)
+    assert keys(NEWBIE) == ["school"] and keys(OTHER)[:2] == ["receive", "exam_date"]          # 다른 선생님이 만든 자료나 폴더가 섞이지 않는다
+    with db.acting_as(NEWBIE):
+        nudges.received(task)                                                                  # 다른 선생님 쪽에 적힌 기록은
+    assert keys(OTHER)[0] == "receive"                                                         # 이 선생님의 권유를 지우지 않는다
+
+
+# ---------------------------------------------------------------- 뚝딱이 건넨 한마디에 답하면 그 말이 대화에 남는다
+
+def talk(user: str) -> list[tuple[str, str]]:
+    with db.acting_as(user):
+        return [(r["role"], r["content"]) for r in db.q("""select m.role, m.content from messages m join threads t on t.id=m.thread_id
+                                                          where t.user_id=:u and m.role in ('user','assistant') order by m.id""", u=user)]
+
+
+def test_an_answer_to_what_tukddak_said_is_kept_with_what_it_said(account):
+    c = used(account, NEWBIE, "no_folder")
+    clock(0.2)
+    got = c.get("/api/starters").json()
+    lead = got["items"][0]["lead"]
+    assert got["welcome"] == "back" and lead
+    r = c.post("/api/chat", json={"text": "한빛고 2학년이에요", "first_screen": {"view": None}})
+    assert r.status_code == 200
+    said = talk(NEWBIE)
+    at = said.index(("user", "한빛고 2학년이에요"))
+    assert said[at - 1] == ("assistant", lead)                                                 # 비서는 무엇에 대한 답인지 안다
+    r = c.post("/api/chat", json={"text": "고마워요", "first_screen": {"view": None}})
+    assert [x for x in talk(NEWBIE) if x == ("assistant", lead)] == [("assistant", lead)]      # 한 번만 남긴다
+
+
+def test_what_tukddak_said_is_not_kept_when_the_teacher_taps_something_else(account):
+    c = used(account, OTHER, "no_sheets")
+    made(OTHER)
+    clock(0.2)
+    got = c.get("/api/starters").json()["items"]
+    assert got[0]["lead"] and got[1]["text"] == EXAM_OTHER
+    c.post("/api/chat", json={"text": got[1]["text"], "first_screen": {"view": None, "picked": got[1]["id"]}})
+    assert ("assistant", got[0]["lead"]) not in talk(OTHER)                                    # 받지 않은 자료 이야기는 시험일 부탁과 관계없다

@@ -993,7 +993,14 @@ def make(task_id: int, fmt: str, step: Callable[[str], None] = lambda s: None, o
         meta = {"name": got["name"] or filename(t["title"], fmt), "pages": got["pages"], "bytes": len(got["data"]),
                 "sec": round(time.monotonic() - started, 1)}
         log.info("export %s task=%s: %s bytes, %s pages, %.1fs", fmt, task_id, meta["bytes"], meta["pages"], meta["sec"])
-        return _files.save((db.uid(), task_id, fmt), key, meta, got["data"])
+        saved = _files.save((db.uid(), task_id, fmt), key, meta, got["data"])
+        try:      # 이 자료를 파일로 받았다고 적어 둔다(첫 화면이 '아직 받지 않은 자료'를 다시 권하지 않게)
+            from . import nudges
+
+            nudges.received(task_id)
+        except Exception:  # noqa: BLE001  (적지 못해도 파일은 내준다)
+            log.warning("export not recorded as received")
+        return saved
 
 
 def fetch(task_id: int, fmt: str, download: str) -> dict:

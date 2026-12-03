@@ -543,6 +543,21 @@ def make_handler(world: World):
                     for i, p in enumerate(ps):
                         world.user_passages.append({**p, "user_id": user, "source_id": src["id"], "passage_index": i})
                 return self._send(200, {"created": True})
+            if u.path == "/rest/v1/user_preferences":      # 사용자 설정 쓰기(뚝딱 웹의 upsert 와 같다: user_id 와 key 가 같으면 값을 바꾼다)
+                if world.rest_down:
+                    return self._send(500, {"code": "XX000", "message": "database unavailable"})
+                if body.get("user_id") != user and not world.alias:
+                    return self._send(403, {"code": "42501", "message": "new row violates row-level security policy"})
+                if parse_qs(u.query).get("on_conflict") != ["user_id,key"] or "merge-duplicates" not in self.headers.get("prefer", ""):
+                    return self._send(409, {"code": "23505", "message": "duplicate key value violates unique constraint"})
+                key = str(body.get("key") or "")
+                if key.startswith(("home_seasons:ranges:", "home_seasons:usedScopes:")):      # 뚝딱은 이 둘을 서버 함수로만 쓰게 막아 둔다
+                    return self._send(403, {"code": "42501", "message": "guarded preference"})
+                with world.lock:
+                    world.user_preferences = [r for r in world.user_preferences if not (r["user_id"] == user and r["key"] == key)]
+                    row = {"user_id": user, "key": key, "value": body.get("value"), "updated_at": _now()}
+                    world.user_preferences.append(row)
+                return self._send(201, [row])
             if u.path == "/rest/v1/projects":      # 폴더(프로젝트) 만들기. RLS 흉내: 자기 이름으로만 만들 수 있다
                 if world.rest_down:
                     return self._send(500, {"code": "XX000", "message": "database unavailable"})

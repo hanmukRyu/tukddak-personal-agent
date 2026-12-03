@@ -122,7 +122,8 @@ def analyze(raw: dict) -> dict:
 
     state = ("no_folder" if not projects else "no_sheets" if not sheets else "few" if len(made) < MIN_SHEETS else "history")
     out: dict[str, Any] = {"state": state, "sheets": len(sheets), "made": len(made), "facts": [], "folders": {}, "top_folders": [],
-                           "has_passages": bool(raw.get("sources")), "folder_keys": sorted(set(folder_of.values()))}
+                           "has_passages": bool(raw.get("sources")), "folder_keys": sorted(set(folder_of.values())),
+                           "kinds": dict(Counter(kind_of.values()))}      # 종류별로 만든 수(variant, workbook, mock). 안 만들어 본 종류를 권할 때 본다(nudges)
     if state != "history":
         return out
     facts: list[dict] = out["facts"]
