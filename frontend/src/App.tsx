@@ -15,9 +15,9 @@ import './App.css'
 type Tab = 'chat' | 'explore' | 'inbox' | 'me'
 
 /** 채팅 한 쪽: 메시지(번호순), 그보다 앞에 더 있는지, 지금 이야기의 상태, 메시지 속 카드가 가리키는 것들의 지금 상태. */
-type Refs = { approvals: Json[]; tasks: Json[]; handoffs: Json[] }
+type Refs = { approvals: Json[]; tasks: Json[]; handoffs: Json[]; undone?: string[] }      // undone: 메시지 속 '되돌리기'가 붙은 일 가운데 이미 없어진 것
 type Timeline = { messages: Msg[]; more: boolean; state?: { tainted: boolean }; refs?: Refs }
-const NO_REFS: Refs = { approvals: [], tasks: [], handoffs: [] }
+const NO_REFS: Refs = { approvals: [], tasks: [], handoffs: [], undone: [] }
 const PAGE = 60
 /** 자주 읽는 최근 목록에, 오래된 메시지의 카드가 가리키는 것을 더한다(최근 목록에 없으면 카드가 옛 상태로 굳어 보인다). */
 const withRefs = (fresh: Json[], refs: Json[]) => [...fresh, ...refs.filter((r) => !fresh.some((f) => f.id === r.id))]
@@ -51,10 +51,12 @@ export default function App() {
   const sentKey = useRef<string | null>(null)
   const keys = useRef(new Map<number, string>())
   // 메시지 속 카드가 가리키는 확인·작업·넘기기의 지금 상태. 위로 올려 읽은 쪽의 것도 모아 둔다(끝부분만 다시 읽어도 사라지지 않게).
-  const refs = useRef<{ [K in keyof Refs]: Map<number, Json> }>({ approvals: new Map(), tasks: new Map(), handoffs: new Map() })
+  const refs = useRef({ approvals: new Map<number, Json>(), tasks: new Map<number, Json>(), handoffs: new Map<number, Json>(), undone: new Set<string>() })
   const keepRefs = (r?: Refs): Refs => {
     for (const k of ['approvals', 'tasks', 'handoffs'] as const) for (const x of r?.[k] ?? []) refs.current[k].set(x.id, x)
-    return { approvals: [...refs.current.approvals.values()], tasks: [...refs.current.tasks.values()], handoffs: [...refs.current.handoffs.values()] }
+    for (const key of r?.undone ?? []) refs.current.undone.add(key)
+    return { approvals: [...refs.current.approvals.values()], tasks: [...refs.current.tasks.values()], handoffs: [...refs.current.handoffs.values()],
+      undone: [...refs.current.undone] }
   }
   const [jump, setJump] = useState<number | null>(null)      // '대화에서 보기'로 찾아갈 이야기(그 이야기의 마지막 메시지로 간다)
   const [busy, setBusy] = useState(false)
@@ -248,7 +250,7 @@ export default function App() {
               note={status?.usage?.running ? { title: '뚝딱 기록을 정리하고 있어요', sub: '끝나면 여기서 알려 드릴게요. 그동안 평소처럼 쓰셔도 돼요.' } : null}
               msgs={msgs} live={live} busy={busy} loaded={chat.loaded} more={olderMore.current ?? chat.more} onOlder={loadOlder}
               jump={jump} onJumped={() => setJump(null)}
-              data={{ approvals: withRefs(approvals, chat.refs.approvals), tasks: withRefs(tasks, chat.refs.tasks), handoffs: withRefs(handoffs, chat.refs.handoffs), notes }}
+              data={{ approvals: withRefs(approvals, chat.refs.approvals), tasks: withRefs(tasks, chat.refs.tasks), handoffs: withRefs(handoffs, chat.refs.handoffs), notes, undone: chat.refs.undone }}
               onSend={(t, files, firstScreen, thread) => submit(t, files, firstScreen, thread)}
               onChange={() => { reloadAll(); loadMsgs() }}
               onTyping={setTyping}
