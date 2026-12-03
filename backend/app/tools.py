@@ -691,6 +691,39 @@ register(ToolSpec(
 ))
 
 
+def _set_exam_date(ctx: Ctx, a: dict) -> dict:
+    from . import generation, starter
+
+    out = generation.set_exam_date(a)
+    if out.get("status") == "ok":
+        out["ui_summary"] = (f"뚝딱에 {out['folder']} {out['season']} 날짜를 적었어요 · {out['exam_date']}" if out.get("exam_date")
+                             else f"{out['folder']} {out['season']} 날짜는 아직 모르는 것으로 적어 뒀어요")
+        try:
+            starter.mark()      # 시험일이 생겼다. 첫 화면 담당이 다시 고른다(도구는 표시만 남긴다)
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+register(ToolSpec(
+    name="tukddak_set_exam_date", version="v1", tier="T1", side_effect=True, taint_sensitive=True,
+    description="선생님이 알려 준 시험 날짜를 뚝딱에 적는다(뚝딱 홈의 그 학교·학년 폴더, 지금 시험철의 시험. 예: 2학기 기말고사). 적어 두면 남은 날에 맞춰 자료를 챙길 수 있다. "
+                "선생님이 날짜를 말했을 때만 부르고 짐작해서 부르지 않는다. 날짜 없이 등록해 달라고만 하면 날짜를 한 번 여쭤본다. "
+                "date 는 YYYY-MM-DD 로, 선생님이 말한 날('다음 주 수요일', '12월 10일')을 오늘 기준으로 풀어 넣는다. "
+                "folder 는 폴더가 여럿일 때 선생님이 말한 학교·학년(예: '뚝딱고등학교 2학년'). 결과가 choose 면 folders 를 보여 주고 어느 학교·학년인지 한 번 여쭤본다. "
+                "선생님이 아직 날짜를 모른다고 하면 unknown=true 로 부른다(다시 여쭙지 않게 적어 둔다).",
+    parameters={"type": "object", "properties": {
+        "date": {"type": "string", "description": "시험 날짜. YYYY-MM-DD"},
+        "folder": {"type": "string", "description": "학교·학년 폴더. 폴더가 하나뿐이면 비운다"},
+        "unknown": {"type": "boolean", "description": "선생님이 아직 날짜를 모른다고 했다"}},
+        "required": []},
+    handler=_set_exam_date,
+    preview=lambda a: f"뚝딱에 시험일 적기: {a.get('date') or '아직 모름'}",
+    ask="이 날짜로 시험일을 적을까요?", rows=lambda a: [["시험일", a.get("date") or "아직 모름"], ["폴더", a.get("folder") or "담당 학교·학년"]],
+    done="시험일을 적었어요", labels=("취소", "적기"),
+))
+
+
 def _habits(ctx: Ctx, a: dict) -> dict:
     from . import steward, workflows
 

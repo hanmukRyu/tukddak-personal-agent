@@ -275,6 +275,12 @@ def chat(body: ChatIn) -> StreamingResponse:
             starter.first_message(body.text, body.first_screen.view, body.first_screen.picked)
         except Exception:  # noqa: BLE001  (적지 못해도 대화는 그대로 간다)
             log.warning("starter feedback not recorded")
+    lead = None
+    if body.first_screen is not None:
+        try:      # 뚝딱이 먼저 건넨 한마디에 답한 것일 수 있다. 그 한마디를 대화에 남겨, 비서가 무엇에 대한 답인지 알게 한다("응, 받아 줘")
+            lead = starter.said(body.first_screen.picked)
+        except Exception:  # noqa: BLE001
+            log.warning("starter lead not kept")
     user_id = db.uid()
     title = body.text.strip() or f"보낸 자료: {sent[0]['name']}"
 
@@ -289,6 +295,9 @@ def chat(body: ChatIn) -> StreamingResponse:
             else:
                 routed = segments.route(body.text, len(sent))
             tid = routed["thread_id"] or agent.ensure_thread(None, title)
+            if lead:
+                db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)",
+                     t=tid, c=lead, m=db.jsonb({"kind": "welcome_lead"}), n=db.now())
         yield f"data: {json.dumps({'type': 'thread', 'thread_id': tid, 'how': routed['how']})}\n\n"
         turn = agent.run_turn(tid, body.text, [a["id"] for a in sent], routed)
         while True:

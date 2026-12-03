@@ -290,7 +290,7 @@ function Welcome({ mode, top, name, now, tukddak, note, batch, loaded, onPick }:
   mode: 'first' | 'back'; top: boolean; name: string; now?: string; tukddak?: boolean; note?: Props['note']; batch: StarterBatch; loaded: boolean; onPick: (s: Starter) => void
 }) {
   // 맨 위 맞춤 제안이 가져온 한마디가 있으면 그것으로 말을 건다. 첫 응답을 1.2초까지만 기다린다.
-  const lead = batch.items.find((s) => s.source !== 'intro' && s.lead)?.lead
+  const lead = batch.items.find((s) => s.lead)?.lead      // 맞춤 제안이 앞에 오므로 그 한마디가 먼저다. 없으면 챙길 일(기본 문구 자리에 실린다)의 한마디
   const [late, setLate] = useState(false)
   useEffect(() => { const t = setTimeout(() => setLate(true), 1200); return () => clearTimeout(t) }, [])
   // 처음 온 선생님에게는 누구인지와 하는 일을 소개하고, 돌아온 선생님에게는 짧게 맞는다.
