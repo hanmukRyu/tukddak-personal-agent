@@ -569,16 +569,18 @@ def _fake_starters(schema: dict, input: str) -> dict | None:
         folder = re.match(r"(.*?학년)", exam["text"])
         days = re.search(r"\((\d+)일 남음\)", exam["text"])
         out.append({"type": "variant", "text": f"{folder.group(1) if folder else '이번'} 시험 범위로 변형문제 만들어 줘", "hint": f"시험 {days.group(1)}일 전" if days else "",
+                    "lead": "시험이 다가와요. 저장해 두신 범위로 바로 시작할 수 있어요.",
                     "basis": [exam["id"], rng["id"]], "reason": "시험이 가깝고 저장해 둔 범위가 있다", "value": 0.9, "key": f"variant:{rng['id']}"})
     todo = next((e for e in ev if e["id"].startswith("mem:") and e["about"] == "기억해 둔 할 일" and "(마감 " in e["text"]), None)
     if todo and "deadline" in allowed:
         what, due = todo["text"].split(" (마감 ", 1)
         out.append({"type": "deadline", "text": f"{what.rstrip('.')[:30]}, 어떻게 챙길지 정리해 줘", "hint": f"{due.split(',')[0]} 마감", "basis": [todo["id"]],
+                    "lead": "마감이 다가오는 일이 있어요. 오늘 조금 챙겨 둘까요?",
                     "reason": "마감이 있는 할 일이다", "value": 0.8, "key": f"deadline:{todo['id']}"})
     coming = next((e for e in ev if e["id"].startswith("mem:") and "(그날은 " in e["text"]), None)
     if coming and "prepare" in allowed:
         what, day = coming["text"].split(" (그날은 ", 1)
-        out.append({"type": "prepare", "text": f"{what.rstrip('.')[:30]}, 준비할 것 정리해 줘", "hint": day.split(",")[0], "basis": [coming["id"]],
+        out.append({"type": "prepare", "text": f"{what.rstrip('.')[:30]}, 준비할 것 정리해 줘", "hint": day.split(",")[0], "basis": [coming["id"]], "lead": "곧 챙길 일이 있어요.",
                     "reason": "다가오는 일이다", "value": 0.7, "key": f"prepare:{coming['id']}"})
     return {"starters": out}
 

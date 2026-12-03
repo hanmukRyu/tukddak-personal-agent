@@ -80,6 +80,7 @@ RETRY_GAP_SEC = 120         # 고르다 실패했으면(모델이 답하지 않�
 RUNNING_SEC = 90            # 고르기를 시작하고 이만큼은 '고르는 중'으로 보고 겹쳐 시작하지 않는다(그사이 생긴 일은 고르던 쪽이 이어서 다시 고른다)
 NEWCOMER_MEMORIES = 3       # 대화에서 알게 된 기억이 이보다 적고 뚝딱 기록도 없으면 '새 선생님'
 TEXT_MIN, TEXT_MAX, HINT_MAX = 6, 60, 18
+LEAD_MAX = 50          # 첫 화면에서 뚝딱이 먼저 건네는 한마디(맨 위 제안의 것을 쓴다)
 EVIDENCE_CHARS = 5000       # 모델에게 주는 근거의 글자 상한
 SIMILAR = 0.6               # 두 글을 같은 제안으로 보는 겹침 정도(memory.similar)
 
@@ -545,7 +546,7 @@ def allowed_types(ev: dict, st: dict[str, dict]) -> tuple[dict[str, str], dict[s
 def _avoid() -> list[dict]:
     """최근에 내렸거나(여러 날 안 눌림, 글이 안 맞음, 카드가 닫힘) 이미 누른 제안. 같은 것과 비슷한 것을 다시 싣지 않는다."""
     now = db.now()
-    return db.q("""select key, text, status from starters where user_id=:u and source <> 'intro'
+    return db.q("""select key, text, type, status from starters where user_id=:u and source <> 'intro'
                    and ((status in ('worn','missed','closed') and decided_at > :a) or (status='picked' and decided_at > :p)) order by id desc limit 40""",
                 u=db.uid(), a=now - timedelta(days=AVOID_DAYS), p=now - timedelta(days=PICKED_AVOID_DAYS))
 
@@ -574,9 +575,9 @@ SCHEMA = {
     "properties": {"starters": {"type": "array", "items": {
         "type": "object",
         "properties": {"type": {"type": "string", "enum": list(TYPES)}, "text": {"type": "string"}, "hint": {"type": "string"},
-                       "basis": {"type": "array", "items": {"type": "string"}}, "reason": {"type": "string"}, "value": {"type": "number"},
+                       "lead": {"type": "string"}, "basis": {"type": "array", "items": {"type": "string"}}, "reason": {"type": "string"}, "value": {"type": "number"},
                        "key": {"type": "string"}},
-        "required": ["type", "text", "hint", "basis", "reason", "value", "key"], "additionalProperties": False}}},
+        "required": ["type", "text", "hint", "lead", "basis", "reason", "value", "key"], "additionalProperties": False}}},
     "required": ["starters"], "additionalProperties": False,
 }
 
@@ -604,6 +605,9 @@ INSTRUCTIONS = """당신은 영어 선생님의 개인 비서 '뚝딱'에서 첫
 - text: 선생님이 메신저에 치듯 쓴 부탁 한 문장. 30자 안팎, 길어도 45자. 명사를 길게 잇지 않는다. 선생님이 쓰는 부탁 말투인 "~해 줘"로 쓴다. 따옴표, 이모지, 줄바꿈을 쓰지 않는다. 비서의 말투("~할까요?", "~해 드릴게요")로 쓰지 않는다.
 - hint: 왜 지금인지 보여 주는 짧은 꼬리표. 16자 안. 버튼의 글 위에 작게 보인다. 예: "기말고사 8일 전", "금요일 마감", "늘 만드시던 일요일 저녁". 마땅한 것이 없으면 빈 문자열.
   hint 에 쓴 날짜나 남은 날 수는 text 에서 되풀이하지 않는다.
+- lead: 이 제안이 맨 위에 실리면 첫 화면에서 비서가 선생님께 먼저 건넬 한마디. 비서의 말투로, 선생님의 사정을 짚는 한두 문장. 40자 안팎, 길어도 50자.
+  예: "세특 초안 마감이 금요일이에요. 오늘 조금 나눠 써 둘까요?", "2학년 기말고사가 다가와요. 저장해 두신 범위로 바로 시작할 수 있어요."
+  인사("안녕하세요")는 넣지 않는다(화면이 따로 인사한다). 버튼의 글을 되풀이하지 않는다. 할 수 없는 일을 약속하지 않는다.
 - basis: 근거로 삼은 evidence 의 id. 적어도 하나. 글에 실제로 쓴 사실이 들어 있는 것만 적는다.
 - reason: 왜 이 선생님에게 지금 이것인지 한 문장. 기록용이고 선생님께 보이지 않는다.
 - value: 0~1. 선생님이 지금 이것을 누를 만한 정도. 후하게 매기지 않는다.
@@ -641,11 +645,11 @@ def judge(cands: list[dict], ev: dict, allowed: dict[str, str], blocked: dict[st
     out = []
     plans = {} if plans is None else plans
     for c in cands:
-        text, hint = str(c.get("text") or "").strip(), str(c.get("hint") or "").strip()
+        text, hint, lead = str(c.get("text") or "").strip(), str(c.get("hint") or "").strip(), " ".join(str(c.get("lead") or "").split())
         basis = [str(b) for b in c.get("basis") or []]
         kind = c.get("type")
         numbers = set().union(*(_numbers(known[b]["text"]) for b in basis if b in known))
-        v = {"type": kind, "text": text, "hint": hint, "basis": basis, "reason": str(c.get("reason") or "")[:300], "key": str(c.get("key") or "")[:120] or f"{kind}:{text[:30]}",
+        v = {"type": kind, "text": text, "hint": hint, "lead": lead, "basis": basis, "reason": str(c.get("reason") or "")[:300], "key": str(c.get("key") or "")[:120] or f"{kind}:{text[:30]}",
              "value": max(0.0, min(1.0, float(c.get("value") or 0))), "source": c.get("source", "agent"), "card_id": c.get("card_id"), "score": 0.0, "until": None}
         why = None
         if kind in blocked:
@@ -664,12 +668,15 @@ def judge(cands: list[dict], ev: dict, allowed: dict[str, str], blocked: dict[st
             why = f"근거에 없는 숫자를 썼다: {sorted(_numbers(text) - numbers)}"
         elif kind in ("variant", "workbook") and not _material_allowed({**c, **v}, ev, plans):
             why = "자료의 범위·수량과 현재 계정에서 감당할 수 있는 크레딧을 확인하지 못했다"
-        elif any(a["key"] == v["key"] or memory.similar(a["text"], text) >= SIMILAR for a in avoid):
+        elif any(a["key"] == v["key"] or memory.similar(a["text"], text) >= SIMILAR or a["status"] == "picked" and a.get("type") == kind for a in avoid):
+            # 방금 누른 유형은 며칠 쉬게 한다. 같은 일을 다른 곳(먼저 건네는 제안 카드)에서 온 다른 글로 눌렀어도 다시 권하지 않는다
             why = "최근에 보고도 누르지 않았거나 이미 한 제안과 같다"
         elif v["source"] == "agent" and any(memory.similar(t, text) >= SIMILAR for t in from_cards):
             why = "먼저 건네는 제안에 같은 것이 있다(그 제안을 싣는다)"
         if hint and (len(hint) > HINT_MAX or not _numbers(hint) <= numbers):      # 꼬리표만 문제면 꼬리표만 뗀다
             v["hint"] = ""
+        if lead and (len(lead) > LEAD_MAX or not _numbers(lead) <= numbers or CANNOT.search(lead) or "안녕" in lead):   # 한마디만 문제면 한마디만 뗀다
+            v["lead"] = ""
         dates = [d for b in basis if (d := memory._d((known.get(b) or {}).get("until")))]
         v["until"] = min(dates).isoformat() if dates else None
         if why:
@@ -773,9 +780,9 @@ def run(reason: str = "open", force: bool = False) -> dict:
         db.q("update starters set status='replaced', decided_at=:n where user_id=:u and status='ready' and source <> 'intro'", n=now, u=db.uid())
         for v in verdicts:
             if v["verdict"] == "kept":
-                db.q("""insert into starters (user_id, batch, source, type, text, hint, reason, basis, key, score, expires_on, card_id, created_at)
-                        values (:u,:b,:s,:t,:x,:h,:r,cast(:ba as jsonb),:k,:sc,:e,:c,:n)""",
-                    u=db.uid(), b=batch, s=v["source"], t=v["type"], x=v["text"], h=v["hint"], r=v["reason"], ba=db.jsonb(v["basis"]), k=v["key"], sc=v["score"],
+                db.q("""insert into starters (user_id, batch, source, type, text, hint, lead, reason, basis, key, score, expires_on, card_id, created_at)
+                        values (:u,:b,:s,:t,:x,:h,:l,:r,cast(:ba as jsonb),:k,:sc,:e,:c,:n)""",
+                    u=db.uid(), b=batch, s=v["source"], t=v["type"], x=v["text"], h=v["hint"], l=v.get("lead", ""), r=v["reason"], ba=db.jsonb(v["basis"]), k=v["key"], sc=v["score"],
                     e=memory._d(v["until"]), c=v["card_id"], n=now)
         db.q("""insert into starter_runs (user_id, batch, reason, fingerprint, decision_fingerprint, standing, candidates, created_at)
                 values (:u,:b,:r,:f,:j,cast(:s as jsonb),cast(:c as jsonb),:n)""",
@@ -867,13 +874,13 @@ def _intro_texts(materials: list[tuple[str, str]], blocked_types: set[str]) -> l
 def _intro(record: bool, materials: list[tuple[str, str]], blocked_types: set[str]) -> list[dict]:
     texts = _intro_texts(materials, blocked_types)
     if not record:
-        return [{"id": None, "type": t, "text": x, "hint": "", "source": "intro"} for t, x in texts]
+        return [{"id": None, "type": t, "text": x, "hint": "", "lead": "", "source": "intro"} for t, x in texts]
     have = {r["text"]: r for r in db.q("select id, type, text from starters where user_id=:u and source='intro'", u=db.uid())}
     out = []
     for t, x in texts:
         row = have.get(x) or db.one("""insert into starters (user_id, batch, source, type, text, key, created_at) values (:u,'intro','intro',:t,:x,:k,:n)
                                        returning id, type, text""", u=db.uid(), t=t, x=x, k=f"intro:{x}", n=db.now())
-        out.append({"id": row["id"], "type": t, "text": x, "hint": "", "source": "intro"})
+        out.append({"id": row["id"], "type": t, "text": x, "hint": "", "lead": "", "source": "intro"})
     return out
 
 
@@ -904,7 +911,7 @@ def _ready(last: dict | None, revision: int, blocked_types: set[str]) -> list[di
             continue
         if r["type"] in blocked_types or r["type"] in ("variant", "workbook") and not connected:
             continue
-        out.append({"id": r["id"], "type": r["type"], "text": r["text"], "hint": r["hint"], "source": r["source"]})
+        out.append({"id": r["id"], "type": r["type"], "text": r["text"], "hint": r["hint"], "lead": r["lead"], "source": r["source"]})
     return out[:MAX_SHOWN]
 
 
@@ -946,5 +953,5 @@ def why() -> dict:
         last = _last_run()
         return {"status": "ok", "standing": standing(_views(), db.now()),
                 "last_run": {"at": last["created_at"].isoformat(), "reason": last["reason"], "blocked": (last["standing"] or {}).get("_blocked", {}),
-                             "candidates": [{k: c.get(k) for k in ("type", "text", "hint", "basis", "source", "value", "score", "verdict", "why", "how", "reason")}
+                             "candidates": [{k: c.get(k) for k in ("type", "text", "hint", "lead", "basis", "source", "value", "score", "verdict", "why", "how", "reason")}
                                             for c in last["candidates"]]} if last else None}

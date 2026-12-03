@@ -31,18 +31,19 @@ type Props = {
 
 /** 첫 화면의 제안 하나. 첫 화면 담당(backend/app/starter.py)이 선생님의 기억에서 골라 둔 것이고, 많아야 세 개다.
     source 가 intro 인 것은 누구에게나 같은 기본 문구다(기억이 거의 없는 새 선생님, 기억 기능을 꺼 둔 선생님). */
-type Starter = { id: number | null; type: string; text: string; hint?: string; source?: string }
+type Starter = { id: number | null; type: string; text: string; hint?: string; lead?: string; source?: string }
 const SEEN_MS = 2000      // 제안이 이만큼 화면에 떠 있어야 '보였다'고 알린다(잠깐 스친 것을 안 누른 것으로 세지 않게)
 
 type StarterBatch = { items: Starter[]; view: { current: number | null } }
 const starterBatch = (items: Starter[]): StarterBatch => ({ items, view: { current: null } })
 const sameStarter = (a: Starter, b: Starter) =>
-  a.id === b.id && a.text === b.text && a.hint === b.hint && a.type === b.type && a.source === b.source
+  a.id === b.id && a.text === b.text && a.hint === b.hint && a.lead === b.lead && a.type === b.type && a.source === b.source
 
 /** 골라 둔 제안을 읽고, 다시 고르는 중이거나 탭으로 돌아왔을 때 갱신한다.
     글을 쓰거나 이미 본 목록에는 새 버튼만 추가하지 않는다. 서버가 뺀 버튼은 이때도 철회한다. */
 function useStarters(on: boolean, typing: { current: boolean }) {
   const [batch, setBatch] = useState(() => starterBatch([]))
+  const [loaded, setLoaded] = useState(false)      // 첫 응답이 왔다(인사를 이때 쓰기 시작한다)
   const current = useRef(batch)
   useEffect(() => {
     const replace = (items: Starter[]) => {
@@ -67,7 +68,7 @@ function useStarters(on: boolean, typing: { current: boolean }) {
         const changed = items.length !== r.items.length || items.some((i, index) => !sameStarter(i, r.items[index]))
         if (changed && (free || removed)) replace(r.items)
         if (r.pending && n < 3) timer = window.setTimeout(() => load(n + 1), [3000, 5000, 8000][n])
-      }).catch(() => {})
+      }).catch(() => {}).finally(() => { if (!dead) setLoaded(true) })
     }
     load(0)
     const back = () => {
@@ -78,7 +79,7 @@ function useStarters(on: boolean, typing: { current: boolean }) {
     document.addEventListener('visibilitychange', back)
     return () => { dead = true; clearTimeout(timer); document.removeEventListener('visibilitychange', back) }
   }, [on, typing])
-  return { batch, current }
+  return { batch, current, loaded }
 }
 
 export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empty, data, onSend, onChange, onTyping }: Props) {
@@ -131,7 +132,7 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
   return (
     <div className="chat">
       <div className="msgs">
-        {empty && <Welcome name={name} tukddak={tukddak} note={note} batch={starters.batch}
+        {empty && <Welcome name={name} tukddak={tukddak} note={note} batch={starters.batch} loaded={starters.loaded}
           onPick={(s) => {
             if (starters.current.current !== starters.batch) return
             onSend(s.text, undefined, { view: starters.batch.view.current, picked: s.id })
@@ -183,9 +184,57 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, empt
   )
 }
 
-function Welcome({ name, tukddak, note, batch, onPick }: {
-  name: string; tukddak?: boolean; note?: Props['note']; batch: StarterBatch; onPick: (s: Starter) => void
+/** 첫 화면의 인사를 뚝딱의 말풍선으로 한 글자씩 쓴다. 쓰는 동안에는 점 세 개, 다 쓰면 done.
+    다 쓴 뒤에 글이 바뀌면(맞춤 제안이 늦게 왔다) 다시 쓰지 않고 바로 바꾼다. 움직임을 줄인 화면에서는 곧바로 다 보인다. */
+function useTypedLines(lines: string[], start: boolean) {
+  const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const [shown, setShown] = useState<{ line: number; chars: number; done: boolean }>({ line: 0, chars: 0, done: reduce })
+  const script = useRef<string[] | null>(null)
+  useEffect(() => {
+    if (!start || script.current || shown.done) return
+    script.current = lines
+    let line = 0, chars = 0, timer = 0
+    const tick = () => {
+      const text = [...(script.current![line] ?? '')]
+      if (chars < text.length) {
+        chars += 1
+        const ch = text[chars - 1]
+        setShown({ line, chars, done: false })
+        timer = window.setTimeout(tick, ch === ' ' ? 12 : /[.,?!]/.test(ch) ? 170 : 30)
+      } else if (line + 1 < script.current!.length) {
+        line += 1; chars = 0
+        setShown({ line, chars, done: false })
+        timer = window.setTimeout(tick, 520)        // 다음 말풍선의 점 세 개
+      } else {
+        setShown({ line, chars, done: true })
+      }
+    }
+    timer = window.setTimeout(tick, 520)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start])
+  if (shown.done) return { parts: lines.map((text) => ({ text, typing: false, dots: false })), done: true }
+  const fixed = script.current ?? lines
+  return {
+    done: false,
+    parts: fixed.slice(0, shown.line + 1).map((text, i) => i < shown.line
+      ? { text, typing: false, dots: false }
+      : { text: [...text].slice(0, shown.chars).join(''), typing: shown.chars > 0, dots: shown.chars === 0 }),
+  }
+}
+
+function Welcome({ name, tukddak, note, batch, loaded, onPick }: {
+  name: string; tukddak?: boolean; note?: Props['note']; batch: StarterBatch; loaded: boolean; onPick: (s: Starter) => void
 }) {
+  // 맨 위 맞춤 제안이 가져온 한마디가 있으면 그것으로, 없으면 하는 일을 소개한다. 첫 응답을 1.2초까지만 기다린다.
+  const lead = batch.items.find((s) => s.source !== 'intro' && s.lead)?.lead
+  const [late, setLate] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setLate(true), 1200); return () => clearTimeout(t) }, [])
+  const lines = [`안녕하세요, 선생님. ${josa(name, '이에요', '예요')}.`, lead || (tukddak
+    ? '변형문제와 워크북 만들기, 일정 챙기기, 찾아보고 견주기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
+    : '일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.')]
+  if (!lead) lines.push(`시험지나 교재 사진, PDF, 한글 파일, 주소를 보내 주시면 풀이, 해석본, 출처 찾기${tukddak ? ', 자료함에 넣기' : ''}를 해 드려요.`)
+  const typed = useTypedLines(lines, loaded || late)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const buttons = list.current?.querySelectorAll<HTMLButtonElement>('button[data-starter-id]')
@@ -248,14 +297,20 @@ function Welcome({ name, tukddak, note, batch, onPick }: {
       observe.disconnect()
       document.removeEventListener('visibilitychange', check)
     }
-  }, [batch])
+  }, [batch, typed.done])
   return (
     <div className="welcome">
-      <h2>안녕하세요, 선생님. {josa(name, '이에요', '예요')}.</h2>
-      <p>{tukddak
-        ? '변형문제와 워크북 만들기, 일정 챙기기, 찾아보고 견주기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
-        : '일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'}</p>
-      <p className="welcome-tip"><Icon name="camera" size={16} />시험지나 교재 사진, PDF, 한글 파일, 주소를 보내 주시면 풀이, 해석본, 출처 찾기{tukddak ? ', 자료함에 넣기' : ''}를 해 드려요.</p>
+      <div className="msg assistant welcome-talk" aria-live="polite">
+        <div className="bubbles">
+          {typed.parts.map((p, i) => (
+            <div key={i} className={'bubble' + (i === 2 ? ' soft' : '')}>
+              {p.dots
+                ? <span className="dots" aria-label="쓰는 중"><span /><span /><span /></span>
+                : <>{i === 2 && <Icon name="camera" size={15} />}{p.text}{p.typing && <span className="caret" aria-hidden="true" />}</>}
+            </div>
+          ))}
+        </div>
+      </div>
       {note && note.onOpen && (
         <button type="button" className="welcome-note" onClick={note.onOpen}>
           <span className="box"><Icon name="note" size={18} /></span>
@@ -269,7 +324,7 @@ function Welcome({ name, tukddak, note, batch, onPick }: {
           <span><b>{note.title}</b><small>{note.sub}</small></span>
         </div>
       )}
-      {batch.items.length > 0 && (
+      {typed.done && batch.items.length > 0 && (
         <div className="starters" ref={list}>
           {batch.items.map((s) => (
             <button key={s.id ?? s.text} type="button" data-type={s.type} data-starter-id={s.id ?? undefined} onClick={() => onPick(s)}>
@@ -279,7 +334,7 @@ function Welcome({ name, tukddak, note, batch, onPick }: {
           ))}
         </div>
       )}
-      <small>전화와 메일, 결제는 아직 못 해요.</small>
+      {typed.done && <small>전화와 메일, 결제는 아직 못 해요.</small>}
     </div>
   )
 }

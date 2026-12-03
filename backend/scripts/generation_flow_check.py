@@ -74,13 +74,15 @@ def start_app(**more: str) -> subprocess.Popen:
     raise RuntimeError("서버가 뜨지 않았어요 (/tmp/pa-generation-check.log)")
 
 
-def login(page: Page, email: str) -> None:
+def login(page: Page, email: str, typed: bool = True) -> None:
     page.goto(BASE, wait_until="networkidle")
     page.get_by_role("button", name="이메일로 로그인").click()
     page.fill("#login-email", email)
     page.fill("#login-password", "right-password")
     page.get_by_role("button", name="로그인", exact=True).click()
-    page.locator(".welcome h2").wait_for()
+    page.locator(".welcome-talk").wait_for()
+    if typed:
+        page.locator(".welcome > small").wait_for(timeout=15000)  # 인사를 다 쓰고 제안이 올라왔다
 
 
 def say(page: Page, text: str) -> None:

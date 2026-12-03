@@ -92,7 +92,7 @@ class Shooter:
             page.fill("#login-email", email)
             page.fill("#login-password", "right-password")
             page.get_by_role("button", name="로그인", exact=True).click()
-            page.locator(".welcome h2").wait_for(timeout=30000)
+            page.locator(".welcome-talk").wait_for(timeout=30000)
             page.wait_for_timeout(1500)
             self.pages[email] = page
         self.page = self.pages[email]
@@ -106,7 +106,7 @@ class Shooter:
         if fresh:
             self.tab("대화")
             self.page.get_by_role("button", name="새 대화").click()
-            self.page.locator(".welcome h2").wait_for(timeout=15000)
+            self.page.locator(".welcome-talk").wait_for(timeout=15000)
             self.page.wait_for_timeout(400)
 
     def snap(self, caption: str, settle: int = 600) -> None:
@@ -251,7 +251,7 @@ def scenes(s: Shooter, world, pdf: bytes, only: set[str] | None) -> None:
         s.say("이거 출처가 어디야?", mid="뚝딱의 지문과 맞춰 보는 중.", mid_wait=3000)
         s.snap("PDF 를 보내고 출처를 물었다. 뚝딱의 모의고사 지문과 같아서 '확인됨'으로 알려 준다.")
         s.page.get_by_role("button", name="새 대화").click()
-        s.page.locator(".welcome h2").wait_for()
+        s.page.locator(".welcome-talk").wait_for()
         s.attach([photo(OWN, "Unit 3. Why Examples Stick", "IMG_3040.jpg")])
         s.say("이 지문 출처 좀 찾아 줘", timeout=300000)
         s.snap("뚝딱에 없는 지문이다. 확인된 출처가 없다고 말한다. 웹은 같은 문장이 실린 페이지를 열어 봤을 때만 그 페이지를 알려 주고, 책이나 저자를 짐작해 말하지 않는다.")
@@ -333,7 +333,7 @@ def scenes(s: Shooter, world, pdf: bytes, only: set[str] | None) -> None:
         s.snap("먼저 평소에 원하는 것을 말해 둔다. 기억 카드가 붙는다(되돌릴 수 있다).")
         s.page.wait_for_timeout(6000)
         s.page.get_by_role("button", name="새 대화").click()
-        s.page.locator(".welcome h2").wait_for()
+        s.page.locator(".welcome-talk").wait_for()
         s.attach([photo(OWN, "Unit 3. Why Examples Stick", "IMG_3040.jpg")])
         s.say(timeout=300000)
         s.scroll_to(".work-card")
@@ -432,7 +432,7 @@ def scenes(s: Shooter, world, pdf: bytes, only: set[str] | None) -> None:
         s.begin("g07", G2, "뚝딱 담당이 정리해 둔 사용 습관", "뚝딱에 기록이 쌓인 선생님. 뚝딱 담당이 뒤에서 사용 기록(학교, 유형, 난이도, 한 번에 만드는 양)을 정리해 두고, 말하지 않은 것은 그 습관대로 잡는다.", who="veteran@example.com")
         s.page.wait_for_timeout(8000)
         s.page.reload(wait_until="networkidle")
-        s.page.locator(".welcome h2").wait_for()
+        s.page.locator(".welcome-talk").wait_for()
         s.page.wait_for_timeout(1500)
         s.snap("기록이 있는 선생님의 첫 화면. 뚝딱 담당이 정리해 둔 것이 있으면 한 줄로 보인다.")
         s.say("내가 보통 어떻게 만들지?", timeout=300000)
@@ -507,7 +507,7 @@ def scenes(s: Shooter, world, pdf: bytes, only: set[str] | None) -> None:
         s.snap("기억 카드. '되돌리기'로 바로 지울 수 있다.")
         s.page.wait_for_timeout(6000)
         s.page.get_by_role("button", name="새 대화").click()
-        s.page.locator(".welcome h2").wait_for()
+        s.page.locator(".welcome-talk").wait_for()
         s.say("다음 주에 학부모 상담 준비 회의를 30분쯤 해야 하는데 언제가 좋을까?", timeout=300000)
         s.snap("새 대화에서 그 선호를 반영해 권한다. 답 아래에 '기억 N개를 참고했어요'가 붙는다.")
 
