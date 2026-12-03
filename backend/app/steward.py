@@ -428,6 +428,38 @@ def _hello() -> str:
 CAN_DO = "변형문제나 워크북이 필요하실 때 말로만 부탁해 주세요. 범위를 찾는 일부터 문항을 만드는 일까지 제가 챙길게요."
 
 
+def first_material(p: dict) -> tuple[dict, str, str] | None:
+    """뚝딱을 막 쓰기 시작한 선생님께 권할 첫 자료(변형문제 5문항). (서버가 세운 계획, 재료를 가리키는 말, 선생님이 그것을 부탁하는 한 문장)을 돌려준다.
+    등록해 둔 지문이 있으면 그것으로, 없으면 그 학년의 가장 최근 모의고사 몇 문항으로 잡는다. 학교가 없어 학년을 모르거나 지금 만들 수 없으면(잔액, 지문 길이) None 이다.
+    첫인사(first_steps)와 첫 화면의 버튼(starter)이 함께 쓴다. 그래서 버튼의 글은 재료를 분명히 가리킨다(비서가 '어느 모의고사요?' 하고 되묻지 않게)."""
+    from . import generation
+
+    if p["state"] == "no_folder":
+        return None
+    try:
+        folder = generation.folders()[0]
+        refs: list[str] = []
+        source = ask = ""
+        if p.get("has_passages"):      # 등록해 둔 지문이 있으면 그것으로
+            src = tukddak.ext_sources()[0]
+            refs = [f"ext:{src['id']}:{x['passage_index']}" for x in tukddak.ext_passages(src["id"], limit=4)]
+            source = f"등록해 두신 '{src['source_name']}' 지문"
+            ask = f"등록해 둔 '{src['source_name']}' 지문으로 변형문제 5문항 만들어 줘"
+        if not refs:                   # 없으면 그 학년의 가장 최근 모의고사 몇 문항으로
+            exams = tukddak.data_query("original_exams", "exam_id,year,month,grade,organization", [("grade", "eq", int(folder["grade"]))],
+                                       order=("year", False), limit=40)      # 최근 해부터 읽어야 가장 최근 시험을 고를 수 있다
+            if exams:
+                e = max(exams, key=lambda x: (x["year"], x["month"]))
+                refs = [f"q:{e['grade']}-{e['year']}-{e['month']}-{n}" for n in (20, 21, 22, 23, 24)]
+                source = f"{e['year']}년 {e['month']}월 고{e['grade']} 모의고사 지문"
+                ask = f"{e['year']}년 {e['month']}월 고{e['grade']} 모의고사 20~24번으로 변형문제 5문항 만들어 줘"
+        if not refs:
+            return None
+        return generation.plan({"kind": "variant", "refs": refs, "count": 5, "folder": folder["key"]}), source, ask
+    except (Refused, NotConnected, LoginExpired, TukddakError, IndexError, TypeError, ValueError):      # 지금은 만들 수 없다(잔액, 지문 길이, 학년 없는 폴더 등)
+        return None
+
+
 def first_steps(p: dict) -> tuple[str, dict | None]:
     """뚝딱을 막 쓰기 시작한 선생님께 드리는 첫인사. 첫 고객을 맞는 조교의 말투로: 반가움과 자기소개, 도울 수 있는 일, 가볍게 해 볼 첫걸음.
     없는 것(학교, 만든 자료)을 앞세우지 않고, 학교와 학년은 여기서 묻지 않는다. (건넬 말, 바로 만들 수 있게 준비한 계획 또는 None)"""
@@ -437,24 +469,7 @@ def first_steps(p: dict) -> tuple[str, dict | None]:
         return (f"{_hello()}\n\n{CAN_DO}\n\n"
                 "처음이시니까 가볍게 하나 만들어 보실래요? 쓰실 모의고사나 지문만 알려 주시면 나머지는 제가 준비할게요."), None
     folder = generation.folders()[0]
-    args, source = None, ""
-    try:
-        refs: list[str] = []
-        if p.get("has_passages"):      # 등록해 둔 지문이 있으면 그것으로
-            src = tukddak.ext_sources()[0]
-            refs = [f"ext:{src['id']}:{x['passage_index']}" for x in tukddak.ext_passages(src["id"], limit=4)]
-            source = f"등록해 두신 '{src['source_name']}' 지문"
-        if not refs:                   # 없으면 그 학년의 가장 최근 모의고사 몇 문항으로
-            exams = tukddak.data_query("original_exams", "exam_id,year,month,grade,organization", [("grade", "eq", int(folder["grade"]))],
-                                       order=("year", False), limit=40)      # 최근 해부터 읽어야 가장 최근 시험을 고를 수 있다
-            if exams:
-                e = max(exams, key=lambda x: (x["year"], x["month"]))
-                refs = [f"q:{e['grade']}-{e['year']}-{e['month']}-{n}" for n in (20, 21, 22, 23, 24)]
-                source = f"{e['year']}년 {e['month']}월 고{e['grade']} 모의고사 지문"
-        if refs:
-            args = generation.plan({"kind": "variant", "refs": refs, "count": 5, "folder": folder["key"]})
-    except (Refused, NotConnected, LoginExpired, TukddakError):      # 지금은 만들 수 없다(잔액, 지문 길이 등). 말로만 권한다
-        args = None
+    args, source, _ = first_material(p) or (None, "", "")      # 지금은 만들 수 없으면 말로만 권한다
     made = p.get("made", p.get("sheets", 0))      # 변형문제와 워크북만 센다
     seen = (f"{folder['label']} 폴더와 {source}, 잘 봤어요." if p.get("has_passages") and args else f"{folder['label']} 폴더, 잘 봤어요.")
     if p["state"] == "few":

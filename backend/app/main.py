@@ -760,6 +760,7 @@ def undo_event(event_id: str) -> dict:
     ok = cal.get_calendar().delete(event_id)
     gateway.audit("calendar_add_event", "v1", "T1", {"event_id": event_id}, "undone" if ok else "undo_failed",
                   gateway.Ctx(thread_id=None))
+    starter.request("calendar")      # 일정이 달라졌다. 첫 화면 담당이 다시 고른다
     return {"ok": ok}
 
 
@@ -860,7 +861,8 @@ class SeenIn(BaseModel):
 def starters() -> dict:
     """인사와 함께 띄울 부탁(많아야 세 개). 골라 둔 것을 꺼내기만 한다. pending 이면 뒤에서 다시 고르는 중이다.
     welcome 은 지금 띄울 것인지다: first(아직 한마디도 안 한 선생님. 채팅 맨 위에 소개와 함께), back(마지막으로 말한 지 한 시간이 넘었다. 채팅 맨 아래에),
-    없으면 이야기하는 중이라 띄우지 않는다(이때는 고르지도 않는다)."""
+    없으면 이야기하는 중이라 띄우지 않는다(이때는 고르지도 않는다).
+    items 는 세 개보다 적거나 없을 수 있다(이 선생님이 지금 눌러도 되는 것만 싣는다). 그때도 인사는 뜬다."""
     mode = segments.welcome()
     if mode is None:
         return {"welcome": None, "mode": "none", "items": [], "pending": False}

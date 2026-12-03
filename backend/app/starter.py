@@ -5,6 +5,8 @@
 한 시간이 넘어 돌아온 선생님에게는 채팅 맨 아래에 뜬다(app/segments.py 의 welcome). 이야기하는 중에는 뜨지 않는다.
 - 맡는 일: 선생님의 기억과 지금의 사정에서 "지금 누를 만한 부탁"을 고르고, 선생님이 그것을 보고 어떻게 했는지(눌렀다, 다른 것을 써서 보냈다, 보고 떠났다)를
   유형별로 모아 다음에 무엇을 덜 권하고 무엇을 쉬게 할지 정한다. 가치 있는 것이 세 개가 안 되면 적게, 없으면 하나도 싣지 않는다.
+- 지키는 것 하나: 화면에 뜬 버튼은 누르면 일이 진행되어야 한다. 눌렀더니 "등록된 일정이 없어요" 같은 빈 답이나 되묻기로 끝날 것을 선생님의 상태로 미리 알 수 있으면
+  싣지 않는다(dead_end). 모델이 쓴 맞춤 제안, 둘러보기에서 옮겨 온 제안, 정해 둔 기본 문구에 모두 같은 검사를 하고, 고를 때와 화면에 내줄 때 두 번 본다.
 - 읽는 것: 기억(대화에서 알게 된 것과 뚝딱 담당이 정리한 사용 습관), 이레 안의 일정, 뚝딱의 시험 날짜·저장해 둔 범위·최근 자료(읽기만),
   최근 대화의 한 줄 요약, 먼저 건네는 제안(proactive_cards), 그리고 자기 기록.
 - 쓰는 곳: 자기 표 셋뿐이다(starters 고른 부탁, starter_views 화면에 보인 한 번과 그 뒤의 일, starter_runs 고를 때마다의 기록). 기억을 쓰지 않고, 도구를 갖지 않고, 뚝딱에 쓰지 않는다.
@@ -13,7 +15,10 @@
   비서가 못 하는 일(전화, 메일, 결제)을 시키거나, 쉬는 유형이면 코드가 뺀다. 유형별 무시 점수와 문턱도 코드가 센다. 뺀 까닭은 starter_runs 에 남는다.
 - 첫 화면은 기다리지 않는다. 화면이 읽는 serve() 는 골라 둔 것을 DB 에서 꺼내기만 하고, 고르는 일(run)은 뒤에서 돈다:
   로그인했을 때, 기억이 달라졌을 때, 선생님이 제안에 반응했을 때, 제안 카드가 생기거나 닫혔을 때, 날짜가 바뀌었을 때.
-- 기억 기능을 꺼 두었으면 고르지도 세지도 않고, 누구에게나 같은 기본 문구만 보여 준다. 기억이 거의 없는 새 선생님에게는 빈자리를 기본 문구로 채운다.
+- 맞춤 제안이 세 개가 안 되면 빈자리에 기본 문구(글이 정해져 있는 부탁)를 놓는다. 글은 정해져 있어도 누구에게나 보이지는 않는다. 줄마다 조건이 있고(_lines),
+  그 선생님의 상태가 조건에 맞을 때만 보인다: 일정을 보여 달라는 줄은 그 주에 일정이 있을 때만, 자료를 만들자는 줄은 범위와 크레딧을 확인했을 때만.
+  맞는 줄이 없으면 빈자리는 비워 둔다(버튼이 세 개보다 적거나 없을 수 있다). 기본 문구도 눌렀거나 이틀 보고도 누르지 않았으면 쉰다(_resting_lines).
+- 기억 기능을 꺼 두었으면 고르지도 세지도 않고, 조건에 맞는 기본 문구만 보여 준다(반응을 적지 않으므로 이때는 쉬게 하지 못한다).
 
 반응을 세는 규칙 (standing)
 - 보였다: 제안이 화면에 2초 넘게 떠 있었을 때만 한 번으로 친다(화면이 알려 온다). 내려보내기만 하고 보이지 않은 것은 세지 않는다.
@@ -24,6 +29,7 @@
 - 2점 이상이면 덜 권한다(점수 ×0.8. 싣는 문턱이 0.7 이라 가치가 아주 높은 것만 실린다). 4점 이상이면 14일 쉰다(되풀이되면 28일, 56일).
   쉬고 돌아오면 3점에서 다시 시작한다(덜 권함. 또 무시하면 곧 다시 쉰다).
 - 같은 제안은 서로 다른 이틀에 보이고도 눌리지 않으면 내린다(14일 동안 같은 글과 비슷한 글을 싣지 않는다).
+- 기본 문구는 유형의 무시 점수로 세지 않는다(맞춤 제안의 학습을 흐리지 않게). 대신 줄마다 따로 쉰다: 누르면 3일, 서로 다른 이틀에 보이고도 눌리지 않으면 14일.
 """
 
 from __future__ import annotations
@@ -80,7 +86,8 @@ AVOID_DAYS, PICKED_AVOID_DAYS = 14, 3   # 내린 제안, 이미 누른 제안과
 REFRESH_SEC = 6 * 3600      # 선생님이 첫 화면을 열었는데 고른 지 이만큼 지났으면 뒤에서 다시 고른다
 RETRY_GAP_SEC = 120         # 고르다 실패했으면(모델이 답하지 않았다) 이만큼 지난 뒤에야 스스로 다시 해 본다
 RUNNING_SEC = 90            # 고르기를 시작하고 이만큼은 '고르는 중'으로 보고 겹쳐 시작하지 않는다(그사이 생긴 일은 고르던 쪽이 이어서 다시 고른다)
-NEWCOMER_MEMORIES = 3       # 대화에서 알게 된 기억이 이보다 적고 뚝딱 기록도 없으면 '새 선생님'
+CHECK_FRESH_SEC = 24 * 3600  # 뒤에서 확인해 둔 것(뚝딱의 범위와 크레딧, 구글 캘린더)을 화면에 내줄 때 믿는 시간. 이보다 오래됐으면 모르는 것으로 둔다
+CHECK_VERSION = 2           # 확인해 두는 것의 모양이나 기준을 바꾸면 올린다. 예전 기준으로 확인해 둔 것은 화면에 내주지 않고 다시 고른다(1: 무엇으로 만들지 모르는 "모의고사 변형문제 5문항 만들어 줘"를 실었다)
 TEXT_MIN, TEXT_MAX, HINT_MAX = 6, 60, 18
 LEAD_MAX = 50          # 첫 화면에서 뚝딱이 먼저 건네는 한마디(맨 위 제안의 것을 쓴다)
 EVIDENCE_CHARS = 5000       # 모델에게 주는 근거의 글자 상한
@@ -88,6 +95,10 @@ SIMILAR = 0.6               # 두 글을 같은 제안으로 보는 겹침 정�
 
 CANNOT = re.compile(r"전화\s*(?:좀\s*)?(해|걸|넣)|(메일|문자|카톡|카카오톡|톡|메시지)[^.?!]*?(보내|발송|전송|답장)|결제|송금|이체|"
                     r"주문해|예매해|예약\s*(해\s*줘|해\s*주|잡아|확정)|동형\s*모의고사.*(만들|제작|생성)")
+# 누르면 빈 답으로 끝나는 부탁을 가리는 낱말(dead_end). 일정을 '보여 달라, 정리해 달라'는 일정이 있어야 답이 나온다.
+# "일정에서 시간을 찾아 잡아 줘"처럼 일정을 새로 넣는 부탁은 여기에 걸리지 않는다(빈 캘린더에서도 된다).
+VIEW_SCHEDULE = re.compile(r"(일정(?!표)|스케줄|캘린더)[^.?!]{0,14}(봐|보여|알려|브리핑|확인해|정리해|훑어)|겹치는\s*(일정|약속)")
+TURN_ON_BRIEFING = re.compile(r"브리핑[^.?!]{0,12}(해\s*줘|켜|보내|시작)")
 ASSISTANT_VOICE = re.compile(r"(까요|게요|드려요|습니다)[.!?~]*$")      # 비서나 안내문의 말투. 버튼의 글은 선생님이 하는 부탁이다
 # 선생님이 직접 써서 보낸 첫마디가 어느 유형인지(가릴 수 있을 때만). 위에서부터 먼저 맞는 것.
 KIND_WORDS = (("workbook", r"워크북"), ("variant", r"변형\s*문제|변형\s*문항|문제.*만들|문항.*만들"),
@@ -360,6 +371,51 @@ def revoke_personal() -> None:
     db.q("delete from kv where key in (:ran, :failed)", ran=f"u:{u}:starter:ran", failed=f"u:{u}:starter:failed")
 
 
+# ---------------------------------------------------------------- 선생님의 지금 상태 (이 버튼을 눌러도 되는가)
+
+def calendar_counts() -> dict | None:
+    """지금부터 이번 주 일요일까지 남은 일정 수와 다음 주(월~일)의 일정 수. 캘린더를 읽지 못했으면 None(모른다)."""
+    from .calendar import get_calendar
+
+    now = db.now_kst()
+    week = (now + timedelta(days=7 - now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)      # 다음 월요일 0시
+    try:
+        cal = get_calendar()
+        return {"this_week": len(cal.list(now, week)), "next_week": len(cal.list(week, week + timedelta(days=7)))}
+    except (httpx.HTTPError, RuntimeError) as exc:
+        log.warning("starter calendar unavailable: %s", type(exc).__name__)      # 원격 응답·일정 내용을 로그에 복제하지 않는다
+        return None
+
+
+def _briefing_on() -> bool:
+    return bool(db.one("select 1 as x from routines where user_id=:u and kind='morning_briefing' and enabled", u=db.uid()))
+
+
+def dead_end(text: str, state: dict) -> str | None:
+    """이 글을 누르면 일이 진행되지 않고 빈 답으로 끝날 것을 선생님의 상태로 미리 알 수 있는가. 알 수 있으면 그 까닭, 아니면 None.
+    상태를 모를 때(캘린더를 읽지 못했다)는 막지 않는다. 자료 만들기는 범위와 크레딧을 따로 확인한다(_material_allowed)."""
+    cal = state.get("calendar")
+    if cal is not None and not (cal["this_week"] or cal["next_week"]) and VIEW_SCHEDULE.search(text):
+        return "캘린더에 다음 주까지 일정이 하나도 없는데 일정을 보여 달라고 한다"
+    if state.get("briefing_on") and TURN_ON_BRIEFING.search(text):
+        return "아침 브리핑이 이미 켜져 있다"
+    return None
+
+
+def facts(last: dict | None) -> dict:
+    """화면에 내줄 때 보는 선생님의 지금 상태. 화면이 기다리지 않게 DB 에서 바로 읽을 수 있는 것만 읽는다.
+    바로 읽을 수 없는 것(뚝딱의 범위와 크레딧, 구글 캘린더)은 뒤에서 고를 때 확인해 둔 것을 쓰고, 확인한 지 오래됐으면(CHECK_FRESH_SEC) 모르는 것으로 둔다."""
+    from . import segments, vault
+    from .calendar import get_calendar
+
+    checked = (last["standing"] or {}) if last else {}
+    fresh = checked.get("_v") == CHECK_VERSION and 0 <= time.time() - float((db.ukv_get("starter:ran") or {}).get("at") or 0) < CHECK_FRESH_SEC
+    return {"connected": vault.connected(), "fresh": fresh, "briefing_on": _briefing_on(),
+            "calendar": calendar_counts() if get_calendar().is_fake else checked.get("_calendar") if fresh else None,
+            "materials": [(kind, text) for kind, text in checked.get("_intro_materials") or []] if fresh else [],
+            "first": segments.welcome() == "first"}      # 아직 한마디도 안 한 선생님인가
+
+
 # ---------------------------------------------------------------- 근거 모으기
 
 def _item(ref: str, about: str, text: str, until: date | None = None) -> dict:
@@ -432,7 +488,7 @@ def gather() -> dict:
         used += len(it["text"])
         kept.append(it)
     return {"now": db.fmt(now, "%Y-%m-%d %H:%M ({wd}요일)"), "today": today.isoformat(), "items": kept, "connected": connected,
-            "materials": tk}
+            "materials": tk, "calendar": calendar_counts(), "briefing_on": _briefing_on()}
 
 
 def _stopped_categories() -> set[str]:
@@ -493,33 +549,61 @@ def _material_request(text: str, kind: str, rng: dict, ranges: list[dict]) -> tu
     return None, tuple(dict.fromkeys(labels[label] for label in requested))
 
 
-def _material_allowed(c: dict, ev: dict, plans: dict) -> bool:
+def _material_text(text: str, kind: str, rng: dict, ranges: list[dict]) -> str | None:
+    """모델이 제 말로 쓴 자료 만들기 부탁을, 요금을 확인할 수 있는 정해진 모양으로 다시 쓴다. 다시 쓸 수 없으면 None.
+    범위는 근거로 댄 저장 범위 전체이고, 글에서 분명히 읽히는 것(문항 수, 워크북 유형의 이름)만 옮긴다. 워크북 유형을 말하지 않았으면 평소 조합으로 만들게 둔다.
+    워크북 유형을 말했는데 무엇인지 가릴 수 없으면(없는 유형이거나 두 유형에 걸친 말) 다시 쓰지 않는다. 무엇을 만들지 모르는 글은 싣지 않는다.
+    모델은 "한빛고 2학년 기말 범위로", "9월 모의고사와 3과로"처럼 범위를 여러 가지로 부르는데, 그 글로는 무엇을 얼마에 만들지 확인할 수 없다."""
+    scope = f"{rng['folder']} 시험 범위" if sum(r["folder"] == rng["folder"] for r in ranges) == 1 else f"{rng['folder']} {rng['season']} 시험 범위"
+    if kind == "variant":
+        count = re.search(r"(\d{1,3})\s*(?:문항|문제|개)", text)
+        return f"{scope}로 변형문제{f' {count[1]}문항' if count else ''} 만들어 줘"
+    labels = [label for _, label in generation.WORKBOOK.values()]
+    asked = re.search(r"(?:으로|로)\s+(.+?)\s*워크북", text)
+    picked: list[str] = []
+    for piece in re.split(r"\s*(?:,|·|과(?=\s)|와(?=\s)|그리고(?=\s))\s*", asked[1]) if asked else []:
+        # "암기 빈칸"처럼 꾸미는 말이 섞여도, 낱말 하나가 유형 하나만 가리키면 그 유형으로 읽는다("빈칸" → 빈칸 채우기). "어법"은 두 유형에 걸쳐 가릴 수 없다.
+        named = {found[0] for word in piece.split() if len(word) >= 2
+                 for found in [[label for label in labels if word in label.replace(" ", "")]] if len(found) == 1}
+        if len(named) != 1:
+            return None
+        picked += named
+    return f"{scope}로 {', '.join(dict.fromkeys(picked)) + ' ' if picked else ''}워크북 만들어 줘"
+
+
+def _material_allowed(c: dict, ev: dict, plans: dict) -> str | None:
+    """자료 만들기 후보를 실어도 되면 버튼에 실을 글을, 아니면 None 을 돌려준다. 범위와 수량을 읽어 낼 수 있고 그대로 만들 크레딧이 될 때만 싣는다.
+    모델이 쓴 글에서 범위와 수량을 읽어 낼 수 없으면, 근거로 댄 범위로 정해진 모양의 글을 다시 써서 그 글로 확인한다(_material_text)."""
     kind = c["type"]
     ranges = ev["materials"].get("_starter_ranges") or []
     card_plan = c.get("material_plan")
     if c.get("source") == "card":
         if not card_plan or card_plan.get("kind") != kind:
-            return False
+            return None
         matches = [r for r in ranges if set(r["refs"]) == set(card_plan.get("refs") or [])
                    and r["folder_key"] == (card_plan.get("folder") or {}).get("key")]
     else:
         matches = [r for r in ranges if f"range:{r['key']}" in c["basis"]]
     if len(matches) != 1:
-        return False
-    request = _material_request(c["text"], kind, matches[0], ranges)
+        return None
+    text = c["text"]
+    request = _material_request(text, kind, matches[0], ranges)
+    if request is None and c.get("source") != "card":      # 옮겨 온 카드의 글은 카드에 보여 준 계획과 같아야 하므로 고쳐 쓰지 않는다
+        text = _material_text(text, kind, matches[0], ranges)
+        request = _material_request(text, kind, matches[0], ranges) if text else None
     if request is None:
-        return False
+        return None
     count, sections = request
     if card_plan:
         # 옮겨 싣는 카드의 명시적인 수량/유형을 기본값으로 바꿔 요금을 확인하지 않는다.
         if kind == "variant":
             if count is None or count != card_plan.get("total"):
-                return False
+                return None
         else:
             quoted = {t.get("section") for t in card_plan.get("types") or []}
             if not sections or set(sections) != quoted:
-                return False
-    return _material_range_cost(matches[0], kind, count, plans, sections)
+                return None
+    return text if _material_range_cost(matches[0], kind, count, plans, sections) else None
 
 
 def _material_candidate_possible(tk: dict | None, kind: str) -> bool:
@@ -600,6 +684,9 @@ INSTRUCTIONS = """당신은 영어 선생님의 개인 비서 '뚝딱'에서 첫
 - 자료는 저장한 시험 범위를 인용하고 “학교 학년 시험 범위로 변형문제 20문항 만들어 줘”, “이번 시험 범위로 단어장과 빈칸 채우기 워크북 만들어 줘”처럼 쓴다.
   “이번 시험 범위”는 저장한 범위가 하나뿐일 때만 쓴다. 워크북은 유형을 생략하거나 실제 지원되는 유형을 고른다.
 - evidence 의 '이미 만든 것'과 같은 자료, 이미 일정에 들어 있는 것을 다시 넣는 일은 쓰지 않는다.
+- state 는 이 선생님의 지금 상태다. 눌렀을 때 "없어요"라는 답이 돌아올 부탁은 쓰지 않는다.
+  캘린더에 일정이 없으면 일정을 보여 달라거나 정리해 달라는 부탁을 쓰지 않는다(할 일을 할 시간을 잡아 달라는 부탁은 일정이 없어도 된다).
+  아침 브리핑이 이미 켜져 있으면 켜 달라는 부탁을 쓰지 않는다. evidence 에 없는 자료나 기록을 보여 달라는 부탁도 쓰지 않는다.
 - 근거가 약하면 쓰지 않는다. 빈 목록이 정상이다. 자리를 채우려고 쓰지 않는다.
 
 각 항목
@@ -625,10 +712,16 @@ avoid 의 글은 선생님이 최근에 보고도 누르지 않았거나 이미 
 유형마다 하나씩, 많아야 다섯 개."""
 
 
+def _state_note(ev: dict) -> dict:
+    cal = ev["calendar"]
+    return {"calendar": "읽지 못했다" if cal is None else f"이번 주에 남은 일정 {cal['this_week']}개, 다음 주 일정 {cal['next_week']}개",
+            "morning_briefing": "이미 켜져 있다" if ev["briefing_on"] else "꺼져 있다"}
+
+
 def _ask(ev: dict, allowed: dict[str, str], blocked: dict[str, str], cards: list[dict], avoid: list[dict]) -> list[dict]:
     out = get_llm().complete_json(
         instructions=INSTRUCTIONS, schema=SCHEMA, small=False,
-        input=json.dumps({"now": ev["now"], "evidence": ev["items"], "allowed_types": allowed, "resting_types": sorted(blocked),
+        input=json.dumps({"now": ev["now"], "state": _state_note(ev), "evidence": ev["items"], "allowed_types": allowed, "resting_types": sorted(blocked),
                           "already": [c["text"] for c in cards], "avoid": [a["text"] for a in avoid]}, ensure_ascii=False))
     return [{**c, "source": "agent", "card_id": None} for c in out.get("starters") or [] if isinstance(c, dict)]
 
@@ -653,7 +746,7 @@ def judge(cands: list[dict], ev: dict, allowed: dict[str, str], blocked: dict[st
         numbers = set().union(*(_numbers(known[b]["text"]) for b in basis if b in known))
         v = {"type": kind, "text": text, "hint": hint, "lead": lead, "basis": basis, "reason": str(c.get("reason") or "")[:300], "key": str(c.get("key") or "")[:120] or f"{kind}:{text[:30]}",
              "value": max(0.0, min(1.0, float(c.get("value") or 0))), "source": c.get("source", "agent"), "card_id": c.get("card_id"), "score": 0.0, "until": None}
-        why = None
+        why, fixed = None, None
         if kind in blocked:
             why = f"유형을 실을 수 없다: {blocked[kind]}"
         elif kind not in allowed:
@@ -668,13 +761,23 @@ def judge(cands: list[dict], ev: dict, allowed: dict[str, str], blocked: dict[st
             why = "선생님의 부탁이 아니라 비서의 말투다"
         elif v["source"] == "agent" and not _numbers(text) <= numbers:
             why = f"근거에 없는 숫자를 썼다: {sorted(_numbers(text) - numbers)}"
-        elif kind in ("variant", "workbook") and not _material_allowed({**c, **v}, ev, plans):
+        elif kind in ("variant", "workbook") and not (fixed := _material_allowed({**c, **v}, ev, plans)):
             why = "자료의 범위·수량과 현재 계정에서 감당할 수 있는 크레딧을 확인하지 못했다"
-        elif any(a["key"] == v["key"] or memory.similar(a["text"], text) >= SIMILAR or a["status"] == "picked" and a.get("type") == kind for a in avoid):
-            # 방금 누른 유형은 며칠 쉬게 한다. 같은 일을 다른 곳(먼저 건네는 제안 카드)에서 온 다른 글로 눌렀어도 다시 권하지 않는다
-            why = "최근에 보고도 누르지 않았거나 이미 한 제안과 같다"
-        elif v["source"] == "agent" and any(memory.similar(t, text) >= SIMILAR for t in from_cards):
-            why = "먼저 건네는 제안에 같은 것이 있다(그 제안을 싣는다)"
+        else:
+            if fixed and fixed != text:      # 요금을 확인할 수 있는 모양으로 다시 쓴 글을 싣는다. 모델이 쓴 글은 기록에 남긴다
+                v["rewritten_from"], v["text"], text = text, fixed, fixed
+            other_material = lambda a: kind in ("variant", "workbook") and a.get("type") in ("variant", "workbook") and a["type"] != kind  # noqa: E731
+            if len(text) > TEXT_MAX:
+                why = f"글의 길이가 맞지 않는다({len(text)}자)"
+            elif stuck := dead_end(text, ev):      # 옮겨 온 제안 카드도 본다(카드를 만든 뒤에 일정이 사라졌을 수 있다)
+                why = f"눌러도 일이 진행되지 않는다: {stuck}"
+            elif any(a["key"] == v["key"] or memory.similar(a["text"], text) >= SIMILAR and not other_material(a)
+                     or a["status"] == "picked" and a.get("type") == kind for a in avoid):
+                # 방금 누른 유형은 며칠 쉬게 한다. 같은 일을 다른 곳(먼저 건네는 제안 카드)에서 온 다른 글로 눌렀어도 다시 권하지 않는다.
+                # 같은 범위의 변형문제와 워크북은 글이 닮아도 다른 일이다.
+                why = "최근에 보고도 누르지 않았거나 이미 한 제안과 같다"
+            elif v["source"] == "agent" and any(memory.similar(t, text) >= SIMILAR for t in from_cards):
+                why = "먼저 건네는 제안에 같은 것이 있다(그 제안을 싣는다)"
         if hint and (len(hint) > HINT_MAX or not _numbers(hint) <= numbers):      # 꼬리표만 문제면 꼬리표만 뗀다
             v["hint"] = ""
         if lead and (len(lead) > LEAD_MAX or not _numbers(lead) <= numbers or CANNOT.search(lead) or "안녕" in lead):   # 한마디만 문제면 한마디만 뗀다
@@ -695,8 +798,8 @@ def judge(cands: list[dict], ev: dict, allowed: dict[str, str], blocked: dict[st
             v["verdict"], v["why"] = "dropped", f"점수가 낮다({v['score']:g} < {MIN_SCORE:g}). {v['how']}"
         elif any(t["type"] == v["type"] for t in taken):
             v["verdict"], v["why"] = "dropped", "같은 유형에서 점수가 더 높은 것이 있다"
-        elif any(memory.similar(t["text"], v["text"]) >= SIMILAR for t in taken):
-            v["verdict"], v["why"] = "dropped", "이미 실은 것과 같은 일이다"
+        elif any(memory.similar(t["text"], v["text"]) >= SIMILAR and not {t["type"], v["type"]} == {"variant", "workbook"} for t in taken):
+            v["verdict"], v["why"] = "dropped", "이미 실은 것과 같은 일이다"      # 같은 범위의 변형문제와 워크북은 글이 닮아도 다른 일이다
         elif len(taken) >= MAX_SHOWN:
             v["verdict"], v["why"] = "dropped", f"{MAX_SHOWN}개를 넘는다"
         else:
@@ -748,7 +851,7 @@ def run(reason: str = "open", force: bool = False) -> dict:
     allowed, blocked = allowed_types(ev, st)
     avoid, cards = _avoid(), _card_candidates(revision)
     # 시각 문구는 같은 날에만 재사용한다. 근거/제약/이미 보여 준 글이 바뀌면 새 초안이 필요하다.
-    fp = _fingerprint([INSTRUCTIONS, ev["today"], ev["items"], allowed, sorted(blocked),
+    fp = _fingerprint([CHECK_VERSION, INSTRUCTIONS, ev["today"], ev["items"], _state_note(ev), allowed, sorted(blocked),
                        [c["text"] for c in cards], [a["text"] for a in avoid]])
     decision = _fingerprint([fp, {k: st[k]["weight"] for k in TYPES}, sorted(misses), ev["materials"], cards, avoid])
     last = _last_run()
@@ -788,7 +891,7 @@ def run(reason: str = "open", force: bool = False) -> dict:
                     e=memory._d(v["until"]), c=v["card_id"], n=now)
         db.q("""insert into starter_runs (user_id, batch, reason, fingerprint, decision_fingerprint, standing, candidates, created_at)
                 values (:u,:b,:r,:f,:j,cast(:s as jsonb),cast(:c as jsonb),:n)""",
-            u=db.uid(), b=batch, r=reason, f=fp, j=decision, s={**st, "_blocked": blocked, "_intro_materials": intro}, c=db.jsonb(verdicts), n=now)
+            u=db.uid(), b=batch, r=reason, f=fp, j=decision, s={**st, "_blocked": blocked, "_intro_materials": intro, "_calendar": ev["calendar"], "_v": CHECK_VERSION}, c=db.jsonb(verdicts), n=now)
         return done({"ran": True, "batch": batch, "kept": sum(v["verdict"] == "kept" for v in verdicts), "candidates": len(verdicts), "reason": reason})
 
 
@@ -827,17 +930,10 @@ def request(reason: str) -> None:
 
 # ---------------------------------------------------------------- 첫 화면에 내주기
 
-def newcomer() -> bool:
-    """기억이 거의 없는 새 선생님인가(대화에서 알게 된 기억이 거의 없고, 뚝딱에서 자료를 만들어 온 기록도 정리된 것이 없다)."""
-    from . import steward
-
-    known = db.one("select count(*) as n from memories where user_id=:u and invalidated_at is null and provenance <> 'usage'", u=db.uid())["n"]
-    p = steward.profile()
-    return known < NEWCOMER_MEMORIES and not (p and p["state"] == "history")
-
-
 def _intro_materials(tk: dict | None, plans: dict) -> list[tuple[str, str]]:
-    """뒤에서 확인한 기본 재료 버튼만 제공한다. 화면을 열 때 뚝딱 응답을 기다리지 않는다."""
+    """자료를 만들자는 기본 문구. 뒤에서 고를 때 범위와 크레딧을 확인한 것만 남긴다(화면을 열 때는 뚝딱의 응답을 기다리지 않는다).
+    자료를 만들어 온 선생님에게는 저장해 둔 시험 범위로, 막 쓰기 시작한 선생님에게는 뚝딱 담당의 첫인사와 같은 첫 자료(steward.first_material)로 권한다.
+    무엇으로 만들지 정할 수 없으면(학교도 지문도 없다, 범위가 여럿이다) 권하지 않는다. 그런 글은 비서가 되물을 수밖에 없다."""
     from . import steward
 
     if tk is None:
@@ -845,11 +941,11 @@ def _intro_materials(tk: dict | None, plans: dict) -> list[tuple[str, str]]:
     p = steward.profile()
     ranges = tk.get("_starter_ranges", [])
     if not ranges or p and p["state"] != "history":
-        external = p and p["data"].get("has_passages")
-        rate = generation.RATE["external" if external else "mock"]
-        if tk.get("exempt") or tk["balance"] >= 5 * rate:
-            return [("variant", "등록해 둔 지문으로 변형문제 5문항 만들어 줘" if external else "모의고사 변형문제 5문항 만들어 줘")]
-        return []
+        first = steward.first_material(p) if p else None
+        if not first:
+            return []
+        _, _, ask = first      # 계획이 세워졌다: 재료가 있고 크레딧도 된다
+        return [("variant", ask if len(ask) <= TEXT_MAX else "등록해 둔 지문으로 변형문제 5문항 만들어 줘")]
     if len(ranges) != 1:
         return []
     out = []
@@ -860,35 +956,74 @@ def _intro_materials(tk: dict | None, plans: dict) -> list[tuple[str, str]]:
     return out
 
 
-def _intro_texts(materials: list[tuple[str, str]], blocked_types: set[str]) -> list[tuple[str, str]]:
-    from . import vault
-
-    connected = vault.connected()
-    out = list(materials) if connected else []
-    out.append(("schedule", "이번 주 일정 좀 봐 줘"))
-    if not db.one("select 1 as x from routines where user_id=:u and kind='morning_briefing' and enabled", u=db.uid()):
-        out.append(("routine", "매일 아침 8시에 그날 일정 브리핑 해 줘"))
-    if not connected:
-        out.append(("lookup", "다음 달 제주 2박 3일 숙소 후보 조사해 줘. 조용한 곳, 1박 20만 원 이하"))
-    return [(kind, text) for kind, text in out if kind not in blocked_types][:MAX_SHOWN]
+SAMPLE = ("lookup", "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘")      # 처음 온 선생님이 한 번 눌러 볼 것. 누구에게 물어도 되묻지 않고 찾아 올 수 있는 부탁이다
 
 
-def _intro(record: bool, materials: list[tuple[str, str]], blocked_types: set[str]) -> list[dict]:
-    texts = _intro_texts(materials, blocked_types)
+def _lines(f: dict) -> list[dict]:
+    """기본 문구의 후보 전부. 줄마다 이 선생님에게 지금 보여도 되는지(ok)와 그 까닭(why)을 선생님의 상태(facts)로 정한다.
+    보여도 되는 줄은 '누르면 일이 진행된다'는 것을 확인한 줄뿐이다. 순서가 곧 빈자리를 채우는 순서다."""
+    cal, out = f["calendar"], []
+    if f["connected"]:
+        out += [{"type": kind, "text": text, "ok": True, "why": "뒤에서 고를 때 범위와 크레딧을 확인했다"} for kind, text in f["materials"]]
+    this_week, next_week = (cal["this_week"], cal["next_week"]) if cal else (0, 0)
+    unknown = "캘린더의 지금 상태를 모른다(읽지 못했거나 확인한 지 오래됐다)" if cal is None else ""
+    out.append({"type": "schedule", "text": "이번 주 일정 좀 봐 줘", "ok": bool(this_week), "why": unknown or f"이번 주에 남은 일정 {this_week}개"})
+    out.append({"type": "schedule", "text": "다음 주 일정 좀 봐 줘", "ok": bool(next_week) and not this_week,
+                "why": unknown or ("이번 주 일정을 먼저 권한다" if this_week else f"다음 주 일정 {next_week}개")})
+    out.append({"type": "routine", "text": "매일 아침 8시에 그날 일정 브리핑 해 줘", "ok": bool(this_week or next_week) and not f["briefing_on"],
+                "why": "아침 브리핑이 이미 켜져 있다" if f["briefing_on"] else unknown or
+                       ("브리핑할 일정이 있다" if this_week or next_week else "다음 주까지 일정이 없어 브리핑할 것이 없다")})
+    out.append({"type": SAMPLE[0], "text": SAMPLE[1], "ok": f["first"],
+                "why": "아직 한마디도 안 한 선생님이다" if f["first"] else "이미 써 본 선생님에게는 보이지 않는다"})
+    return out
+
+
+def _resting_lines(views: list[dict], now: datetime) -> dict[int, str]:
+    """기본 문구 가운데 지금 쉬는 줄(starters.id → 까닭). 표를 고치지 않고 화면 기록(starter_views)에서 그때그때 센다.
+    누른 줄은 PICKED_AVOID_DAYS 동안, 서로 다른 WEAR_DAYS 날에 보이고도 눌리지 않은 줄은 그날들이 AVOID_DAYS 를 벗어날 때까지 쉰다.
+    유형의 무시 점수(standing)에는 넣지 않는다. 기본 문구가 안 눌린 것으로 맞춤 제안의 유형이 내려가지 않게."""
+    picked: dict[int, datetime] = {}
+    missed: dict[int, list[tuple[datetime, date]]] = {}
+    for v in views:
+        at = now if v["outcome"] == "open" else v["decided_at"]
+        for s in v["shown"]:
+            if s.get("source") != "intro":
+                continue
+            since = _exposed_at(v, s)
+            if v["outcome"] == "picked" and v["picked_id"] == s["id"]:
+                picked[s["id"]] = max(at, picked.get(s["id"], at))
+            elif now - timedelta(days=AVOID_DAYS) < since and (v["outcome"] in ("typed_same", "typed_other") or since + LEFT_AFTER <= at):
+                missed.setdefault(s["id"], []).append((since, since.astimezone(db.KST).date()))
+    out = {i: f"최근에 눌렀다({PICKED_AVOID_DAYS}일 쉰다)" for i, at in picked.items() if now - at < timedelta(days=PICKED_AVOID_DAYS)}
+    for i, seen_on in missed.items():
+        days = {day for since, day in seen_on if i not in picked or since > picked[i]}      # 누른 뒤의 것만 센다
+        if i not in out and len(days) >= WEAR_DAYS:
+            out[i] = f"서로 다른 {len(days)}일에 보이고도 눌리지 않았다({AVOID_DAYS}일 쉰다)"
+    return out
+
+
+def _intro(record: bool, f: dict, blocked_types: set[str], resting: dict[int, str] | None = None, room: int = MAX_SHOWN) -> list[dict]:
+    """빈자리(room)에 놓을 기본 문구. 조건에 맞고, 쉬는 유형이 아니고, 쉬는 줄이 아닌 것만. 맞는 줄이 모자라면 모자란 대로 돌려준다."""
+    lines = [(x["type"], x["text"]) for x in _lines(f) if x["ok"] and x["type"] not in blocked_types]
     if not record:
-        return [{"id": None, "type": t, "text": x, "hint": "", "lead": "", "source": "intro"} for t, x in texts]
+        return [{"id": None, "type": t, "text": x, "hint": "", "lead": "", "source": "intro"} for t, x in lines[:room]]
     have = {r["text"]: r for r in db.q("select id, type, text from starters where user_id=:u and source='intro'", u=db.uid())}
-    out = []
-    for t, x in texts:
-        row = have.get(x) or db.one("""insert into starters (user_id, batch, source, type, text, key, created_at) values (:u,'intro','intro',:t,:x,:k,:n)
-                                       returning id, type, text""", u=db.uid(), t=t, x=x, k=f"intro:{x}", n=db.now())
+    out: list[dict] = []
+    for t, x in lines:
+        if len(out) >= room:
+            break
+        row = have.get(x)
+        if row and row["id"] in (resting or {}):
+            continue
+        row = row or db.one("""insert into starters (user_id, batch, source, type, text, key, created_at) values (:u,'intro','intro',:t,:x,:k,:n)
+                               returning id, type, text""", u=db.uid(), t=t, x=x, k=f"intro:{x}", n=db.now())
         out.append({"id": row["id"], "type": t, "text": x, "hint": "", "lead": "", "source": "intro"})
     return out
 
 
-def _ready(last: dict | None, revision: int, blocked_types: set[str]) -> list[dict]:
-    """이미 고른 것이라도 사라진 근거와 지금 쉼/중단/연결 상태를 확인한다."""
-    from . import vault
+def _ready(last: dict | None, revision: int, blocked_types: set[str], f: dict) -> list[dict]:
+    """이미 고른 것이라도 사라진 근거와 지금의 쉼/중단/연결 상태, 그리고 지금 눌러도 되는지를 다시 확인한다."""
+    from .calendar import get_calendar
 
     if not last:
         return []
@@ -902,58 +1037,71 @@ def _ready(last: dict | None, revision: int, blocked_types: set[str]) -> list[di
                                    u=db.uid(), ids=list(talk_ids))} if talk_ids else set()
     open_cards = {r["id"] for r in db.q("""select id from proactive_cards where user_id=:u and status='new' and starter_revision=:r""",
                                         u=db.uid(), r=revision)}
-    connected = vault.connected() if any(r["type"] in ("variant", "workbook") for r in rows) else False
+    # 근거로 삼은 일정이 지워졌거나 끝났는가. 이 앱의 캘린더일 때만 바로 안다(구글 캘린더는 뒤에서 다시 고를 때 본다).
+    event_ids = {int(b[6:]) for r in rows for b in r["basis"] if re.fullmatch(r"event:[0-9]+", b)}
+    events = {r["id"] for r in db.q("select id from fake_calendar_events where user_id=:u and id=any(:ids) and end_at > :n",
+                                    u=db.uid(), ids=list(event_ids), n=db.now())} if event_ids and get_calendar().is_fake else event_ids
     out = []
     for r in rows:
         mems = [int(b[4:]) for b in r["basis"] if re.fullmatch(r"mem:[0-9]+", b)]
         if (r["expires_on"] and r["expires_on"] < today or any(not alive.get(m) for m in mems) or
             any(int(b[5:]) not in talks for b in r["basis"] if re.fullmatch(r"talk:[0-9]+", b)) or
+            any(int(b[6:]) not in events for b in r["basis"] if re.fullmatch(r"event:[0-9]+", b)) or
             r["card_id"] and r["card_id"] not in open_cards):
             db.q("update starters set status='closed', decided_at=:n where id=:i and user_id=:u", n=db.now(), i=r["id"], u=db.uid())
             continue
-        if r["type"] in blocked_types or r["type"] in ("variant", "workbook") and not connected:
+        # 자료 만들기는 뚝딱의 범위와 크레딧을 확인한 지 오래됐으면 싣지 않는다(뒤에서 다시 확인하면 돌아온다).
+        if r["type"] in blocked_types or r["type"] in ("variant", "workbook") and not (f["connected"] and f["fresh"]) or dead_end(r["text"], f):
             continue
         out.append({"id": r["id"], "type": r["type"], "text": r["text"], "hint": r["hint"], "lead": r["lead"], "source": r["source"]})
     return out[:MAX_SHOWN]
 
 
 def serve() -> dict:
-    """골라 둔 것을 읽는다. 뒤에서 시작하는 네트워크 작업은 DB 잠금 밖이다."""
+    """골라 둔 것을 읽는다. 뒤에서 시작하는 네트워크 작업은 DB 잠금 밖이다.
+    mode: personal(맞춤 제안만) | mixed(맞춤 제안과 기본 문구) | intro(기본 문구만, 또는 보일 것이 없다). items 는 비어 있을 수 있다."""
     with db.transaction():
         state = privacy_state(lock=True)
         stopped = _stopped_categories()
         blocked_types = {kind for kind, category in TYPE_CATEGORY.items() if category in stopped}
         last = _last_run()
-        materials = (last["standing"] or {}).get("_intro_materials", []) if last else []
+        f = facts(last)
         if not ENABLED or not state or not state["memory_enabled"]:
-            return {"mode": "intro", "items": _intro(record=False, materials=materials, blocked_types=blocked_types), "pending": False}
+            return {"mode": "intro", "items": _intro(record=False, f=f, blocked_types=blocked_types), "pending": False}
 
         now = db.now()
         views = _views()
         blocked_types |= {k for k, status in standing(views, now).items() if status["state"] == "rest"}
         worn = _wear(_recent_misses(views, now), now)
-        pending = bool(worn) or stale()
-        items = _ready(last, state["starter_revision"], blocked_types)
-        mode = "personal"
-        # 맞춤 제안이 세 개가 안 되면 누구에게나 기본 문구로 채운다. 첫 화면이 비어 보이면 무엇을 부탁할지 막막하다.
-        # 기본 문구는 반응을 세지 않으므로(standing 이 source='intro' 를 빼고 본다) 맞춤 제안의 학습을 흐리지 않는다.
-        if len(items) < MAX_SHOWN:
-            have = {i["type"] for i in items}
-            fill = _intro(record=True, materials=materials, blocked_types=blocked_types | have)
-            items, mode = items + fill[:MAX_SHOWN - len(items)], "intro" if not items else "mixed"
+        outdated = bool(last) and (last["standing"] or {}).get("_v") != CHECK_VERSION      # 예전 기준으로 골라 둔 것이다. 뒤에서 다시 고른다
+        pending = bool(worn) or stale() or outdated
+        items = _ready(last, state["starter_revision"], blocked_types, f)
+        # 맞춤 제안이 세 개가 안 되면 빈자리에 기본 문구를 놓는다. 첫 화면이 비어 보이면 무엇을 부탁할지 막막하기 때문이다.
+        # 다만 이 선생님이 지금 눌러도 되는 줄만 놓는다(_lines). 맞는 줄이 없으면 빈자리는 비워 둔다. 눌러서 빈 답이 돌아오는 버튼은 빈 화면보다 나쁘다.
+        fill = _intro(record=True, f=f, blocked_types=blocked_types | {i["type"] for i in items}, resting=_resting_lines(views, now),
+                      room=MAX_SHOWN - len(items)) if len(items) < MAX_SHOWN else []
+        mode = "intro" if not items else "mixed" if fill else "personal"
+        items = items + fill
     if pending and can_try():
         request("worn" if worn else "open")
     return {"mode": mode, "items": items, "pending": pending}
 
 
 def why() -> dict:
-    """왜 이 제안이 나왔고 왜 저 유형이 빠졌는지: 지금의 유형별 상태와 마지막으로 고를 때의 후보별 판정."""
+    """왜 이 제안이 나왔고 왜 저 유형이 빠졌는지: 지금의 유형별 상태, 마지막으로 고를 때의 후보별 판정, 그리고 기본 문구마다 지금 보이는지와 그 까닭."""
     with db.transaction():
         state = privacy_state(lock=True)
         if not ENABLED or not state or not state["memory_enabled"]:
             return {"status": "off", "message": "기억 기능이 꺼져 있어서(또는 이 담당을 껐다). 고르지도 세지도 않는다."}
         last = _last_run()
-        return {"status": "ok", "standing": standing(_views(), db.now()),
+        now, views, f = db.now(), _views(), facts(last)
+        resting = _resting_lines(views, now)
+        ids = {r["text"]: r["id"] for r in db.q("select id, text from starters where user_id=:u and source='intro'", u=db.uid())}
+        lines = [{"type": x["type"], "text": x["text"], "shown": x["ok"] and ids.get(x["text"]) not in resting,
+                  "why": resting.get(ids.get(x["text"])) if x["ok"] and ids.get(x["text"]) in resting else x["why"]} for x in _lines(f)]
+        return {"status": "ok", "standing": standing(views, now),
+                "state": {"calendar": f["calendar"], "morning_briefing": f["briefing_on"], "tukddak": f["connected"], "checked_recently": f["fresh"]},
+                "default_lines": lines,
                 "last_run": {"at": last["created_at"].isoformat(), "reason": last["reason"], "blocked": (last["standing"] or {}).get("_blocked", {}),
-                             "candidates": [{k: c.get(k) for k in ("type", "text", "hint", "lead", "basis", "source", "value", "score", "verdict", "why", "how", "reason")}
+                             "candidates": [{k: c.get(k) for k in ("type", "text", "rewritten_from", "hint", "lead", "basis", "source", "value", "score", "verdict", "why", "how", "reason")}
                                             for c in last["candidates"]]} if last else None}
