@@ -178,7 +178,7 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, load
     if (!input.trim() && !sending.length) return
     // 인사와 제안이 떠 있는 동안 직접 써서 보내는 말이다. 제안을 보고도 누르지 않은 것인지 서버가 가릴 수 있게, 보였다고 적어 둔 번호를 함께 보낸다.
     onSend(input, sending.map((f) => ({ id: f.id, name: f.name, kind: f.kind, status: f.state, summary: f.summary, has_preview: !!f.image })),
-      welcome ? { view: starters.current.current.view.current, picked: null } : undefined)
+      welcome ? { view: starters.current.current.view.current, picked: null, lead: leadOf(starters.current.current.items) } : undefined)
     starters.hide()
     setInput('')
     files.clear()
@@ -190,7 +190,7 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, load
     <Welcome mode={welcome} top={empty} name={name} now={now} tukddak={tukddak} note={note} batch={starters.batch} loaded={starters.loaded}
       onPick={(s) => {
         if (starters.current.current !== starters.batch) return
-        onSend(s.text, undefined, { view: starters.batch.view.current, picked: s.id })
+        onSend(s.text, undefined, { view: starters.batch.view.current, picked: s.id, lead: leadOf(starters.batch.items) })
         starters.hide()
       }} />
   )
@@ -286,6 +286,11 @@ function useTypedLines(lines: string[], start: boolean) {
   }
 }
 
+// 화면이 보여 주는 뚝딱의 한마디는 맨 앞의 것 하나다. 그 한마디를 가진 제안의 id(없으면 null).
+function leadOf(items: Starter[]): number | null {
+  return items.find((s) => s.lead)?.id ?? null
+}
+
 // 돌아온 선생님께 건네는 인사. 때에 맞춰, 바로 일할 준비가 된 조교의 말투로 맞는다(싹싹하게).
 // "다시 오셨네요"처럼 돌아왔다는 사실을 짚는 말은 쓰지 않는다(방금 나눈 대화 바로 밑에 뜨면 어색하다).
 // 이름이 뚝딱일 때만 이름을 살린 말("뚝딱 해 둘게요")을 쓴다. 선생님이 이름을 바꿨으면 "바로"라고 한다.
@@ -307,11 +312,14 @@ function Welcome({ mode, top, name, now, tukddak, note, batch, loaded, onPick }:
   useEffect(() => { const t = setTimeout(() => setLate(true), 1200); return () => clearTimeout(t) }, [])
   // 처음 온 선생님에게는 누구인지와 하는 일을 소개하고, 돌아온 선생님에게는 짧게 맞는다.
   const hour = (now ? new Date(now) : new Date()).getHours()
+  // 인사는 쓰기 시작할 때 정한 것으로 둔다. 뒤늦게 한마디가 도착해도 이미 쓴 인사를 다른 문장으로 바꾸지 않는다.
+  const greeting = useRef<string | null>(null)
+  if (greeting.current === null && (loaded || late)) greeting.current = backGreeting(hour, name, Boolean(lead))
   const lines = mode === 'first'
     ? [`안녕하세요, 선생님. ${josa(name, '이에요', '예요')}.`, lead || (tukddak
       ? '변형문제와 워크북 만들기, 일정 챙기기, 찾아보고 견주기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
       : '일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.')]
-    : [backGreeting(hour, name, Boolean(lead)), ...(lead ? [lead] : [])]
+    : [greeting.current ?? backGreeting(hour, name, Boolean(lead)), ...(lead ? [lead] : [])]
   const camera = mode === 'first' && !lead
   if (camera) lines.push(`시험지나 교재 사진, PDF, 한글 파일, 주소를 보내 주시면 풀이, 해석본, 출처 찾기${tukddak ? ', 자료함에 넣기' : ''}를 해 드려요.`)
   const typed = useTypedLines(lines, loaded || late)
