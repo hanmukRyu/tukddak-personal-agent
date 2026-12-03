@@ -926,7 +926,9 @@ def serve() -> dict:
         pending = bool(worn) or stale()
         items = _ready(last, state["starter_revision"], blocked_types)
         mode = "personal"
-        if len(items) < MAX_SHOWN and newcomer():
+        # 맞춤 제안이 세 개가 안 되면 누구에게나 기본 문구로 채운다. 첫 화면이 비어 보이면 무엇을 부탁할지 막막하다.
+        # 기본 문구는 반응을 세지 않으므로(standing 이 source='intro' 를 빼고 본다) 맞춤 제안의 학습을 흐리지 않는다.
+        if len(items) < MAX_SHOWN:
             have = {i["type"] for i in items}
             fill = _intro(record=True, materials=materials, blocked_types=blocked_types | have)
             items, mode = items + fill[:MAX_SHOWN - len(items)], "intro" if not items else "mixed"
