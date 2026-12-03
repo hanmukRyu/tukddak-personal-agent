@@ -470,7 +470,7 @@ def _running(h: Any) -> bool:
 
 
 def wait_for_extractions(exclude_thread: int | None = None, timeout: float = 15.0) -> None:
-    """돌고 있는 기억 정리가 끝나기를 잠깐 기다린다. 새 대화가 직전 대화의 말을 기억하게 하려는 것이다."""
+    """돌고 있는 기억 정리가 끝나기를 잠깐 기다린다. 다음 말이 직전에 한 말을 기억하게 하려는 것이다(새 이야기로 넘어가도)."""
     end = time.time() + timeout
     me = db.uid()
     for tid, (owner, h) in list(_extract_handles.items()):

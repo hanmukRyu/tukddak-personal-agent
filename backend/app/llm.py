@@ -543,9 +543,9 @@ def _chain_tukddak(user_text: str, out: dict) -> LLMResult | None:
 
 def _fake_route(input: str) -> dict:
     """(가짜 모델) 새 메시지가 어느 구간에 이어지는지: 끝 구간의 마지막 말이 30분 안이면 그 구간을 잇고, 그보다 오래됐으면 새 구간이다."""
-    m = re.search(r"^끝 구간: #(\d+) \((.+?)에 마지막 말\)", input, re.M)
+    m = re.search(r"^끝 구간: #(\d+) \(마지막 말은 (.+?)\)", input, re.M)
     recent = bool(m) and (m.group(2) == "방금" or (n := re.fullmatch(r"(\d+)분 전", m.group(2))) is not None and int(n.group(1)) < 30)
-    return {"why": "(가짜 모델) 시간으로 가렸다", "segment": int(m.group(1)) if m and recent else None}
+    return {"segment": int(m.group(1)) if m and recent else None}
 
 
 def _fake_material_card(schema: dict, input: str) -> dict | None:

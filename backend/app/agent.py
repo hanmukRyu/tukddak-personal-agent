@@ -513,8 +513,8 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
     routed 는 이 구간을 어떻게 골랐는지다(segments.route 의 how, ms). 선생님의 메시지에 함께 적어 둔다."""
     from . import materials, workflows
 
-    # 돌고 있는 기억 정리가 있으면 잠깐 기다린다. 새 대화가 방금 한 말을 기억하고,
-    # 같은 대화에서도 직전에 한 말이 기억 목록에 보여야 "그건 잊어 줘" 같은 요청을 정확히 처리할 수 있다.
+    # 돌고 있는 기억 정리가 있으면 잠깐 기다린다. 새 이야기가 방금 한 말을 기억하고(구간의 요약과 메모도 이때 적힌다),
+    # 같은 이야기에서도 직전에 한 말이 기억 목록에 보여야 "그건 잊어 줘" 같은 요청을 정확히 처리할 수 있다.
     workflows.wait_for_extractions(timeout=12)
 
     sent, pasted_id = yield from _receive(thread_id, user_text, attachment_ids or [])

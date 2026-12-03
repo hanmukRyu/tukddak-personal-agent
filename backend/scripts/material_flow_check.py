@@ -27,7 +27,7 @@ from app import materials_fake as fake  # noqa: E402
 from evals import material_samples as samples  # noqa: E402
 from evals.tukddak_stub import TEACHER, serve  # noqa: E402
 from scripts import generation_flow_check as base  # noqa: E402
-from scripts.generation_flow_check import BASE, STUB, login, ok, results, start_app, wait_done  # noqa: E402
+from scripts.generation_flow_check import BASE, STUB, login, new_story, ok, results, start_app, wait_done  # noqa: E402
 
 SHOTS = ROOT.parent / "docs" / "demo" / "materials"
 EXAM = [{"number": "30", "instruction": fake.SAMPLE_INSTRUCTION, "passage": fake.SAMPLE_PASSAGE, "choices": fake.SAMPLE_CHOICES}]
@@ -40,8 +40,17 @@ def shot(page: Page, name: str) -> None:
 
 
 def new_chat(page: Page) -> None:
-    page.get_by_role("button", name="새 대화").click()
-    page.locator(".welcome-talk").wait_for()
+    new_story(page)
+
+
+def mine(page: Page):
+    """선생님이 마지막으로 보낸 말(보낸 자료가 붙는 자리). 채팅은 하나라 앞 이야기의 것도 화면에 있어서, 방금 것으로 좁혀 본다."""
+    return page.locator(".msg.user").last
+
+
+def answer(page: Page):
+    """마지막 답."""
+    return page.locator(".msg.assistant").last
 
 
 def attach(page: Page, files: list[tuple[str, str, bytes]], wait: bool = True) -> None:
@@ -105,9 +114,9 @@ def main() -> None:
             card = page.locator(".choices-card").last
             labels = card.locator("button").all_inner_texts()
             ok("자료만 보내면 할 수 있는 일을 고르는 카드가 나온다", labels == ["문제 풀기", "해석본 만들기", "뚝딱 자료함에 넣기", "출처 찾기", "변형문제 만들기", "워크북 만들기"], str(labels))
-            ok("보낸 사진이 내 말풍선 자리에 보인다", page.locator(".msg.user .sent-thumb img").count() == 1)
-            ok("풀이나 해석을 짐작으로 먼저 하지 않았다", page.locator(".work-card").count() == 0)
-            ok("자료의 글이 섞인 대화라고 알린다", "보내 주신 자료에서 읽은 내용이 섞인 대화" in page.locator(".msgs").inner_text())
+            ok("보낸 사진이 내 말풍선 자리에 보인다", mine(page).locator(".sent-thumb img").count() == 1)
+            ok("풀이나 해석을 짐작으로 먼저 하지 않았다", answer(page).locator(".work-card").count() == 0)
+            ok("자료의 글이 섞인 이야기라고 알린다", "보내 주신 자료에서 읽은 내용이 섞여 있어요" in page.locator(".msgs").inner_text())
             shot(page, "4-choices.png")
             card.locator("button[data-choice='solve']").click()
             page.locator(".composer[data-busy='1']").wait_for(timeout=8000)
@@ -124,7 +133,7 @@ def main() -> None:
             attach(page, [photo("본문 지문.jpg", OWN, "Unit 3. Why Examples Stick")])
             send(page, "해석본 만들어 줘")
             work = page.locator(".work-card").last
-            ok("\"해석본 만들어 줘\"는 되묻지 않고 해석본 카드를 붙인다", "해석본" in work.inner_text() and "지문 1개 · 4문장" in work.inner_text() and page.locator(".choices-card").count() == 0, work.inner_text())
+            ok("\"해석본 만들어 줘\"는 되묻지 않고 해석본 카드를 붙인다", "해석본" in work.inner_text() and "지문 1개 · 4문장" in work.inner_text() and answer(page).locator(".choices-card").count() == 0, work.inner_text())
             work.get_by_role("button", name="해석본 보기").click()
             ok("해석본은 문장마다 원문과 해석이 짝지어 있다", work.locator(".work-text").inner_text().startswith("(1) Teachers who collect short reflections"))
             work.get_by_role("button", name="복사").click()
@@ -140,7 +149,7 @@ def main() -> None:
             send(page, "이거 출처가 어디야?")
             src_card = page.locator(".done-card").last
             ok("출처는 뚝딱의 지문과 맞춰 본 것을 카드로 보여 준다", "출처를 찾았어요" in src_card.inner_text() and "2026년 9월 고2 모의고사 30번" in src_card.inner_text(), src_card.inner_text())
-            ok("PDF 는 첫 쪽 그림과 함께 보낸 자리에 남는다", page.locator(".msg.user .sent-thumb img").count() == 1)
+            ok("PDF 는 첫 쪽 그림과 함께 보낸 자리에 남는다", mine(page).locator(".sent-thumb img").count() == 1)
             shot(page, "7-source.png")
 
             # ---------------------------------------------------------------- 자료함에 넣기: 한글 파일, 확인 카드를 눌러야만
@@ -153,7 +162,7 @@ def main() -> None:
             ok("자료함에 넣기는 확인 카드를 띄운다(묶음 이름, 지문, 크레딧이 들지 않는다는 것)",
                "뚝딱 자료함에 넣을까요?" in appr.inner_text() and "들지 않아요" in appr.inner_text() and "3과 본문" in appr.inner_text(), appr.inner_text())
             ok("버튼을 누르기 전에는 뚝딱에 아무것도 쓰지 않는다", len(world.user_passage_sources) == before and not [r for r in world.requests if "/passage/" in r[1]])
-            ok("한글 파일은 파일 이름과 함께 보낸 자리에 남는다", "3과 본문.hwpx" in page.locator(".msg.user .sent-file").inner_text())
+            ok("한글 파일은 파일 이름과 함께 보낸 자리에 남는다", "3과 본문.hwpx" in mine(page).locator(".sent-file").inner_text())
             shot(page, "8-register-card.png")
             appr.get_by_role("button", name="넣기").click()
             page.wait_for_function("() => document.body.innerText.includes('묶음으로 지문 1개를 넣었어요')", timeout=30000)
@@ -206,7 +215,7 @@ def main() -> None:
             ok("여러 장을 한 번에 올리면 장마다 칩이 생긴다", page.locator(".attach-chip[data-state='ready']").count() == 2)
             send(page, "풀어 줘")
             ok("여러 장의 문항을 한 번에 푼다", "2문항" in page.locator(".work-card").last.inner_text(), page.locator(".work-card").last.inner_text())
-            ok("보낸 사진이 장마다 보인다", page.locator(".msg.user .sent-thumb").count() == 2)
+            ok("보낸 사진이 장마다 보인다", mine(page).locator(".sent-thumb").count() == 2)
             new_chat(page)
             attach(page, [("기말 대비.hwp", "application/octet-stream", samples.old_hwp())])
             bad = page.locator(".attach-chip[data-state='failed']")
@@ -218,7 +227,7 @@ def main() -> None:
             attach(page, [photo("학부모 상담 공지.jpg", [{"passage": "학부모 상담 주간 안내\n12월 9일(수) 15시부터 2학년 교무실에서 진행합니다."}], "가정통신문")])
             ok("영어 수업 자료가 아니면 그렇다고 칩에 보인다", page.locator(".attach-chip small").inner_text() == "영어 지문이나 문제는 없어요", page.locator(".attach-chip").inner_text())
             send(page)
-            ok("수업 자료가 아닌 것에는 풀이·해석 선택지를 내밀지 않는다", page.locator(".choices-card").count() == 0 and "영어 수업 자료는 아니네요" in last(page), last(page))
+            ok("수업 자료가 아닌 것에는 풀이·해석 선택지를 내밀지 않는다", answer(page).locator(".choices-card").count() == 0 and "영어 수업 자료는 아니네요" in last(page), last(page))
 
             # ---------------------------------------------------------------- 붙여 넣은 지문
             new_chat(page)
@@ -231,7 +240,7 @@ def main() -> None:
             new_chat(page)
             attach(page, [photo("시험지.jpg")])
             send(page, "풀어 줘")
-            page.locator(".msg.user .sent-thumb").first.click()
+            mine(page).locator(".sent-thumb").first.click()
             sheet = page.locator(".file-sheet")
             ok("보낸 자료를 누르면 크게 보이고, 원본이 일주일 뒤에 지워진다는 것과 지우기 버튼이 있다", "일주일 뒤에 지워져요" in sheet.inner_text() and "자료 지우기" in sheet.inner_text(), sheet.inner_text())
             shot(page, "14-file-sheet.png")
@@ -247,7 +256,7 @@ def main() -> None:
             world.expire_tokens()
             world.revoke_refresh()
             send(page, "자료함에 넣어 줘")
-            ok("뚝딱 로그인이 끝났으면 자료함에 넣지 못하는 까닭을 말한다", "로그인이 만료" in last(page) and page.locator(".card.approval.pending").count() == 0, last(page))
+            ok("뚝딱 로그인이 끝났으면 자료함에 넣지 못하는 까닭을 말한다", "로그인이 만료" in last(page) and answer(page).locator(".card.approval.pending").count() == 0, last(page))
             world.refresh_ok = True
             work_id = page.request.get(f"{BASE}/api/threads").json()
             other = b.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR").new_page()

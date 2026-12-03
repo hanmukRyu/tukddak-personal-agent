@@ -546,6 +546,13 @@ def demo_advance(days: int = 0, hours: int = 0, minutes: int = 0) -> dict:
     return {"now_kst": db.now_kst().isoformat()}
 
 
+@app.post("/api/demo/new-story")
+def demo_new_story() -> dict:
+    """화면 검사용: 다음에 보내는 말 한 번은 새 이야기(새 구간)로 시작한다. 가짜 모델로 화면을 검사할 때, 구간을 가리는 담당의 답을 이것으로 대신 정한다."""
+    db.ukv_set("route:new", 1)
+    return {"ok": True}
+
+
 @app.post("/api/demo/reset-clock")
 def reset_clock() -> dict:
     db.q("update settings set time_offset_minutes=0 where user_id=:u", u=db.uid())

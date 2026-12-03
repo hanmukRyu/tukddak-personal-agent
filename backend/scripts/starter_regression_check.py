@@ -35,7 +35,7 @@ class StarterAPI(MockAPI):
         if f"{url.scheme}://{url.netloc}" != self.base:
             return super().respond(route)
         if url.path == "/api/starters":
-            return route.fulfill(json={"items": self.items, "pending": self.hold_intro and self.old_intro is None})
+            return route.fulfill(json={"items": self.items, "pending": self.hold_intro and self.old_intro is None, "welcome": "first"})
         if url.path == "/api/starters/seen":
             body = req.post_data_json
             self.impressions.append(body)
@@ -138,7 +138,8 @@ def main() -> None:
         browser = playwright.chromium.launch()
         try:
             for run in cases:
-                page = browser.new_page(viewport={"width": 1280, "height": 900})
+                # 인사를 한 글자씩 쓰는 동안에는 제안이 아직 없다. 여기서 보는 것은 제안의 노출 기록이라, 움직임을 줄여 곧바로 보이게 한다
+                page = browser.new_page(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
                 try:
                     page.set_default_timeout(5000)
                     run(page, base)
