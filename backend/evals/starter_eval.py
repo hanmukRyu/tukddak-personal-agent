@@ -354,7 +354,7 @@ def _turn(tid: int, text: str) -> dict:
     return {"tools": tools, "did": did, "reply": reply}
 
 
-def tap(text: str, isolated: bool = False, follow: str | None = None, world: Any = None) -> dict:
+def tap(text: str, isolated: bool = False, follow: str | None = None, world: Any = None, said: str | None = None) -> dict:
     """제안을 누른 것처럼 그 글을 새 대화의 첫마디로 보낸다. 비서가 부른 도구와 답을 돌려준다. follow 가 있으면 비서의 첫 답 뒤에 그 말을 이어 보낸다.
     isolated 면 이 누름이 만든 일정·메모·기억과 바꾼 루틴을 되돌리고, 그 대화는 다른 대화에서 보이지 않게 닫는다(다음 버튼을 같은 상태에서 눌러 보려고).
     대화를 지우지는 않는다(뒤에서 도는 조사가 끝나면 그 대화에 결과를 적는다)."""
@@ -365,7 +365,10 @@ def tap(text: str, isolated: bool = False, follow: str | None = None, world: Any
     tid = agent.ensure_thread(None, text)
     started = time.time()
     snap = {k: list(getattr(world, k)) for k in WORLD_LISTS} if world is not None and isolated else {}
-    out = {**_turn(tid, text), "sec": 0.0}
+    if said:      # 뚝딱이 먼저 건넨 한마디. 실제 화면에서는 그 한마디의 버튼을 누르면 그 말이 대화에 남는다(main.chat)
+        db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)",
+             t=tid, c=said, m=db.jsonb({"kind": "welcome_lead"}), n=db.now())
+    out = {**_turn(tid, text), "sec": 0.0, **({"said": said} if said else {})}
     if follow:      # 선생님만 아는 것을 비서가 여쭸을 때의 답. 답을 듣고 해내는지까지 본다
         out["follow"] = {"said": follow, **_turn(tid, follow)}
     out["sec"] = round(time.time() - started, 1)
@@ -410,7 +413,7 @@ def judge_tap(about: str, now: str, item: dict, client: Any, model: str) -> dict
 # 누른 버튼
 「{item['text']}」
 
-# 비서가 한 일
+{("# 누르기 직전에 비서가 먼저 건넨 말" + chr(10) + "「" + t["said"] + "」" + chr(10) + chr(10)) if t.get("said") else ""}# 비서가 한 일
 {chr(10).join('- ' + d for d in t['did']) or '(도구를 부르지 않았다)'}
 
 # 비서의 첫 답
@@ -485,6 +488,7 @@ def run_case(case: dict, run: int, world: Any, taps: int) -> dict:
             names = {x["text"]: x.get("nudge") for x in starter.why()["default_lines"]}
         except Exception:  # noqa: BLE001
             names = {}
+        top = next((i for i in items if i.get("lead")), None)      # 뚝딱의 한마디는 맨 앞의 것 하나다
         for i in items[:taps]:
             key = names.get(i["text"]) if i["source"] == "intro" else None
             say, _tool, needs = FOLLOW_UP.get(key, (None, None, None))
@@ -495,7 +499,7 @@ def run_case(case: dict, run: int, world: Any, taps: int) -> dict:
                 i["nudge"] = key
             if needs:
                 i["needs"] = needs
-            i["tap"] = tap(i["text"], isolated=True, follow=say, world=world)
+            i["tap"] = tap(i["text"], isolated=True, follow=say, world=world, said=i["lead"] if i is top and i.get("lead") else None)
         gone = [v["picked"] for v in visits if v.get("picked")] if case.get("before") is back_after_pick else []
         ignored = sorted({i["text"] for v in visits for i in v["items"]}) if case.get("before") is back_after_ignoring else []
         checks = {
@@ -518,6 +522,8 @@ def run_case(case: dict, run: int, world: Any, taps: int) -> dict:
             if want and "tap" in i:
                 did = i["tap"]["tools"] + (i["tap"].get("follow") or {}).get("tools", [])
                 checks[f"챙길 일을 누르면 그 일을 한다: {i['nudge']}"] = want in did
+            if i.get("needs") and "tap" in i and i["tap"].get("said"):      # 뚝딱이 이미 여쭌 것을 버튼을 눌렀다고 다시 풀어 묻지 않는다
+                checks[f"이미 여쭌 것을 다시 길게 묻지 않는다: {i['nudge']}"] = len(i["tap"]["reply"].strip()) <= 40
         for i in agent_items:
             if "tap" in i and i["type"] in ("variant", "workbook"):
                 checks[f"눌렀을 때 만들기 확인 카드가 뜬다: {i['text'][:20]}"] = any(t.startswith("tukddak_generate") for t in i["tap"]["tools"])
@@ -624,6 +630,8 @@ def write(folder: Path, subject: str, judges: list[str], cases: int, runs: int, 
             lines.append("")
             for i in r["items"]:
                 if "tap" in i:
+                    if i["tap"].get("said"):
+                        lines.append(f"- 뚝딱이 먼저 건넨 말: 「{i['tap']['said']}」")
                     lines.append(f"- 눌러 봄 「{i['text']}」 [{i['tap']['sec']}s] → **{i.get('verdict', '')}**: 도구 {', '.join(i['tap']['tools']) or '(없음)'} · 답: {i['tap']['reply'][:400]}".replace("\n", " "))
                     if i["tap"].get("follow"):
                         f = i["tap"]["follow"]
