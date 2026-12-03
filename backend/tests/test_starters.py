@@ -1,4 +1,4 @@
-"""첫 화면 담당: 빈 대화 첫 화면에 실을 부탁을 선생님의 기억에서 고르고, 선생님의 반응(눌렀다, 다른 것을 써서 보냈다, 보고 떠났다)으로 배운다.
+"""첫 화면 담당: 선생님이 채팅에 들어왔을 때 인사와 함께 실을 부탁을 선생님의 기억에서 고르고, 선생님의 반응(눌렀다, 다른 것을 써서 보냈다, 보고 떠났다)으로 배운다.
 
 앞쪽은 반응을 세는 규칙(starter.standing)을 시간 흐름을 흉내 내어 본다. 뒤쪽은 실제 표와 API 로 고르기, 내주기, 적기를 본다.
 모델은 가짜다(대본을 주거나 규칙으로 답한다). 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다.
@@ -13,7 +13,7 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
-from app import auth, db, generation, main, memory, starter, steward, vault, workflows
+from app import auth, db, generation, main, memory, segments, starter, steward, vault, workflows
 from evals.tukddak_stub import NEWBIE, TEACHER, VETERAN, serve
 from tests.conftest import wait_for
 
@@ -117,8 +117,10 @@ def test_kind_of_reads_the_teachers_own_words():
 
 @pytest.fixture(name="on")
 def turn_on(monkeypatch, clean):
-    """첫 화면 담당을 켠다. 뒤에서 도는 고르기는 시작만 적어 두고, 테스트가 starter.run 을 직접 부른다(가짜 모델의 대본이 섞이지 않게)."""
+    """첫 화면 담당을 켠다. 뒤에서 도는 고르기는 시작만 적어 두고, 테스트가 starter.run 을 직접 부른다(가짜 모델의 대본이 섞이지 않게).
+    이 파일은 고르기와 반응 세기를 본다. 그래서 인사와 제안이 늘 뜨게 해 둔다(언제 뜨는지는 test_single_chat.py 가 본다)."""
     monkeypatch.setattr(starter, "ENABLED", True)
+    monkeypatch.setattr(segments, "AWAY", timedelta(0))
     started: list[str] = []
     monkeypatch.setattr(workflows, "start_starters", lambda reason, force=False: started.append(reason))
     return SimpleNamespace(fake=clean, started=started, client=TestClient(main.app))

@@ -301,6 +301,8 @@ class FakeLLM:
         self.seen_inputs: list[list[dict]] = []   # 대본으로 답한 호출이 받은 입력
         self.seen_tools: list[list[str]] = []     # 그때 쓸 수 있던 도구 이름
         self.seen_json_inputs: list[str] = []
+        self.route_responses: list[dict] = []     # 테스트가 채워 넣는다: 새 메시지가 어느 구간에 이어지는지(app/segments.py)의 답. 비면 규칙으로 답한다
+        self.seen_route_inputs: list[str] = []
         self.seen_images: list[int] = []          # 그 호출에 함께 넘어온 그림 수
         self.rules: list[Rule] = [_rule_material, _rule_export, _rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
         self._n = 0
@@ -370,6 +372,9 @@ class FakeLLM:
     def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None,
                       effort: str | None = None, on_text: Callable[[str], None] | None = None,
                       images: list[bytes] | None = None) -> dict:
+        if "segment" in schema.get("properties", {}):      # 구간 가리기는 다른 답의 차례(json_responses)를 쓰지 않는다
+            self.seen_route_inputs.append(input)
+            return self.route_responses.pop(0) if self.route_responses else _fake_route(input)
         self.seen_json_inputs.append(input)
         self.seen_images.append(len(images or []))
         if self.json_responses:
@@ -534,6 +539,13 @@ def _chain_tukddak(user_text: str, out: dict) -> LLMResult | None:
     if args["kind"] == "workbook":
         args.update(refs=ranges[0]["refs"][-2:], types=["vocab_test", "fill_blank"])
     return LLMResult(f"저장해 두신 {ranges[0]['season']} 범위로 잡았어요. 유형은 지난번 조합 그대로예요.", [ToolCall("", "tukddak_generate", args)])
+
+
+def _fake_route(input: str) -> dict:
+    """(가짜 모델) 새 메시지가 어느 구간에 이어지는지: 끝 구간의 마지막 말이 30분 안이면 그 구간을 잇고, 그보다 오래됐으면 새 구간이다."""
+    m = re.search(r"^끝 구간: #(\d+) \((.+?)에 마지막 말\)", input, re.M)
+    recent = bool(m) and (m.group(2) == "방금" or (n := re.fullmatch(r"(\d+)분 전", m.group(2))) is not None and int(n.group(1)) < 30)
+    return {"why": "(가짜 모델) 시간으로 가렸다", "segment": int(m.group(1)) if m and recent else None}
 
 
 def _fake_material_card(schema: dict, input: str) -> dict | None:

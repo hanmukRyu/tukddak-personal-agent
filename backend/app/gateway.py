@@ -202,7 +202,8 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
         out = {"status": "error", "message": f"도구 실행 중 오류: {e}"}
         return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
 
-    if spec.untrusted_output:
+    # 결과에 신뢰할 수 없는 외부 내용이 실렸다: 늘 그런 도구(웹 읽기)이거나, 이번 결과가 그렇다고 알렸다(지난 구간에서 웹을 읽고 한 말을 찾아온 경우)
+    if spec.untrusted_output or res.pop("taints", False):
         mark_tainted(ctx.thread_id)
         ctx.tainted = True
     if res.get("status") == "error":      # 도구가 스스로 못 했다고 답했다(예: 뚝딱 로그인 만료). 화면에도 한 것처럼 보이지 않게 한다

@@ -369,3 +369,8 @@ begin
     insert into kv (key, value) values ('migration:starter-privacy-v1', 'true'::jsonb) on conflict do nothing;
   end if;
 end $$;
+
+-- 채팅 하나(app/segments.py): 선생님마다 채팅은 하나다. threads 의 한 행은 그 채팅의 '구간'(한 가지 이야기가 이어지는 토막)이고,
+-- 화면은 그 선생님의 모든 구간의 메시지를 번호순으로 이어 보여 준다. 예전에 따로 열던 대화들은 그대로 지난 구간이 된다(행을 옮기거나 고치지 않는다).
+alter table threads add column if not exists notes text;                             -- 구간 메모: 이 이야기로 돌아왔을 때 되묻지 않게 하는 구체적인 사실(범위, 문항 수, 정한 것, 남은 일)
+alter table threads add column if not exists keywords jsonb not null default '[]';   -- 이 구간을 찾을 때 쓰는 낱말

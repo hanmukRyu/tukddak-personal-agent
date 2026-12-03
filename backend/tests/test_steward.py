@@ -66,7 +66,8 @@ def rerun(user: str, reason: str = "manual") -> dict:
 
 
 def say(client: TestClient, text: str, thread_id: int | None = None) -> list[dict]:
-    r = client.post("/api/chat", json={"text": text, "thread_id": thread_id})
+    # thread_id 를 주지 않으면 새 이야기로 시작한다(이 파일은 구간을 직접 정한다. 구간을 가리는 일은 test_single_chat.py 가 본다)
+    r = client.post("/api/chat", json={"text": text, "thread_id": thread_id, "route": "auto" if thread_id else "new"})
     assert r.status_code == 200, r.text
     return [json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: ")]
 

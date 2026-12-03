@@ -191,7 +191,7 @@ def test_only_pasted_material_does_not_call_memory_model_or_replace_summary(clea
     }
 
 
-def test_cross_thread_context_does_not_replay_deleted_paste_or_its_title():
+def test_other_stories_context_does_not_replay_deleted_paste_or_its_title():
     tid = agent.ensure_thread(None, PASTED)
     pasted = ready_material(PASTED, kind="text", name="붙여 넣은 글")
     message(tid, "user", PASTED, {"attachments": [materials.chip(materials.get(pasted))]})
@@ -201,7 +201,8 @@ def test_cross_thread_context_does_not_replay_deleted_paste_or_its_title():
     instructions, _ = agent.build_instructions(new_thread())
     assert PASTED[:30] not in instructions
     assert "violet submarine" not in instructions
-    assert "붙여 넣은 자료를 읽었어요." in instructions
+    # 다른 이야기는 한 줄로만 실린다(그 이야기의 대화를 그대로 옮기지 않는다)
+    assert "자료를 보낸 이야기" in instructions and "붙여 넣은 자료를 읽었어요." not in instructions
 
 
 def test_delete_scrubs_legacy_transcripts_at_rest_but_keeps_surviving_references():

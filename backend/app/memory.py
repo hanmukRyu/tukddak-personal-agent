@@ -242,7 +242,7 @@ def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: li
     """사용자가 잊어 달라고 한 것. 해당 기억을 지우거나(memory_ids) 잊을 부분만 빼고 다시 쓴다(rewrites).
     무엇을 잊기로 했는지(내용이 아니라 설명)만 남겨 추출이 다시 만들지 않게 한다.
     exact_terms(예: 회사 이름)는 이번 한 번만 써서, 그 낱말이 남은 기억과 대화 요약을 찾아 지우고 저장하지 않는다.
-    그 말이 오간 대화는 다른 대화의 참고 자료에서도 뺀다."""
+    그 말이 오간 구간은 닫는다(private): 다시 이어지지 않고, 지난 이야기 목록과 찾기에서 빠진다(app/segments.py)."""
     from . import starter
 
     n, changed_threads = 0, False
@@ -254,7 +254,8 @@ def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: li
         for term in [t.strip() for t in (exact_terms or []) if len(t.strip()) >= 2]:
             for m in db.q("select id from memories where user_id=:u and content ilike :p", u=db.uid(), p=f"%{term}%"):
                 n += int(hard_delete(m["id"]))
-            summaries = db.q("""update threads set summary=null where user_id=:u and summary ilike :p returning id""",
+            summaries = db.q("""update threads set summary=null, notes=null, keywords='[]'
+                                where user_id=:u and (summary ilike :p or notes ilike :p or cast(keywords as text) ilike :p or title ilike :p) returning id""",
                              u=db.uid(), p=f"%{term}%")
             private = db.q("""update threads set private=true where user_id=:u and not private
                               and id in (select thread_id from messages where content ilike :p) returning id""",
@@ -310,8 +311,10 @@ EXTRACT_SCHEMA = {
             },
         },
         "summary": {"type": "string"},
+        "notes": {"type": "string"},
+        "keywords": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["ops", "summary"],
+    "required": ["ops", "summary", "notes", "keywords"],
     "additionalProperties": False,
 }
 
@@ -351,7 +354,15 @@ EXTRACT_INSTRUCTIONS = """당신은 개인 비서의 기억 정리 담당이다.
 고를 것이 없으면 ops 는 빈 목록이다. 확실하지 않으면 고르지 않는다.
 
 # summary
-이 대화가 무엇에 대한 것이었는지 한 문장(40자 안팎). 잊기로 한 내용은 넣지 않는다."""
+이 대화가 무엇에 대한 것이었는지 한 문장(40자 안팎). 잊기로 한 내용은 넣지 않는다.
+
+# notes
+선생님이 나중에 이 이야기로 돌아왔을 때 비서가 되묻지 않고 이어 갈 수 있게 하는 메모. '지금까지의 메모'에 이번 대화의 새 내용을 더해 전체를 다시 쓴다(고쳐진 값은 새 값으로 바꾼다).
+무엇을 하려는 이야기인지, 정해진 구체적인 값(학교와 학년, 범위, 유형, 문항 수, 날짜, 이름, 금액), 어디까지 했는지, 아직 남은 일을 짧은 문장으로 적는다. 400자 안.
+숫자와 이름은 대화에 나온 그대로 옮기고 지어내지 않는다. 잊기로 한 내용, 비밀번호와 카드번호는 넣지 않는다. 적을 것이 없으면 빈 문자열.
+
+# keywords
+나중에 이 이야기를 찾을 때 쓸 낱말 3~8개(주제, 대상, 고유한 이름). 잊기로 한 내용은 넣지 않는다."""
 
 
 def _memory_listing() -> str:
@@ -379,10 +390,10 @@ def pasted_attachment_id(message: dict) -> int | None:
 
 
 def extract_from_thread(thread_id: int) -> list[dict]:
-    """대화에서 기억을 뽑아 적용한다. 적용한 작업 목록을 돌려준다."""
+    """구간에서 기억을 뽑아 적용하고, 그 구간의 요약·메모·찾는 낱말을 고쳐 적는다. 적용한 작업 목록을 돌려준다."""
     if not enabled():
         return []
-    th = db.one("select extracted_at, tainted, private from threads where id=:i and user_id=:u", i=thread_id, u=db.uid())
+    th = db.one("select extracted_at, tainted, private, summary, notes from threads where id=:i and user_id=:u", i=thread_id, u=db.uid())
     if not th:
         return []
     th_private = bool(th["private"])
@@ -406,13 +417,16 @@ def extract_from_thread(thread_id: int) -> list[dict]:
             mark = "사용자(새 메시지)" if m["id"] in new_ids else "사용자(이미 처리함)"
             lines.append(f"{mark}: {m['content']}")
         elif m["role"] == "assistant" and not th["tainted"]:
-            lines.append(f"비서(재료 아님, 맥락 참고용): {m['content'][:400]}")
+            from . import segments
+
+            lines.append(f"비서(재료 아님, 맥락 참고용): {m['content'][:400]} {segments._card_facts(m['meta'])[:300]}".rstrip())
     now = db.now_kst()
     forget_reqs = db.ukv_get("forget_requests", [])
     out = get_llm().complete_json(
         instructions=EXTRACT_INSTRUCTIONS,
         input=(f"오늘: {now:%Y-%m-%d} ({db.WEEKDAYS[now.weekday()]}요일)\n\n현재 기억 목록:\n{_memory_listing()}\n\n"
                f"잊기로 한 것: {'; '.join(forget_reqs) if forget_reqs else '(없음)'}\n\n"
+               f"지금까지의 메모: {th['notes'] or '(없음)'}\n\n"
                "대화('새 메시지'에서만 뽑는다):\n" + "\n".join(lines)),
         schema=EXTRACT_SCHEMA,
         model=settings.llm_memory_model,
@@ -440,6 +454,12 @@ def extract_from_thread(thread_id: int) -> list[dict]:
             if complete(int(op["target_id"])):
                 applied.append({"op": "complete", "id": op["target_id"]})
     # 처리한 마지막 메시지 시각까지만 '추출 완료'로 표시한다(추출 도중 들어온 새 메시지를 놓치지 않게).
-    db.q("update threads set extracted_at=:n, summary=:s where id=:i", i=thread_id, n=msgs[-1]["created_at"],
-         s=(out.get("summary") or "")[:200] or None)
+    # 구간의 요약, 메모, 찾는 낱말도 함께 적는다(app/segments.py 가 지난 이야기 목록과 찾기에 쓴다). 웹이나 자료를 읽은 구간은 위에서 비서의 말을 뺐으므로
+    # 선생님이 직접 한 말로만 만들어진다. 잊어 달라는 말이 오간 구간은 메모와 낱말을 남기지 않는다.
+    # 모델이 요약이나 메모를 비워 돌려주면 있던 것을 지우지 않는다(잊어 달라는 말이 오간 구간은 예외: 새로 쓴 것만 남긴다).
+    summary = (out.get("summary") or "").strip()[:200] or (None if th_private else th["summary"])
+    notes = None if th_private else ((out.get("notes") or "").strip()[:600] or th["notes"])
+    keywords = [] if th_private else [str(k).strip()[:30] for k in out.get("keywords") or [] if str(k).strip()][:8]
+    db.q("""update threads set extracted_at=:n, summary=:s, notes=:no, keywords=case when :has then cast(:k as jsonb) else keywords end where id=:i""",
+         i=thread_id, n=msgs[-1]["created_at"], s=summary, no=notes, k=db.jsonb(keywords), has=bool(keywords) or th_private)
     return applied
