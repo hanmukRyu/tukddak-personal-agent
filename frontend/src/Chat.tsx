@@ -450,15 +450,21 @@ function paragraphs(text: string): string[] {
   return out
 }
 
-/** 문단은 말풍선으로, 조회는 회색 한 줄로 말한 순서대로 놓는다. 링크 미리보기 카드는 그 링크가 나온 문단 바로 아래에 놓고,
-    한 일·확인·진행 카드는 맨 아래에 모은다. */
+/** 문단은 말풍선으로, 조회는 회색 한 줄로, 이미 해 둔 일의 카드는 카드로, 일어난 순서대로 놓는다. 링크 미리보기 카드는 그 링크가 나온 문단 바로 아래에 놓고,
+    확인·고르기·진행·파일 카드는 맨 아래에 모은다. */
 function Parts({ parts, links = [], name, data, onChange, onPick }: { parts: Part[]; links?: Json[]; name: string; data: ChatData; onChange: () => void; onPick?: (text: string) => void }) {
   const isCard = (t: Json) => t.type === 'approval' || t.card
-  const cards = parts.filter((p): p is { tool: Json } => 'tool' in p && isCard(p.tool)).map((p) => p.tool)
+  // 이미 해 둔 일의 카드(캘린더에 넣었어요, 기억해 둘게요, 메모)는 일이 일어난 자리에 놓는다: 먼저 했고, 그다음에 말했다.
+  // 선생님이 눌러야 하는 카드(확인, 고르기, 직접 해 주세요)와 열어 보는 카드(진행, 파일, 풀이·해석본)는 답 아래에 모은다(답이 "아래에서 확인해 주세요"라고 가리킨다).
+  const isDone = (t: Json) => t.type !== 'approval' && !!t.card && !['task', 'handoff', 'file', 'choices', 'work'].includes(t.card.kind)
+  const cards = parts.filter((p): p is { tool: Json } => 'tool' in p && isCard(p.tool) && !isDone(p.tool)).map((p) => p.tool)
   const placed = new Set<string>()
   const cardFor = (chunk: string) => links.filter((l) => chunk.includes(l.url) && !placed.has(l.url)).map((l) => { placed.add(l.url); return <LinkCard key={l.url} link={l} /> })
   const body = parts.map((p, i) => {
-    if (!('text' in p)) return isCard(p.tool) ? null : <ToolLines key={i} tools={[p.tool]} />
+    if (!('text' in p)) {
+      if (isDone(p.tool)) return <ToolCards key={i} tools={[p.tool]} name={name} data={data} onChange={onChange} onPick={onPick} />
+      return isCard(p.tool) ? null : <ToolLines key={i} tools={[p.tool]} />
+    }
     const items: ReactNode[] = []
     let bubbles: string[] = []
     const flush = () => { if (bubbles.length) items.push(<div key={`b${items.length}`} className="bubbles">{bubbles.map((t, j) => <div key={j} className="bubble"><Markdown>{t}</Markdown></div>)}</div>); bubbles = [] }
