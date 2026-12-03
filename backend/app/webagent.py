@@ -167,6 +167,8 @@ def _look(sess: websession.WebSession, run: Run, note: str = "", find: str = "")
     obs = sess.call(lambda s: s.observe())
     run.last_obs = obs
     if obs["url"].startswith("http") and (not run.visited or run.visited[-1] != obs["url"]):
+        if not run.visited or run.visited[-1].split("?")[0] != obs["url"].split("?")[0]:      # 누르기나 검색으로 닿은 화면도 남긴다(주소의 물음표 뒤는 빼고)
+            _audit(run, "web_page", "ok", {"url": obs["url"].split("?")[0][:200]})
         run.visited.append(obs["url"])
     blocked, left, notices = sess.call(lambda s: s.take_blocked())
     notes = [note] if note else []
@@ -227,18 +229,19 @@ def _hand(sess: websession.WebSession, run: Run | None, reason: str) -> dict:
     where = sess.call(lambda s: (s.begin_human(), s.where())[1])
     sess.waiting = "human"
     h = db.one("insert into handoffs (user_id, thread_id, url, reason, live_session) values (:u,:t,:url,:r,:s) returning id",
-               u=db.uid(), t=sess.thread_id, url=where["url"][:500], r=reason, s=sess.id)
+               u=db.uid(), t=sess.thread_id, url=where["url"].split("?")[0][:500], r=reason, s=sess.id)      # 주소의 물음표 뒤(로그인 뒤 돌아갈 곳 등)는 적어 두지 않는다
     db.notify("handoff", "직접 해 주실 일이 있어요", reason, {"handoff_id": h["id"], "thread_id": sess.thread_id})
     if run is not None:
         run.say("선생님께 넘겼어요")
     return {"kind": "human", "reason": reason,
-            "card": {"kind": "handoff", "title": "여기는 직접 해 주세요", "body": reason, "url": where["url"][:500], "handoff_id": h["id"], "live": sess.id}}
+            "card": {"kind": "handoff", "title": "여기는 직접 해 주세요", "body": reason, "url": where["url"].split("?")[0][:500], "handoff_id": h["id"], "live": sess.id}}
 
 
 # ---------------------------------------------------------------- 한 걸음씩
 
-def _label(run: Run, a: dict) -> str:
-    if a.get("text"):
+def _label(run: Run, a: dict, by_text: bool = True) -> str:
+    """진행 알림에 쓸 요소의 이름. 입력할 때는 넣는 글이 아니라 칸의 이름을 쓴다(넣는 글은 진행 알림에 싣지 않는다)."""
+    if by_text and a.get("text"):
         return str(a["text"])[:24]
     e = next((x for x in run.last_obs.get("els") or [] if x["n"] == a.get("n")), None)
     return (e.get("text") or "")[:24] if e else ""
@@ -258,7 +261,7 @@ def _act(sess: websession.WebSession, run: Run, name: str, a: dict) -> tuple[str
         run.say(f"'{_label(run, a)}' 누르는 중" if _label(run, a) else "누르는 중")
         return sess.call(lambda s: s.click(int(n) if n is not None else None, a.get("text"))), ""
     if name == "type":
-        run.say(f"'{_label(run, a)}'에 입력하는 중" if _label(run, a) else "입력하는 중")
+        run.say(f"'{_label(run, a, False)}' 칸에 입력하는 중" if _label(run, a, False) else "입력하는 중")
         return sess.call(lambda s: s.type(int(a["n"]), str(a.get("text") or ""), bool(a.get("enter")))), ""
     if name == "select":
         run.say("고르는 중")

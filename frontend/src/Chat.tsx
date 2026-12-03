@@ -4,6 +4,7 @@ import { fmtClock, fmtDay, fmtStamp, get, josa, sameDay, send, stripMem, type Fi
 import { Icon, Markdown, Rows } from './ui'
 import { FileCard, GenResultCard } from './Generation'
 import { AttachButton, AttachTray, ChoicesCard, SentFiles, useAttachments, WorkCard } from './Attachments'
+import { LiveView } from './Live'
 
 export type Msg = { id?: number; key?: string; thread_id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
 /** 답을 이루는 조각. 말한 순서대로 놓인다: 문단(말풍선) 또는 도구 호출. */
@@ -602,6 +603,7 @@ function ToolCards({ tools, name, data, onChange, onPick }: { tools: Json[]; nam
         }
         if (t.card.kind === 'task') return <TaskCard key={i} task={data.tasks.find((x) => x.id === t.card.task_id)} title={t.card.title} name={name} onChange={onChange} inChat />
         if (t.card.kind === 'handoff') return <HandoffCard key={i} h={data.handoffs.find((x) => x.id === t.card.handoff_id) ?? { id: t.card.handoff_id, status: 'open', url: t.card.url, reason: t.card.body }} onChange={onChange} />
+        if (t.card.kind === 'approval') return <ApprovalCard key={i} a={data.approvals.find((x) => x.id === t.card.approval.id) ?? t.card.approval} onChange={onChange} />      // 웹 담당이 마지막 단추 앞에서 띄운 확인 카드
         if (t.card.kind === 'file') return <FileCard key={i} c={t.card} />
         if (t.card.kind === 'choices') return <ChoicesCard key={i} c={t.card} onPick={onPick} />
         if (t.card.kind === 'work') return <WorkCard key={i} c={t.card} />
@@ -669,7 +671,7 @@ export function ApprovalCard({ a, onChange }: { a: Json; onChange: () => void })
   // 왼쪽 버튼이 '바꾸기'인 카드(자료 만들기)는 닫은 것을 거절이라고 하지 않는다.
   const state: [string, string] | undefined = a.status === 'rejected' && a.labels ? ['gray', '바꾸려고 닫았어요'] : APPROVAL_STATE[a.status]
   return (
-    <div className={`card approval ${a.status}`}>
+    <div className={`card approval ${a.status} ${a.tool === 'web_submit' ? 'long' : ''}`}>
       <div className="card-title">
         <span className="q">?</span>
         <b>{a.title ?? '이대로 진행할까요?'}</b>
@@ -733,24 +735,53 @@ export function TaskCard({ task, title, name, onChange, inChat }: { task?: Json;
 }
 
 /** 로그인·결제처럼 비서가 대신하지 않는 화면은 사용자에게 넘긴다. */
+/**
+ * 선생님이 직접 해야 하는 화면(캡차, 추가 인증, 맡기지 않은 사이트의 로그인)에서 비서가 멈추고 띄우는 카드.
+ * '화면 열기'를 누르면 비서가 쓰던 브라우저가 이 앱 안에 뜬다. 거기서 직접 하고 '다 했어요'를 누르면 비서가 그 화면에서 이어서 한다.
+ * (예전에는 주소를 선생님의 브라우저 새 탭으로 열었다. 그러면 거기서 로그인해도 비서 쪽 브라우저에는 남는 것이 없었다.)
+ */
 export function HandoffCard({ h, onChange }: { h: Json; onChange: () => void }) {
   const open = h.status === 'open'
+  const [live, setLive] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const show = async () => {
+    setBusy(true); setErr('')
+    try {
+      const r: Json = await send(`/api/handoffs/${h.id}/open`)
+      if (r.live) setLive(r.live)
+      else setErr(r.message ?? '화면을 열지 못했어요.')
+    } catch { setErr('화면을 열지 못했어요. 잠시 뒤에 다시 눌러 주세요.') }
+    setBusy(false)
+  }
+  const done = async () => {
+    try { await send(`/api/handoffs/${h.id}/done`) } catch (e) { console.warn(String(e)) }
+    setLive(null)
+    onChange()
+  }
+  let host = ''
+  try { host = new URL(h.url).hostname } catch { host = h.url }
   return (
     <div className={`card handoff ${open ? '' : 'closed'}`}>
       <div className="card-title">
         <span className="box"><Icon name="hand" size={18} /></span>
         <div>
-          <b>{open ? '여기부터는 직접 해 주세요' : '직접 하셨다고 표시했어요'}</b>
-          <small className="muted">{h.reason}</small>
+          <b>{open ? '여기는 직접 해 주세요' : '직접 하셨다고 알려 주셨어요'}</b>
+          <small className="muted">{host}</small>
         </div>
       </div>
-      <div className="card-body url">{h.url}</div>
+      <div className="card-body">{h.reason}</div>
+      {err && <div className="warn-line">{err}</div>}
       {open && (
-        <div className="card-actions">
-          <button type="button" className="pill white" onClick={() => send(`/api/handoffs/${h.id}/done`).then(onChange)}>다 했어요</button>
-          <a className="pill black" href={h.url} target="_blank" rel="noreferrer">페이지 열기</a>
-        </div>
+        <>
+          <div className="card-actions">
+            <button type="button" className="pill white" onClick={done}>다 했어요</button>
+            <button type="button" className="pill black" disabled={busy} onClick={show}>{busy ? '여는 중…' : '화면 열기'}</button>
+          </div>
+          <small className="muted center">비서가 쓰는 브라우저가 이 앱 안에 떠요. 거기서 직접 하시면 비서가 이어서 해요.</small>
+        </>
       )}
+      {live && <LiveView live={live} title="직접 해 주세요" hint={h.reason} onDone={done} onClose={() => setLive(null)} />}
     </div>
   )
 }
@@ -771,6 +802,14 @@ function EventMessage({ m, data, onChange, name }: { m: Msg; data: ChatData; onC
   }
   if (kind === 'approval_changed') return <div className="msg assistant"><div className="bubble"><p>{m.content}</p></div></div>
   if (kind === 'registered') return <div className="msg assistant"><div className="bubble"><p>{m.meta?.headline}</p></div></div>
+  if (kind === 'web_report') {      // 웹 담당이 멈췄다가(직접 하기, 승인) 이어서 한 일의 결과. 또 멈췄으면 그 카드가 함께 온다
+    return (
+      <div className="msg assistant">
+        <div className="bubble"><Markdown>{m.meta?.headline ?? m.content}</Markdown></div>
+        {m.meta?.tools?.length > 0 && <ToolCards tools={m.meta.tools} name={name} data={data} onChange={onChange} />}
+      </div>
+    )
+  }
   if (kind === 'approval_next') {      // 자료함에 넣은 뒤 이어서 띄운 만들기 확인 카드
     const a = data.approvals.find((x) => x.id === m.meta?.approval_id) ?? m.meta?.approval
     const watching = a?.result?.watch_generation ? data.tasks.find((x) => x.id === a.result.watch_generation) : null

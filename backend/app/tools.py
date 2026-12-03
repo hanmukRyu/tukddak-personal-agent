@@ -1089,6 +1089,7 @@ def _web_agent(ctx: Ctx, a: dict) -> dict:
     from . import webagent
 
     out, run = webagent.start(ctx.thread_id, a["task"], a["start_url"], a.get("site"), emit=ctx.progress)
+    _remember_urls(ctx.thread_id, run.visited)      # 웹 담당이 실제로 가 본 화면은 이 대화에서 '본 주소'다
     if ctx.call_id.startswith("approval-"):      # 확인 카드로 시작한 일이다. 대화 모델의 차례가 아니므로 결과를 대화에 알림으로 남긴다
         if out["kind"] == "failed":
             return {"status": "error", "message": out["message"]}
@@ -1143,8 +1144,14 @@ def _web_submit(ctx: Ctx, a: dict) -> dict:
 
 def _web_submit_rows(a: dict) -> list[list[str]]:
     rows = [["어디에", f"{a.get('where')} · {a.get('title')}"], ["누를 단추", a.get("button")]]
-    rows += [[str(k), str(v)] for k, v in (a.get("fields") or [])]
-    rows.append(["화면에 적힌 내용", a.get("screen")])
+    fields = [[str(k), str(v)] for k, v in (a.get("fields") or [])]
+    rows += fields
+    # 화면에 적힌 글(주문할 물건, 가격, 배송지 등). 입력칸의 이름과 단추 글자뿐이면 위에 이미 다 있으니 싣지 않는다
+    rest = str(a.get("screen") or "")
+    for word in [k for k, _v in fields] + [str(a.get("button") or "")]:
+        rest = rest.replace(word, "")
+    if len(rest.strip()) > 8:
+        rows.append(["화면에 적힌 내용", a.get("screen")])
     return rows
 
 
