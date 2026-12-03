@@ -10,7 +10,7 @@ export type Msg = { id?: number; key?: string; thread_id?: number; role: 'user' 
 export type Part = { text: string } | { tool: Json }
 export type Live = { parts: Part[]; working?: boolean; steps?: string[] } | null   // working: 도구를 부르는 중(글자가 아직 안 오는 동안). steps: 그 도구가 알려 온 진행 상황
 
-export type ChatData = { approvals: Json[]; tasks: Json[]; handoffs: Json[]; notes: Json[] }
+export type ChatData = { approvals: Json[]; tasks: Json[]; handoffs: Json[]; notes: Json[]; undone?: string[] }      // undone: 이미 되돌린 일("종류:번호")
 
 type Props = {
   name: string
@@ -426,7 +426,7 @@ function Message({ m, name, data, onChange, onPick }: { m: Msg; name: string; da
     : [...tools.map((t) => ({ tool: t })), { text: m.content }]
   return (
     <div className="msg assistant">
-      <Parts parts={parts} links={m.meta?.links ?? []} name={name} data={data} onChange={onChange} onPick={onPick} />
+      <Parts parts={parts} links={m.meta?.links ?? []} name={name} data={data} onChange={onChange} onPick={onPick} ordered={!!stored?.length} />
       {used.length > 0 && <UsedMemories used={used} />}
     </div>
   )
@@ -450,15 +450,26 @@ function paragraphs(text: string): string[] {
   return out
 }
 
-/** 문단은 말풍선으로, 조회는 회색 한 줄로 말한 순서대로 놓는다. 링크 미리보기 카드는 그 링크가 나온 문단 바로 아래에 놓고,
-    한 일·확인·진행 카드는 맨 아래에 모은다. */
-function Parts({ parts, links = [], name, data, onChange, onPick }: { parts: Part[]; links?: Json[]; name: string; data: ChatData; onChange: () => void; onPick?: (text: string) => void }) {
+/** 문단은 말풍선으로, 조회는 회색 한 줄로, 이미 해 둔 일의 카드는 카드로, 일어난 순서대로 놓는다. 링크 미리보기 카드는 그 링크가 나온 문단 바로 아래에 놓고,
+    확인·고르기·진행·파일 카드는 맨 아래에 모은다. */
+const DONE_KINDS = ['calendar', 'memory', 'note', 'routine']      // 이미 해 둔 일의 카드: 일정 넣기·고치기, 기억, 메모, 루틴
+
+function Parts({ parts, links = [], name, data, onChange, onPick, ordered = true }: {
+  parts: Part[]; links?: Json[]; name: string; data: ChatData; onChange: () => void; onPick?: (text: string) => void; ordered?: boolean
+}) {
   const isCard = (t: Json) => t.type === 'approval' || t.card
-  const cards = parts.filter((p): p is { tool: Json } => 'tool' in p && isCard(p.tool)).map((p) => p.tool)
+  // 이미 해 둔 일의 카드(캘린더에 넣었어요, 기억해 둘게요, 메모)는 일이 일어난 자리에 놓는다: 먼저 했고, 그다음에 말했다.
+  // 선생님이 눌러야 하는 카드(확인, 고르기, 직접 해 주세요)와 열어 보는 카드(진행, 파일, 풀이·해석본)는 답 아래에 모은다(답이 "아래에서 확인해 주세요"라고 가리킨다).
+  // 그 밖의 카드(출처 찾기 결과 등)도 답 아래에 둔다. 말한 순서가 기록되지 않은 예전 답(ordered 가 아님)은 순서를 알 수 없으니 예전처럼 모두 답 아래에 둔다.
+  const isDone = (t: Json) => ordered && t.type !== 'approval' && DONE_KINDS.includes(t.card?.kind)
+  const cards = parts.filter((p): p is { tool: Json } => 'tool' in p && isCard(p.tool) && !isDone(p.tool)).map((p) => p.tool)
   const placed = new Set<string>()
   const cardFor = (chunk: string) => links.filter((l) => chunk.includes(l.url) && !placed.has(l.url)).map((l) => { placed.add(l.url); return <LinkCard key={l.url} link={l} /> })
   const body = parts.map((p, i) => {
-    if (!('text' in p)) return isCard(p.tool) ? null : <ToolLines key={i} tools={[p.tool]} />
+    if (!('text' in p)) {
+      if (isDone(p.tool)) return <ToolCards key={i} tools={[p.tool]} name={name} data={data} onChange={onChange} onPick={onPick} />
+      return isCard(p.tool) ? null : <ToolLines key={i} tools={[p.tool]} />
+    }
     const items: ReactNode[] = []
     let bubbles: string[] = []
     const flush = () => { if (bubbles.length) items.push(<div key={`b${items.length}`} className="bubbles">{bubbles.map((t, j) => <div key={j} className="bubble"><Markdown>{t}</Markdown></div>)}</div>); bubbles = [] }
@@ -573,23 +584,28 @@ function ToolCards({ tools, name, data, onChange, onPick }: { tools: Json[]; nam
         if (t.card.kind === 'file') return <FileCard key={i} c={t.card} />
         if (t.card.kind === 'choices') return <ChoicesCard key={i} c={t.card} onPick={onPick} />
         if (t.card.kind === 'work') return <WorkCard key={i} c={t.card} />
-        return <DoneCard key={i} t={t} notes={data.notes} onChange={onChange} />
+        return <DoneCard key={i} t={t} notes={data.notes} onChange={onChange} undoneBefore={!!t.undo && !!data.undone?.includes(`${t.undo.kind}:${t.undo.id}`)} />
       })}
     </div>
   )
 }
 
 /** 비서가 바로 해 둔 일(일정 넣기, 기억, 메모, 루틴). 되돌릴 수 있으면 되돌리기 버튼이 붙는다. */
-function DoneCard({ t, notes, onChange }: { t: Json; notes: Json[]; onChange: () => void }) {
-  const [undone, setUndone] = useState(false)
+/** 이번에 화면에서 되돌린 일. 카드가 새로 그려져도(답을 다 받은 뒤, 다시 읽은 뒤) 되돌린 것으로 남게 여기에 적어 둔다. 다시 들어왔을 때는 서버가 알려 준다(undoneBefore). */
+const UNDONE = new Set<string>()
+
+function DoneCard({ t, notes, onChange, undoneBefore = false }: { t: Json; notes: Json[]; onChange: () => void; undoneBefore?: boolean }) {
+  const undoKey = t.undo ? `${t.undo.kind}:${t.undo.id}` : ''
+  const [undone, setUndone] = useState(() => UNDONE.has(undoKey))
   const [open, setOpen] = useState(false)
   const c = t.card
   const note = c.kind === 'note' ? notes.find((n) => n.id === c.note_id) : null
-  const gone = undone
+  const gone = undone || undoneBefore
   const undo = async () => {
     const u = t.undo
     const path = u.kind === 'memory' ? `/api/memories/${u.id}/undo` : u.kind === 'note' ? `/api/notes/${u.id}/undo` : `/api/calendar/events/${u.id}/undo`
     await send(path)
+    UNDONE.add(undoKey)
     setUndone(true)
     onChange()
   }

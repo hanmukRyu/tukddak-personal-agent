@@ -212,7 +212,8 @@ class ChatIn(BaseModel):
 def chat_messages(limit: int = segments.PAGE, before: int | None = None) -> dict:
     """선생님의 채팅 하나. 끝에서부터 limit 개를 주고, before 를 주면 그보다 앞의 것을 준다(위로 올려 볼 때)."""
     out = segments.timeline(limit, before)
-    return {**out, "messages": [_iso(m) for m in out["messages"]], "refs": {k: [_iso(r) for r in v] for k, v in out["refs"].items()}}
+    return {**out, "messages": [_iso(m) for m in out["messages"]],
+            "refs": {k: [_iso(r) if isinstance(r, dict) else r for r in v] for k, v in out["refs"].items()}}      # undone 은 "종류:번호" 글자열의 목록이다
 
 
 @app.get("/api/threads")
