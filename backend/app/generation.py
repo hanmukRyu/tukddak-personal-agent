@@ -270,6 +270,114 @@ def exam_dates() -> list[dict]:
     return out
 
 
+EXAM_BUCKETS = ("s1mid", "s1final", "s2mid", "s2final")      # 시험이 있는 철. 방학(winter, summer)과 선생님이 따로 만든 철에는 시험일을 묻지 않는다
+EXAM_ASK_UNTIL = {"s1final": (7, 10), "s2final": (12, 20)}      # 기말은 철이 끝나기 전에 시험이 끝난다. 이날 뒤에는 날짜를 여쭙지 않는다(이미 치렀을 것이다)
+
+
+def calendar_season(today) -> str:
+    """오늘이 드는 시험철(뚝딱 웹의 seasonForDate 와 같은 구분). 예: 2026-s2final."""
+    m, d = today.month, today.day
+    bucket = "winter" if m <= 2 else "s1mid" if m <= 4 else "s1final" if m <= 7 else "s2mid" if (m, d) < (10, 15) else "s2final"
+    return f"{today.year}-{bucket}"
+
+
+def _pref_map(prefix: str) -> dict[str, dict]:
+    return {row["key"].split(prefix, 1)[1]: (row.get("value") or {}) for row in tukddak.prefs(prefix + "%") if row["key"].startswith(prefix)}
+
+
+def _season_of(folder_key: str, today, manual: dict[str, dict]) -> str:
+    """그 폴더에 뚝딱 홈이 지금 보여 주는 시험철. 선생님이 다음 철을 미리 시작해 두었으면 그것이고(달력의 철이 그대로일 때만), 아니면 달력의 철이다."""
+    cal = calendar_season(today)
+    m = manual.get(folder_key) or {}
+    return str(m["key"]) if isinstance(m, dict) and m.get("calendarKey") == cal and m.get("key") else cal
+
+
+SEASON_END = {"s1mid": (4, 30), "s1final": (7, 31), "s2mid": (10, 14), "s2final": (12, 31)}
+EXAM_LATE_DAYS = 21      # 시험이 철의 끝을 조금 넘겨 치러지기도 한다(10월 20일의 2학기 중간고사). 이만큼은 지금 철의 시험으로 본다
+
+
+def _asking(season: str, today) -> bool:
+    """지금 이 철의 시험 날짜를 여쭐 때인가: 시험이 있는 철이고, 그 시험이 아직 끝나지 않았을 때."""
+    bucket = season.partition("-")[2]
+    return bucket in EXAM_BUCKETS and not (bucket in EXAM_ASK_UNTIL and (today.month, today.day) > EXAM_ASK_UNTIL[bucket])
+
+
+def _exam_season_for(folder_key: str, today, day, manual: dict[str, dict]) -> str | None:
+    """이 시험 날짜를 어느 철에 적을 것인가. 지금 철의 시험이면(날짜가 그 철 안이거나 조금 넘긴 때) 지금 철에, 아니면 그 날짜가 드는 철에 적는다.
+    방학에 다음 학기의 중간고사 날짜를 말하면 그 중간고사의 철에 적힌다(지금의 방학 철에 적으면 학기가 시작됐을 때 날짜가 없는 것으로 보인다).
+    day 가 없으면(아직 모른다) 지금 여쭙는 철이다. 적을 철이 없으면 None."""
+    from datetime import date as _date, timedelta
+
+    cur = _season_of(folder_key, today, manual)
+    if day is None:
+        return cur if _asking(cur, today) else None
+    bucket = cur.partition("-")[2]
+    if _asking(cur, today) and bucket in SEASON_END and day <= _date(today.year, *SEASON_END[bucket]) + timedelta(days=EXAM_LATE_DAYS):
+        return cur
+    then = calendar_season(day)
+    return then if then.partition("-")[2] in EXAM_BUCKETS else None
+
+
+def exam_date_missing() -> list[dict]:
+    """이번 시험의 날짜를 뚝딱에 아직 적지 않은 학교·학년 폴더(최근에 쓴 폴더부터). 읽기만 한다.
+    선생님이 '아직 몰라요'라고 해 둔 폴더, 방학, 시험이 이미 지났을 때는 뺀다."""
+    today = db.now_kst().date()
+    fs = folders()
+    if not fs:
+        return []
+    seasons, manual = _pref_map("home_seasons:seasons:"), _pref_map("home_seasons:manualSeasons:")
+    out = []
+    for f in fs:
+        season = _season_of(f["key"], today, manual)
+        bucket = season.partition("-")[2]
+        if not _asking(season, today):
+            continue
+        v = seasons.get(f"{f['key']}|{season}") or {}
+        if v.get("examDate") or v.get("skipped"):
+            continue
+        out.append({"folder": f["label"], "folder_key": f["key"], "season_key": season, "season": SEASON_LABEL[bucket]})
+    return out
+
+
+def set_exam_date(a: dict) -> dict:
+    """선생님이 알려 준 시험 날짜를 뚝딱 홈의 그 폴더, 지금 시험철에 적는다(뚝딱 웹에서 날짜를 고르는 것과 같은 자리).
+    unknown 이면 '아직 몰라요'로 적어 둔다(뚝딱 웹도, 이 앱의 첫 화면도 이 시험의 날짜를 다시 여쭙지 않는다)."""
+    from datetime import date as _date, timedelta
+
+    today = db.now_kst().date()
+    unknown = bool(a.get("unknown"))
+    day = None
+    if not unknown:
+        try:
+            day = _date.fromisoformat(str(a.get("date") or "")[:10])
+        except ValueError:
+            return {"status": "error", "message": "시험 날짜가 없다. 선생님께 날짜를 한 번 여쭤본다. 날짜는 YYYY-MM-DD 로 넣는다."}
+        if not today <= day <= today + timedelta(days=200):
+            return {"status": "error", "message": f"{day.isoformat()} 은 지난 날짜이거나 너무 먼 날짜다. 오늘은 {today.isoformat()} 이다. 날짜를 한 번 다시 여쭤본다."}
+    try:
+        fs = folders()
+        if not fs:
+            return {"status": "error", "message": "뚝딱에 학교·학년 폴더가 없어 시험일을 적을 곳이 없다. 학교와 학년을 여쭤보고 tukddak_set_school 로 폴더를 먼저 만든다."}
+        want = re.sub(r"\s+", " ", str(a.get("folder") or "")).strip()
+        picked = [f for f in fs if want in (f["key"], f["label"])] or [f for f in fs if want and (want in f["label"] or f["label"] in want)] if want else fs[:1] if len(fs) == 1 else []
+        if len(picked) != 1:
+            return {"status": "choose", "folders": [f["label"] for f in fs], "message": "어느 학교·학년의 시험인지 한 번 여쭤본다."}
+        f = picked[0]
+        season = _exam_season_for(f["key"], today, day, _pref_map("home_seasons:manualSeasons:"))
+        if not season:
+            return {"status": "error", "message": ("지금은 날짜를 여쭐 시험철이 아니다. 알겠다고만 하고 적지 않는다." if unknown else
+                                                    f"{day.isoformat()} 은 방학이라 시험 날짜로 적을 수 없다. 어느 시험의 날짜인지, 날짜가 맞는지 한 번 여쭤본다.")}
+        key = f"home_seasons:seasons:{f['key']}|{season}"
+        old = _pref_map("home_seasons:seasons:").get(f"{f['key']}|{season}") or {}      # 철의 이름 같은 다른 값은 그대로 둔다
+        tukddak.upsert_pref(key, {**old, "examDate": day.isoformat() if day else None, "skipped": unknown})
+    except (NotConnected, LoginExpired, TukddakError) as e:
+        return {"status": "error", "message": explain(e), "user_message": tell(e)}
+    label = SEASON_LABEL.get(season.partition("-")[2], "이번 시험")
+    if unknown:
+        return {"status": "ok", "folder": f["label"], "season": label, "message": "아직 모른다고 적어 두었다. 날짜가 정해지면 알려 달라고 한다."}
+    return {"status": "ok", "folder": f["label"], "season": label, "exam_date": day.isoformat(), "days_left": (day - today).days}
+
+
 def _recent_scopes() -> list[dict]:
     """지난번에 만들 때 쓴 범위 조합(뚝딱 웹의 scope_combo)."""
     out = []

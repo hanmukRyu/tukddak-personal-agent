@@ -94,6 +94,16 @@ def update(table: str, row_id: str, changes: dict) -> dict:
     return out[0]
 
 
+def upsert_pref(key: str, value: Any) -> dict:
+    """뚝딱 웹이 저장해 두는 사용자 설정 한 줄을 쓴다(뚝딱 웹과 같은 길: user_id 와 key 가 같으면 값을 바꾼다). 값은 통째로 바뀌므로 읽어서 합친 것을 준다."""
+    r = _send("POST", "/rest/v1/user_preferences", json={"user_id": _subject(), "key": key, "value": value}, params={"on_conflict": "user_id,key"},
+              headers={"prefer": "resolution=merge-duplicates,return=representation"})
+    if r.status_code >= 300:
+        raise TukddakError(str((_body(r) or {}).get("code") or r.status_code), "뚝딱의 설정에 쓰지 못했어요", r.status_code)
+    out = _body(r)
+    return out[0] if isinstance(out, list) and out else (out or {})
+
+
 def _subject() -> str:
     """지금 쓰는 뚝딱 토큰의 주인(뚝딱의 사용자 id). 새 행을 만들 때 주인을 적어야 한다."""
     import base64

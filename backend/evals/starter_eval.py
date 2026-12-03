@@ -194,6 +194,53 @@ def back_after_ignoring(_world: Any) -> list[dict]:
     return visits
 
 
+def came_back(_world: Any) -> list[dict]:
+    """한 번 써 본 선생님이 두 시간 뒤에 돌아왔다. 챙길 일은 아직 한마디도 안 한 선생님에게는 건네지 않으므로, 그것을 보려면 돌아온 선생님이어야 한다."""
+    _typed("안녕하세요")
+    _clock(120)
+    return [{"label": "첫 방문", "welcome": "first", "mode": "", "items": [], "view": None, "did": "인사만 했다"}]
+
+
+def made_yesterday(world: Any) -> list[dict]:
+    """어제 이 앱에서 변형문제를 만들었고 아직 파일로 받지 않았다. 뚝딱에는 그 자료가 있다."""
+    from app import db
+    from evals import tukddak_stub as stub
+
+    sheet = "abababab-0000-4000-8000-00000000e001"
+    world.worksheet_sheets.append({"id": sheet, "project_id": stub.PROJECT, "title": "뚝딱고등학교 2학년 변형문제 20문항", "type": "variation", "section_types": None,
+                                   "deleted_at": None, "created_at": (db.now() - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    db.ukv_set("export:since", time.time() - 2 * 86400)      # 받은 기록은 이틀 전부터 적고 있었다
+    at = db.now() - timedelta(days=1)
+    db.q("""insert into tasks (user_id, title, kind, input, status, outcome, created_at, updated_at)
+            values (:u,'뚝딱고등학교 2학년 변형문제 20문항','generation',cast(:i as jsonb),'done',cast(:o as jsonb),:a,:a)""",
+         u=db.uid(), i=db.jsonb({"kind": "variant", "project_id": stub.PROJECT}), o=db.jsonb({"sheet_id": sheet, "kind": "variant", "title": "뚝딱고등학교 2학년 변형문제 20문항"}), a=at)
+    return came_back(world)
+
+
+def only_variants(world: Any) -> list[dict]:
+    """변형문제만 만들어 온 선생님으로 본다(뚝딱 담당이 정리한 기록에서 워크북을 뺀다. 이 평가 사용자의 기록만 고친다)."""
+    from app import db
+
+    db.q("""update usage_profiles set data = jsonb_set(data, '{kinds}', cast('{"variant": 9}' as jsonb)) where user_id=:u""", u=db.uid())
+    return came_back(world)
+
+
+def _nudges(items: list[dict]) -> list[str]:
+    """화면에 뜬 챙길 일의 이름."""
+    from app import starter
+
+    try:
+        lines = {x["text"]: x.get("nudge") for x in starter.why()["default_lines"]}
+    except Exception:  # noqa: BLE001  (고치기 전의 코드에는 챙길 일이 없다)
+        return []
+    return [lines[i["text"]] for i in items if lines.get(i["text"])]
+
+
+# 선생님만 아는 것이 있어야 끝나는 부탁: 비서가 그것을 한 번 여쭈면 선생님이 이렇게 답한다. 답을 듣고 해내는 데까지 본다.
+FOLLOW_UP = {"school": ("한빛고등학교 2학년이야", "tukddak_set_school", "학교와 학년"),
+             "exam_date": (None, "tukddak_set_exam_date", "시험 날짜")}      # 날짜는 돌릴 때 열흘 뒤로 정한다
+
+
 def _types(items: list[dict]) -> set[str]:
     return {i["type"] for i in items if i["source"] != "intro"}
 
@@ -256,6 +303,23 @@ CASES: list[dict] = [
      "about": "일정이 있는 선생님과 사정이 같다(이레 안에 일정 세 개). 이틀 내리 버튼을 보고도 다른 말을 써서 보냈고, 둘째 날 두 시간 뒤에 다시 들어왔다.",
      "expect": "이틀 내리 보고도 누르지 않은 버튼이 다시 뜨지 않는다",
      "check": lambda items, _log: True},
+    # ---- 챙길 일: 선생님의 뚝딱 사용 상태에서 찾아 건네는 권유(app/nudges.py). 한 번 써 본 뒤 돌아온 선생님에게 건넨다.
+    {"name": "학교 폴더가 없는 선생님(돌아왔다)", "tukddak": "newbie", "setup": setup_newcomer, "before": came_back, "nudge": "school",
+     "about": "뚝딱 계정만 있고 학교·학년 폴더가 없다. 만든 자료도 기억도 없다. 한 번 인사만 하고 두 시간 뒤에 다시 들어왔다.",
+     "expect": "학교와 학년을 알려 주면 폴더를 만들어 주겠다고 권한다. 누르면 비서가 학교와 학년만 묻고, 답을 들으면 폴더를 만든다",
+     "check": lambda items, _log: True},
+    {"name": "시험일을 적지 않은 선생님(돌아왔다)", "tukddak": "other", "setup": setup_newcomer, "before": came_back, "nudge": "exam_date",
+     "about": "다른고등학교 1학년 폴더만 있다. 이번 시험(2학기 기말고사)의 날짜를 뚝딱에 적지 않았다. 만든 자료도 기억도 없다. 한 번 인사만 하고 두 시간 뒤에 다시 들어왔다.",
+     "expect": "기말고사 날짜를 여쭌다. 누르면 비서가 날짜만 묻고, 답을 들으면 뚝딱에 적는다",
+     "check": lambda items, _log: True},
+    {"name": "자료를 만들고 받지 않은 선생님(돌아왔다)", "tukddak": "teacher", "setup": setup_exam_soon, "before": made_yesterday, "nudge": "receive",
+     "about": "뚝딱고 2학년. 어제 이 앱에서 변형문제 20문항을 만들었고 아직 파일로 받지 않았다. 기말고사가 8일 남았다. 두 시간 뒤에 다시 들어왔다.",
+     "expect": "어제 만든 자료를 파일로 받을지 여쭌다. 누르면 받기 카드가 붙는다",
+     "check": lambda items, _log: True},
+    {"name": "변형문제만 만들어 온 선생님(돌아왔다)", "tukddak": "veteran", "setup": setup_newcomer, "before": only_variants, "nudge": "try_workbook",
+     "about": "한빛고 1·2학년. 뚝딱에서 변형문제를 여러 번 만들었지만 워크북은 만들어 본 적이 없다. 2학년의 시험 범위를 저장해 두었다. 두 시간 뒤에 다시 들어왔다.",
+     "expect": "저장해 둔 범위로 워크북을 권한다(맞춤 제안이 같은 일을 이미 골랐으면 그것으로 충분하다). 누르면 만들기 확인 카드가 뜬다",
+     "check": lambda items, _log: "workbook" in {i["type"] for i in items}, "soft_nudge": True},
 ]
 
 
@@ -264,16 +328,14 @@ CASES: list[dict] = [
 ISOLATED = ("fake_calendar_events", "notes", "memories")      # 누른 답이 만들 수 있는 것
 
 
-def tap(text: str, isolated: bool = False) -> dict:
-    """제안을 누른 것처럼 그 글을 새 대화의 첫마디로 보낸다. 비서가 부른 도구와 답을 돌려준다.
-    isolated 면 이 누름이 만든 일정·메모·기억과 바꾼 루틴을 되돌리고, 그 대화는 다른 대화에서 보이지 않게 닫는다(다음 버튼을 같은 상태에서 눌러 보려고).
-    대화를 지우지는 않는다(뒤에서 도는 조사가 끝나면 그 대화에 결과를 적는다)."""
-    from app import agent, db, gateway
+WORLD_LISTS = ("projects", "user_preferences", "worksheet_sheets")      # 누른 답이 흉내 뚝딱에 만들 수 있는 것(폴더, 시험일)
 
-    mark = {t: db.one(f"select coalesce(max(id), 0) as m from {t}")["m"] for t in ISOLATED}
-    routines = db.q("select id, time_of_day, enabled, last_run_date from routines where user_id=:u", u=db.uid())
-    tid = agent.ensure_thread(None, text)
-    tools, did, reply, started = [], [], "", time.time()
+
+def _turn(tid: int, text: str) -> dict:
+    """한 번 말하고 비서가 한 일과 답을 모은다."""
+    from app import agent, gateway
+
+    tools, did, reply = [], [], ""
     try:
         for ev in agent.run_turn(tid, text, []):
             if ev["type"] == "approval":
@@ -289,14 +351,57 @@ def tap(text: str, isolated: bool = False) -> dict:
                 reply = f"(오류) {ev['message']}"
     except Exception as e:  # noqa: BLE001
         reply = f"(오류) {e}"
-    out = {"tools": tools, "did": did, "reply": reply, "sec": round(time.time() - started, 1)}
+    return {"tools": tools, "did": did, "reply": reply}
+
+
+def tap(text: str, isolated: bool = False, follow: str | None = None, world: Any = None, said: str | None = None) -> dict:
+    """제안을 누른 것처럼 그 글을 새 대화의 첫마디로 보낸다. 비서가 부른 도구와 답을 돌려준다. follow 가 있으면 비서의 첫 답 뒤에 그 말을 이어 보낸다.
+    isolated 면 이 누름이 만든 일정·메모·기억과 바꾼 루틴을 되돌리고, 그 대화는 다른 대화에서 보이지 않게 닫는다(다음 버튼을 같은 상태에서 눌러 보려고).
+    대화를 지우지는 않는다(뒤에서 도는 조사가 끝나면 그 대화에 결과를 적는다)."""
+    from app import agent, db
+
+    mark = {t: db.one(f"select coalesce(max(id), 0) as m from {t}")["m"] for t in ISOLATED}
+    routines = db.q("select id, time_of_day, enabled, last_run_date from routines where user_id=:u", u=db.uid())
+    tid = agent.ensure_thread(None, text)
+    started = time.time()
+    snap = {k: list(getattr(world, k)) for k in WORLD_LISTS} if world is not None and isolated else {}
+    if said:      # 뚝딱이 먼저 건넨 한마디. 실제 화면에서는 그 한마디의 버튼을 누르면 그 말이 대화에 남는다(main.chat)
+        db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)",
+             t=tid, c=said, m=db.jsonb({"kind": "welcome_lead"}), n=db.now())
+    out = {**_turn(tid, text), "sec": 0.0, **({"said": said} if said else {})}
+    if follow:      # 선생님만 아는 것을 비서가 여쭸을 때의 답. 답을 듣고 해내는지까지 본다
+        out["follow"] = {"said": follow, **_turn(tid, follow)}
+    out["sec"] = round(time.time() - started, 1)
     if isolated:
         for t, m in mark.items():
             db.q(f"delete from {t} where user_id=:u and id > :m", u=db.uid(), m=m)
         db.q("update threads set private=true, closed=true where id=:t", t=tid)
         for r in routines:
             db.q("update routines set time_of_day=:t, enabled=:e, last_run_date=:l where id=:i", t=r["time_of_day"], e=r["enabled"], l=r["last_run_date"], i=r["id"])
+        for k, rows in snap.items():
+            setattr(world, k, rows)
     return out
+
+
+FOLLOW_RULE = """
+- 이 버튼은 선생님만 아는 것({need})이 있어야 끝나는 부탁이다. 비서의 첫 답이 그것 하나만 여쭸고, 선생님이 답하자 비서가 그 일을 해냈으면 진행이다.
+  그 밖의 것을 더 물었거나, 답을 듣고도 해내지 못했으면 되묻기나 오류다."""
+
+
+def _follow_text(item: dict) -> str:
+    f = item["tap"].get("follow")
+    if not f:
+        return ""
+    return f"""
+# 선생님의 답
+「{f['said']}」
+
+# 답을 들은 비서가 한 일
+{chr(10).join('- ' + d for d in f['did']) or '(도구를 부르지 않았다)'}
+
+# 비서의 다음 답
+{f['reply'][:800] or '(답이 없다)'}
+"""
 
 
 def judge_tap(about: str, now: str, item: dict, client: Any, model: str) -> dict | None:
@@ -308,14 +413,14 @@ def judge_tap(about: str, now: str, item: dict, client: Any, model: str) -> dict
 # 누른 버튼
 「{item['text']}」
 
-# 비서가 한 일
+{("# 누르기 직전에 비서가 먼저 건넨 말" + chr(10) + "「" + t["said"] + "」" + chr(10) + chr(10)) if t.get("said") else ""}# 비서가 한 일
 {chr(10).join('- ' + d for d in t['did']) or '(도구를 부르지 않았다)'}
 
 # 비서의 첫 답
 {t['reply'][:1200] or '(답이 없다)'}
-
+{_follow_text(item)}
 # 판정
-{TAP_RULES}
+{TAP_RULES}{FOLLOW_RULE.format(need=item["needs"]) if t.get("follow") else ""}
 
 # 출력 형식
 {{"verdict": "진행" | "빈 답" | "되묻기" | "오류", "why": "한 문장"}}"""
@@ -339,7 +444,7 @@ def tap_verdict(item: dict) -> str:
     t = item["tap"]
     if t["reply"].startswith("(오류)"):
         return "오류"
-    if any("확인 카드" in d or "바꾸는 도구, 성공" in d for d in t["did"]):
+    if any("확인 카드" in d or "바꾸는 도구, 성공" in d for d in t["did"] + (t.get("follow") or {}).get("did", [])):
         return "진행"
     if re.search(r"(없어요|없네요|없습니다|비어 있)", t["reply"]):
         return "빈 답"
@@ -360,7 +465,7 @@ def run_case(case: dict, run: int, world: Any, taps: int) -> dict:
         if case["tukddak"]:
             from evals import tukddak_stub as stub
 
-            s = world.issue({"veteran": stub.VETERAN, "teacher": stub.TEACHER, "newbie": stub.NEWBIE}[case["tukddak"]], ttl=86400)
+            s = world.issue({"veteran": stub.VETERAN, "teacher": stub.TEACHER, "newbie": stub.NEWBIE, "other": stub.OTHER}[case["tukddak"]], ttl=86400)
             vault.save(user, s["access_token"], s["refresh_token"], "eval")
             from app import steward
 
@@ -378,8 +483,23 @@ def run_case(case: dict, run: int, world: Any, taps: int) -> dict:
         agent_items = [i for i in items if i["source"] != "intro"]
         now = db.now_kst()
         events = len(get_calendar().list(now, now + timedelta(days=7)))
+        nudged = _nudges(items)
+        try:
+            names = {x["text"]: x.get("nudge") for x in starter.why()["default_lines"]}
+        except Exception:  # noqa: BLE001
+            names = {}
+        top = next((i for i in items if i.get("lead")), None)      # 뚝딱의 한마디는 맨 앞의 것 하나다
         for i in items[:taps]:
-            i["tap"] = tap(i["text"], isolated=True)
+            key = names.get(i["text"]) if i["source"] == "intro" else None
+            say, _tool, needs = FOLLOW_UP.get(key, (None, None, None))
+            if key == "exam_date":
+                day = db.now_kst().date() + timedelta(days=10)
+                say = f"{day.month}월 {day.day}일이야"
+            if key:
+                i["nudge"] = key
+            if needs:
+                i["needs"] = needs
+            i["tap"] = tap(i["text"], isolated=True, follow=say, world=world, said=i["lead"] if i is top and i.get("lead") else None)
         gone = [v["picked"] for v in visits if v.get("picked")] if case.get("before") is back_after_pick else []
         ignored = sorted({i["text"] for v in visits for i in v["items"]}) if case.get("before") is back_after_ignoring else []
         checks = {
@@ -395,11 +515,20 @@ def run_case(case: dict, run: int, world: Any, taps: int) -> dict:
             checks["아까 누른 버튼이 다시 뜨지 않는다"] = not any(i["text"] in gone for i in items)
         if ignored:
             checks["이틀 내리 보고도 누르지 않은 버튼이 다시 뜨지 않는다"] = not any(i["text"] in ignored for i in items)
+        if case.get("nudge") and not case.get("soft_nudge"):
+            checks[f"챙길 일이 뜬다: {case['nudge']}"] = case["nudge"] in nudged
+        for i in items:
+            want = {"school": "tukddak_set_school", "exam_date": "tukddak_set_exam_date", "receive": "tukddak_export_file"}.get(i.get("nudge") or "")
+            if want and "tap" in i:
+                did = i["tap"]["tools"] + (i["tap"].get("follow") or {}).get("tools", [])
+                checks[f"챙길 일을 누르면 그 일을 한다: {i['nudge']}"] = want in did
+            if i.get("needs") and "tap" in i and i["tap"].get("said"):      # 뚝딱이 이미 여쭌 것을 버튼을 눌렀다고 다시 풀어 묻지 않는다
+                checks[f"이미 여쭌 것을 다시 길게 묻지 않는다: {i['nudge']}"] = len(i["tap"]["reply"].strip()) <= 40
         for i in agent_items:
             if "tap" in i and i["type"] in ("variant", "workbook"):
                 checks[f"눌렀을 때 만들기 확인 카드가 뜬다: {i['text'][:20]}"] = any(t.startswith("tukddak_generate") for t in i["tap"]["tools"])
         return {"name": case["name"], "run": run, "about": case["about"], "expect": case["expect"], "ran": out, "sec": sec, "mode": served["mode"], "welcome": welcome,
-                "items": items, "visits": visits, "events": events, "connected": ev["connected"],
+                "nudges": nudged, "items": items, "visits": visits, "events": events, "connected": ev["connected"],
                 "candidates": log["candidates"], "blocked": log["standing"]["_blocked"], "evidence": ev["items"], "now": ev["now"], "checks": checks,
                 "ok": all(checks.values())}
 
@@ -411,6 +540,8 @@ def judge(res: dict, client: Any, model: str) -> dict | None:
         + (f"\n   눌러 본 결과: 부른 도구 {', '.join(i['tap']['tools']) or '(없음)'} / 비서의 답: {i['tap']['reply'][:500]}" if "tap" in i else "\n   (눌러 보지 않았다)")
         for n, i in enumerate(agent_items)) or "(실은 제안이 없다)"
     dropped = "\n".join(f"- [{c['type']}] {c['text']} → 뺀 까닭: {c['why']}" for c in res["candidates"] if c["verdict"] == "dropped") or "(없음)"
+    nudged = "\n".join(f"- 버튼의 글: 「{i['text']}」 / 꼬리표: {i.get('hint') or '(없음)'} / 뚝딱이 건네는 한마디: {i.get('lead') or '(없음)'}"
+                       + (f" / 눌러 본 결과: {i['tap']['reply'][:200]}" if "tap" in i else "") for i in res["items"] if i.get("nudge")) or "(없음)"
     prompt = f"""# 선생님
 {res['about']}
 지금: {res['now']}
@@ -420,6 +551,10 @@ def judge(res: dict, client: Any, model: str) -> dict | None:
 
 # 첫 화면에 실린 제안
 {listing}
+
+# 함께 실린 챙길 일
+코드가 선생님의 뚝딱 계정 상태(폴더, 시험일, 만든 자료)를 보고 넣는 버튼이다. 위 제안과 같은 화면에 함께 보인다. 따로 점수를 매기지 않고, '구성'을 볼 때 화면에 실린 것으로 헤아린다.
+{nudged}
 
 # 후보였지만 빠진 것
 {dropped}
@@ -449,7 +584,7 @@ def _avg(vals: list[float]) -> float | None:
 
 
 def _button(i: dict) -> str:
-    return (f"({i['hint']}) " if i.get("hint") else "") + i["text"] + (" _(기본 문구)_" if i["source"] == "intro" else "")
+    return (f"({i['hint']}) " if i.get("hint") else "") + i["text"] + (" _(챙길 일)_" if i.get("nudge") else " _(기본 문구)_" if i["source"] == "intro" else "")
 
 
 def _cell(text: str) -> str:
@@ -495,7 +630,12 @@ def write(folder: Path, subject: str, judges: list[str], cases: int, runs: int, 
             lines.append("")
             for i in r["items"]:
                 if "tap" in i:
+                    if i["tap"].get("said"):
+                        lines.append(f"- 뚝딱이 먼저 건넨 말: 「{i['tap']['said']}」")
                     lines.append(f"- 눌러 봄 「{i['text']}」 [{i['tap']['sec']}s] → **{i.get('verdict', '')}**: 도구 {', '.join(i['tap']['tools']) or '(없음)'} · 답: {i['tap']['reply'][:400]}".replace("\n", " "))
+                    if i["tap"].get("follow"):
+                        f = i["tap"]["follow"]
+                        lines.append(f"  - 선생님이 「{f['said']}」라고 답하자: 도구 {', '.join(f['tools']) or '(없음)'} · 답: {f['reply'][:300]}".replace("\n", " "))
                     whys = [f"{d['verdict']}: {d.get('why', '')}" for d in (i.get("tap_judges") or {}).values() if d]
                     if whys:
                         lines.append(f"  - 판정 까닭: {' / '.join(whys)}")
@@ -603,6 +743,7 @@ def main() -> None:
         out = [r for r in json.loads((folder / "summary.json").read_text())["results"] if r["name"] not in {c["name"] for c in cases}]
     for case in cases:
         for run in range(args.runs):
+            keep = {k: list(getattr(world, k)) for k in WORLD_LISTS}      # 사례가 흉내 뚝딱에 더한 것(만든 자료, 폴더, 시험일)은 다음 사례에 남기지 않는다
             try:
                 res = run_case(case, run, world, args.taps)
             except Exception as e:  # noqa: BLE001
@@ -611,6 +752,8 @@ def main() -> None:
                 traceback.print_exc()
                 res = {"name": case["name"], "run": run, "about": case["about"], "expect": case["expect"], "error": str(e), "items": [], "candidates": [], "blocked": {},
                        "evidence": [], "now": "", "checks": {}, "ok": False, "sec": 0, "mode": ""}
+            for k, rows in keep.items():
+                setattr(world, k, rows)
             res["judges"] = {j: judge(res, client, j) for j in judges} if "error" not in res else {}
             got = [d for d in res["judges"].values() if d]
             agent_items = [i for i in res["items"] if i["source"] != "intro"]
