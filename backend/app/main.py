@@ -196,6 +196,7 @@ class FirstScreen(BaseModel):
     """인사와 제안이 떠 있는 동안 보낸 말일 때 화면이 함께 알려 주는 것."""
     view: int | None = None          # 제안이 보였다고 적어 둔 번호(/api/starters/seen 의 답). 2초가 되기 전에 보냈으면 없다
     picked: int | None = None        # 누른 제안. 직접 써서 보냈으면 없다
+    lead: int | None = None          # 화면이 그때 보여 주던 뚝딱의 한마디가 어느 제안의 것인가. 한마디가 없었으면 없다
 
 
 class ChatIn(BaseModel):
@@ -278,7 +279,7 @@ def chat(body: ChatIn) -> StreamingResponse:
     lead = None
     if body.first_screen is not None:
         try:      # 뚝딱이 먼저 건넨 한마디에 답한 것일 수 있다. 그 한마디를 대화에 남겨, 비서가 무엇에 대한 답인지 알게 한다("응, 받아 줘")
-            lead = starter.said(body.first_screen.picked)
+            lead = starter.said(body.first_screen.picked, body.first_screen.lead)
         except Exception:  # noqa: BLE001
             log.warning("starter lead not kept")
     user_id = db.uid()

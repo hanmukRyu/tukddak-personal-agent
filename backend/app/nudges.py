@@ -91,9 +91,9 @@ def receive(opened: list[str] | None = None) -> list[dict]:
         return []
     kind = KIND_LABEL.get((row["outcome"] or {}).get("kind"), "자료")
     when = _when(made, now)
-    return [_nudge("receive", "receive", f"지난번에 만든 {kind} PDF로 받을게",
+    return [{"row": f"receive:{row['id']}", **_nudge("receive", "receive", f"지난번에 만든 {kind} PDF로 받을게",
                    f"{when} 만드신 {kind}, 여기서는 아직 파일로 받지 않으셨어요. 잊으신 건 아닌지 해서요.",
-                   f"이 앱에서 {when} 만든 자료(#{row['id']} {row['title']})를 파일로 받은 기록이 없다", hint=f"{when} 만든 자료".replace("전에 만든", "전 만든"))]
+                   f"이 앱에서 {when} 만든 자료(#{row['id']} {row['title']})를 파일로 받은 기록이 없다", hint=f"{when} 만든 자료".replace("전에 만든", "전 만든"))}]      # row: 자료마다 따로 센다(앞 자료에서 쉬게 된 것이 새 자료에 이어지지 않게)
 
 
 # ---------------------------------------------------------------- 뚝딱 계정의 상태에서 (뒤에서 고를 때 확인해 둔다. 화면을 열 때는 뚝딱을 기다리지 않는다)
@@ -120,17 +120,21 @@ def from_account(profile: dict | None, materials: list[tuple[str, str]], exam: l
                               "학교와 학년을 알려 주시면 뚝딱에 폴더를 만들어 둘게요. 만든 자료가 학교별로 모여요.",
                               "뚝딱에 학교·학년 폴더가 하나도 없다", rest=REST_ONCE_DAYS))
     made, kinds = int(data.get("made", 0) or 0), data.get("kinds")
+    sheets = int(data.get("sheets", made) or 0)      # 학교 폴더에 든 문제지 전부(동형모의고사 포함). '만든 자료가 없다'는 말은 이것으로 한다
     by_kind = dict(materials)
     hello = float(((profile.get("announced") or {}).get("start")) or 0)
-    if state != "no_folder" and made == 0 and "variant" in by_kind and now - hello > HELLO_WAIT_DAYS * 86400:
-        out.append(_nudge("first_material", "variant", by_kind["variant"], "아직 만들어 보신 자료가 없네요. 가볍게 5문항부터 받아 보실래요?",
-                          "뚝딱에서 변형문제도 워크북도 만들어 본 적이 없다", hint="처음이라면"))
+    if state != "no_folder" and sheets == 0 and "variant" in by_kind and now - hello > HELLO_WAIT_DAYS * 86400:
+        out.append(_nudge("first_material", "variant", by_kind["variant"], "학교 폴더에 아직 만든 자료가 없네요. 가볍게 5문항부터 받아 보실래요?",
+                          "뚝딱의 학교 폴더에 만든 자료가 하나도 없다", hint="처음이라면"))
     if isinstance(kinds, dict) and made > 0:      # 종류별 수를 아는 선생님만(예전에 정리한 기록에는 없다)
         variants, workbooks = int(kinds.get("variant", 0) or 0), int(kinds.get("workbook", 0) or 0)
+
+        def offer(text: str) -> str:      # 버튼이 저장해 둔 범위의 것일 때만 '같은 범위로'라고 한다. 아니면(첫 자료의 재료) 그렇게 말하지 않는다
+            return "같은 범위로 하나 만들어 볼까요?" if "범위로" in text else "가볍게 하나 만들어 볼까요?"
         if variants and not workbooks and "workbook" in by_kind:
-            out.append(_nudge("try_workbook", "workbook", by_kind["workbook"], f"변형문제는 {variants}번 만드셨는데 워크북은 아직이네요. 같은 범위로 하나 만들어 볼까요?",
+            out.append(_nudge("try_workbook", "workbook", by_kind["workbook"], f"변형문제는 {variants}번 만드셨는데 워크북은 아직이네요. {offer(by_kind['workbook'])}",
                               f"변형문제는 {variants}번 만들었고 워크북은 만들어 본 적이 없다", hint="아직 안 써 본 자료"))
         if workbooks and not variants and "variant" in by_kind:
-            out.append(_nudge("try_variant", "variant", by_kind["variant"], f"워크북은 {workbooks}번 만드셨는데 변형문제는 아직이네요. 같은 범위로 만들어 볼까요?",
+            out.append(_nudge("try_variant", "variant", by_kind["variant"], f"워크북은 {workbooks}번 만드셨는데 변형문제는 아직이네요. {offer(by_kind['variant'])}",
                               f"워크북은 {workbooks}번 만들었고 변형문제는 만들어 본 적이 없다", hint="아직 안 써 본 자료"))
     return in_order(out)

@@ -70,7 +70,7 @@ def stale_seen(page: Page, base: str) -> None:
     assert api.old_intro is not None
     with page.expect_response("**/api/starters/seen"):
         api.old_intro.fulfill(json={"view": 101})
-    assert send_text(page, api) == {"view": 202, "picked": None}, api.first_screen
+    assert send_text(page, api) == {"view": 202, "picked": None, "lead": None}, api.first_screen
 
 
 def revoke_seen(page: Page, base: str) -> None:
@@ -86,7 +86,7 @@ def revoke_seen(page: Page, base: str) -> None:
     refresh(page)
     expect(page.get_by_role("button", name=CLASS["text"])).to_have_count(0)
     expect(page.get_by_role("button", name=INTRO["text"])).to_be_visible()
-    assert send_text(page, api) == {"view": None, "picked": None}, api.first_screen
+    assert send_text(page, api) == {"view": None, "picked": None, "lead": None}, api.first_screen
 
 
 def partial_visibility(page: Page, base: str) -> None:
@@ -103,7 +103,7 @@ def partial_visibility(page: Page, base: str) -> None:
     with page.expect_response("**/api/starters/seen"):
         list_box.evaluate('el => { el.style.height = ""; el.style.overflow = "" }')
     assert api.impressions == [{"ids": [2, 3]}, {"ids": [4], "view": 202}], api.impressions
-    assert send_text(page, api) == {"view": 202, "picked": None}, api.first_screen
+    assert send_text(page, api) == {"view": 202, "picked": None, "lead": None}, api.first_screen
 
 
 def continuous_visibility(page: Page, base: str) -> None:
