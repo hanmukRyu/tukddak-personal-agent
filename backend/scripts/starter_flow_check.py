@@ -31,6 +31,9 @@ SAMPLE = "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾�
 SEE_SCHEDULE = "일정 좀 봐 줘"                                            # "이번 주 일정 좀 봐 줘", "다음 주 일정 좀 봐 줘"
 
 
+SCHOOL = "뚝딱에 우리 학교 폴더 만들어 줘"
+
+
 def add_event(user: str, summary: str) -> None:
     """그 선생님의 캘린더에 한 시간 뒤의 일정을 넣는다. 가짜 모델이 "잡아줘"에 잡는 일정은 날짜가 먼 훗날로 정해져 있어서, 이번 주의 일정은 DB 에 직접 넣는다."""
     from sqlalchemy import create_engine, text
@@ -162,8 +165,16 @@ def main() -> None:
             ok("기본 문구는 안 눌러도 무시로 세지 않는다", all(s["misses"] == 0 for s in standing(page).values()))
             g.new_story(page)
             page.wait_for_timeout(2500)                                   # 인사를 다 쓸 때까지
-            ok("한마디라도 한 선생님에게는 눌러 볼 것을 다시 띄우지 않는다. 일정이 없으니 인사만 뜬다", buttons(page) == []
-               and page.request.get(f"{g.BASE}/api/starters").json()["items"] == [], str(buttons(page)))
+            # 한 번 써 본 뒤 돌아오면, 뚝딱 계정의 상태에서 챙길 일을 찾아 건넨다(학교·학년 폴더가 없다 → 폴더를 만들자고 한다)
+            ok("한 번 써 본 선생님이 돌아오면 눌러 볼 것 대신 챙길 일을 건넨다(학교 폴더가 없으면 폴더부터)", until(page, lambda: buttons(page) == [SCHOOL]), str(buttons(page)))
+            lead = page.request.get(f"{g.BASE}/api/starters").json()["items"][0]["lead"]
+            ok("챙길 일은 뚝딱의 한마디와 함께 온다", "학교와 학년을 알려 주시면" in lead
+               and until(page, lambda: any(lead in t for t in page.locator(".welcome-talk .bubble").all_inner_texts())), lead)
+            page.wait_for_timeout(600)
+            page.screenshot(path=str(SHOTS / "8-nudge.png"))
+            g.say(page, "지금은 괜찮아요")                                 # 그 한마디에 답했다
+            ok("뚝딱이 건넨 한마디에 답하면 그 말이 대화에 남는다", until(page, lambda: any(lead in t for t in page.locator(".msg.assistant .bubble").all_inner_texts())),
+               str(page.locator(".msg.assistant .bubble").all_inner_texts()[-3:]))
             add_event(NEWBIE, "학년 협의회")                               # 캘린더에 일정이 생겼다
             g.new_story(page)
             ok("일정이 생기면 그 일정을 보여 달라는 버튼과 아침 브리핑 버튼이 뜬다", until(page, lambda: any(SEE_SCHEDULE in t for t in buttons(page)))

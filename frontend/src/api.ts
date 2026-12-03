@@ -42,7 +42,8 @@ async function readEvents(r: Response, onEvent: (ev: Json) => void) {
 }
 
 /** 인사와 제안이 떠 있는 동안 보낸 말일 때 함께 알리는 것: 제안이 보였다고 적어 둔 번호(view)와 누른 제안(picked). */
-export type FirstScreen = { view: number | null; picked: number | null }
+// lead: 화면이 그때 보여 주던 뚝딱의 한마디가 어느 제안의 것인가(그 제안의 id). 서버가 그 한마디를 대화에 남길 때 쓴다
+export type FirstScreen = { view: number | null; picked: number | null; lead?: number | null }
 
 /** /api/chat 의 SSE 를 읽어 이벤트마다 콜백을 부른다. 채팅은 하나라서 어느 대화인지 보내지 않는다(어느 이야기에 이어지는지는 서버가 가린다). */
 export async function streamChat(text: string, onEvent: (ev: Json) => void, attachments: number[] = [], firstScreen?: FirstScreen, threadId?: number) {

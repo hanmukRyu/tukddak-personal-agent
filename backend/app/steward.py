@@ -109,6 +109,16 @@ def _fact(key: str, text: str, say: str) -> dict:
     return {"key": key, "text": text, "say": say}
 
 
+def _kinds(sheets: list[dict]) -> dict[str, int]:
+    """종류별로 만든 문제지 수. 변형문제와 워크북을 함께 만든 문제지(both)는 둘 다로 센다(그 선생님은 워크북도 만들어 본 것이다)."""
+    out: Counter = Counter()
+    for s in sheets:
+        kind = s.get("type") or ""
+        for k in (("variant", "workbook") if kind == "both" else (KIND_OF_SHEET.get(kind, "variant"),)):
+            out[k] += 1
+    return dict(out)
+
+
 def analyze(raw: dict) -> dict:
     """읽어 온 기록에서 사실을 계산한다. 기록이 적어 말하기 어려운 것은 만들지 않는다."""
     from .generation import TYPES, WORKBOOK, _folder_label
@@ -122,7 +132,8 @@ def analyze(raw: dict) -> dict:
 
     state = ("no_folder" if not projects else "no_sheets" if not sheets else "few" if len(made) < MIN_SHEETS else "history")
     out: dict[str, Any] = {"state": state, "sheets": len(sheets), "made": len(made), "facts": [], "folders": {}, "top_folders": [],
-                           "has_passages": bool(raw.get("sources")), "folder_keys": sorted(set(folder_of.values()))}
+                           "has_passages": bool(raw.get("sources")), "folder_keys": sorted(set(folder_of.values())),
+                           "kinds": _kinds(sheets)}      # 종류별로 만든 수(variant, workbook, mock). 안 만들어 본 종류를 권할 때 본다(nudges)
     if state != "history":
         return out
     facts: list[dict] = out["facts"]
