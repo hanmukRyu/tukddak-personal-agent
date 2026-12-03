@@ -979,6 +979,27 @@ register(ToolSpec(
 ))
 
 
+# ---------------------------------------------------------------- 지난 이야기 찾기 (채팅 하나: app/segments.py)
+
+def _chat_recall(ctx: Ctx, a: dict) -> dict:
+    from . import segments
+
+    out = segments.recall(a["query"], ctx.thread_id)
+    return {**out, "ui_summary": "지난 이야기를 찾아봤어요" if out["found"] else "지난 이야기에서 찾지 못했어요"}
+
+
+register(ToolSpec(
+    name="chat_recall", version="v1", tier="T0",
+    description="이 채팅의 지난 이야기에서 찾아온다. 선생님이 예전에 나눈 이야기를 가리키는데(아까 그거, 지난번에 만든 것, 저번에 찾은 곳) "
+                "필요한 구체적인 내용(범위, 문항 수, 이름, 날짜, 결과)이 지금 대화에 없을 때, 되묻기 전에 쓴다. "
+                "query 에는 찾을 이야기의 핵심 낱말을 적는다(예: '2학년 3과 변형문제 문항 수', '제주 숙소 후보'). "
+                "결과의 about 은 그 이야기의 요약, notes 는 정해졌던 값의 메모, said 는 그때 오간 말이다. 결과에 없는 것은 지어내지 않는다.",
+    parameters={"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+    handler=_chat_recall,
+    preview=lambda a: f"지난 이야기 찾기: {a.get('query')}",
+))
+
+
 def tool_definitions() -> list[dict[str, Any]]:
     from .gateway import REGISTRY
 

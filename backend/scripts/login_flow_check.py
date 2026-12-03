@@ -73,9 +73,13 @@ class Stub(BaseHTTPRequestHandler):
             return self._send(302, None, {"location": f"{back}?{urlencode({'code': 'stub-code-' + q['provider'][0]})}"})
         if u.path == "/auth/v1/user":
             token = self.headers.get("authorization", "")[7:]
-            for email in USERS:
-                if token == _token(email) or token.split(".")[1:2] == _token(email).split(".")[1:2]:
-                    return self._send(200, _session(email)["user"])
+            try:      # 토큰에 적힌 사람으로 확인한다(발급한 시각까지 같아야 인정하면, 발급과 확인 사이에 초가 넘어갈 때 로그인이 거절돼 검사가 흔들렸다)
+                claims = json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
+            except Exception:  # noqa: BLE001
+                claims = {}
+            email = claims.get("email")
+            if token.endswith(".stub") and email in USERS and claims.get("sub") == USERS[email] and claims.get("exp", 0) > time.time():
+                return self._send(200, _session(email)["user"])
             return self._send(401, {"msg": "invalid JWT"})
         self._send(404, {"msg": "not found"})
 
@@ -129,7 +133,7 @@ def main() -> None:
             ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, locale="ko-KR")
             page = ctx.new_page()
             card = page.get_by_text("뚝딱 계정으로 로그인")
-            home = page.locator(".welcome h2")
+            home = page.locator(".welcome-talk")
 
             page.goto(base, wait_until="networkidle")
             card.wait_for()
@@ -145,6 +149,7 @@ def main() -> None:
             page.fill("#login-password", "right-password")
             page.get_by_role("button", name="로그인", exact=True).click()
             home.wait_for()
+            page.locator(".welcome > small").wait_for(timeout=15000)      # 인사를 다 쓸 때까지
             cookie = next((c for c in ctx.cookies() if c["name"] == "pa_session"), None)
             ok("이메일 로그인 뒤 대화 화면이 열린다", "뚝딱이에요" in home.inner_text() and page.locator("textarea").count() == 1)
             ok("세션 쿠키는 스크립트가 읽지 못한다(HttpOnly)", cookie and cookie["httpOnly"] and cookie["sameSite"] == "Lax", str(cookie and {k: cookie[k] for k in ("httpOnly", "sameSite")}))

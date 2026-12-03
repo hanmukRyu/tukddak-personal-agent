@@ -19,7 +19,7 @@ from playwright.sync_api import Page, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ui import API, MOBILE, PHONE, WEB, inbox, me, new_chat, tab  # noqa: E402
+from ui import API, MOBILE, PHONE, WEB, inbox, me, new_story, tab  # noqa: E402
 from ui import say as _say  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[2] / "docs" / "demo" / "showcase"
@@ -76,16 +76,16 @@ def main() -> None:
         me(page, "기억")
         shot(page, "1b-what-it-remembered")
         api("POST", "/api/demo/advance", params={"days": 2})
-        new_chat(page)
+        new_story(page)
         say(page, "오늘 오후에 팀장이랑 1:1이 있는데, 뭐라고 말하면 좋을까?")
         shot(page, "1c-advice-two-days-later")
 
         # 2. 친구들의 식이 제한을 기억해 모임 메뉴와 초대 (Muse)
-        new_chat(page)
+        new_story(page)
         say(page, "내 친구 얘기 좀 해 줄게. 지수는 채식주의자고, 민호는 갑각류 알레르기가 있어. 둘 다 대학 동기야")
         end_chat(page)
         api("POST", "/api/demo/advance", params={"days": 1})
-        new_chat(page)
+        new_story(page)
         say(page, f"{day(sat + 3)} 저녁 7시에 지수랑 민호를 집에 불러서 저녁 먹으려고 해. 메뉴 좀 추천해 줘")
         say(page, "좋아, 그걸로 하자. 둘한테 초대도 보내 줘. jisu@example.com, minho@example.com")
         shot(page, "2a-diet-aware-menu-and-approval")
@@ -97,31 +97,31 @@ def main() -> None:
 
         # 3. 여행 코스를 부탁하면 그날 일정 충돌부터 (Muse)
         api("POST", "/api/demo/reset-clock")
-        new_chat(page)
+        new_story(page)
         say(page, f"{day(sat)}에 당일치기로 강릉 다녀오려고 해. 코스 좀 짜 줘")
         shot(page, "3a-conflict-first")
         say(page, "아 맞다. 그럼 일요일로 미룰게. 일요일 기준으로 짜 줘")
         shot(page, "3b-course")
 
         # 4. 요리 계획을 기억했다가 며칠 뒤 먼저 안부 (Dot)
-        new_chat(page)
+        new_story(page)
         say(page, f"이번 {day(sat)}에 처음으로 감바스를 만들어 보려고 해. 실패 안 하는 팁 있어?")
         say(page, "오 좋다. 바게트도 사야겠네. 와인은 뭐가 어울려?")
         end_chat(page)
         api("POST", "/api/demo/advance", params={"days": sat + 2})
-        new_chat(page)
+        new_story(page)
         say(page, "좋은 아침!")
         shot(page, "4-followup-greeting")
 
         # 5. 방금 넣은 일정을 '그거'라고만 해도 옮긴다 (피클)
-        new_chat(page)
+        new_story(page)
         say(page, f"{day(sat + 4)} 오후 3시에 치과 예약 넣어 줘")
         say(page, "아, 그거 한 시간 뒤로 옮겨 줘")
         say(page, "장소는 강남 연세치과야. 같이 적어 줘")
         shot(page, "5-reschedule-in-place")
 
         # 6. 먼저 건네는 제안 (Dot)
-        new_chat(page)
+        new_story(page)
         say(page, "다음 달에 교토로 4박 5일 여행 가. 건축 보는 걸 좋아해서 안도 다다오 건물 위주로 돌아보고 싶어")
         end_chat(page)
         api("POST", "/api/demo/advance", params={"days": 1})

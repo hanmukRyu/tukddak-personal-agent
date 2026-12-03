@@ -41,15 +41,15 @@ async function readEvents(r: Response, onEvent: (ev: Json) => void) {
   }
 }
 
-/** /api/chat 의 SSE 를 읽어 이벤트마다 콜백을 부른다. */
-/** 새 대화의 첫마디가 첫 화면에서 왔을 때 함께 알리는 것: 제안이 보였다고 적어 둔 번호(view)와 누른 제안(picked). */
+/** 인사와 제안이 떠 있는 동안 보낸 말일 때 함께 알리는 것: 제안이 보였다고 적어 둔 번호(view)와 누른 제안(picked). */
 export type FirstScreen = { view: number | null; picked: number | null }
 
-export async function streamChat(threadId: number | null, text: string, onEvent: (ev: Json) => void, attachments: number[] = [], firstScreen?: FirstScreen) {
+/** /api/chat 의 SSE 를 읽어 이벤트마다 콜백을 부른다. 채팅은 하나라서 어느 대화인지 보내지 않는다(어느 이야기에 이어지는지는 서버가 가린다). */
+export async function streamChat(text: string, onEvent: (ev: Json) => void, attachments: number[] = [], firstScreen?: FirstScreen, threadId?: number) {
   const r = seen(await fetch('/api/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ thread_id: threadId, text, attachments, first_screen: threadId === null ? firstScreen : undefined }),
+    body: JSON.stringify({ text, attachments, first_screen: firstScreen, thread_id: threadId }),
   }))
   if (!r.ok || !r.body) throw new Error(`${r.status}`)
   await readEvents(r, onEvent)

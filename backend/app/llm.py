@@ -301,6 +301,8 @@ class FakeLLM:
         self.seen_inputs: list[list[dict]] = []   # 대본으로 답한 호출이 받은 입력
         self.seen_tools: list[list[str]] = []     # 그때 쓸 수 있던 도구 이름
         self.seen_json_inputs: list[str] = []
+        self.route_responses: list[dict] = []     # 테스트가 채워 넣는다: 새 메시지가 어느 구간에 이어지는지(app/segments.py)의 답. 비면 규칙으로 답한다
+        self.seen_route_inputs: list[str] = []
         self.seen_images: list[int] = []          # 그 호출에 함께 넘어온 그림 수
         self.rules: list[Rule] = [_rule_material, _rule_export, _rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
         self._n = 0
@@ -370,6 +372,9 @@ class FakeLLM:
     def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None,
                       effort: str | None = None, on_text: Callable[[str], None] | None = None,
                       images: list[bytes] | None = None) -> dict:
+        if "segment" in schema.get("properties", {}):      # 구간 가리기는 다른 답의 차례(json_responses)를 쓰지 않는다
+            self.seen_route_inputs.append(input)
+            return self.route_responses.pop(0) if self.route_responses else _fake_route(input)
         self.seen_json_inputs.append(input)
         self.seen_images.append(len(images or []))
         if self.json_responses:
@@ -536,6 +541,13 @@ def _chain_tukddak(user_text: str, out: dict) -> LLMResult | None:
     return LLMResult(f"저장해 두신 {ranges[0]['season']} 범위로 잡았어요. 유형은 지난번 조합 그대로예요.", [ToolCall("", "tukddak_generate", args)])
 
 
+def _fake_route(input: str) -> dict:
+    """(가짜 모델) 새 메시지가 어느 구간에 이어지는지: 끝 구간의 마지막 말이 30분 안이면 그 구간을 잇고, 그보다 오래됐으면 새 구간이다."""
+    m = re.search(r"^끝 구간: #(\d+) \(마지막 말은 (.+?)\)", input, re.M)
+    recent = bool(m) and (m.group(2) == "방금" or (n := re.fullmatch(r"(\d+)분 전", m.group(2))) is not None and int(n.group(1)) < 30)
+    return {"segment": int(m.group(1)) if m and recent else None}
+
+
 def _fake_material_card(schema: dict, input: str) -> dict | None:
     """(가짜 모델) 제안 카드를 만들 차례에 뚝딱의 시험 날짜와 저장된 범위가 보이면 변형문제를 권한다."""
     if "cards" not in schema.get("properties", {}):
@@ -569,16 +581,18 @@ def _fake_starters(schema: dict, input: str) -> dict | None:
         folder = re.match(r"(.*?학년)", exam["text"])
         days = re.search(r"\((\d+)일 남음\)", exam["text"])
         out.append({"type": "variant", "text": f"{folder.group(1) if folder else '이번'} 시험 범위로 변형문제 만들어 줘", "hint": f"시험 {days.group(1)}일 전" if days else "",
+                    "lead": "시험이 다가와요. 저장해 두신 범위로 바로 시작할 수 있어요.",
                     "basis": [exam["id"], rng["id"]], "reason": "시험이 가깝고 저장해 둔 범위가 있다", "value": 0.9, "key": f"variant:{rng['id']}"})
     todo = next((e for e in ev if e["id"].startswith("mem:") and e["about"] == "기억해 둔 할 일" and "(마감 " in e["text"]), None)
     if todo and "deadline" in allowed:
         what, due = todo["text"].split(" (마감 ", 1)
         out.append({"type": "deadline", "text": f"{what.rstrip('.')[:30]}, 어떻게 챙길지 정리해 줘", "hint": f"{due.split(',')[0]} 마감", "basis": [todo["id"]],
+                    "lead": "마감이 다가오는 일이 있어요. 오늘 조금 챙겨 둘까요?",
                     "reason": "마감이 있는 할 일이다", "value": 0.8, "key": f"deadline:{todo['id']}"})
     coming = next((e for e in ev if e["id"].startswith("mem:") and "(그날은 " in e["text"]), None)
     if coming and "prepare" in allowed:
         what, day = coming["text"].split(" (그날은 ", 1)
-        out.append({"type": "prepare", "text": f"{what.rstrip('.')[:30]}, 준비할 것 정리해 줘", "hint": day.split(",")[0], "basis": [coming["id"]],
+        out.append({"type": "prepare", "text": f"{what.rstrip('.')[:30]}, 준비할 것 정리해 줘", "hint": day.split(",")[0], "basis": [coming["id"]], "lead": "곧 챙길 일이 있어요.",
                     "reason": "다가오는 일이다", "value": 0.7, "key": f"prepare:{coming['id']}"})
     return {"starters": out}
 

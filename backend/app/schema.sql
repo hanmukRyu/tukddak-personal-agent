@@ -347,6 +347,7 @@ alter table settings add column if not exists starter_feedback_revision bigint n
 alter table proactive_cards add column if not exists starter_revision bigint not null default -1;
 alter table proactive_cards alter column starter_revision set default -1;
 alter table starter_runs add column if not exists decision_fingerprint text;
+alter table starters add column if not exists lead text not null default '';   -- 맨 위에 실리면 첫 화면에서 뚝딱이 먼저 건네는 한마디
 -- 예전 선택 결과는 삭제된 입력의 출처와 게시 시점을 증명할 수 없다.
 -- 배치/노출만 한 번 폐기한다. 대화, 기억, 제안 카드 원본 및 선호는 바꾸지 않는다.
 do $$
@@ -368,3 +369,11 @@ begin
     insert into kv (key, value) values ('migration:starter-privacy-v1', 'true'::jsonb) on conflict do nothing;
   end if;
 end $$;
+
+-- 채팅 하나(app/segments.py): 선생님마다 채팅은 하나다. threads 의 한 행은 그 채팅의 '구간'(한 가지 이야기가 이어지는 토막)이고,
+-- 화면은 그 선생님의 모든 구간의 메시지를 번호순으로 이어 보여 준다. 예전에 따로 열던 대화들은 그대로 지난 구간이 된다(행을 옮기거나 고치지 않는다).
+alter table threads add column if not exists notes text;                             -- 구간 메모: 이 이야기로 돌아왔을 때 되묻지 않게 하는 구체적인 사실(범위, 문항 수, 정한 것, 남은 일)
+alter table threads add column if not exists keywords jsonb not null default '[]';   -- 이 구간을 찾을 때 쓰는 낱말
+-- 잊어 달라는 말이 오간 구간, 잊을 낱말이 남은 구간은 닫는다(closed): 다시 이어지지 않는다. private 은 그보다 약하다: 지난 이야기 목록과 찾기에서 빠지고
+-- 다른 이야기에서 그 구간으로 돌아갈 수 없지만, 선생님이 바로 그 이야기를 하던 중이면 이어 갈 수는 있다(기억 하나를 지웠다고 하던 이야기가 끊기지 않게).
+alter table threads add column if not exists closed boolean not null default false;

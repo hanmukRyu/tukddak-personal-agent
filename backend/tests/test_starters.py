@@ -1,4 +1,4 @@
-"""첫 화면 담당: 빈 대화 첫 화면에 실을 부탁을 선생님의 기억에서 고르고, 선생님의 반응(눌렀다, 다른 것을 써서 보냈다, 보고 떠났다)으로 배운다.
+"""첫 화면 담당: 선생님이 채팅에 들어왔을 때 인사와 함께 실을 부탁을 선생님의 기억에서 고르고, 선생님의 반응(눌렀다, 다른 것을 써서 보냈다, 보고 떠났다)으로 배운다.
 
 앞쪽은 반응을 세는 규칙(starter.standing)을 시간 흐름을 흉내 내어 본다. 뒤쪽은 실제 표와 API 로 고르기, 내주기, 적기를 본다.
 모델은 가짜다(대본을 주거나 규칙으로 답한다). 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다.
@@ -13,7 +13,7 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
-from app import auth, db, generation, main, memory, starter, steward, vault, workflows
+from app import auth, db, generation, main, memory, segments, starter, steward, vault, workflows
 from evals.tukddak_stub import NEWBIE, TEACHER, VETERAN, serve
 from tests.conftest import wait_for
 
@@ -117,8 +117,10 @@ def test_kind_of_reads_the_teachers_own_words():
 
 @pytest.fixture(name="on")
 def turn_on(monkeypatch, clean):
-    """첫 화면 담당을 켠다. 뒤에서 도는 고르기는 시작만 적어 두고, 테스트가 starter.run 을 직접 부른다(가짜 모델의 대본이 섞이지 않게)."""
+    """첫 화면 담당을 켠다. 뒤에서 도는 고르기는 시작만 적어 두고, 테스트가 starter.run 을 직접 부른다(가짜 모델의 대본이 섞이지 않게).
+    이 파일은 고르기와 반응 세기를 본다. 그래서 인사와 제안이 늘 뜨게 해 둔다(언제 뜨는지는 test_single_chat.py 가 본다)."""
     monkeypatch.setattr(starter, "ENABLED", True)
+    monkeypatch.setattr(segments, "AWAY", timedelta(0))
     started: list[str] = []
     monkeypatch.setattr(workflows, "start_starters", lambda reason, force=False: started.append(reason))
     return SimpleNamespace(fake=clean, started=started, client=TestClient(main.app))
@@ -128,8 +130,8 @@ def clock(days: float = 0) -> None:
     db.q("update settings set time_offset_minutes=:m", m=int(days * 1440))
 
 
-def cand(kind: str, text: str, basis: list[str], value: float = 0.9, key: str | None = None, hint: str = "") -> dict:
-    return {"type": kind, "text": text, "hint": hint, "basis": basis, "reason": "시험용", "value": value, "key": key or f"{kind}:{text}"}
+def cand(kind: str, text: str, basis: list[str], value: float = 0.9, key: str | None = None, hint: str = "", lead: str = "") -> dict:
+    return {"type": kind, "text": text, "hint": hint, "lead": lead, "basis": basis, "reason": "시험용", "value": value, "key": key or f"{kind}:{text}"}
 
 
 def pick_from(fake, cands: list[dict], reason: str = "test") -> dict:
@@ -151,7 +153,8 @@ def known_teacher() -> list[str]:
 
 
 def items(client: TestClient) -> list[dict]:
-    return client.get("/api/starters").json()["items"]
+    """맞춤 제안만. 빈자리는 기본 문구(source='intro')로 채워지는데 그것은 따로 본다."""
+    return [i for i in client.get("/api/starters").json()["items"] if i["source"] != "intro"]
 
 
 def say(client: TestClient, text: str, **first_screen) -> None:
@@ -175,8 +178,10 @@ def test_picks_from_memory_and_the_first_screen_only_reads(on):
     assert "deadline" in sent["allowed_types"] and set(sent["resting_types"]) == {"variant", "workbook"}     # 뚝딱에 이어져 있지 않으면 자료 만들기는 싣지 않는다
     calls = len(on.fake.seen_json_inputs)
     got = on.client.get("/api/starters").json()
-    assert [(i["type"], i["text"], i["hint"]) for i in got["items"]] == [("deadline", "세특 초안 금요일까지 어떻게 나눠 쓸지 정리해 줘", "3일 뒤 마감")]
-    assert got["mode"] == "personal" and len(on.fake.seen_json_inputs) == calls                              # 화면이 읽을 때는 모델을 부르지 않는다
+    assert [(i["type"], i["text"], i["hint"], i["source"]) for i in got["items"]] == [
+        ("deadline", "세특 초안 금요일까지 어떻게 나눠 쓸지 정리해 줘", "3일 뒤 마감", "agent"),
+        ("schedule", "이번 주 일정 좀 봐 줘", "", "intro"), ("routine", "매일 아침 8시에 그날 일정 브리핑 해 줘", "", "intro")]   # 빈자리는 기본 문구로 채운다
+    assert got["mode"] == "mixed" and len(on.fake.seen_json_inputs) == calls                              # 화면이 읽을 때는 모델을 부르지 않는다
 
 
 def test_fewer_than_three_when_little_is_worth_it_and_never_more_than_three(on):
@@ -185,7 +190,8 @@ def test_fewer_than_three_when_little_is_worth_it_and_never_more_than_three(on):
     pick_from(on.fake, [cand("deadline", "세특 초안 어떻게 나눠 쓸지 정리해 줘", [t], value=0.9), cand("goal", "10km 완주 계획 다시 짜 줘", [refs[2]], value=0.4)])
     assert [i["type"] for i in items(on.client)] == ["deadline"]                              # 약한 제안으로 자리를 채우지 않는다
     pick_from(on.fake, [])
-    assert on.client.get("/api/starters").json() == {"mode": "personal", "items": [], "pending": False}
+    got = on.client.get("/api/starters").json()                                               # 맞춤 제안이 없어도 첫 화면은 비지 않는다
+    assert got["mode"] == "intro" and not got["pending"] and [i["source"] for i in got["items"]] == ["intro"] * 3
     many = [cand(k, f"{k} 관련해서 정리해 줘", [t], value=0.9 - i / 100) for i, k in enumerate(("deadline", "goal", "schedule", "prepare", "lookup"))]
     many.append(cand("deadline", "세특 말고 다른 마감도 정리해 줘", [t], value=0.95))
     pick_from(on.fake, many)
@@ -312,7 +318,7 @@ def test_the_same_suggestion_does_not_linger_for_days(on, monkeypatch):
     assert db.one("select status from starters where key='deadline:setuk'")["status"] == "ready"
     clock(1)
     pick_from(on.fake, [c])
-    assert db.one("select score from starters where status='ready'")["score"] == pytest.approx(0.9 * starter.REPEAT_WEIGHT)     # 어제 보고 안 눌렀으면 조금 낮춘다
+    assert db.one("select score from starters where status='ready' and source='agent'")["score"] == pytest.approx(0.9 * starter.REPEAT_WEIGHT)     # 어제 보고 안 눌렀으면 조금 낮춘다
     see(on.client)                                                                            # 다른 날 또 보였다
     assert items(on.client)                                                                 # 두 번째 노출의 반응을 기다린다
     clock(1 + 11 / 1440)
@@ -373,8 +379,8 @@ def test_a_new_teacher_gets_default_lines_until_there_is_something_to_go_on(on):
     assert got["mode"] == "mixed" and [(i["type"], i["source"]) for i in got["items"]] == [("schedule", "agent"), ("routine", "intro"), ("lookup", "intro")]
     say(on.client, got["items"][1]["text"], view=None, picked=got["items"][1]["id"])          # 기본 문구를 눌렀다: 그 줄은 그대로 남는다
     assert db.one("select status from starters where id=:i", i=got["items"][1]["id"])["status"] == "ready"
-    known_teacher()                                                                           # 기억이 쌓였다: 빈자리를 기본 문구로 채우지 않는다
-    assert [i["source"] for i in items(on.client)] == ["agent"]
+    known_teacher()                                                                           # 기억이 쌓여도 빈자리는 기본 문구로 채운다
+    assert [i["source"] for i in on.client.get("/api/starters").json()["items"]] == ["agent", "intro", "intro"]
 
 
 def test_two_teachers_get_different_starters_and_never_see_each_others(on):
@@ -460,11 +466,11 @@ def test_the_first_screen_does_not_wait_and_the_picking_runs_behind(monkeypatch,
     client = TestClient(main.app)
     calls = len(clean.seen_json_inputs)
     got = client.get("/api/starters").json()
-    assert got == {"mode": "personal", "items": [], "pending": True}                          # 아직 고른 것이 없어도 바로 답한다
+    assert got["mode"] == "intro" and got["pending"] and [i["source"] for i in got["items"]] == ["intro"] * 3   # 아직 고른 것이 없어도 기본 문구로 바로 답한다
     assert len(clean.seen_json_inputs) == calls or starter.run_log()                          # 답하는 길에서는 모델을 부르지 않는다(뒤에서 이미 돌기 시작했을 수는 있다)
     wait_for(lambda: starter.run_log())
-    got = wait_for(lambda: (g := client.get("/api/starters").json())["items"] and g)
-    assert [i["type"] for i in got["items"]] == ["deadline"] and not got["pending"]
+    got = wait_for(lambda: (g := client.get("/api/starters").json())["items"][0]["source"] == "agent" and g)
+    assert [i["type"] for i in got["items"]] == ["deadline", "schedule", "routine"] and not got["pending"]
 
 
 # ---------------------------------------------------------------- 뚝딱에 이어진 선생님 (흉내 서버)
@@ -691,3 +697,28 @@ def test_picked_for_does_not_requeue_an_active_worker(monkeypatch):
     monkeypatch.setattr(__import__(__name__, fromlist=["wait_for"]), "wait_for", wait)
     assert picked_for(Client(), "demo") == []
     assert calls == ["/api/starters", "/api/starters"]
+
+
+def test_the_top_suggestion_brings_its_own_greeting_and_a_bad_one_is_dropped(on):
+    refs = known_teacher()
+    t = todo()
+    pick_from(on.fake, [cand("deadline", "세특 초안 쓸 시간 이번 주 일정에서 찾아 줘", [t], lead="세특 초안 마감이 3일 남았어요. 오늘 조금 나눠 써 둘까요?"),
+                        cand("goal", "10km 완주 계획 다시 짜 줘", [refs[2]], value=0.8, lead="안녕하세요! 마라톤 7주 남았어요.")])
+    got = items(on.client)
+    assert got[0]["lead"] == "세특 초안 마감이 3일 남았어요. 오늘 조금 나눠 써 둘까요?"       # 근거에 있는 숫자만 쓴 한마디는 그대로 싣는다
+    assert got[1]["lead"] == ""                                                               # 인사를 넣거나 근거에 없는 숫자를 쓴 한마디는 뗀다(제안은 남는다)
+    pick_from(on.fake, [cand("deadline", "세특 초안 쓸 시간 이번 주 일정에서 찾아 줘", [t], lead="마감이 9일 남았어요.")])
+    assert items(on.client)[0]["lead"] == ""
+
+
+def test_a_type_just_picked_is_not_offered_again_in_other_words(on):
+    known_teacher()
+    t = todo(days=20)
+    pick_from(on.fake, [cand("deadline", "세특 초안 어떻게 나눠 쓸지 정리해 줘", [t])])
+    shown = items(on.client)
+    say(on.client, shown[0]["text"], view=None, picked=shown[0]["id"])
+    pick_from(on.fake, [cand("deadline", "생활기록부 쓸 시간 이번 주에 잡아 줘", [t], key="deadline:other")])   # 같은 일을 말만 바꿨다
+    assert items(on.client) == [] and "이미 한 제안" in starter.run_log()["candidates"][0]["why"]
+    clock(starter.PICKED_AVOID_DAYS + 0.1)                                                     # 며칠 지나면 다시 권할 수 있다
+    pick_from(on.fake, [cand("deadline", "생활기록부 쓸 시간 이번 주에 잡아 줘", [t], key="deadline:other")])
+    assert [i["type"] for i in items(on.client)] == ["deadline"]

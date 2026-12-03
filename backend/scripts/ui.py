@@ -56,9 +56,12 @@ def tab(page: Page, label: str) -> None:
     page.wait_for_timeout(500)
 
 
-def new_chat(page: Page) -> None:
+def new_story(page: Page) -> None:
+    """다음 말을 새 이야기로 시작하게 한다. 채팅은 하나라서 '새 대화' 버튼은 없다. 어느 이야기에 이어지는지는 서버가 가리는데,
+    장면을 정해 둔 대로 찍고 검사하려고 이번 한 번만 새 이야기로 정해 둔다(/api/demo/new-story). 대화 탭도 다시 연다."""
+    page.request.post(f"{API}/api/demo/new-story")
+    tab(page, "나")
     tab(page, "대화")
-    page.get_by_role("button", name="새 대화", exact=True).click()
     page.wait_for_timeout(300)
 
 
@@ -76,9 +79,8 @@ def me(page: Page, row: str) -> None:
     page.wait_for_timeout(600)
 
 
-def open_thread(page: Page, title: str) -> None:
+def show_story(page: Page, text: str) -> None:
+    """채팅에서 그 글이 들어 있는 메시지가 보이게 올린다(예전의 '대화 목록에서 고르기' 자리)."""
     tab(page, "대화")
-    page.get_by_role("button", name="대화 목록", exact=True).click()
-    page.wait_for_timeout(300)
-    page.locator(".thread", has_text=title).first.click()
-    page.wait_for_timeout(1200)
+    page.locator(".msg-wrap", has_text=text).last.scroll_into_view_if_needed()
+    page.wait_for_timeout(800)

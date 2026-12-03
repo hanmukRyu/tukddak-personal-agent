@@ -109,7 +109,7 @@ def ask(api: str, q: str) -> dict:
     """질문 하나를 새 대화로 보내고 걸린 시간, 도구 호출, 답을 적는다."""
     t0 = time.time()
     out: dict = {"first_text": None, "tools": [], "text": "", "error": None}
-    with httpx.Client(base_url=api, timeout=300) as c, c.stream("POST", "/api/chat", json={"thread_id": None, "text": q}) as r:
+    with httpx.Client(base_url=api, timeout=300) as c, c.stream("POST", "/api/chat", json={"text": q, "route": "new"}) as r:
         r.raise_for_status()
         for line in r.iter_lines():
             if not line.startswith("data: "):

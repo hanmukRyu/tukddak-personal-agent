@@ -153,7 +153,7 @@ def test_returning_suggestion_ignores_views_from_previous_cooldown(on):
     items(on.client)
     clock(20)
     assert pick_from(on.fake, [c])["kept"] == 1
-    assert db.one("select score from starters where status='ready'")["score"] == pytest.approx(0.9)
+    assert db.one("select score from starters where status='ready' and source='agent'")["score"] == pytest.approx(0.9)
     assert starter.run("test")["why"] == "same"
     assert items(on.client)
 
@@ -236,7 +236,7 @@ def test_forgetting_does_not_revoke_another_teachers_suggestions(on):
         assert starter.seen([another["id"]]) is not None
     assert memory.hard_delete(int(todo()[4:]))
     with db.acting_as("another-teacher"):
-        assert starter.serve()["items"] == [another]
+        assert starter.serve()["items"][0] == another
         assert db.one("select 1 from starter_views where user_id=:u", u=db.uid())
 
 
