@@ -187,6 +187,7 @@ class WebSession:
         self._popup: Any = None
         self._pin_from = ""
         self._hosts: dict[str, bool] = {}
+        self._last_ok = ""              # 마지막으로 있어도 되는 자리에 있던 화면의 주소(밖에 닿았을 때 돌아올 곳)
         self._frame: tuple[float, bytes] | None = None
         self._q: queue.Queue = queue.Queue()
         self._ready = threading.Event()
@@ -300,6 +301,34 @@ class WebSession:
                 self._hosts[host] = False
         return self._hosts[host]
 
+    def _stray(self, url: str) -> bool:
+        """있어서는 안 되는 화면인가: 가둔 브라우저에게는 사이트 밖, 밖에 연 서버에서는 이 컴퓨터와 내부망.
+        나가는 요청은 _gate 가 미리 막지만, 서버가 중간에 다른 곳으로 돌려보내는 주소(리디렉트)는 Playwright 가 다시 가로채 주지 않는다.
+        그래서 닿은 뒤에 한 번 더 본다. 그런 화면에 닿았으면 그 화면이 보내는 것을 모두 끊고(_gate), 읽지 않고 돌아온다(_come_back)."""
+        if not url.startswith(("http://", "https://")):
+            return False
+        if self.domains and not self._inside(url):
+            return True
+        return settings.public and not self._public_host(url)
+
+    def _come_back(self) -> None:
+        try:
+            url = self.page.url
+        except Exception:  # noqa: BLE001
+            return
+        if not self._stray(url):
+            return
+        self.left.append(url[:200])
+        back = self._last_ok or (self.site.home if self.site else "about:blank")
+        for to in (back, "about:blank"):
+            try:
+                self.page.goto(to, wait_until="domcontentloaded", timeout=15000)
+                if not self._stray(self.page.url):
+                    break
+            except Exception:  # noqa: BLE001
+                continue
+        _settle(self.page)
+
     def _inside(self, url: str) -> bool:
         host = (urlparse(url).hostname or "").lower()
         return any(host == d or host.endswith("." + d) for d in self.domains)
@@ -334,6 +363,9 @@ class WebSession:
                     top = True
             if top and self._outside(url):
                 self.left.append(url[:200])
+                route.abort("blockedbyclient")
+                return
+            if not top and self._stray(self.page.url):      # 서버가 돌려보내 닿은 밖의 화면이다. 그 화면이 부르는 것은 아무것도 보내지 않는다
                 route.abort("blockedbyclient")
                 return
             if request.method in SAFE:
@@ -372,6 +404,12 @@ class WebSession:
 
     def _new_document(self) -> None:
         self._touched = False
+        try:
+            url = self.page.url
+            if url.startswith("http") and not self._stray(url):
+                self._last_ok = url
+        except Exception:  # noqa: BLE001
+            pass
 
     def _dialog(self, dialog) -> None:
         try:
@@ -432,6 +470,7 @@ class WebSession:
 
     def observe(self, limit: int = 80) -> dict:
         """지금 화면: 주소, 제목, 보이는 글, 번호를 붙인 조작 요소. 안쪽 프레임(네이버 카페·블로그의 본문 등)도 함께 읽는다."""
+        self._come_back()
         self._els = {}
         out: dict[str, Any] = {"url": self.page.url, "title": "", "text": "", "els": [], "more": 0}
         n = 1

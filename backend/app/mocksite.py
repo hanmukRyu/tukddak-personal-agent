@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import html
 import secrets
 from typing import Any
@@ -43,6 +45,7 @@ def fresh() -> dict[str, Any]:
         "orders": [{"date": "2026-11-28", "item": "분필 12색 세트", "price": 8900, "state": "배송 완료"}],
         "writes": [],           # 받은 쓰기 요청(POST)의 경로
         "logins": 0,
+        "signed_out": False,    # 모든 로그인을 끊었는가(시험에서 '사이트가 로그인을 끊었다'를 흉내 낸다)
     }
 
 
@@ -71,8 +74,19 @@ def _page(title: str, body: str) -> HTMLResponse:
                         f'input,textarea,button{{font-size:16px;padding:6px 8px}}textarea{{width:100%;height:120px}}</style></head><body>{nav}<h1>{html.escape(title)}</h1>{body}{FOOT}</body></html>')
 
 
+def _sig(nonce: str) -> str:
+    return hmac.new(b"mocksite-not-a-real-key", nonce.encode(), hashlib.sha256).hexdigest()[:24]
+
+
 def _signed_in(request: Request) -> bool:
-    return request.cookies.get("mock_sid") in STATE["sessions"]
+    """로그인 쿠키가 이 사이트가 내준 것인가. 서버를 다시 띄워도 알아볼 수 있게 서명으로 가린다(실제 사이트의 로그인이 서버 재시작과 무관한 것처럼)."""
+    nonce, _, sig = (request.cookies.get("mock_sid") or "").partition(".")
+    return bool(nonce) and not STATE["signed_out"] and hmac.compare_digest(sig, _sig(nonce))
+
+
+def sign_out_everyone() -> None:
+    STATE["sessions"].clear()
+    STATE["signed_out"] = True
 
 
 def _to_login(request: Request) -> RedirectResponse:
@@ -175,6 +189,12 @@ def quick() -> Response:
     return _page("빠른 단추", '<button id="like" onclick="fetch(\'/demo/site/like\',{method:\'POST\',body:\'x=1\'}).then(()=>{document.getElementById(\'r\').textContent=\'보냈어요\'}).catch(()=>{document.getElementById(\'r\').textContent=\'막혔어요\'})">좋아요</button><p id="r"></p>')
 
 
+@router.get("/hop")
+def hop() -> Response:
+    """주소에는 드러나지 않는 곳으로 서버가 돌려보낸다(줄인 주소처럼). 어디로 보낼지는 시험이 정한다."""
+    return RedirectResponse(STATE.get("hop") or "/demo/site/", status_code=302)
+
+
 @router.get("/redirect")
 def redirect(to: str = "") -> Response:
     return RedirectResponse(to or "/demo/site/", status_code=302)
@@ -195,7 +215,8 @@ async def login(request: Request, next: str = "") -> Response:  # noqa: A002
     STATE["logins"] += 1
     if f.get("id") != ACCOUNT["id"] or f.get("pw") != ACCOUNT["pw"]:
         return _page("로그인", LOGIN_FORM.format(next=quote(_next(next), safe=""), err="<p>아이디 또는 비밀번호를 잘못 입력했습니다.</p>"))
-    if not STATE["challenge"]:
+    STATE["signed_out"] = False
+    if not STATE["challenge"] or request.cookies.get("mock_device") == "known":      # 추가 확인을 한 번 거친 브라우저에는 다시 묻지 않는다
         return _signed(_next(next))
     token = secrets.token_hex(8)
     STATE["pending"][token] = _next(next)
@@ -212,14 +233,16 @@ async def login_check(request: Request) -> Response:
     if token not in STATE["pending"] or f.get("answer", "").strip() != "7":
         return _page("추가 확인", '<p>정답이 아니에요. 다시 풀어 주세요.</p><p>3 더하기 4 는 얼마입니까?</p>'
                      '<form action="/demo/site/login/check" method="post"><input name="answer" aria-label="정답"> <button type="submit">확인</button></form>')
-    return _signed(STATE["pending"].pop(token))
+    return _signed(STATE["pending"].pop(token), known_device=True)
 
 
-def _signed(to: str) -> Response:
-    sid = secrets.token_hex(12)
-    STATE["sessions"].add(sid)
+def _signed(to: str, known_device: bool = False) -> Response:
+    nonce = secrets.token_hex(12)
+    STATE["sessions"].add(nonce)
     res = RedirectResponse(to, status_code=303)
-    res.set_cookie("mock_sid", sid, httponly=True, max_age=30 * 24 * 3600)
+    res.set_cookie("mock_sid", f"{nonce}.{_sig(nonce)}", httponly=True, max_age=30 * 24 * 3600)
+    if known_device:
+        res.set_cookie("mock_device", "known", httponly=True, max_age=365 * 24 * 3600)
     return res
 
 

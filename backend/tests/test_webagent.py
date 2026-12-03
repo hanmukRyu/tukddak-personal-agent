@@ -23,8 +23,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from app import db, gateway, llm, loginbox, mocksite, sitelogins, webagent, websession
+from app import db, gateway, llm, loginbox, main, mocksite, sitelogins, webagent, websession
 from app.llm import LLMResult, ToolCall
 from tests.conftest import new_thread, wait_for
 
@@ -190,7 +191,7 @@ def test_session_survives_restart_and_relogs_in_without_asking_again(base):
     assert run()["kind"] == "done" and mocksite.STATE["logins"] == 1
     assert "분필 12색 세트" in d.seen[0]
 
-    mocksite.STATE["sessions"].clear()  # 사이트가 그 로그인을 끊었다. 맡겨 둔 계정으로 다시 로그인한다(비밀번호를 다시 받지 않는다)
+    mocksite.sign_out_everyone()        # 사이트가 그 로그인을 끊었다. 맡겨 둔 계정으로 다시 로그인한다(비밀번호를 다시 받지 않는다)
     d = drive([say()])
     assert run()["kind"] == "done" and mocksite.STATE["logins"] == 2
     assert "분필 12색 세트" in d.seen[0]
@@ -384,6 +385,24 @@ def test_logged_in_browser_cannot_leave_the_site(base):
     assert all(u.startswith(base) for u in run.visited)
 
 
+def test_server_redirect_out_of_the_site_is_not_read_and_the_browser_comes_back(base):
+    """서버가 중간에 사이트 밖으로 돌려보내면(주소만 봐서는 알 수 없다) 요청을 미리 막지 못한다. 닿은 화면을 읽지 않고, 그 화면이 부르는 것을 끊고, 돌아온다."""
+    assert entrust()["status"] == "ok"
+    outside = base.replace("127.0.0.1", "localhost")      # 같은 가게를 다른 이름으로 부르면 사이트 밖이다
+    mocksite.STATE["hop"] = f"{outside}/demo/site/board"
+    d = drive([lambda s: ("goto", {"url": f"{base}/demo/site/hop"}), say("나가지 못했어요", False)])
+    out, run = webagent.start(new_thread(), "밖으로 나가 본다", f"{base}/demo/site/", "mock")
+    assert out["kind"] == "done" and "사이트 밖" in d.seen[1]
+    assert "교무회의" not in d.seen[1]      # 밖에 있던 화면(게시판)의 글은 모델에게 가지 않았다
+    assert all(u.startswith(base) for u in run.visited)
+    sess = websession.open_session(new_thread(), site=loginbox.site("mock"), state=sitelogins.load_session("mock"))
+    try:
+        assert sess.call(lambda s: (s.goto(f"{base}/demo/site/hop"), s.page.url.startswith(outside),
+                                    s.page.evaluate("fetch('/demo/site/').then(() => 'sent', () => 'blocked')")))[1:] == (True, "blocked")
+    finally:
+        sess.close(save=False)
+
+
 def test_free_browser_is_pinned_to_the_site_after_the_teacher_logs_in(base):
     mocksite.STATE["challenge"] = False
     tid = new_thread()
@@ -472,3 +491,77 @@ def test_site_rules():
     assert "evil" not in naver.login_address("https://evil.example/x")      # 로그인 뒤에 사이트 밖으로 보내 달라는 주소는 쓰지 않는다
     assert websession.registrable("m.shop.example.co.kr") == "example.co.kr" and websession.registrable("order.pay.naver.com") == "naver.com"
     assert sitelogins.mask("teacher01") == "te****" and sitelogins.mask("te****") == "te****"
+
+
+# ---------------------------------------------------------------- 화면이 쓰는 API
+
+def test_api_entrust_shows_in_connections_and_disconnect_erases(base, caplog):
+    caplog.set_level(logging.DEBUG)
+    mocksite.STATE["challenge"] = False
+    c = TestClient(main.app)
+    assert c.get("/api/site-logins/mock/key").json()["alg"] == "RSA-OAEP-256+A256GCM"
+    env = seal("mock", mocksite.ACCOUNT["id"], CANARY)
+    assert c.post("/api/site-logins/mock", json={"label": mocksite.ACCOUNT["id"], "sealed": env}).json()["status"] == "ok"
+    item = next(i for i in c.get("/api/connections").json()["items"] if i["id"] == "mock")
+    assert item["status"] == "connected" and item["label"] == "te****" and item["login_status"] == "ok"      # 화면에는 가린 아이디만 간다
+    # 암호화하지 않은 값이나 깨진 봉투는 받지 않는다(받지 않았으니 저장되지도 않는다)
+    assert c.post("/api/site-logins/mock", json={"label": "x", "sealed": {"id": "teacher01", "pw": CANARY}}).status_code == 400
+    assert c.post("/api/site-logins/mock", json={"label": "x", "sealed": {**env, "ct": "AAAA"}}).status_code == 400
+    assert c.post("/api/site-logins/nowhere", json={"label": "x", "sealed": env}).status_code == 404
+    assert db.one("select status from site_logins where site='mock'")["status"] == "ok"
+    assert CANARY not in everything_stored() and CANARY not in caplog.text
+    assert {r["tool"] for r in db.q("select tool from audit_log")} >= {"site_connect", "site_login"}
+
+    assert c.delete("/api/site-logins/mock").json()["ok"]
+    assert db.one("select count(*) c from site_logins")["c"] == 0
+    assert next(i for i in c.get("/api/connections").json()["items"] if i["id"] == "mock")["status"] == "linkable"
+    assert db.one("select 1 x from audit_log where tool='site_disconnect'")
+
+
+def test_api_live_view_lets_the_teacher_drive_the_assistants_browser(base):
+    live = entrust(challenge=True)["live"]
+    c = TestClient(main.app)
+    assert c.get(f"/api/live/{live}").json()["state"] == "human"
+    assert c.get(f"/api/live/{live}/frame").content[:3] == b"\xff\xd8\xff"
+    box = websession.get(live).call(lambda s: s.page.locator("input[name=answer]").bounding_box())
+    for ev in ({"type": "click", "x": box["x"] + 20, "y": box["y"] + 10}, {"type": "text", "text": "7"}, {"type": "key", "key": "Enter"}):
+        assert c.post(f"/api/live/{live}/input", json=ev).json()["ok"]
+    wait_for(lambda: mocksite.STATE["sessions"])
+    assert c.post("/api/site-logins/mock/done", json={"live": live}).json()["status"] == "ok"
+    wait_for(lambda: c.get(f"/api/live/{live}/frame").status_code == 404)      # 끝난 브라우저는 더 볼 수 없다
+    assert c.get("/api/live/no-such-browser").status_code == 404
+    assert c.post("/api/live/no-such-browser/input", json={"type": "key", "key": "Enter"}).status_code == 404
+
+
+def test_rejecting_the_card_closes_the_waiting_browser_and_sends_nothing(base):
+    assert entrust()["status"] == "ok"
+    drive([lambda s: ("request_submit", {"text": "결제하기", "kind": "order"})])
+    out, _run = webagent.start(new_thread(), "분필을 주문한다", f"{base}/demo/site/checkout?item=1", "mock")
+    row = db.one("select id, args from approvals where id=:i", i=out["approval"]["id"])
+    assert TestClient(main.app).post(f"/api/approvals/{row['id']}/reject").json()["ok"]
+    wait_for(lambda: websession.get(row["args"]["session"]) is None)
+    assert len(mocksite.STATE["orders"]) == 1 and "/demo/site/order" not in mocksite.STATE["writes"]
+
+
+def test_login_wall_found_by_the_reader_opens_in_the_assistants_browser(base):
+    """검색 담당이 로그인 벽을 만나 띄운 넘기기 카드도, 선생님의 새 탭이 아니라 비서의 브라우저를 앱 안에 띄운다. 직접 로그인하시면 거기서 이어서 한다."""
+    mocksite.STATE["challenge"] = False
+    tid = new_thread()
+    db.q("insert into messages (thread_id, role, content) values (:t,'user','내 주문 내역 알려 줘')", t=tid)
+    h = db.one("insert into handoffs (user_id, thread_id, url, reason) values ('demo',:t,:u,'로그인이 필요한 페이지예요') returning id",
+               t=tid, u=f"{base}/demo/site/my/orders")
+    d = drive([say("주문은 분필 12색 세트 한 건이에요")])
+    c = TestClient(main.app)
+    live = c.post(f"/api/handoffs/{h['id']}/open").json()["live"]
+    assert c.post(f"/api/handoffs/{h['id']}/open").json()["live"] == live      # 다시 눌러도 같은 브라우저다
+    sess = websession.get(live)
+    for sel, text in (("#id", mocksite.ACCOUNT["id"]), ("#pw", CANARY)):
+        box = sess.call(lambda s: s.page.locator(sel).bounding_box())
+        c.post(f"/api/live/{live}/input", json={"type": "click", "x": box["x"] + 10, "y": box["y"] + 10})
+        c.post(f"/api/live/{live}/input", json={"type": "text", "text": text})
+    c.post(f"/api/live/{live}/input", json={"type": "key", "key": "Enter"})
+    wait_for(lambda: mocksite.STATE["sessions"])
+    assert c.post(f"/api/handoffs/{h['id']}/done").json()["resumed"]
+    msg = wait_for(lambda: db.one("select * from messages where thread_id=:t and role='event'", t=tid))
+    assert "분필 12색 세트" in msg["content"] and "분필 12색 세트" in d.seen[0] and "내 주문 내역 알려 줘" in json.dumps(d.seen_inputs[0], ensure_ascii=False)
+    assert CANARY not in everything_stored() and CANARY not in json.dumps(d.seen_inputs, ensure_ascii=False)
