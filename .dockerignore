@@ -10,3 +10,5 @@ docs
 backend/evals
 backend/tests
 backend/scripts
+naver_id
+.local-keys

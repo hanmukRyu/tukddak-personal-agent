@@ -62,6 +62,8 @@ class ToolSpec:
     ask_fn: Callable[[dict[str, Any]], str] | None = None      # 인자에 따라 달라지는 질문("450크레딧으로 만들까요?")
     labels: tuple[str, str] | None = None                      # 확인 카드의 버튼 글자 (거절, 승인). 없으면 '거절', '승인'
     brief: Callable[[dict[str, Any]], str] | None = None       # 확인 카드를 띄운 뒤 모델에게 알려 줄 것(서버가 무엇을 채웠는지)
+    # 모델에게 내놓지 않는 도구. 앱의 코드만 확인 카드를 만들 수 있고(인자를 모델이 짓지 못한다), 실행은 여느 도구처럼 승인 버튼으로만 한다.
+    internal: bool = False
 
     def definition_hash(self) -> str:
         blob = json.dumps([self.name, self.version, self.description, self.parameters], ensure_ascii=False, sort_keys=True)
@@ -149,7 +151,7 @@ def mark_tainted(thread_id: int | None) -> None:
 def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """모델이 부른 도구를 실행한다. (모델에게 줄 결과, 화면 이벤트) 를 돌려준다."""
     spec = REGISTRY.get(name)
-    if spec is None:
+    if spec is None or spec.internal:
         out = {"status": "error", "message": f"'{name}' 라는 도구는 없어요. 도구 목록에 있는 이름만 쓰세요."}
         return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
     missing = [k for k in spec.parameters.get("required", []) if k not in args]

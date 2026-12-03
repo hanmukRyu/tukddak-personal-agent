@@ -39,6 +39,7 @@ def clean():
     db.q("delete from settings where user_id <> 'demo'")    # 로그인 테스트가 만든 사용자
     db.q("delete from routines where user_id <> 'demo'")
     db.q("delete from connections")
+    db.q("delete from site_logins")
     db.ensure_user("demo")
     from app import main, starter, steward
 

@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
 from . import agent, auth, calendar as cal, db, gateway, memory, segments, starter, tools, vault  # noqa: F401  (tools: 도구 등록)
-from . import workflows
+from . import loginbox, mocksite, sitelogins, webagent, websession, workflows
 from .browser import get_browser
 from .config import settings
 from .llm import get_llm
@@ -51,15 +51,18 @@ async def lifespan(_app: FastAPI):
     DBOS.launch()
     _stop.clear()
     workflows.start_scheduler(_stop)
+    mocksite.enable()      # 내 컴퓨터에서는 흉내 사이트(/demo/site)를 '맡길 수 있는 사이트'로 올려 둔다. 밖에 연 서버에서는 올리지 않는다
     try:
         yield
     finally:
         _stop.set()
+        websession.close_all()      # 비서가 쓰던 브라우저를 닫는다(맡긴 계정의 로그인 상태는 닫으면서 적어 둔다)
         export.close_exports()
         DBOS.destroy()
 
 
 app = FastAPI(title="뚝딱 조교", lifespan=lifespan)
+app.include_router(mocksite.router)
 
 
 @app.middleware("http")
@@ -575,10 +578,12 @@ def reset_clock() -> dict:
 
 # 연결 화면의 서비스 목록. 실제로 동작하는 것만 status 가 connected 이고, 나머지는 soon(준비 중)이다.
 # 다른 회사의 로고는 쓰지 않는다. 화면은 tile(색)과 mark(글자)로 타일을 그린다.
+# 계정을 맡길 수 있는 사이트(app/loginbox/sites.py)를 연결 화면에 어떻게 그릴지. 여기 없는 사이트는 이름의 첫 글자로 그린다.
+SITE_TILES = {"naver": ("주문 내역, 메일, 예약처럼 로그인해야 보이는 것까지", "생활", "#1fb155", "N"),
+              "mock": ("시험용 가짜 가게. 로그인, 추가 확인, 글쓰기, 주문을 연습해요", "생활", "#868e96", "흉")}
 SOON_SERVICES = [
     ("gmail", "지메일", "받은 편지함 정리하고 답장하기", "업무", "#d85140", "M"),
     ("phone", "전화", "예약이나 문의 전화를 대신 걸기", "생활", "#2f9e62", "☎"),
-    ("naver", "네이버", "메일, 예약, 쇼핑, 캘린더", "생활", "#1fb155", "N"),
     ("kakao", "카카오톡", "나에게 알림 보내기, 약속 잡기", "생활", "#f2c200", "K"),
     ("coupang", "쿠팡", "상품 주문하고 배송 조회하기", "쇼핑", "#c9402b", "C"),
     ("catchtable", "캐치테이블", "식당 찾아서 예약하고 웨이팅 걸기", "생활", "#e2572b", "C"),
@@ -601,7 +606,8 @@ def connections() -> dict:
         {"id": "web", "name": "웹 검색과 페이지 읽기", "desc": "찾아보고, 읽고, 견줘서 정리하기",
          "category": "검색", "tile": "#111111", "mark": "W", "status": "connected",
          "note": ("웹 조회가 꺼진 시험 모드예요." if b.is_fake else
-                  "읽기만 해요. 로그인, 결제, 본인인증 화면이 나오면 직접 하시도록 넘겨 드려요.")},
+                  "찾아보고 읽어요. 화면을 눌러 가며 해야 하는 일은 비서가 브라우저를 직접 조작해요. "
+                  "글 올리기와 주문은 보내기 전에 꼭 확인을 받고, 캡차나 추가 인증은 직접 하시도록 화면을 보여 드려요.")},
         {"id": "notes", "name": "메모", "desc": "장보기 목록, 준비물, 계획 정리해 두기",
          "category": "업무", "tile": "#f59f00", "mark": "✎", "status": "connected",
          "note": "정리해 드린 목록은 맡긴 일 > 메모에 모여 있어요."},
@@ -610,6 +616,12 @@ def connections() -> dict:
         items.append({"id": "gcal", "name": "구글 캘린더", "desc": "실제 캘린더의 일정 확인과 추가", "category": "일정",
                       "tile": "#4285f4", "mark": "G", "status": "available" if cal.google_configured() else "soon",
                       "connect_url": "/api/google/login" if cal.google_configured() else None})
+    ready = sitelogins.available()
+    for s in sitelogins.listing():
+        desc, cat, tile, mark = SITE_TILES.get(s["site"], ("로그인해야 보이는 것까지", "생활", "#495057", s["name"][:1]))
+        items.append({"id": s["site"], "name": s["name"], "desc": desc, "category": cat, "tile": tile, "mark": mark, "kind": "site_login",
+                      "status": "soon" if not ready else "connected" if s["connected"] else "linkable",
+                      "label": s["label"], "login_status": s["status"], "last_login_at": s["last_login_at"]})
     items += [{"id": i, "name": n, "desc": d, "category": cat, "tile": tile, "mark": mark, "status": "soon"}
               for i, n, d, cat, tile, mark in SOON_SERVICES]
     return {"categories": ["전체", "일정", "검색", "생활", "쇼핑", "금융", "교통", "정부", "업무"], "items": items}
@@ -748,6 +760,11 @@ def reject(aid: int) -> dict:
         else:
             workflows.add_event_message(row["thread_id"], f"승인을 거절해서 실행하지 않았어요: {row['preview']}",
                                         {"kind": "approval_rejected", "approval_id": aid})
+        if row["tool"] == "web_submit":      # 마지막 단추 앞에서 기다리던 브라우저를 닫는다. 아무것도 나가지 않았다
+            args = db.one("select args from approvals where id=:i and user_id=:u", i=aid, u=db.uid())["args"]
+            waiting = websession.get(args.get("session"))
+            if waiting is not None:
+                waiting.close()
     return {"ok": ok}
 
 
@@ -907,9 +924,120 @@ def handoffs() -> list[dict]:
     return [_iso(r) for r in db.q("select * from handoffs where user_id=:u order by id desc limit 20", u=db.uid())]
 
 
+@app.post("/api/handoffs/{hid}/open")
+def handoff_open(hid: int) -> dict:
+    """넘기기 카드의 '화면 열기'. 비서가 쓰던 브라우저가 있으면 그것을, 없으면(검색 담당이 로그인 벽을 만난 경우) 그 주소로 새로 띄워 돌려준다."""
+    return webagent.open_handoff(hid)
+
+
 @app.post("/api/handoffs/{hid}/done")
 def handoff_done(hid: int) -> dict:
-    db.q("update handoffs set status='done' where id=:i and user_id=:u", i=hid, u=db.uid())
+    return webagent.human_done(hid)
+
+
+# ---------------------------------------------------------------- 맡긴 계정 (app/sitelogins.py, app/loginbox)
+
+class SiteLoginIn(BaseModel):
+    label: str = ""
+    sealed: dict[str, Any]      # 화면이 공개키로 암호화한 봉투. 서버는 열지 못한다
+
+
+class LiveIn(BaseModel):
+    live: str
+
+
+def _site_or_404(site: str) -> loginbox.Site:
+    s = loginbox.site(site)
+    if s is None:
+        raise HTTPException(404, "없는 사이트예요")
+    if not sitelogins.available():
+        raise HTTPException(503, "이 서버에는 로그인 맡기기가 준비되지 않았어요")
+    return s
+
+
+@app.get("/api/site-logins/{site}/key")
+def site_login_key(site: str) -> dict:
+    """화면이 아이디와 비밀번호를 암호화할 공개키."""
+    _site_or_404(site)
+    return loginbox.public_key(site, db.uid())
+
+
+@app.post("/api/site-logins/{site}")
+def site_login_save(site: str, body: SiteLoginIn) -> dict:
+    """계정을 맡긴다. 봉투만 받아 보관하고, 바로 한 번 로그인해 본다(추가 확인이 뜨면 그 브라우저를 화면에 보여 준다)."""
+    _site_or_404(site)
+    env = body.sealed
+    if set(env) != {"v", "kid", "wk", "iv", "ct"} or any(len(str(v)) > 4096 for v in env.values()) or not loginbox.verify(env, site, db.uid()):
+        raise HTTPException(400, "암호화된 값을 읽을 수 없어요. 화면을 새로 고친 뒤 다시 해 주세요.")
+    sitelogins.forget(site)      # 예전에 맡긴 것이 있으면 그 브라우저와 로그인 상태부터 정리한다
+    sitelogins.save(site, body.label, env)
+    gateway.audit("site_connect", "v1", "T1", {"site": site}, "ok", gateway.Ctx(thread_id=None), detail={"site": site})
+    return webagent.connect(site)
+
+
+@app.post("/api/site-logins/{site}/login")
+def site_login_again(site: str) -> dict:
+    _site_or_404(site)
+    return webagent.connect(site)
+
+
+@app.post("/api/site-logins/{site}/done")
+def site_login_done(site: str, body: LiveIn) -> dict:
+    _site_or_404(site)
+    return webagent.connect_done(body.live)
+
+
+@app.delete("/api/site-logins/{site}")
+def site_login_forget(site: str) -> dict:
+    """연결 끊기. 맡긴 비밀번호(봉투)와 로그인 상태를 지운다."""
+    if loginbox.site(site) is None:
+        raise HTTPException(404, "없는 사이트예요")
+    gone = sitelogins.forget(site)
+    gateway.audit("site_disconnect", "v1", "T1", {"site": site}, "ok" if gone else "nothing", gateway.Ctx(thread_id=None), detail={"site": site})
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- 비서의 브라우저를 우리 화면에서 직접 조작하기 (app/websession.py)
+
+def _live(sid: str) -> websession.WebSession:
+    s = websession.get(sid)      # 내 브라우저만 돌려준다
+    if s is None:
+        raise HTTPException(404, "브라우저가 닫혔어요")
+    return s
+
+
+@app.get("/api/live/{sid}")
+def live_state(sid: str) -> dict:
+    s = _live(sid)
+    try:
+        where = s.call(lambda x: x.where(), timeout=15)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(404, "브라우저가 닫혔어요") from None
+    return {"state": s.state, "width": websession.HAND_VIEW["width"], "height": websession.HAND_VIEW["height"], **where}
+
+
+@app.get("/api/live/{sid}/frame")
+def live_frame(sid: str) -> Response:
+    s = _live(sid)
+    try:
+        img = s.call(lambda x: x.frame_jpeg(), timeout=15)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(404, "브라우저가 닫혔어요") from None
+    return Response(img, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/live/{sid}/input")
+def live_input(sid: str, ev: dict[str, Any]) -> dict:
+    """선생님이 화면에서 한 조작(누르기, 글자, 키, 내리기)을 그 브라우저에 옮긴다. 무엇을 쳤는지는 기록하지 않는다."""
+    s = _live(sid)
+    try:
+        s.call(lambda x: x.human_input(ev), timeout=20)
+    except PermissionError as e:
+        raise HTTPException(409, str(e)) from None
+    except websession.Closed:
+        raise HTTPException(404, "브라우저가 닫혔어요") from None
+    except Exception:  # noqa: BLE001  (조작 하나가 안 먹어도 화면은 계속 본다)
+        return {"ok": False}
     return {"ok": True}
 
 

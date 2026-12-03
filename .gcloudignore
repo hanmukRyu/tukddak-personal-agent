@@ -11,3 +11,5 @@ backend/evals
 backend/tests
 backend/scripts
 .gcloudignore
+naver_id
+.local-keys
