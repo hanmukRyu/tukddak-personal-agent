@@ -73,9 +73,13 @@ class Stub(BaseHTTPRequestHandler):
             return self._send(302, None, {"location": f"{back}?{urlencode({'code': 'stub-code-' + q['provider'][0]})}"})
         if u.path == "/auth/v1/user":
             token = self.headers.get("authorization", "")[7:]
-            for email in USERS:
-                if token == _token(email) or token.split(".")[1:2] == _token(email).split(".")[1:2]:
-                    return self._send(200, _session(email)["user"])
+            try:      # 토큰에 적힌 사람으로 확인한다(발급한 시각까지 같아야 인정하면, 발급과 확인 사이에 초가 넘어갈 때 로그인이 거절돼 검사가 흔들렸다)
+                claims = json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
+            except Exception:  # noqa: BLE001
+                claims = {}
+            email = claims.get("email")
+            if token.endswith(".stub") and email in USERS and claims.get("sub") == USERS[email] and claims.get("exp", 0) > time.time():
+                return self._send(200, _session(email)["user"])
             return self._send(401, {"msg": "invalid JWT"})
         self._send(404, {"msg": "not found"})
 

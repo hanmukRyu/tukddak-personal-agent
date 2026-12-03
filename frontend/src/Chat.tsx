@@ -5,7 +5,7 @@ import { Icon, Markdown, Rows } from './ui'
 import { FileCard, GenResultCard } from './Generation'
 import { AttachButton, AttachTray, ChoicesCard, SentFiles, useAttachments, WorkCard } from './Attachments'
 
-export type Msg = { id?: number; thread_id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
+export type Msg = { id?: number; key?: string; thread_id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
 /** 답을 이루는 조각. 말한 순서대로 놓인다: 문단(말풍선) 또는 도구 호출. */
 export type Part = { text: string } | { tool: Json }
 export type Live = { parts: Part[]; working?: boolean; steps?: string[] } | null   // working: 도구를 부르는 중(글자가 아직 안 오는 동안). steps: 그 도구가 알려 온 진행 상황
@@ -182,7 +182,8 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, load
     files.clear()
   }
 
-  // 인사와 제안. 빈 채팅에서는 맨 위에, 이어지는 채팅에서는 맨 아래(마지막 메시지와 입력창 사이)에 선다.
+  // 인사와 제안은 늘 입력창 바로 위(마지막 메시지 아래)에 선다. 빈 채팅에서는 그것이 화면의 전부다.
+  // 자리를 하나로 둬서, 인사를 쓰는 동안 뚝딱 담당의 첫인사나 브리핑이 위에 도착해도 인사를 처음부터 다시 쓰지 않는다.
   const greeting = welcome && (
     <Welcome mode={welcome} top={empty} name={name} now={now} tukddak={tukddak} note={note} batch={starters.batch} loaded={starters.loaded}
       onPick={(s) => {
@@ -195,13 +196,12 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, load
   return (
     <div className="chat">
       <div className="msgs">
-        {welcome && empty && greeting}
         {more && <button type="button" className="text-btn older" onClick={older}>앞의 이야기 더 보기</button>}
         {msgs.map((m, i) => {
           const prev = msgs[i - 1]
           const stamp = m.created_at && (!prev?.created_at || !sameDay(prev.created_at, m.created_at)) ? fmtStamp(m.created_at, now) : null
           return (
-            <div key={m.id ?? `l${i}`} className="msg-wrap" data-thread={m.thread_id}>
+            <div key={m.key ?? m.id ?? `l${i}`} className="msg-wrap" data-thread={m.thread_id}>
               {stamp && <div className="stamp">{stamp}</div>}
               <Message m={m} name={name} data={data} onChange={onChange} onPick={busy || i < latestAttachment ? undefined : (t) => onSend(t)} />
             </div>
@@ -219,7 +219,7 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, load
         {tainted && !live && !welcome && (
           <div className="line gray">지금 이야기에는 웹이나 보내 주신 자료에서 읽은 내용이 섞여 있어요. 남에게 닿는 일과 기억은 한 번 더 확인받아요.</div>
         )}
-        {welcome && !empty && !live && greeting}
+        {welcome && !live && greeting}
         <div ref={bottom} className="bottom-pad" />
       </div>
       <form className="composer" data-busy={busy ? '1' : '0'} onSubmit={(e) => { e.preventDefault(); submit() }}>

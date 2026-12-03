@@ -29,6 +29,8 @@ from . import db, gateway, memory
 from .llm import get_llm
 
 ROUTER = os.getenv("CHAT_ROUTER", "1") != "0"      # 끄면 모델 없이 시간으로만 구간을 가린다
+ROUTE_MODEL = os.getenv("ROUTE_MODEL") or None     # 구간을 가리는 모델. 비우면 작은 모델(LLM_SMALL_MODEL)
+ROUTE_EFFORT = os.getenv("ROUTE_EFFORT") or None   # 그 모델의 추론 강도. 비우면 모델의 기본값(evals/route_eval.py 로 견줘 보니 낮춰도 빨라지지 않았다)
 PAGE, PAGE_MAX = 60, 200                           # 화면이 한 번에 읽는 메시지 수
 ROUTE_RECENT, ROUTE_RELEVANT, ROUTE_TAIL = 8, 4, 8  # 구간을 가릴 때 보여 주는 것: 최근 구간, 낱말이 겹치는 옛 구간, 채팅 끝부분의 메시지 수
 ROUTE_TIMEOUT = 8.0                                # 이 안에 가리지 못하면 시간으로 정한다(답이 늦어지지 않게)
@@ -166,8 +168,8 @@ def welcome() -> str | None:
 
 # ---------------------------------------------------------------- 새 메시지가 어느 구간에 이어지는가
 
-ROUTE_SCHEMA = {"type": "object", "properties": {"why": {"type": "string"}, "segment": {"type": ["integer", "null"]}},
-                "required": ["why", "segment"], "additionalProperties": False}
+# 번호만 답하게 한다. 까닭을 함께 적게 해도 정확도는 같았고 답만 0.2초쯤 늦어졌다(evals/route_eval.py, 2026-12-03).
+ROUTE_SCHEMA = {"type": "object", "properties": {"segment": {"type": ["integer", "null"]}}, "required": ["segment"], "additionalProperties": False}
 
 ROUTE_INSTRUCTIONS = """당신은 선생님과 개인 비서가 나누는, 하나로 길게 이어지는 채팅에서 선생님의 새 메시지가 어느 이야기에 이어지는지 가리는 담당이다. 답은 하지 않는다.
 채팅은 이야기별 구간으로 나뉘어 있다. 구간 목록(최근 순)과 채팅의 끝부분(각 줄 앞에 그 줄이 속한 구간 번호)이 주어진다.
@@ -178,11 +180,15 @@ ROUTE_INSTRUCTIONS = """당신은 선생님과 개인 비서가 나누는, 하�
 - 새 메시지가 지난 구간의 일을 가리키거나 그 일을 이어 가면("아까 그거", "지난번에 만든 변형문제", "어제 찾던 숙소") 그 구간의 번호.
   끝부분에 다른 구간의 알림(만들기 완료 등)이 끼어 있어도, 새 메시지가 그 전에 나누던 이야기를 잇는 것이면 그 구간을 고른다.
 - 어느 구간과도 이어지지 않는 새 부탁이나 새 주제면 null.
+- "참", "아 그리고", "그건 그렇고", "아 맞다"처럼 화제를 돌리는 말로 시작하면 끝부분의 이야기를 잇는 것이 아니다.
+  그 말이 가리키는 대상(그 자료, 그 약속, 그 장소)이 다른 구간에 있으면 그 구간, 어느 구간에도 없으면 null.
+- 선생님이 자기 자신에 대해 알려 주거나 기억해 달라는 말(취향, 사정, 할 일)은 끝부분에서 다루던 대상에 대한 것이 아니면 새 이야기다(null).
+  예: 카페를 고르던 중에 "나는 매운 걸 못 먹어. 기억해 줘" → null. "거기 주차는 돼?" → 그 구간.
 - 같은 종류의 일이라도 대상이 다르면(다른 학년, 다른 범위, 다른 자료, 다른 날의 다른 약속) 새 이야기다(null). 같은 대상을 고치거나 이어서 하면 같은 구간이다.
 - 지난 일을 그저 물어보는 말("지난번에 몇 문항 만들었지?")은 그 구간을 고른다.
 - 확실하지 않을 때: 바로 앞 이야기와 조금이라도 이어지면 그 구간, 아니면 null.
 
-why 에 까닭을 한 문장으로 적고, segment 에 구간 번호(목록에 있는 것만) 또는 null 을 적는다."""
+segment 에 구간 번호(목록에 있는 것만) 또는 null 을 적는다."""
 
 
 def _speaker(m: dict, tainted: bool) -> str:
@@ -207,7 +213,7 @@ def _route_input(text: str, files: int, cands: list[dict], cur: dict | None) -> 
     listing = "\n".join(
         f"#{c['id']} · {ago(c['last_at'], now)} · {'아침 브리핑' if c['kind'] == 'briefing' else label(c)[:INDEX_LINE]}"
         + (f" | 메모: {c['notes'][:200]}" if c.get("notes") else "") for c in cands)
-    end = f"#{cur['id']} ({ago(cur['last_at'], now)}에 마지막 말)" if cur and cur["id"] in ids else "(이을 수 있는 구간이 아니다)"
+    end = f"#{cur['id']} (마지막 말은 {ago(cur['last_at'], now)})" if cur and cur["id"] in ids else "(이을 수 있는 구간이 아니다)"
     return (f"지금: {db.fmt(db.now_kst(), '%Y-%m-%d %H:%M ({wd}요일)')}\n\n# 구간 목록 (최근 순)\n{listing}\n\n"
             f"# 채팅의 끝부분\n" + "\n".join(f"[#{m['thread_id']}] {_speaker(m, tainted.get(m['thread_id'], True))}" for m in tail)
             + f"\n끝 구간: {end}\n\n# 새 메시지\n선생님: {text.strip()[:600] or '(말 없이)'}" + (f" (자료 {files}개를 함께 보냄)" if files else ""))
@@ -220,7 +226,8 @@ def _ask_router(text: str, files: int, cands: list[dict], cur: dict | None) -> t
 
     def work() -> None:
         try:
-            box["out"] = get_llm().complete_json(instructions=ROUTE_INSTRUCTIONS, input=payload, schema=ROUTE_SCHEMA, small=True)
+            box["out"] = get_llm().complete_json(instructions=ROUTE_INSTRUCTIONS, input=payload, schema=ROUTE_SCHEMA, small=True,
+                                                 model=ROUTE_MODEL, effort=ROUTE_EFFORT)
         except Exception as e:  # noqa: BLE001  (가리지 못해도 대화는 간다)
             box["err"] = e
 
@@ -246,6 +253,9 @@ def route(text: str, files: int = 0) -> dict:
 
     if not cur:
         return done(None, "first")
+    if db.ukv_get("route:new"):      # 화면 검사용(/api/demo/new-story): 이번 말은 새 이야기로 시작한다
+        db.ukv_set("route:new", 0)
+        return done(None, "given")
     segs = _all()
     cands = _pick(segs, text, ROUTE_RECENT, ROUTE_RELEVANT)
     if not cands:

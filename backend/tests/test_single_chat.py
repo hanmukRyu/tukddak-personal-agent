@@ -42,10 +42,11 @@ def chat(clean, monkeypatch):
         def say(self, text: str, to: int | None | str = "rule", **body) -> dict:
             """한마디 보낸다. to: 구간을 가리는 담당의 답(번호=그 구간, None=새 이야기, 'rule'=가짜 모델의 규칙)."""
             if to != "rule":
-                fake.route_responses.append({"why": "시험", "segment": to})
+                fake.route_responses.append({"segment": to})
             start = len(seen)
             r = client.post("/api/chat", json={"text": text, **body})
             assert r.status_code == 200, r.text
+            assert not fake.route_responses, "구간을 가리는 담당을 부르지 않았어요(가릴 구간이 없었다)"
             events = [json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: ")]
             workflows.wait_for_extractions()
             turns = seen[start:]
@@ -177,6 +178,12 @@ def test_the_api_can_pin_a_segment_for_checks_and_evals(chat):
     assert b["thread"] != a and b["how"] == "given" and not chat.fake.seen_route_inputs
     assert chat.say("이어서", thread_id=a)["thread"] == a
     assert chat.client.post("/api/chat", json={"text": "남의 것", "thread_id": 99999}).status_code == 404
+    # 화면 검사용: 다음 말 한 번만 새 이야기로 시작한다(가짜 모델은 30분 안의 말을 늘 앞 이야기에 잇는다)
+    assert chat.say("이어지는 말")["thread"] == a
+    assert chat.client.post("/api/demo/new-story").json() == {"ok": True}
+    c = chat.say("새 이야기")
+    assert c["thread"] not in (a, b["thread"]) and c["how"] == "given"
+    assert chat.say("그 이야기를 잇는 말")["thread"] == c["thread"]
 
 
 # ---------------------------------------------------------------- 맥락 전환: A → 관계없는 B → 다시 A
@@ -376,8 +383,8 @@ def test_deleting_a_memory_closes_the_story_it_came_from(chat):
     mid = db.one("select id from memories")["id"]
     assert main.delete_memory(mid) == {"ok": True}
     assert db.one("select private from threads where id=:t", t=a["thread"])["private"]
-    nxt = chat.say("내일 일정 알려 줘", to=a["thread"])
-    assert nxt["thread"] != a["thread"] and nxt["how"] == "closed" and "교토" not in nxt["prompt"]
+    nxt = chat.say("내일 일정 알려 줘")      # 이을 수 있는 구간이 없으니 가리는 담당을 부르지도 않는다
+    assert nxt["thread"] != a["thread"] and nxt["how"] == "closed" and "교토" not in nxt["prompt"] and not chat.fake.seen_route_inputs
 
 
 # ---------------------------------------------------------------- 기억 정리가 구간의 요약과 메모를 함께 적는다

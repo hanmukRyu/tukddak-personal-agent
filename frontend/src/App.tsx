@@ -46,6 +46,10 @@ export default function App() {
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [chat, setChat] = useState<{ loaded: boolean; more: boolean; tainted: boolean; refs: Refs }>({ loaded: false, more: false, tainted: false, refs: NO_REFS })
   const olderMore = useRef<boolean | null>(null)      // 위로 올려 본 적이 있으면, 그보다 앞에 더 있는지
+  // 방금 보낸 말은 서버 번호를 받기 전에 먼저 그린다. 번호를 받은 뒤에도 같은 열쇠로 그려야 그 말풍선이 새로 만들어지지 않는다
+  // (새로 만들어지면 그사이 열어 둔 보낸 자료 창이 닫힌다).
+  const sentKey = useRef<string | null>(null)
+  const keys = useRef(new Map<number, string>())
   const [jump, setJump] = useState<number | null>(null)      // '대화에서 보기'로 찾아갈 이야기(그 이야기의 마지막 메시지로 간다)
   const [busy, setBusy] = useState(false)
   const [live, setLive] = useState<Live>(null)
@@ -73,14 +77,20 @@ export default function App() {
   }, [tasks, showFlash])
 
   // 채팅의 끝부분을 읽는다. 위로 올려 보느라 더 읽어 둔 앞부분은 그대로 두고, 끝부분만 새것으로 바꾼다.
-  const loadMsgs = useCallback(() => {
+  const loadMsgs = useCallback((sent = false) => {
     get<Timeline>(`/api/chat/messages?limit=${PAGE}`).then((r) => {
+      if (sent && sentKey.current) {      // 방금 보낸 말이 번호를 받았다
+        const mine = [...r.messages].reverse().find((m) => m.role === 'user')
+        if (mine?.id != null && !keys.current.has(mine.id)) keys.current.set(mine.id, sentKey.current)
+        sentKey.current = null
+      }
+      const latest = r.messages.map((m) => (m.id != null && keys.current.has(m.id) ? { ...m, key: keys.current.get(m.id) } : m))
       setMsgs((prev) => {
-        if (!r.messages.length) { olderMore.current = null; return [] }
-        const first = r.messages[0].id!
+        if (!latest.length) { olderMore.current = null; return [] }
+        const first = latest[0].id!
         const older = prev.filter((m) => m.id != null && m.id < first)
         if (!older.length) olderMore.current = null
-        return [...older, ...r.messages]
+        return [...older, ...latest]
       })
       setChat({ loaded: true, more: r.more, tainted: !!r.state?.tainted, refs: r.refs ?? NO_REFS })
     }).catch(() => {})
@@ -97,7 +107,7 @@ export default function App() {
   useEffect(() => { loadMsgs() }, [loadMsgs])
   useEffect(() => {
     if (busy) return
-    const t = setInterval(loadMsgs, 3000)
+    const t = setInterval(() => loadMsgs(), 3000)
     return () => clearInterval(t)
   }, [busy, loadMsgs])
 
@@ -123,7 +133,8 @@ export default function App() {
   async function submit(text: string, files: Json[] = [], firstScreen?: FirstScreen) {
     if ((!text.trim() && !files.length) || busy) return
     setBusy(true)
-    setMsgs((m) => [...m, { role: 'user', content: text, meta: files.length ? { attachments: files } : undefined }])
+    sentKey.current = `sent-${Date.now()}`
+    setMsgs((m) => [...m, { key: sentKey.current!, role: 'user', content: text, meta: files.length ? { attachments: files } : undefined }])
     setLive({ parts: [] })
     let did = 0, asked = false, failed = false      // 이번 답에서 해낸 일(읽기만 한 것은 빼고), 승인을 물은 일, 마지막 도구가 잘 안 됐는지
     try {
@@ -162,7 +173,7 @@ export default function App() {
     } finally {
       setLive(null)
       setBusy(false)
-      loadMsgs()
+      loadMsgs(true)
       reloadAll()
     }
   }

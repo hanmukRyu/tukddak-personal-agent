@@ -60,6 +60,7 @@ def start_app(**more: str) -> subprocess.Popen:
            "GENERATION_POLL_SEC": "0.5", "USAGE_ANALYSIS": "0",      # 사용 기록 정리는 usage_flow_check.py 가 따로 본다
            "STARTERS": "0",                                         # 첫 화면의 제안 고르기는 starter_flow_check.py 가 따로 본다
             "GENERATION_REFUND_WAIT_SEC": "3", "TUKDDAK_DEV_TOKEN": "",
+           "WELCOME_AWAY_MIN": "0",                                 # 대화 탭을 열 때마다 인사와 제안이 뜨게 한다(평소에는 한 시간 넘게 떠났다 돌아왔을 때)
            "DATABASE_URL": f"postgresql+psycopg://{PG}/{db}", "DBOS_SYSTEM_DATABASE_URL": f"postgresql://{PG}/{db}_dbos"}
     env.update(more)
     p = subprocess.Popen([str(ROOT / ".venv/bin/uvicorn"), "app.main:app", "--port", str(APP)], cwd=ROOT, env=env,
@@ -136,6 +137,15 @@ def tab(page: Page, label: str) -> None:
     page.get_by_role("navigation", name="화면 이동").get_by_role("button", name=label).click()
 
 
+def new_story(page: Page) -> None:
+    """다음 말을 새 이야기로 시작하게 하고 대화 탭을 다시 연다(인사와 제안이 채팅 맨 아래에 다시 뜬다).
+    채팅은 하나라서 '새 대화' 버튼은 없다. 어느 이야기에 이어지는지는 서버가 가리는데, 가짜 모델로 흐름을 검사하려고 이번 한 번만 새 이야기로 정해 둔다."""
+    page.request.post(f"{BASE}/api/demo/new-story")
+    tab(page, "나")
+    tab(page, "대화")
+    page.locator(".welcome-talk").wait_for()
+
+
 def tasks(page: Page) -> list[dict]:
     return page.request.get(f"{BASE}/api/tasks").json()
 
@@ -167,13 +177,9 @@ def main() -> None:
             pending = page.locator(".card.approval.pending")
 
             # ---------------------------------------------------------------- 직접 부탁
-            starter = page.get_by_role("button", name="이번 시험 범위로 변형문제 20문제 만들어 줘")
-            try:
-                starter.wait_for(timeout=20000)      # 서버 상태를 읽어 온 뒤에 바뀐다
-            except Exception:  # noqa: BLE001
-                pass
-            ok("뚝딱에 이어져 있으면 첫 화면에 자료 만들기 부탁이 보인다", starter.count() == 1)
-            page.get_by_role("button", name="이번 시험 범위로 변형문제 20문제 만들어 줘").click()
+            # (자료 만들기 버튼을 첫 화면에 싣는 일은 첫 화면 담당의 몫이라 starter_flow_check.py 가 본다. 이 검사는 그 담당을 꺼 두고 직접 부탁한다)
+            ok("뚝딱에 이어져 있으면 첫인사가 자료 만들기를 소개한다", "변형문제와 워크북 만들기" in page.locator(".welcome-talk").inner_text())
+            say(page, "이번 시험 범위로 변형문제 20문제 만들어 줘")
             pending.wait_for(timeout=30000)
             card = pending.inner_text()
             ok("부탁하면 확인 카드가 뜬다: 자료, 범위, 유형, 난이도, 넣을 곳", all(w in card for w in ("변형문제 20문항", "2026년 9월 고2 모의고사 20-24번", "영어Ⅰ 3과 본문 · 지문 4개", "난이도", "뚝딱고등학교 2학년")), card)
@@ -262,7 +268,7 @@ def main() -> None:
 
             # ---------------------------------------------------------------- 일부 실패와 환불
             world.fail_next, world.item_sec = 2, 0.15
-            page.get_by_role("button", name="새 대화").click()
+            new_story(page)
             say(page, "저장해 둔 범위로 변형문제 10문제 만들어 줘")
             pending.get_by_role("button", name="만들기").click()
             t = wait_done(page, 2)
@@ -274,7 +280,7 @@ def main() -> None:
             # ---------------------------------------------------------------- 그만하기
             world.item_sec = 1.5
             before = world.balance()
-            page.get_by_role("button", name="새 대화").click()
+            new_story(page)
             say(page, "저장해 둔 범위로 변형문제 20문제 만들어 줘")
             pending.get_by_role("button", name="만들기").click()
             page.wait_for_function("() => /20문항 중 [1-9]/.test(document.querySelector('.task-card')?.innerText ?? '')", timeout=40000)
@@ -286,7 +292,7 @@ def main() -> None:
             world.item_sec = 0.15
 
             # ---------------------------------------------------------------- 바꾸기, 잔액 부족
-            page.get_by_role("button", name="새 대화").click()
+            new_story(page)
             n = len(world.starts())
             say(page, "저장해 둔 범위로 변형문제 12문제 만들어 줘")
             pending.get_by_role("button", name="바꾸기").click()
@@ -298,7 +304,7 @@ def main() -> None:
 
             # ---------------------------------------------------------------- 토큰 만료 → 갱신
             world.expire_tokens()
-            page.get_by_role("button", name="새 대화").click()
+            new_story(page)
             say(page, "저장해 둔 범위로 워크북 만들어 줘")
             pending.wait_for(timeout=20000)
             card = pending.inner_text()
@@ -314,7 +320,8 @@ def main() -> None:
                pdf_pages(pdf) == 2 and name.endswith(".pdf") and "워크북" in name and book.get_by_role("button", name="한글 파일 받기").count() == 0, f"{name} {pdf_pages(pdf)}쪽")
             say(page, "이 워크북 한글 파일로 줘")
             body = reply(page, "내보내지 않는다")
-            ok("워크북을 한글 파일로 달라고 하면 안 되는 까닭과 PDF 를 말한다", "뚝딱이 이 자료를 한글 파일로 내보내지 않는다" in body and "PDF" in body and page.locator(".file-card").count() == 0, body)
+            ok("워크북을 한글 파일로 달라고 하면 안 되는 까닭과 PDF 를 말한다", "뚝딱이 이 자료를 한글 파일로 내보내지 않는다" in body and "PDF" in body
+               and page.locator(".msg.assistant").last.locator(".file-card").count() == 0, body)      # 채팅은 하나라 앞 이야기의 받기 카드도 화면에 있다. 이 답에 카드가 없는지를 본다
 
             # ---------------------------------------------------------------- 뚝딱이 먼저 제안했을 때
             tab(page, "둘러보기")
@@ -352,7 +359,7 @@ def main() -> None:
             world.expire_tokens()
             world.revoke_refresh()
             tab(page, "대화")
-            page.get_by_role("button", name="새 대화").click()
+            new_story(page)
             n = len(world.starts())
             say(page, "저장해 둔 범위로 변형문제 5문제 만들어 줘")
             body = reply(page, "로그인이 만료")
