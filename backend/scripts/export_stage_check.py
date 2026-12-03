@@ -117,7 +117,7 @@ def login(page: Page, email: str, password: str) -> None:
     page.fill("#login-email", email)
     page.fill("#login-password", password)
     page.get_by_role("button", name="로그인", exact=True).click()
-    page.locator(".welcome h2").wait_for(timeout=30000)
+    page.locator(".welcome-talk").wait_for(timeout=30000)
 
 
 def download(page: Page, button) -> tuple[bytes, str, float, list[str]]:

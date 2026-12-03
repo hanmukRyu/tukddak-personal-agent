@@ -129,7 +129,7 @@ def main() -> None:
             ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, locale="ko-KR")
             page = ctx.new_page()
             card = page.get_by_text("뚝딱 계정으로 로그인")
-            home = page.locator(".welcome h2")
+            home = page.locator(".welcome-talk")
 
             page.goto(base, wait_until="networkidle")
             card.wait_for()
@@ -145,6 +145,7 @@ def main() -> None:
             page.fill("#login-password", "right-password")
             page.get_by_role("button", name="로그인", exact=True).click()
             home.wait_for()
+            page.locator(".welcome > small").wait_for(timeout=15000)      # 인사를 다 쓸 때까지
             cookie = next((c for c in ctx.cookies() if c["name"] == "pa_session"), None)
             ok("이메일 로그인 뒤 대화 화면이 열린다", "뚝딱이에요" in home.inner_text() and page.locator("textarea").count() == 1)
             ok("세션 쿠키는 스크립트가 읽지 못한다(HttpOnly)", cookie and cookie["httpOnly"] and cookie["sameSite"] == "Lax", str(cookie and {k: cookie[k] for k in ("httpOnly", "sameSite")}))

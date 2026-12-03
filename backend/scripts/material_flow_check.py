@@ -41,7 +41,7 @@ def shot(page: Page, name: str) -> None:
 
 def new_chat(page: Page) -> None:
     page.get_by_role("button", name="새 대화").click()
-    page.locator(".welcome h2").wait_for()
+    page.locator(".welcome-talk").wait_for()
 
 
 def attach(page: Page, files: list[tuple[str, str, bytes]], wait: bool = True) -> None:

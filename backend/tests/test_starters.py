@@ -128,8 +128,8 @@ def clock(days: float = 0) -> None:
     db.q("update settings set time_offset_minutes=:m", m=int(days * 1440))
 
 
-def cand(kind: str, text: str, basis: list[str], value: float = 0.9, key: str | None = None, hint: str = "") -> dict:
-    return {"type": kind, "text": text, "hint": hint, "basis": basis, "reason": "시험용", "value": value, "key": key or f"{kind}:{text}"}
+def cand(kind: str, text: str, basis: list[str], value: float = 0.9, key: str | None = None, hint: str = "", lead: str = "") -> dict:
+    return {"type": kind, "text": text, "hint": hint, "lead": lead, "basis": basis, "reason": "시험용", "value": value, "key": key or f"{kind}:{text}"}
 
 
 def pick_from(fake, cands: list[dict], reason: str = "test") -> dict:
@@ -695,3 +695,28 @@ def test_picked_for_does_not_requeue_an_active_worker(monkeypatch):
     monkeypatch.setattr(__import__(__name__, fromlist=["wait_for"]), "wait_for", wait)
     assert picked_for(Client(), "demo") == []
     assert calls == ["/api/starters", "/api/starters"]
+
+
+def test_the_top_suggestion_brings_its_own_greeting_and_a_bad_one_is_dropped(on):
+    refs = known_teacher()
+    t = todo()
+    pick_from(on.fake, [cand("deadline", "세특 초안 쓸 시간 이번 주 일정에서 찾아 줘", [t], lead="세특 초안 마감이 3일 남았어요. 오늘 조금 나눠 써 둘까요?"),
+                        cand("goal", "10km 완주 계획 다시 짜 줘", [refs[2]], value=0.8, lead="안녕하세요! 마라톤 7주 남았어요.")])
+    got = items(on.client)
+    assert got[0]["lead"] == "세특 초안 마감이 3일 남았어요. 오늘 조금 나눠 써 둘까요?"       # 근거에 있는 숫자만 쓴 한마디는 그대로 싣는다
+    assert got[1]["lead"] == ""                                                               # 인사를 넣거나 근거에 없는 숫자를 쓴 한마디는 뗀다(제안은 남는다)
+    pick_from(on.fake, [cand("deadline", "세특 초안 쓸 시간 이번 주 일정에서 찾아 줘", [t], lead="마감이 9일 남았어요.")])
+    assert items(on.client)[0]["lead"] == ""
+
+
+def test_a_type_just_picked_is_not_offered_again_in_other_words(on):
+    known_teacher()
+    t = todo(days=20)
+    pick_from(on.fake, [cand("deadline", "세특 초안 어떻게 나눠 쓸지 정리해 줘", [t])])
+    shown = items(on.client)
+    say(on.client, shown[0]["text"], view=None, picked=shown[0]["id"])
+    pick_from(on.fake, [cand("deadline", "생활기록부 쓸 시간 이번 주에 잡아 줘", [t], key="deadline:other")])   # 같은 일을 말만 바꿨다
+    assert items(on.client) == [] and "이미 한 제안" in starter.run_log()["candidates"][0]["why"]
+    clock(starter.PICKED_AVOID_DAYS + 0.1)                                                     # 며칠 지나면 다시 권할 수 있다
+    pick_from(on.fake, [cand("deadline", "생활기록부 쓸 시간 이번 주에 잡아 줘", [t], key="deadline:other")])
+    assert [i["type"] for i in items(on.client)] == ["deadline"]

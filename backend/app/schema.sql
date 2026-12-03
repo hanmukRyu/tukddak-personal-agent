@@ -347,6 +347,7 @@ alter table settings add column if not exists starter_feedback_revision bigint n
 alter table proactive_cards add column if not exists starter_revision bigint not null default -1;
 alter table proactive_cards alter column starter_revision set default -1;
 alter table starter_runs add column if not exists decision_fingerprint text;
+alter table starters add column if not exists lead text not null default '';   -- 맨 위에 실리면 첫 화면에서 뚝딱이 먼저 건네는 한마디
 -- 예전 선택 결과는 삭제된 입력의 출처와 게시 시점을 증명할 수 없다.
 -- 배치/노출만 한 번 폐기한다. 대화, 기억, 제안 카드 원본 및 선호는 바꾸지 않는다.
 do $$

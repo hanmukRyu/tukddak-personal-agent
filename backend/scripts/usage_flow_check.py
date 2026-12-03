@@ -39,7 +39,7 @@ def main() -> None:
             # ---------------------------------------------------------------- 기록이 있는 선생님
             page = b.new_context(**phone).new_page()
             world.slow = 0.35                                            # 기록을 읽는 데 몇 초 걸리게 한다
-            g.login(page, "veteran@example.com")
+            g.login(page, "veteran@example.com", typed=False)         # 정리하는 동안의 안내를 보려고 인사를 다 쓰기를 기다리지 않는다
             pending = page.locator(".welcome-note.pending")
             pending.wait_for(timeout=15000)
             ok("처음 정리하는 동안 첫 화면에 '정리하고 있어요'가 보이고, 그동안에도 쓸 수 있다", "뚝딱 기록을 정리하고 있어요" in pending.inner_text()
@@ -80,7 +80,7 @@ def main() -> None:
             page.get_by_role("button", name="뒤로").click()
             g.tab(page, "대화")
             page.get_by_role("button", name="새 대화").click()
-            ok("한 번 열어 본 정리는 첫 화면에 다시 뜨지 않는다", page.locator(".welcome h2").count() == 1 and page.locator(".welcome-note").count() == 0)
+            ok("한 번 열어 본 정리는 첫 화면에 다시 뜨지 않는다", page.locator(".welcome-talk").count() == 1 and page.locator(".welcome-note").count() == 0)
             g.say(page, "저장해 둔 범위로 변형문제 만들어 줘")            # 유형도, 문항 수도, 난이도도 말하지 않았다
             pending = page.locator(".card.approval.pending")
             pending.wait_for(timeout=30000)
