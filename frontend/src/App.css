@@ -180,6 +180,11 @@ a { color: inherit; }
 .welcome { margin: auto 0 0; justify-content: flex-end; align-items: stretch; text-align: left; }
 .welcome > small { align-self: center; animation: welcome-in .3s ease-out; }
 .welcome-talk { width: 100%; }
+/* 인사 뒤에 온 글이 인사와 제안 사이에 설 때: 묶음을 인사(lead)와 제안(rest)으로 나누고 그 사이에 글을 둔다. 사이의 글도 인사와 같은 안쪽 여백으로 선다 */
+.welcome.lead { padding-bottom: 0; }
+.welcome.rest { margin: 0; padding-top: 0; }
+.welcome-later { display: flex; flex-direction: column; gap: 10px; padding: 0 8px; }
+.welcome-later.back { padding: 0; }
 .welcome-talk .bubble { animation: welcome-in .22s ease-out; }
 .welcome-talk .bubble.soft { display: flex; gap: 6px; align-items: flex-start; color: var(--sub); }
 .welcome-talk .bubble.soft .icon { flex: none; margin-top: 3px; }
