@@ -28,7 +28,7 @@ SUMMARY = "뚝딱에서 자료 만드신 기록을 정리해 뒀어요"
 
 
 def places(page) -> dict:
-    """첫 화면의 것들이 채팅 안에서 선 높이(위에서부터). 없는 것은 None 이다. card 는 떠 있는 진행 카드의 수."""
+    """첫 화면의 것들이 채팅 안에서 선 높이(위에서부터). 없는 것은 None 이다. card 는 떠 있는 진행 카드의 수, card_at 은 그 카드의 높이."""
     return page.evaluate("""(summary) => {
       const box = document.querySelector('.chat .msgs')
       const y = (el) => el ? Math.round(el.getBoundingClientRect().top + box.scrollTop) : null
@@ -36,6 +36,7 @@ def places(page) -> dict:
       return { hello: y(document.querySelector('.welcome-talk .bubble')), guide: y(document.querySelector('.welcome-talk .bubble.soft')),
                summary: y(wraps.find((e) => e.innerText.includes(summary))), first_hello: y(wraps.find((e) => e.innerText.includes('선생님, 반가워요!'))),
                said: y(document.querySelector('.msg.user')), buttons: y(document.querySelector('.welcome .starters')),
+               made: y(wraps.find((e) => e.innerText.includes('다 만들었어요'))), card_at: y(document.querySelector('.welcome-note.pending')),
                foot: y(document.querySelector('.welcome > small')), card: document.querySelectorAll('.welcome-note.pending').length,
                writing: document.querySelectorAll('.welcome-talk .dots, .welcome-talk .caret').length }
     }""", SUMMARY)
@@ -70,7 +71,7 @@ def main() -> None:
             page.locator(".welcome > small").wait_for(timeout=30000)     # 기다릴 만큼 기다린 뒤 인사를 다 썼다. 정리는 아직 끝나지 않았다
             before = places(page)
             ok("정리가 오래 걸리면 화면이 먼저 인사를 쓰고, 그동안 인사, 안내 말풍선, 진행 카드 순으로 선다", before["card"] == 1 and before["summary"] is None
-               and in_order(before, "hello", "guide", "foot"), str(before))
+               and in_order(before, "hello", "guide", "card_at", "buttons", "foot"), str(before))
             page.wait_for_timeout(500)
             page.screenshot(path=str(SHOTS / "0b-greeted-while-analyzing.png"))
             world.slow = 0.0
@@ -90,11 +91,23 @@ def main() -> None:
             page.wait_for_timeout(500)
             page.screenshot(path=str(SHOTS / "1-summary.png"))
             g.tab(page, "나")
+            held = []                                                    # 제안을 다시 읽어 오는 것을 붙잡아 둔다(느린 연결)
+            page.route("**/api/starters", lambda route: held.append(route))
             g.tab(page, "대화")
-            page.locator(".welcome-talk").wait_for()
-            page.wait_for_timeout(300)
+            page.locator(".welcome-talk").wait_for(timeout=5000)
             back = places(page)
-            ok("다른 탭에 갔다 와도 순서가 그대로고, 다 써 보인 인사를 다시 쓰지 않는다", in_order(back, "hello", "guide", "summary", "foot")
+            ok("다른 탭에 갔다 오면 제안을 다시 읽기 전에도 인사가 제자리에 있다(정리한 글이 맨 위에 혼자 섰다가 내려가지 않는다)",
+               len(held) > 0 and in_order(back, "hello", "guide", "summary") and back["writing"] == 0, f"{len(held)} {back}")
+            hold, held = held, []                                        # 이제 놓아준다. 그사이 새로 붙잡힌 것은 그대로 보낸다
+            page.unroute("**/api/starters")
+            for route in hold:
+                try:
+                    route.continue_()
+                except Exception:  # noqa: BLE001  (붙잡기를 풀 때 이미 보내진 것)
+                    pass
+            page.locator(".welcome .starters").wait_for(timeout=15000)  # 제안이 돌아왔다
+            back = places(page)
+            ok("다른 탭에 갔다 와도 순서가 그대로고, 다 써 보인 인사를 다시 쓰지 않는다", in_order(back, "hello", "guide", "summary", "buttons", "foot")
                and back["writing"] == 0 and back["card"] == 0, str(back))
             page.reload(wait_until="networkidle")
             page.locator(".welcome > small").wait_for(timeout=15000)
@@ -203,6 +216,8 @@ def main() -> None:
             page.screenshot(path=str(SHOTS / "8-first-material.png"))
             offer.get_by_role("button", name="만들기").click()
             t = g.wait_done(page, 1)
+            made = places(page)
+            ok("첫인사의 카드로 만든 결과는 그 인사 바로 아래에 이어진다(화면의 안내와 버튼은 그 아래에 있다)", in_order(made, "first_hello", "made", "guide", "buttons"), str(made))
             ok("'만들기' 한 번으로 같은 대화에서 첫 자료가 만들어지고, 폴더가 있으니 학교는 묻지 않는다", len(world.starts()) == before + 1 and t["outcome"]["made"] == 5
                and "변형문제 5문항 다 만들었어요." in page.locator(".msgs").inner_text() and "어느 학교 몇 학년" not in page.locator(".msgs").inner_text())
             page.wait_for_timeout(4000)
