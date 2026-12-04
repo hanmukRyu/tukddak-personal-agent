@@ -193,7 +193,7 @@ def test_confirming_registers_the_folder_uploads_and_remembers_without_another_c
     # 대화에는 기억했다는 알림과 세팅 카드, 이어서 할 일이 남는다. 이어서 할 일은 기억한 뒤에 나온다
     [done] = events_of(tk, "exam_setup_done")
     assert done["meta"]["setup_id"] == s["id"] and done["meta"]["headline"].startswith("분석이 끝나서 결과를 기억해 뒀어요.")
-    assert [o["key"] for o in done["meta"]["card"]["options"]][0] == "variant" and "동형" not in str(done["meta"])
+    assert [o["key"] for o in done["meta"]["card"]["options"]][:2] == ["variant", "mock"]      # 변형문제 다음에 동형모의고사를 권한다
     assert "이미 기억해 뒀다" in done["content"] and "tukddak_generate 를 types 와 difficulty 없이" in done["content"]
     assert events_of(tk, "approval_done")[0]["meta"]["done_text"] == "한빛고등학교 2학년 폴더를 등록하고 기출 분석을 시작했어요"
     with db.acting_as(TEACHER):

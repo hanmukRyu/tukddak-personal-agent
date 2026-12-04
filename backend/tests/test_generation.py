@@ -312,7 +312,7 @@ def test_what_tukddak_does_not_have_is_said_not_invented(tk):
     with db.acting_as(TEACHER):
         assert [c for c in generation.find_material({"name": "없는교재", "lesson": "9"})["candidates"] if c["kind"] in ("부교재", "등록한 외부 지문")] == []
         for bad, word in (({"kind": "variant", "refs": []}, "사진이나 파일로 보내"), ({"kind": "variant", "refs": ["ext:" + "0" * 8 + "-0000-4000-8000-" + "0" * 12 + ":0"]}, "찾지 못했다"),
-                          ({"kind": "mock", "refs": EXT}, "동형모의고사는 아직"), ({"kind": "variant", "refs": EXT, "types": [{"type_id": 9999}]}, "없는 유형"),
+                          ({"kind": "mock", "refs": EXT}, "tukddak_mock_exam 으로 만든다"), ({"kind": "variant", "refs": EXT, "types": [{"type_id": 9999}]}, "없는 유형"),
                           ({"kind": "variant", "refs": EXT, "count": 251}, "250문항까지"), ({"kind": "workbook", "refs": EXT, "types": ["webtoon_ko"]}, "웹툰은 뚝딱 웹")):
             with pytest.raises(gateway.Refused) as e:
                 generation.plan(bad)

@@ -738,7 +738,12 @@ def _fail(task_id: int, thread_id: int | None, text: str, why: str) -> None:
 
 def _next_options(setup: dict, inp: dict) -> list[dict]:
     """분석을 기억한 뒤에 권하는 일. 누르면 그 말이 선생님의 말로 보내진다."""
+    from . import mockexam
+
     out = [{"key": "variant", "label": "이 세팅으로 변형문제 만들기", "sub": "시험 범위만 알려 주시면 돼요", "prompt": f"{setup['school']} {setup['grade']}학년 세팅으로 변형문제 만들어 줘"}]
+    mock = mockexam.next_option(setup)
+    if mock:
+        out.append(mock)
     try:
         due = next((d for d in generation.exam_date_missing() if d["folder_key"] == setup["folder_key"]), None)
     except Exception:  # noqa: BLE001  (권유 하나를 못 붙여도 알림은 간다)
@@ -788,8 +793,11 @@ def finish(task_id: int, state: dict) -> None:
     profile = pf.get("profile") or inp.get("inline_profile") or {}
     if not profile.get("type_entries"):
         return _fail(task_id, thread_id, "출제 분석은 끝났는데 유형을 하나도 가리지 못했어요. 다른 기출을 한 부 더 보내 주시면 합쳐서 볼게요." + kept, "empty")
+    from . import mockexam
+
     had_edits = bool((for_folder(inp["folder_key"]) or {}).get("edited"))
     setup = remember(inp, profile, ex.get("result") or {})
+    wished = mockexam.wish_for(setup["folder_key"]) is not None      # 분석을 기다린 까닭이 동형모의고사였다. 이어서 할 일을 묻지 않고 확인 카드를 바로 잇는다
     v = view(setup)
     ids, diffs = effective(setup)
     off = [t["label"] for t in v["types"] if not t["on"]]
@@ -809,14 +817,21 @@ def finish(task_id: int, state: dict) -> None:
         + (f" 꺼 둔 유형(한 번 나옴): {', '.join(off)}." if off else "")
         + (f" 뚝딱이 아직 만들지 않는 유형: {', '.join(u['label'] for u in setup['unsupported'])}." if setup["unsupported"] else "")
         + (" 근거가 약하다(유형이 모두 한두 문항)." if setup["weak"] else "")
-        + " 화면에 세팅 카드와 '이어서 할 일' 카드가 떠 있다. 선생님이 이 학교의 범위만 말하며 문제를 부탁하면 tukddak_generate 를 types 와 difficulty 없이 부른다(이 세팅이 채워진다)."
+        + (" 화면에 세팅 카드가 떠 있고, 그 전에 부탁받은 동형모의고사의 확인 카드를 앱이 바로 이어서 띄운다." if wished else
+           " 화면에 세팅 카드와 '이어서 할 일' 카드가 떠 있다.")
+        + " 선생님이 이 학교의 범위만 말하며 문제를 부탁하면 tukddak_generate 를 types 와 difficulty 없이 부른다(이 세팅이 채워진다)."
         + (" 함께 온 다른 학년 시험지는 아직 하지 않았다: " + ", ".join(f"{g['grade']}학년(자료 {g['att_ids']})" for g in inp["others"]) + "." if inp.get("others") else ""),
         {"kind": "exam_setup_done", "task_id": task_id, "setup_id": setup["id"], "headline": head, "folder": v["folder"],
          "next_headline": "이제 범위만 알려 주시면 이 세팅으로 변형문제를 만들 수 있어요. 이어서 무엇을 할까요?",
-         "card": {"kind": "choices", "title": "이어서 할 일", "options": _next_options(setup, inp)}})
+         "card": {"kind": "choices", "title": "이어서 할 일", "options": [] if wished else _next_options(setup, inp)}})
     db.q("""update tasks set status='done', progress=100, result=:r, outcome=cast(:o as jsonb), updated_at=now(), steps = steps || cast(:s as jsonb)
             where id=:i and user_id=:u""",
          r=summary, o=db.jsonb({"setup_id": setup["id"]}), s=db.jsonb([{"at": db.now_kst().strftime("%H:%M:%S"), "text": "분석 결과를 기억해 뒀어요"}]), i=task_id, u=db.uid())
+    if wished:      # 분석 작업을 닫은 뒤에 잇는다(닫기 전에는 '분석이 아직 돌고 있다'고 보여 확인 카드를 띄우지 못한다)
+        try:
+            mockexam.after_setup(thread_id, setup)
+        except Exception:  # noqa: BLE001  (잇지 못해도 분석 결과는 이미 기억했다)
+            traceback.print_exc()
     db.notify("task_done", "기출 분석이 끝났어요", f"{v['folder']} 세팅으로 기억했어요" + (f" · 난이도 {diff_word}" if diff_word else ""), {"task_id": task_id, "thread_id": thread_id})
 
 

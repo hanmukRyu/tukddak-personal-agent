@@ -1,8 +1,9 @@
-/** 뚝딱에서 만든 자료(변형문제, 워크북): 결과 카드와, 휴대폰에서 문항을 넘겨 보는 화면. */
+/** 뚝딱에서 만든 자료(변형문제, 워크북, 동형모의고사): 결과 카드와, 휴대폰에서 문항을 넘겨 보는 화면. */
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { get, streamPost, type Json } from './api'
 import { Icon } from './ui'
+import { SchoolPaperButton } from './MockExam'
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩'
 
@@ -113,14 +114,16 @@ export function FileCard({ c }: { c: Json }) {
 }
 
 /** 다 만든 자료의 결과 카드: 몇 개가 됐는지, 첫 문항, 문항 넘겨 보기, 파일 받기(PDF, 한글), 뚝딱에서 열기.
- *  한글 파일은 변형문제에만 있다(뚝딱이 워크북을 한글 파일로 내보내지 않는다). */
+ *  한글 파일은 변형문제와 동형모의고사에 있다(뚝딱이 워크북을 한글 파일로 내보내지 않는다).
+ *  동형모의고사는 뚝딱이 학교 시험지 양식으로 짠 PDF 를 만들어 두었을 때 그것을 받는 단추가 하나 더 붙는다. */
 export function GenResultCard({ o, taskId }: { o: Json; taskId: number }) {
   const [viewing, setViewing] = useState(false)
   if (!o) return null
   const made: number = o.made ?? 0
-  const hwpx = (o.material ?? o.kind) === 'variant'
+  const material: string = o.material ?? o.kind
+  const hwpx = material === 'variant' || material === 'mock'
   const sub = made > 0
-    ? `${made}${o.unit}${(o.material ?? o.kind) === 'variant' ? ' · 정답과 해설 포함' : ''}${o.missing > 0 ? ` · ${o.missing}${o.unit}은 만들지 못했어요` : ''}`
+    ? `${made}${o.unit}${hwpx ? ' · 정답과 해설 포함' : ''}${o.missing > 0 ? ` · ${o.missing}${o.unit}은 만들지 못했어요` : ''}`
     : '만들어진 자료가 없어요'
   return (
     <div className={`card done-card gen-result ${made ? '' : 'undone'}`}>
@@ -137,6 +140,7 @@ export function GenResultCard({ o, taskId }: { o: Json; taskId: number }) {
         <div className="card-actions files">
           <FileButton taskId={taskId} format="pdf" />
           {hwpx && <FileButton taskId={taskId} format="hwpx" />}
+          {material === 'mock' && <SchoolPaperButton taskId={taskId} />}
           <button type="button" className="pill black" onClick={() => setViewing(true)}>문항 넘겨 보기</button>
         </div>
       )}
