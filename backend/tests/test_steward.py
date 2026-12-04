@@ -325,6 +325,22 @@ def test_the_screen_is_told_when_the_first_hello_is_in_the_chat(tk):
     assert v.get("/api/status").json()["usage"]["hello"] is False
 
 
+def test_the_screen_is_told_to_wait_when_the_hello_is_still_to_come_on_a_later_login(tk, monkeypatch):
+    """사용 기록은 정리해 뒀는데 첫인사를 아직 알리지 못한 선생님(알리다 실패했다): 다음 로그인에 그 인사가 온다. 화면이 먼저 제 소개를 쓰지 않게, 정리하는 중이라고 알린다."""
+    c = tk.login(NEWBIE)
+    analyzed(c, "no_folder")
+    wait_for(lambda: c.get("/api/status").json()["usage"]["hello"])
+    wait_for(lambda: not c.get("/api/status").json()["usage"]["running"])
+    monkeypatch.setattr(workflows.DBOS, "start_workflow", lambda *a, **k: None)      # 정리는 돌리지 않고, 시작할 때 무엇을 알리는지만 본다
+    with db.acting_as(NEWBIE):
+        workflows.start_usage("login")
+        assert not db.ukv_get("usage:running")                                    # 첫인사를 이미 받은 선생님: 기다릴 것이 없다
+        db.q("update usage_profiles set announced='{}' where user_id=:u", u=NEWBIE)
+        workflows.start_usage("login")
+        assert db.ukv_get("usage:running")                                        # 인사가 곧 온다
+        db.ukv_set("usage:running", 0)
+
+
 def test_a_newcomer_can_make_right_away_and_is_asked_the_school_while_waiting(tk):
     tk.world.item_sec = 0.3
     c = tk.login(NEWBIE)
