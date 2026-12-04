@@ -90,6 +90,17 @@ def _after_register(thread_id: int | None, res: dict) -> None:
         traceback.print_exc()
 
 
+@DBOS.step()
+def _continue_chat(row: dict, res: dict) -> None:
+    """읽는 도구를 승인받아 실행했다. 비서가 그 결과로 하던 일을 이어 간다(턴은 단계 밖의 스레드에서 돈다. app/followup.py)."""
+    from . import followup
+
+    try:
+        followup.start(row, res)
+    except Exception:  # noqa: BLE001  (이어 가지 못해도 읽어 온 결과와 승인 알림은 대화에 남아 있다)
+        traceback.print_exc()
+
+
 @DBOS.workflow()
 def approval_wf(user_id: str, approval_id: int) -> dict:
     with db.acting_as(user_id):
@@ -110,6 +121,10 @@ def approval_wf(user_id: str, approval_id: int) -> dict:
             _starter_request("calendar")
         if row["tool"] == "tukddak_register_passage" and res.get("status") == "ok":      # 자료함에 넣었다. 이어서 만들기로 했으면 만들기 확인 카드를 띄운다
             _after_register(row["thread_id"], res)
+        from . import followup
+
+        if followup.wanted(row, res):        # 읽는 도구였다. 읽어 온 것으로 비서가 대화를 이어 간다
+            _continue_chat(row, res)
         return res
 
 

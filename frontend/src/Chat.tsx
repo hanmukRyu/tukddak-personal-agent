@@ -825,7 +825,16 @@ export function HandoffCard({ h, onChange }: { h: Json; onChange: () => void }) 
 function EventMessage({ m, data, onChange, name, onPick }: { m: Msg; data: ChatData; onChange: () => void; name: string; onPick?: (text: string) => void }) {
   const kind: string | undefined = m.meta?.kind ?? (m.meta?.task_id ? 'task_done' : m.content.startsWith('승인한 작업을 실행') ? 'approval_done' : m.content.startsWith('승인을 거절') ? 'approval_rejected' : undefined)
   const at = m.created_at ? ` · ${fmtClock(m.created_at)}` : ''
-  if (kind === 'approval_done') return <div className="line green"><Icon name="check" size={14} />{m.meta?.done_text ?? '승인하신 일을 끝냈어요'}{at}</div>
+  if (kind === 'approval_done') {
+    // 읽는 일을 승인받아 끝냈으면 비서가 그 결과로 대화를 이어 간다. 그동안 쓰는 중임을 보여 준다(서버가 멈춰 표시가 남아도 3분 뒤에는 거둔다).
+    const continuing = m.meta?.followup === 'running' && !!m.created_at && Date.now() - Date.parse(m.created_at) < 180000
+    return (
+      <>
+        <div className="line green"><Icon name="check" size={14} />{m.meta?.done_text ?? '승인하신 일을 끝냈어요'}{at}</div>
+        {continuing && <div className="msg assistant"><div className="bubble"><span className="dots" aria-label="이어서 쓰는 중"><span /><span /><span /></span></div></div>}
+      </>
+    )
+  }
   if (kind === 'approval_rejected') return <div className="line gray">거절하셔서 하지 않았어요{at}</div>
   if (kind === 'approval_failed') {
     return (
