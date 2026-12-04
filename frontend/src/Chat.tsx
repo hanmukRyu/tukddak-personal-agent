@@ -1,6 +1,7 @@
 /** 대화 화면: 하나로 이어지는 채팅의 말풍선, 대화 속 카드(한 일·확인·진행 중인 일), 들어왔을 때의 인사와 제안, 입력창. */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { fmtClock, fmtDay, fmtStamp, get, josa, sameDay, send, stripMem, type FirstScreen, type Json } from './api'
+import { forgetTypedGreetings, typedOnce } from './typed'
 import { Icon, Markdown, Rows } from './ui'
 import { FileCard, GenResultCard } from './Generation'
 import { AttachButton, AttachTray, ChoicesCard, SentFiles, useAttachments, WorkCard } from './Attachments'
@@ -97,6 +98,7 @@ function useStarters(on: boolean, typing: { current: boolean }) {
   /** 선생님이 말을 보냈다. 인사와 제안을 거둔다(다시 들어오거나 한참 뒤에 돌아올 때까지). */
   const hide = () => {
     dismissed.current = true
+    forgetTypedGreetings()
     setMode(null)
     const next = starterBatch([])
     current.current = next
@@ -250,11 +252,17 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, load
 }
 
 /** 인사를 뚝딱의 말풍선으로 한 글자씩 쓴다. 쓰는 동안에는 점 세 개, 다 쓰면 done.
-    다 쓴 뒤에 글이 바뀌면(맞춤 제안이 늦게 왔다) 다시 쓰지 않고 바로 바꾼다. 움직임을 줄인 화면에서는 곧바로 다 보인다. */
+    다 쓴 뒤에 글이 바뀌면(맞춤 제안이 늦게 왔다) 다시 쓰지 않고 바로 바꾼다. 움직임을 줄인 화면에서는 곧바로 다 보인다.
+    같은 인사를 이미 끝까지 써 보였으면(다른 탭에 갔다 돌아왔다) 다시 쓰지 않고 곧바로 다 보인다. */
 function useTypedLines(lines: string[], start: boolean) {
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
   const [shown, setShown] = useState<{ line: number; chars: number; done: boolean }>({ line: 0, chars: 0, done: reduce })
   const script = useRef<string[] | null>(null)
+  const key = lines.join('\n')
+  // 쓰기 시작할 차례에 이미 써 보인 인사면 '다 쓴 것'으로 굳힌다. 굳혀 두어야 그 뒤에 글이 바뀌어도(맞춤 제안이 늦게 왔다) 바로 바꿔 보인다.
+  // 그때그때 견줘 보기만 하면, 바뀐 글은 처음 보는 글인데 쓰기를 시작할 계기는 이미 지나가 점 세 개에서 멈춘다.
+  if (start && !shown.done && !script.current && typedOnce.has(key)) setShown({ line: 0, chars: 0, done: true })
+  useEffect(() => { if (shown.done) typedOnce.add(key) }, [shown.done, key])
   useEffect(() => {
     if (!start || script.current || shown.done) return
     script.current = lines
@@ -321,11 +329,11 @@ function Welcome({ mode, top, name, now, tukddak, note, batch, loaded, onPick }:
   if (greeting.current === null && (loaded || late)) greeting.current = backGreeting(hour, name, Boolean(lead))
   const lines = mode === 'first'
     ? [`안녕하세요, 선생님. ${josa(name, '이에요', '예요')}.`, lead || (tukddak
-      ? '변형문제와 워크북 만들기, 일정 챙기기, 찾아보고 견주기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
-      : '일정 챙기기, 찾아보고 견주기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.')]
+      ? '변형문제와 워크북 만들기, 일정 챙기기, 웹에서 찾아보고 비교하기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
+      : '일정 챙기기, 웹에서 찾아보고 비교하기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.')]
     : [greeting.current ?? backGreeting(hour, name, Boolean(lead)), ...(lead ? [lead] : [])]
+  // 자료를 보내면 해 주는 일의 안내는 인사가 아니라 참고 글이다. 한 글자씩 쓰지 않고, 인사를 다 쓴 뒤에 한 번에 보인다.
   const camera = mode === 'first' && !lead
-  if (camera) lines.push(`시험지나 교재 사진, PDF, 한글 파일, 주소를 보내 주시면 풀이, 해석본, 출처 찾기${tukddak ? ', 자료함에 넣기' : ''}를 해 드려요.`)
   const typed = useTypedLines(lines, loaded || late)
   // 이어지는 채팅의 맨 아래에 설 때는, 인사가 써지고 제안이 나타나는 만큼 따라 내려가 가려지지 않게 한다.
   const shown = typed.parts.length + (typed.done ? 1 + batch.items.length : 0)
@@ -403,12 +411,17 @@ function Welcome({ mode, top, name, now, tukddak, note, batch, loaded, onPick }:
       <div className="msg assistant welcome-talk" aria-live="polite">
         <div className="bubbles">
           {typed.parts.map((p, i) => (
-            <div key={i} className={'bubble' + (camera && i === 2 ? ' soft' : '')}>
+            <div key={i} className="bubble">
               {p.dots
                 ? <span className="dots" aria-label="쓰는 중"><span /><span /><span /></span>
-                : <>{camera && i === 2 && <Icon name="camera" size={15} />}{p.text}{p.typing && <span className="caret" aria-hidden="true" />}</>}
+                : <>{p.text}{p.typing && <span className="caret" aria-hidden="true" />}</>}
             </div>
           ))}
+          {camera && typed.done && (
+            <div className="bubble soft">
+              <Icon name="camera" size={15} />시험지나 교재 사진, PDF, 한글 파일, 주소를 보내 주시면 풀이, 해석본, 출처 찾기{tukddak ? ', 자료함에 넣기' : ''}를 해 드려요.
+            </div>
+          )}
         </div>
       </div>
       {note && (
