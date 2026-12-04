@@ -32,6 +32,9 @@ SEE_SCHEDULE = "일정 좀 봐 줘"                                            #
 
 
 SCHOOL = "뚝딱에 우리 학교 폴더 만들어 줘"
+FIRST_VARIANT = "2026년 9월 고2 모의고사 20~24번으로 변형문제 5문항 만들어 줘"   # 처음 온 선생님의 첫 버튼(app/steward.py 의 first_buttons)
+FIRST_WORKBOOK = "2026년 9월 고2 모의고사 20번으로 워크북 만들어 줘"
+EXAM_SETUP = "학교 기출 한 부로 우리 학교 세팅해 줘"                              # app/nudges.py 의 EXAM_SETUP
 
 
 def add_event(user: str, summary: str) -> None:
@@ -103,8 +106,9 @@ def main() -> None:
             ok("기억이 쌓이면 기억에서 고른 것을 먼저 싣고, 빈자리는 기본 문구로 채운다", len(buttons(page)) == 3 and "변형문제" in buttons(page)[0]
                and "세특 초안" in buttons(page)[1] and "마감" in buttons(page)[1], str(buttons(page)))
             talk = page.locator(".welcome-talk .bubble").all_inner_texts()
-            ok("첫 화면의 인사는 뚝딱의 말풍선이고, 맨 위 제안이 가져온 한마디를 건넨다",
-               len(talk) == 2 and talk[0].startswith("안녕하세요, 선생님.") and talk[1] in leads, f"{talk} / {leads}")
+            # 이 선생님의 대화에는 뚝딱 담당의 첫인사가 있다. 화면은 제 소개를 다시 하지 않고 한마디만 건넨다
+            ok("첫 화면의 인사는 뚝딱의 말풍선이고, 맨 위 제안이 가져온 한마디를 건넨다(첫인사가 이미 있으면 소개를 되풀이하지 않는다)",
+               len(talk) == 1 and talk[0] in leads and "안녕하세요, 선생님." not in page.locator(".msgs").inner_text(), f"{talk} / {leads}")
             page.screenshot(path=str(SHOTS / "2-from-memory.png"))
 
             before = standing(page)
@@ -156,8 +160,10 @@ def main() -> None:
             # ---------------------------------------------------------------- 처음 온 선생님(학교도, 만든 자료도, 기억도 없다)
             page = b.new_context(**phone).new_page()
             g.login(page, "new@example.com")
-            ok("처음 온 선생님에게는 눌러 볼 것 하나만 보여 준다(무엇으로 만들지 모르는 자료 버튼도, 일정 버튼도 없다)",
-               until(page, lambda: buttons(page) == [SAMPLE]), str(buttons(page)))
+            ok("처음 온 선생님의 첫 버튼은 자료 만들기다(재료를 분명히 가리키는 변형문제와 워크북). 그 옆이 기출로 하는 학교 세팅이고, 일정 버튼은 없다",
+               until(page, lambda: buttons(page) == [FIRST_VARIANT, FIRST_WORKBOOK, f"처음이라면 | {EXAM_SETUP}"]), str(buttons(page)))
+            whole = page.locator(".msgs").inner_text()
+            ok("인사는 한 번만 한다(뚝딱 담당의 첫인사가 있으면 화면이 제 소개를 다시 쓰지 않는다)", whole.count("반가워요") == 1 and "안녕하세요, 선생님." not in whole, whole[:300])
             page.wait_for_timeout(600)
             page.screenshot(path=str(SHOTS / "6-newcomer.png"))
             page.wait_for_timeout(2600)
@@ -165,10 +171,11 @@ def main() -> None:
             ok("기본 문구는 안 눌러도 무시로 세지 않는다", all(s["misses"] == 0 for s in standing(page).values()))
             g.new_story(page)
             page.wait_for_timeout(2500)                                   # 인사를 다 쓸 때까지
-            # 한 번 써 본 뒤 돌아오면, 뚝딱 계정의 상태에서 챙길 일을 찾아 건넨다(학교·학년 폴더가 없다 → 폴더를 만들자고 한다)
-            ok("한 번 써 본 선생님이 돌아오면 눌러 볼 것 대신 챙길 일을 건넨다(학교 폴더가 없으면 폴더부터)", until(page, lambda: buttons(page) == [SCHOOL]), str(buttons(page)))
+            # 한 번 써 본 뒤 돌아오면, 뚝딱 계정의 상태에서 챙길 일을 찾아 앞에 건넨다(학교·학년 폴더도 만든 자료도 없다 → 기출로 하는 학교 세팅, 학교 폴더). 자료 만들기는 그 뒤다
+            ok("한 번 써 본 선생님이 돌아오면 챙길 일을 앞에 건넨다(기출로 학교 세팅, 학교 폴더). 자료 만들기는 그 뒤다",
+               until(page, lambda: buttons(page) == [f"처음이라면 | {EXAM_SETUP}", SCHOOL, FIRST_VARIANT]), str(buttons(page)))
             lead = page.request.get(f"{g.BASE}/api/starters").json()["items"][0]["lead"]
-            ok("챙길 일은 뚝딱의 한마디와 함께 온다", "학교와 학년을 알려 주시면" in lead
+            ok("챙길 일은 뚝딱의 한마디와 함께 온다(맨 앞의 것 하나)", "학교 기출 한 부만 보내 주시면" in lead
                and until(page, lambda: any(lead in t for t in page.locator(".welcome-talk .bubble").all_inner_texts())), lead)
             page.wait_for_timeout(600)
             page.screenshot(path=str(SHOTS / "8-nudge.png"))
@@ -177,8 +184,10 @@ def main() -> None:
                str(page.locator(".msg.assistant .bubble").all_inner_texts()[-3:]))
             add_event(NEWBIE, "학년 협의회")                               # 캘린더에 일정이 생겼다
             g.new_story(page)
-            ok("일정이 생기면 그 일정을 보여 달라는 버튼과 아침 브리핑 버튼이 뜬다", until(page, lambda: any(SEE_SCHEDULE in t for t in buttons(page)))
-               and any("브리핑" in t for t in buttons(page)), str(buttons(page)))
+            # 이 선생님의 세 자리는 챙길 일과 자료 만들기가 차지하고 있다. 일정 줄은 놓을 수 있는 줄이 됐는지로 본다(자리가 나면 뜬다)
+            can = lambda: [x["text"] for x in page.request.get(f"{g.BASE}/api/starters/why").json()["default_lines"] if x["shown"]]
+            ok("일정이 생기면 그 일정을 보여 달라는 줄과 아침 브리핑 줄을 놓을 수 있게 된다", until(page, lambda: any(SEE_SCHEDULE in t for t in can())
+               and any("브리핑" in t for t in can())), str(can()))
             page.wait_for_timeout(600)
             page.screenshot(path=str(SHOTS / "7-with-events.png"))
             ok("고르는 동안 뚝딱에는 읽기만 했다", all(m == "GET" or p.endswith(("/credit-balance", "/data-query", "/auth/v1/token")) for m, p, _ in world.requests),

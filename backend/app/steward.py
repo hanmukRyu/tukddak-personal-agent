@@ -440,36 +440,70 @@ def _hello() -> str:
 CAN_DO = "변형문제나 워크북이 필요하실 때 말로만 부탁해 주세요. 범위를 찾는 일부터 문항을 만드는 일까지 제가 챙길게요."
 
 
-def first_material(p: dict) -> tuple[dict, str, str] | None:
-    """뚝딱을 막 쓰기 시작한 선생님께 권할 첫 자료(변형문제 5문항). (서버가 세운 계획, 재료를 가리키는 말, 선생님이 그것을 부탁하는 한 문장)을 돌려준다.
-    등록해 둔 지문이 있으면 그것으로, 없으면 그 학년의 가장 최근 모의고사 몇 문항으로 잡는다. 학교가 없어 학년을 모르거나 지금 만들 수 없으면(잔액, 지문 길이) None 이다.
-    첫인사(first_steps)와 첫 화면의 버튼(starter)이 함께 쓴다. 그래서 버튼의 글은 재료를 분명히 가리킨다(비서가 '어느 모의고사요?' 하고 되묻지 않게)."""
+FIRST_GRADE = 2      # 학교·학년 폴더가 없어 학년을 모르는 선생님께 권하는 첫 자료의 학년(generation.plan 도 학년을 모르면 고2 로 둔다)
+_CANNOT = (Refused, NotConnected, LoginExpired, TukddakError, IndexError, TypeError, ValueError)      # 지금은 만들 수 없다(잔액, 지문 길이, 학년 없는 폴더 등)
+
+
+def _first_source(p: dict) -> dict | None:
+    """첫 자료의 재료. 등록해 둔 지문이 있으면 그것으로, 없으면 그 학년의 가장 최근 모의고사 몇 문항으로 잡는다.
+    학교·학년 폴더가 없는 선생님은 학년을 모르므로 FIRST_GRADE 의 모의고사로 잡는다(폴더는 만드는 동안 여쭤본다. generation.PENDING).
+    p 는 뚝딱 담당이 정리해 둔 사용 기록이다. 아직 정리하기 전이면(has_passages 를 모른다) 모의고사로 잡는다. 폴더는 지금의 것을 읽는다."""
     from . import generation
 
-    if p["state"] == "no_folder":
+    fs = generation.folders()
+    folder = fs[0] if fs else None
+    grade = int(folder["grade"]) if folder else FIRST_GRADE
+    base = {"folder": folder["key"]} if folder else {}
+    if p.get("has_passages"):      # 등록해 둔 지문이 있으면 그것으로
+        src = tukddak.ext_sources()[0]
+        refs = [f"ext:{src['id']}:{x['passage_index']}" for x in tukddak.ext_passages(src["id"], limit=4)]
+        if refs:
+            return {"base": base, "refs": refs, "source": f"등록해 두신 '{src['source_name']}' 지문",
+                    "variant": f"등록해 둔 '{src['source_name']}' 지문으로 변형문제 5문항 만들어 줘", "workbook": None}
+    exams = tukddak.data_query("original_exams", "exam_id,year,month,grade,organization", [("grade", "eq", grade)],
+                               order=("year", False), limit=40)      # 최근 해부터 읽어야 가장 최근 시험을 고를 수 있다
+    if not exams:
         return None
+    e = max(exams, key=lambda x: (x["year"], x["month"]))
+    name = f"{e['year']}년 {e['month']}월 고{e['grade']} 모의고사"
+    return {"base": base, "refs": [f"q:{e['grade']}-{e['year']}-{e['month']}-{n}" for n in (20, 21, 22, 23, 24)], "source": f"{name} 지문",
+            "variant": f"{name} 20~24번으로 변형문제 5문항 만들어 줘",
+            "workbook": f"{name} 20번으로 워크북 만들어 줘"}      # 워크북은 지문 하나로 가볍게(지문마다 유형 수만큼 크레딧이 든다)
+
+
+def first_material(p: dict) -> tuple[dict, str, str] | None:
+    """뚝딱을 막 쓰기 시작한 선생님께 권할 첫 자료(변형문제 5문항). (서버가 세운 계획, 재료를 가리키는 말, 선생님이 그것을 부탁하는 한 문장)을 돌려준다.
+    재료는 _first_source 가 고른다. 지금 만들 수 없으면(잔액, 지문 길이) None 이다.
+    첫인사(first_steps)와 첫 화면의 버튼(first_buttons)이 함께 쓴다. 그래서 버튼의 글은 재료를 분명히 가리킨다(비서가 '어느 모의고사요?' 하고 되묻지 않게)."""
+    from . import generation
+
     try:
-        folder = generation.folders()[0]
-        refs: list[str] = []
-        source = ask = ""
-        if p.get("has_passages"):      # 등록해 둔 지문이 있으면 그것으로
-            src = tukddak.ext_sources()[0]
-            refs = [f"ext:{src['id']}:{x['passage_index']}" for x in tukddak.ext_passages(src["id"], limit=4)]
-            source = f"등록해 두신 '{src['source_name']}' 지문"
-            ask = f"등록해 둔 '{src['source_name']}' 지문으로 변형문제 5문항 만들어 줘"
-        if not refs:                   # 없으면 그 학년의 가장 최근 모의고사 몇 문항으로
-            exams = tukddak.data_query("original_exams", "exam_id,year,month,grade,organization", [("grade", "eq", int(folder["grade"]))],
-                                       order=("year", False), limit=40)      # 최근 해부터 읽어야 가장 최근 시험을 고를 수 있다
-            if exams:
-                e = max(exams, key=lambda x: (x["year"], x["month"]))
-                refs = [f"q:{e['grade']}-{e['year']}-{e['month']}-{n}" for n in (20, 21, 22, 23, 24)]
-                source = f"{e['year']}년 {e['month']}월 고{e['grade']} 모의고사 지문"
-                ask = f"{e['year']}년 {e['month']}월 고{e['grade']} 모의고사 20~24번으로 변형문제 5문항 만들어 줘"
-        if not refs:
+        src = _first_source(p)
+        if not src:
             return None
-        return generation.plan({"kind": "variant", "refs": refs, "count": 5, "folder": folder["key"]}), source, ask
-    except (Refused, NotConnected, LoginExpired, TukddakError, IndexError, TypeError, ValueError):      # 지금은 만들 수 없다(잔액, 지문 길이, 학년 없는 폴더 등)
+        return generation.plan({"kind": "variant", "refs": src["refs"], "count": 5, **src["base"]}), src["source"], src["variant"]
+    except _CANNOT:
         return None
+
+
+def first_buttons(p: dict | None) -> list[tuple[str, str]]:
+    """막 쓰기 시작한 선생님의 첫 화면에 놓을 자료 만들기 버튼 (종류, 버튼의 글). 계획이 서는 것(재료가 있고 크레딧이 된다)만 돌려준다.
+    변형문제 5문항이 먼저고, 모의고사로 잡았을 때는 그 첫 지문으로 만드는 워크북을 더한다. p 는 사용 기록(없으면 아직 정리하기 전이다)."""
+    from . import generation
+
+    out: list[tuple[str, str]] = []
+    try:
+        src = _first_source(p or {})
+        if not src:
+            return out
+        generation.plan({"kind": "variant", "refs": src["refs"], "count": 5, **src["base"]})
+        out.append(("variant", src["variant"]))
+        if src["workbook"]:
+            generation.plan({"kind": "workbook", "refs": src["refs"][:1], **src["base"]})
+            out.append(("workbook", src["workbook"]))
+    except _CANNOT:
+        pass
+    return out
 
 
 def first_steps(p: dict) -> tuple[str, dict | None]:
@@ -567,6 +601,13 @@ def _announce(data: dict) -> None:
     db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)", t=th,
          c=workflows.tidy_lines(text), m=meta, n=db.now())
     db.notify("usage", toast, text.split("\n")[0][:120], {"thread_id": th})
+
+
+def greeted() -> bool:
+    """뚝딱 담당의 첫인사(first_steps)가 이 선생님의 대화에 남아 있는가. 화면은 이것이 있으면 제 소개를 다시 하지 않는다(같은 인사를 두 번 하지 않게).
+    사용 기록을 정리해 알린 글(state=history)은 인사가 아니다."""
+    return bool(db.one("""select 1 as x from messages m join threads t on t.id=m.thread_id
+                          where t.user_id=:u and t.kind='usage' and m.meta->>'kind'='usage_summary' and m.meta->>'state' <> 'history' limit 1""", u=db.uid()))
 
 
 def view() -> dict:

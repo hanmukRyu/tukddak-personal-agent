@@ -313,6 +313,18 @@ def test_a_newcomer_is_greeted_warmly_and_not_asked_for_a_school_first(tk):
     assert not any(m in ("POST", "PATCH") and "/rest/v1/" in p for m, p, _ in tk.world.requests)      # 인사만 했다. 뚝딱에 쓴 것이 없다
 
 
+def test_the_screen_is_told_when_the_first_hello_is_in_the_chat(tk):
+    """화면의 첫 인사(자기소개)는 뚝딱 담당의 첫인사가 대화에 있으면 쓰지 않는다. 같은 소개를 두 번 하지 않게, 서버가 그 인사를 남겼는지 알려 준다."""
+    c = tk.login(NEWBIE)
+    analyzed(c, "no_folder")
+    wait_for(lambda: c.get("/api/threads").json())
+    assert c.get("/api/status").json()["usage"]["hello"] is True
+    v = tk.login(VETERAN)                                                         # 사용 기록을 정리해 알린 것은 첫인사가 아니다
+    analyzed(v)
+    wait_for(lambda: v.get("/api/threads").json())
+    assert v.get("/api/status").json()["usage"]["hello"] is False
+
+
 def test_a_newcomer_can_make_right_away_and_is_asked_the_school_while_waiting(tk):
     tk.world.item_sec = 0.3
     c = tk.login(NEWBIE)

@@ -2,7 +2,7 @@
     선생님마다 채팅은 하나다. 새 대화를 여는 길도 대화 목록도 없고, 들어오면 그 채팅이 이어진다(이야기가 바뀌는 것은 서버가 가린다). */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fmtDay, get, streamChat, type FirstScreen, type Json } from './api'
-import { Chat, type Live, type Msg } from './Chat'
+import { Chat, type Hello, type Live, type Msg } from './Chat'
 import { Explore } from './Explore'
 import { Inbox } from './Inbox'
 import { Me, type MePage } from './Me'
@@ -209,6 +209,12 @@ export default function App() {
   }
 
   const name: string = settings?.persona_name ?? '…'
+  // 뚝딱 담당의 첫인사(서버가 대화에 남긴다)가 있는가. 화면의 첫 인사가 같은 소개를 되풀이하지 않게 Chat 에 알린다.
+  // 읽어 온 메시지에 있거나 서버가 있다고 하면 said. 사용 기록을 정리하는 중이거나 아직 상태를 모르면 wait(곧 올 수 있다). 아니면 null.
+  // 뚝딱 담당이 남긴 글이 첫인사가 아니라 사용 기록을 정리한 글이면(state=history) 정리가 끝난 것이고 첫인사는 오지 않는다.
+  const usageNote = msgs.find((m) => m.meta?.kind === 'usage_summary')
+  const hello: Hello = (usageNote && usageNote.meta?.state !== 'history') || status?.usage?.hello ? 'said'
+    : !usageNote && (!status || status.usage?.running) ? 'wait' : null
   const color: string | undefined = settings?.persona_color
   const waiting = approvals.filter((a) => a.status === 'pending').length + handoffs.filter((h) => h.status === 'open').length
   const running = tasks.filter((t) => ['queued', 'running'].includes(t.status)).length
@@ -248,6 +254,7 @@ export default function App() {
             <Chat
               name={name} now={status?.now_kst} tainted={chat.tainted} tukddak={status?.tukddak?.connected}
               note={status?.usage?.running ? { title: '뚝딱 기록을 정리하고 있어요', sub: '끝나면 여기서 알려 드릴게요. 그동안 평소처럼 쓰셔도 돼요.' } : null}
+              hello={hello}
               msgs={msgs} live={live} busy={busy} loaded={chat.loaded} more={olderMore.current ?? chat.more} onOlder={loadOlder}
               jump={jump} onJumped={() => setJump(null)}
               data={{ approvals: withRefs(approvals, chat.refs.approvals), tasks: withRefs(tasks, chat.refs.tasks), handoffs: withRefs(handoffs, chat.refs.handoffs), notes, undone: chat.refs.undone }}
