@@ -288,6 +288,8 @@ def test_stopping_keeps_what_was_made_and_refunds_the_rest(tk):  # noqa: F811
     bt = mock_task(tk)
     assert bt["status"] == "done" and bt["completed_count"] == o["made"] and bt["metadata"]["cancelled_at"] and bt["metadata"]["charge_id"]
     assert len(tk.c.get(f"/api/generations/{task['id']}/items").json()["items"]) == o["made"]
+    tk.world.mock_paper = {"status": "succeeded", "page_count": 3, "pdf_url": "https://example.com/paper.pdf"}      # 그만해도 생성 서버는 끝까지 만들고 양식 PDF 도 만든다
+    assert tk.c.get(f"/api/mock-exams/{task['id']}/school-paper").json() == {"status": "none"} and o["school_paper"] is False      # 값을 치르지 않은 문항이 실린 PDF 는 주지 않는다
 
 
 def test_stopping_before_the_first_question_refunds_everything(tk):  # noqa: F811
