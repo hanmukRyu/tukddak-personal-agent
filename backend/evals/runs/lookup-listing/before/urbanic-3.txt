@@ -1,0 +1,10 @@
+== 얼바닉 이번에 신제품 나온거있어? · 6.5s
+[0.1] 화면: 찾는 중 · 얼바닉 이번에 신제품 나온거있어?
+[2.9] 화면: 찾는 중 · Urbanic 30 신제품 출시 2026년 12월
+[3.3] 다듬기: kind=fact query='Urbanic 30 신제품 출시 2026년 12월' must=[] site='urbanic30.com' restated='Urbanic 30의 최근 신제품 출시 소식'
+[6.5] 검색(detail) '얼바닉 이번에 신제품 나온거있어?' → 근거 2 + 그 밖 10
+        - https://us.urbanic.com/
+        - https://www.urbanic30.com/m/brand.html?brand_id=24&brand_type=BRAND
+        요약: 네, 확인해 보니 얼바닉30은 최근에도 새로 올라온 상품과 브랜드 관련 페이지가 보입니다. 공식 사이트의 NEW IN 메뉴가 있고, 얼바닉30 공식 상품 페이지에는 “Women in the Cities” 같은 새 콘텐츠형 상품/기획 페이지가 올라와 있으며, 청담 플래그십 스토어 페이지에는 2026년 2월 16일 이벤트와 “오픈 10주년” 및 서울 강남구 청담동 84-5, 운영시간 11AM–8PM이 적혀 있어요. ([us.urbanic.com](https://us.urbanic.com/?utm_source=openai))  국내에서 구매·확인할 수 있는 곳으로는 얼바닉30 공식몰(https://www.urbanic30.com/), 청담 플래그십 스토어 페이지(https://www.urbanic30.com/m/product.html?branduid=2214994), 그리고 중고/리셀 확인용으로 후루츠패밀리의 얼바닉30 검색결과와 개별 상품 페이지가 있습니다. 예를 들면 후루츠패밀리에는 “얼바닉30 워크 데님 팬츠(새제품)”, “얼바닉30 크링클 셔츠(새제품)” 같은 목록이 보이고, 개별 상품으로는 “얼바닉30 콤브 셔츠”가 130,000원에 등록돼 있으며 판매일
+[6.5] 화면: 확인 끝 · 검색 결과를 모았어요
+-- 돌려준 것: {'verified': 0, 'unverified': 0, 'pages': 0, 'page_url': '', 'from_search': 1, 'opened': 0, 'seconds': 6.5}

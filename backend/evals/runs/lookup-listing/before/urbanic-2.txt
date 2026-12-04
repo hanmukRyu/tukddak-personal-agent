@@ -1,0 +1,9 @@
+== 얼바닉30 최근 신제품 · 8.0s
+[0.1] 화면: 찾는 중 · 얼바닉30 최근 신제품
+[2.2] 화면: 찾는 중 · Urbanic 30 신제품 신상 2026년 12월
+[2.4] 다듬기: kind=fact query='Urbanic 30 신제품 신상 2026년 12월' must=[] site='' restated='Urbanic 30의 최근 신제품'
+[8.0] 검색(detail) '얼바닉30 최근 신제품' → 근거 1 + 그 밖 20
+        - https://www.urbanic30.com/
+        요약: 얼바닉30 공식몰에는 최근 신제품으로 Karakoram Down Parka(628,000원), Monti Fleece(139,000원), Officer Corduroy Pants(198,000원), Setesdal Beanie(89,000원)가 보입니다. 공식 페이지의 “26 Winter / Urbanic Winter Outdoor” 소개문에는 스위스 전통 샬레가 자리 잡은 눈 덮인 알프스 산악 지대를 배경으로 한 아웃도어 컬렉션이라고 적혀 있습니다. 공식몰 첫 화면과 브랜드 페이지에는 추가로 Doily Crochet Skirt(480,000원), Concho Garrison Belt(398,000원), French Sleeve Tee(59,000원), Frog Button Shirt(Navy, 295,000원) 같은 상품도 보이지만, 이 답변에서는 화면에 확인된 것만 적었습니다. 구매는 얼바닉30 공식몰에서 할 수 있고, 브랜드 공식몰 주소는 https://www.urbanic30.com/ 입니다. 브랜드 정보와 고객센터, 배송 안내는 https://www.urbanic30.com/shop/brand.html?brand_id=1&brand_type=BRAN
+[8.0] 화면: 확인 끝 · 검색 결과를 모았어요
+-- 돌려준 것: {'verified': 0, 'unverified': 0, 'pages': 0, 'page_url': '', 'from_search': 1, 'opened': 0, 'seconds': 8.0}

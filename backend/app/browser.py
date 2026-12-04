@@ -46,7 +46,7 @@ EXTRACT_JS = """() => {
     if (typeof a.href !== 'string') continue   // SVG 안의 링크는 href 가 글자가 아니다
     const u = a.href.split('#')[0]
     if (!/^https?:/.test(u) || u === here || u.length > 220 || seen.has(u)) continue
-    const t = ((a.innerText || '').trim() || (a.textContent || '').trim() || a.querySelector('img')?.alt || a.title || '').replace(/\\s+/g, ' ').trim().slice(0, 60)
+    const t = ((a.innerText || '').trim() || (a.textContent || '').trim() || a.querySelector('img')?.alt || a.title || a.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim().slice(0, 60)
     if (!t) continue
     seen.add(u); links.push({text: t, url: u})
     if (links.length >= 400) break
