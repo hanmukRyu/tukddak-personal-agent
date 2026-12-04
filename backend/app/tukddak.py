@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import httpx
@@ -22,9 +23,9 @@ TIMEOUT = 30.0
 class TukddakError(Exception):
     """뚝딱이 요청을 받아 주지 않았다. code 는 뚝딱이 준 오류 코드(없으면 HTTP 상태)."""
 
-    def __init__(self, code: str, message: str, status: int = 0) -> None:
+    def __init__(self, code: str, message: str, status: int = 0, detail: str = "") -> None:
         super().__init__(message)
-        self.code, self.status = code, status
+        self.code, self.status, self.detail = code, status, detail      # detail: 뚝딱이 답에 적어 준 까닭(있을 때만)
 
 
 def _base() -> str:
@@ -34,7 +35,7 @@ def _base() -> str:
 
 
 def _send(method: str, path: str, *, json: Any = None, params: dict | None = None, headers: dict | None = None,
-          timeout: float = TIMEOUT) -> httpx.Response:
+          timeout: float = TIMEOUT, content: bytes | None = None) -> httpx.Response:
     """선생님 토큰으로 한 번 부른다. 401 이면 토큰을 새로 받아 한 번 더."""
     for attempt in (0, 1):
         try:
@@ -42,7 +43,7 @@ def _send(method: str, path: str, *, json: Any = None, params: dict | None = Non
         except vault.Unavailable as e:      # 뚝딱의 로그인 서버가 잠깐 답하지 않는다. 다시 로그인할 일은 아니다
             raise TukddakError("UNREACHABLE", "뚝딱에 닿지 못했어요") from e
         try:
-            r = httpx.request(method, f"{_base()}{path}", json=json, params=params, timeout=timeout,
+            r = httpx.request(method, f"{_base()}{path}", json=json, params=params, timeout=timeout, content=content,
                               headers={"apikey": auth.cfg.supabase_key, "authorization": f"Bearer {token}", **(headers or {})})
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:      # 요청이 뚝딱에 닿지 않았다. 뚝딱 쪽에서는 아무 일도 일어나지 않았다
             raise TukddakError("UNREACHABLE", "뚝딱에 닿지 못했어요") from e
@@ -305,7 +306,7 @@ PASSAGE_ROW_KEYS = ("id", "question_number", "passage_text", "passage_text_2", "
 SOURCE_ROW_KEYS = ("id", "user_id", "source_name", "input_type", "raw_content", "file_url", "content_detection", "origin_project_id", "origin_season_key")
 
 
-def _agent(path: str, body: dict, timeout: float = 180.0) -> dict:
+def _agent(path: str, body: dict, timeout: float = 180.0, what: str = "뚝딱이 지문을 분석하지 못했어요") -> dict:
     """뚝딱의 지문 분석 서비스를 선생님 토큰으로 부른다(뚝딱 웹이 외부 지문을 넣을 때 부르는 곳이다)."""
     from .config import tukddak_agent
 
@@ -327,8 +328,84 @@ def _agent(path: str, body: dict, timeout: float = 180.0) -> dict:
         raise LoginExpired("뚝딱 로그인이 만료됐어요")
     data = _body(r)
     if r.status_code >= 300 or not isinstance(data, dict) or data.get("success") is False:
-        raise TukddakError(str(r.status_code), "뚝딱이 지문을 분석하지 못했어요", r.status_code)
+        raise TukddakError(str(r.status_code), what, r.status_code, detail=(r.text or "")[:500])
     return data
+
+
+# ---------------------------------------------------------------- 학교 기출: 올리기, 문항 추출, 출제 분석 (뚝딱 웹의 '기출 올리기'와 같은 길)
+
+EXAM_BUCKET = "uploads"
+EXAM_SIGN_SEC = 3600
+
+
+def _storage_path(path: str) -> str:
+    from urllib.parse import quote
+
+    return "/".join(quote(part, safe="") for part in path.split("/"))
+
+
+def exam_upload(school_id: int | None, grade: int, data: bytes, mime: str, ext: str) -> str:
+    """기출 원본을 선생님의 뚝딱 저장소에 올리고 그 경로를 돌려준다(뚝딱 웹의 uploadSchoolExam 과 같은 자리: school-exams/<학교 id 또는 folder>/<학년>/<uuid>.<확장자>)."""
+    import uuid
+
+    path = f"school-exams/{school_id if school_id is not None else 'folder'}/{grade}/{uuid.uuid4()}.{ext}"
+    r = _send("POST", f"/storage/v1/object/{EXAM_BUCKET}/{_storage_path(path)}", content=data, headers={"content-type": mime, "x-upsert": "false"}, timeout=120)
+    if r.status_code >= 300:
+        raise TukddakError(str(r.status_code), "기출을 뚝딱에 올리지 못했어요", r.status_code)
+    return path
+
+
+def exam_signed_url(path: str) -> str:
+    """올린 원본을 뚝딱의 생성 서버가 읽을 수 있게, 한 시간짜리 주소를 받는다."""
+    r = _send("POST", f"/storage/v1/object/sign/{EXAM_BUCKET}/{_storage_path(path)}", json={"expiresIn": EXAM_SIGN_SEC})
+    signed = (_body(r) or {}).get("signedURL") if r.status_code < 300 else None
+    if not signed:
+        raise TukddakError(str(r.status_code), "올린 기출의 주소를 받지 못했어요", r.status_code)
+    return f"{_base().rstrip('/')}/storage/v1{signed}"
+
+
+def exam_extract_request(extraction_id: str, school_id: int | None, grade: int, paths: list[str], input_type: str, urls: list[str]) -> dict:
+    """문항 추출 접수의 본문(뚝딱 웹 schoolExamAgent.ts 의 requestSchoolExamExtraction 과 같은 모양). 학교 이름은 넘기지 않는다(뚝딱 웹과 같다: 시험지에서 읽은 값을 덮지 않게)."""
+    return {"extraction_id": extraction_id, "school_id": school_id, "grade": str(grade), "storage_path": ",".join(paths),
+            "request": {"input_type": input_type, "content": urls[0] if len(urls) == 1 else urls}}
+
+
+def exam_extract_start(body: dict, school: str | None = None) -> None:
+    """문항 추출을 접수하고, 이 기출의 주인을 적는다(주인 기록이 있어야 선생님의 뚝딱 웹에도 이 기출이 보인다). 학교 목록에 없는 학교면 폴더 이름을 열쇠로 적는다."""
+    _agent("/school-exam/extract/background", body, timeout=60, what="뚝딱이 기출을 받지 못했어요")
+    owner = {"extraction_id": body["extraction_id"], "user_id": _subject(), **({"scope_key": f"folder:{school}"} if body.get("school_id") is None and school else {})}
+    r = _send("POST", "/rest/v1/school_exam_extraction_owners", json=owner, headers={"prefer": "return=minimal"})
+    if r.status_code >= 300 and r.status_code != 409:
+        raise TukddakError(str(r.status_code), "기출의 주인을 뚝딱에 적지 못했어요", r.status_code)
+
+
+def exam_extraction(extraction_id: str) -> dict | None:
+    got = rows("school_exam_extractions", select="id,status,progress,error,result", id=f"eq.{extraction_id}")
+    return got[0] if got else None
+
+
+def exam_partial_consent(extraction_id: str, partial: dict) -> None:
+    """일부만 읽힌 기출을 읽힌 문항만으로 분석해도 된다는 선생님의 동의를 적는다(뚝딱 웹의 schoolExamPartialConsents.ts 와 같은 행)."""
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    row = {"extraction_id": extraction_id, "user_id": _subject(), "missing_question_count": int(partial.get("missing_question_count") or 0),
+           "expected_question_count": int(partial.get("expected_question_count") or 0), "missing_page_count": partial.get("missing_page_count"),
+           "accepted_at": now, "updated_at": now}
+    r = _send("POST", "/rest/v1/school_exam_partial_consents", json=row, params={"on_conflict": "extraction_id"},
+              headers={"prefer": "resolution=merge-duplicates,return=minimal"})
+    if r.status_code >= 300:
+        raise TukddakError(str(r.status_code), "동의를 뚝딱에 적지 못했어요", r.status_code)
+
+
+def exam_profile_start(extraction_ids: list[str], exam_kind: str, grade: int, accepted_partial: list[str] | None = None) -> dict:
+    """출제 분석을 접수한다(뚝딱 웹 schoolExamStage.ts 의 /school-exam/profile/start). 답: {profile_job_id, status, result?, error?}."""
+    body = {"extraction_ids": extraction_ids, **({"accepted_partial_extraction_ids": accepted_partial} if accepted_partial else {}),
+            "exam_kind": exam_kind, "grade": f"고{int(grade)}"}
+    return _agent("/school-exam/profile/start", body, timeout=120, what="뚝딱이 출제 분석을 받지 못했어요")
+
+
+def exam_profile(job_id: str) -> dict | None:
+    got = rows("school_exam_profiles", select="id,status,progress_done,progress_total,progress_phase,error,profile,history_question_count", id=f"eq.{job_id}")
+    return got[0] if got else None
 
 
 def analyze_passage(text: str) -> dict:

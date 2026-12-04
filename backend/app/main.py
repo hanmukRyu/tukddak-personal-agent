@@ -514,7 +514,7 @@ class ResetIn(BaseModel):
 
 
 RESET_TABLES = ("threads", "memories", "tasks", "approvals", "proactive_cards", "notifications", "handoffs",
-                "fake_calendar_events", "notes", "starters", "starter_views", "starter_runs")   # messages 는 threads 를 지우면 함께 지워진다
+                "fake_calendar_events", "notes", "starters", "starter_views", "starter_runs", "exam_setups")   # messages 는 threads 를 지우면 함께 지워진다
 
 
 @app.post("/api/demo/reset")
@@ -755,7 +755,10 @@ def reject(aid: int) -> dict:
     ok = gateway.reject_approval(aid)
     if ok:
         row = db.one("select thread_id, preview, tool from approvals where id=:i and user_id=:u", i=aid, u=db.uid())
-        if row["tool"] == "tukddak_generate":      # 이 카드의 왼쪽 버튼은 '바꾸기'다. 닫고 무엇을 바꿀지 묻는다
+        if row["tool"] == "tukddak_exam_setup":      # 이 카드의 왼쪽 버튼은 '고치기'다. 닫고 무엇이 틀렸는지 묻는다
+            workflows.add_event_message(row["thread_id"], "확인 카드를 닫았어요. 아직 아무것도 하지 않았어요. 틀린 곳(학교, 학년, 시험)을 말씀해 주시면 고쳐서 다시 보여 드릴게요.",
+                                        {"kind": "approval_changed", "approval_id": aid})
+        elif row["tool"] == "tukddak_generate":      # 이 카드의 왼쪽 버튼은 '바꾸기'다. 닫고 무엇을 바꿀지 묻는다
             workflows.add_event_message(row["thread_id"], "확인 카드를 닫았어요. 만든 것도 차감된 것도 없어요. 바꿀 곳(범위, 유형, 문항 수, 난이도)을 말씀해 주시면 다시 준비할게요.",
                                         {"kind": "approval_changed", "approval_id": aid})
         else:
@@ -767,6 +770,95 @@ def reject(aid: int) -> dict:
             if waiting is not None:
                 waiting.close()
     return {"ok": ok}
+
+
+# ---------------------------------------------------------------- 기출로 정해 둔 학교 세팅 (app/examsetup.py)
+
+class SetupFix(BaseModel):
+    """확인 카드에서 고친 값. 고친 칸만 온다."""
+    school: str | None = None
+    grade: Literal[1, 2, 3] | None = None
+    semester: Literal[1, 2] | None = None
+    exam: Literal["중간", "기말"] | None = None
+
+
+@app.post("/api/approvals/{aid}/fix")
+def fix_exam_setup(aid: int, fix: SetupFix) -> dict:
+    """기출 확인 카드의 '고치기': 고친 값으로 카드를 다시 준비해 띄우고, 앞의 카드는 닫는다. 학교는 뚝딱의 학교 목록에서 다시 찾는다."""
+    from . import examsetup
+
+    gateway.expire_approvals()
+    row = db.one("select * from approvals where id=:i and user_id=:u", i=aid, u=db.uid())
+    if not row or row["tool"] != examsetup.TOOL:
+        raise HTTPException(404)
+    if row["status"] != "pending":
+        raise HTTPException(409, "이미 닫힌 카드예요.")
+    old, spec = row["args"], gateway.REGISTRY[examsetup.TOOL]
+    ctx = gateway.Ctx(thread_id=row["thread_id"], tainted=row["tainted"])
+    asked = {"attachment_ids": old.get("attachment_ids"), "grade": fix.grade or old.get("grade"), "semester": fix.semester or old.get("semester"),
+             "exam": fix.exam or old.get("exam"), **({"school": fix.school.strip()} if fix.school and fix.school.strip() != old.get("school") else
+                                                     {"school": old["school"]} if old.get("school_said") else {})}
+    try:
+        planned = spec.prepare(ctx, asked)
+    except gateway.Refused as e:
+        names = e.extra.get("candidates")
+        raise HTTPException(400, ("그 이름 그대로인 학교를 뚝딱의 학교 목록에서 찾지 못했어요." + (f" 비슷한 학교: {', '.join(names)}" if names else " 정식 이름으로 적어 주세요."))
+                            if e.extra.get("school_lookup") else "그 값으로는 다시 준비하지 못했어요. 대화로 말씀해 주세요.") from None
+    if planned.get("_ask"):
+        raise HTTPException(400, "그 학년의 시험지를 자료에서 찾지 못했어요. 대화로 말씀해 주세요.")
+    if not gateway.reject_approval(aid):
+        raise HTTPException(409, "이미 닫힌 카드예요.")
+    tier = gateway.effective_tier(spec, ctx.tainted, ctx, planned)
+    appr = gateway.create_approval(ctx, spec, planned, tier)
+    gateway.audit(spec.name, spec.version, tier, planned, "approval_required", ctx, approval_id=appr["id"])
+    workflows.add_event_message(row["thread_id"], "선생님이 확인 카드에서 값을 고쳤고, 고친 값으로 확인 카드를 다시 띄웠다(아직 시작하지 않았다): "
+                                + " · ".join(f"{k} {v}" for k, v in examsetup.rows_of(planned) if v and k in ("학교", "학년", "시험")).replace("\n", " "),
+                                {"kind": "approval_next", "approval_id": appr["id"], "approval": appr, "headline": "고친 대로 다시 적었어요. 맞으면 시작할게요."})
+    return {"ok": True, "approval": appr}
+
+
+class SetupEdit(BaseModel):
+    type_ids: list[int] | None = None
+    difficulties: list[Literal["상", "중", "하"]] | None = None
+
+
+@app.get("/api/exam-setups")
+def exam_setups() -> list[dict]:
+    from . import examsetup
+
+    return [examsetup.view(r) for r in examsetup.all_setups()]
+
+
+@app.get("/api/exam-setups/{sid}")
+def exam_setup(sid: int) -> dict:
+    from . import examsetup
+
+    row = examsetup.get(sid)
+    if not row:
+        raise HTTPException(404, "기억에서 지운 세팅이에요.")
+    return examsetup.view(row)
+
+
+@app.patch("/api/exam-setups/{sid}")
+def exam_setup_edit(sid: int, edit: SetupEdit) -> dict:
+    """세팅 카드에서 유형 칩이나 난이도를 눌러 고친다. 고친 값은 다음에 만들 때부터 쓰인다."""
+    from . import examsetup
+
+    try:
+        row = examsetup.update(sid, type_ids=edit.type_ids, difficulties=edit.difficulties)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    if not row:
+        raise HTTPException(404, "기억에서 지운 세팅이에요.")
+    return examsetup.view(row)
+
+
+@app.delete("/api/exam-setups/{sid}")
+def exam_setup_forget(sid: int) -> dict:
+    """기억에서 지운다. 뚝딱에 올린 기출과 폴더는 그대로 남는다."""
+    from . import examsetup
+
+    return {"ok": examsetup.forget(sid)}
 
 
 # ---------------------------------------------------------------- 일정

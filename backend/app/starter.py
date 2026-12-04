@@ -466,6 +466,8 @@ def facts(last: dict | None) -> dict:
              if _recording() and vault.connected() else [])
     if any(n["key"] == "first_material" for n in found) and nudges.made_here():      # 확인해 둔 뒤에 이 앱에서 자료를 만들었다. 이제 첫 자료가 아니다
         found = [n for n in found if n["key"] != "first_material"]
+    if any(n["key"] == "exam_setup" for n in found) and (nudges.exam_setup_known() or nudges.made_here()):      # 확인해 둔 뒤에 기출을 올렸거나 자료를 만들었다
+        found = [n for n in found if n["key"] != "exam_setup"]
     return {"connected": vault.connected(), "fresh": fresh, "briefing_on": _briefing_on(), "checked_at": at, "nudges": found,
             "calendar": calendar_counts() if get_calendar().is_fake else _still(checked.get("_calendar")) if fresh else None,
             "materials": [(kind, text) for kind, text in checked.get("_intro_materials") or []] if fresh else [],
@@ -1009,7 +1011,8 @@ def _nudge_basis() -> list:
     """챙길 일(nudges.from_account)이 달라질 수 있는 것: 뚝딱 담당이 정리한 사용 기록, 학교를 여쭤본 때. 이것이 달라지면 다시 판정한다."""
     p = _profile() or {}
     data = p.get("data") or {}
-    return [p.get("state"), data.get("made"), data.get("kinds"), (p.get("announced") or {}).get("start"), db.ukv_get("tukddak:school_asked")]
+    return [p.get("state"), data.get("made"), data.get("kinds"), (p.get("announced") or {}).get("start"), db.ukv_get("tukddak:school_asked"),
+            nudges.exam_setup_known()]
 
 
 def stale(by_age: bool = True) -> bool:
@@ -1093,8 +1096,15 @@ def _lines(f: dict) -> list[dict]:
     cal, out = f["calendar"], []
     # 챙길 일이 맨 앞이다. 아직 한마디도 안 한 선생님에게는 건네지 않는다. 첫 화면은 뚝딱이 누구인지 소개하는 말이 먼저고,
     # 없는 것(학교, 만든 자료)을 앞세우지 않는다(뚝딱 담당의 첫인사와 같은 생각이다). 한 번이라도 써 본 뒤부터 건넨다.
-    out += [{"type": n["type"], "text": n["text"], "ok": not f["first"], "why": "아직 한마디도 안 한 선생님에게는 건네지 않는다" if f["first"] else n["why"],
-             "key": n["key"], "hint": n.get("hint", ""), "lead": n.get("lead", ""), "rest": n.get("rest", AVOID_DAYS), "row": n.get("row")} for n in f.get("nudges") or []]
+    # 하나만 다르다: 기출 한 부로 하는 학교 세팅(exam_setup)은 처음 온 선생님에게도 버튼으로 놓는다. 무엇부터 할지 모르는 바로 그때 쓰는 것이고, 없는 것을 짚는 말이 아니다.
+    # 그때는 뚝딱의 한마디(lead)를 떼어, 소개하는 말이 먼저 나오게 한다.
+    def early(n: dict) -> bool:
+        return n["key"] == "exam_setup"
+
+    out += [{"type": n["type"], "text": n["text"], "ok": not f["first"] or early(n),
+             "why": "아직 한마디도 안 한 선생님에게는 건네지 않는다" if f["first"] and not early(n) else n["why"],
+             "key": n["key"], "hint": n.get("hint", ""), "lead": "" if f["first"] else n.get("lead", ""), "rest": n.get("rest", AVOID_DAYS), "row": n.get("row")}
+            for n in f.get("nudges") or []]
     said = {x["text"] for x in out if x["ok"]}
     if f["connected"]:
         out += [{"type": kind, "text": text, "ok": True, "why": "뒤에서 고를 때 범위와 크레딧을 확인했다"} for kind, text in f["materials"] if text not in said]
