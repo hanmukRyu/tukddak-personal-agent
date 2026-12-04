@@ -560,6 +560,7 @@ def split(passage_count: int, counts: dict, seed: int) -> list[tuple[int, Any]]:
 
 # ---------------------------------------------------------------- 계획 세우기 (확인 카드에 실리는 값은 모두 여기서 나온다)
 
+SETUP_SOURCE = "기출로 정한 세팅"      # 유형이나 난이도를 그 학교·학년의 기출 분석에서 가져왔을 때 확인 카드에 적는 말(app/examsetup.py)
 TEMP_TITLE = "뚝딱 비서에서 만든 자료"      # 학교·학년을 아직 모를 때 자료를 담아 두는 임시 자리의 이름
 PENDING = {"key": "", "label": "", "project_id": None, "grade": None, "pending": True}
 
@@ -613,6 +614,10 @@ def plan(a: dict) -> dict:
         from . import steward
 
         usual = steward.defaults(folder["key"])      # 뚝딱 담당이 정리해 둔, 그 학교·학년에서 쓰시던 조합(없으면 빈 값)
+        from . import examsetup
+
+        # 그 학교·학년의 기출로 정해 둔 세팅(없으면 빈 값). 선생님이 이번에 말한 것 바로 다음에 읽는다: 쓰시던 조합이나 지난번 조합보다 앞선다.
+        setup = examsetup.defaults(folder["key"]) if kind == "variant" else {}
         bal = tukddak.balance()
         owned = tukddak.owned_originals([p["original_question_id"] for p in passages if p["kind"] == "mock"]) if kind == "variant" else set()
     except (NotConnected, LoginExpired, TukddakError) as e:
@@ -629,8 +634,9 @@ def plan(a: dict) -> dict:
         if unknown:
             raise Refused(f"없는 유형 번호가 있다: {unknown}. tukddak_overview 의 variant_types 에 있는 type_id 만 쓴다.")
         if not asked:
-            asked = [(i, None) for i in (usual.get("type_ids") or recent.get("variant_type_ids") or DEFAULT_TYPE_IDS)]
-            out["types_guessed"] = "이 학교에서 자주 쓰신 조합" if usual.get("type_ids") else "지난번 조합" if recent.get("variant_type_ids") else "기본 조합"
+            asked = [(i, None) for i in (setup.get("type_ids") or usual.get("type_ids") or recent.get("variant_type_ids") or DEFAULT_TYPE_IDS)]
+            out["types_guessed"] = (SETUP_SOURCE if setup.get("type_ids") else "이 학교에서 자주 쓰신 조합" if usual.get("type_ids")
+                                    else "지난번 조합" if recent.get("variant_type_ids") else "기본 조합")
         fixed = {i: c for i, c in asked if c}
         open_ids = [i for i, c in asked if not c]
         if a.get("count"):
@@ -643,7 +649,9 @@ def plan(a: dict) -> dict:
             out["count_guessed"] = ("평소 한 번에 만드시던 양" if total >= min(int(usual["count"]), MAX_ITEMS) else
                                     f"평소에는 {usual['count']}문항인데 지금 잔액으로 만들 수 있는 만큼으로 줄인 것")
         else:
-            total = len(passages) * len(asked)
+            total = len(passages) * len(asked)      # 지문마다 유형 하나씩
+            if out.get("types_guessed") == SETUP_SOURCE:      # 기출의 유형을 모두 켜 둔 세팅은 유형이 많다. 서버가 채운 것이니 한 번에 만들 수 있는 만큼까지만 잡는다
+                total = min(total, MAX_ITEMS)
         total = max(total, sum(fixed.values()))
         counts = {**fixed, **default_distribution(total - sum(fixed.values()), open_ids)}
         counts = {i: counts[i] for i, _ in asked if counts.get(i)}
@@ -655,9 +663,16 @@ def plan(a: dict) -> dict:
         level = str(a.get("level") or usual.get("level") or "V5").upper()
         if level not in ("V1", "V2", "V3", "V4", "V5", "V6"):
             raise Refused("level 은 V1~V6 가운데 하나다(V1·V2 는 지문을 그대로 둔다. 기본은 V5).")
-        difficulty = a.get("difficulty") or usual.get("difficulty") or recent.get("difficulty") or "중"
+        # 난이도: 이번에 말한 것, 기출로 정해 둔 세팅, 쓰시던 난이도, 지난번 난이도 순서로 읽는다. 세팅에 둘이 켜져 있으면(중과 하가 비슷하게 갈린 시험) 문항에 번갈아 준다.
+        # (_difficulties: 제안 카드의 '만들기'가 카드에 보여 준 난이도 둘을 그대로 다시 넘긴다)
+        mixed = [d for d in (a.get("_difficulties") or ([] if a.get("difficulty") else setup.get("difficulties")) or []) if d in ("상", "중", "하")]
+        difficulty = a.get("difficulty") or (mixed[0] if mixed else None) or usual.get("difficulty") or recent.get("difficulty") or "중"
         if difficulty not in ("상", "중", "하"):
             raise Refused("difficulty 는 상, 중, 하 가운데 하나다.")
+        if mixed:
+            out["difficulty_guessed"] = SETUP_SOURCE
+            if len(mixed) > 1:
+                out["difficulties"] = mixed
         slots = split(len(passages), counts, seed)
         charges: dict[str, int] = {}
         for pi, _ in slots:
@@ -729,9 +744,10 @@ def rows_of(a: dict) -> list[list[str]]:
     names = [f"{n} {t['count']}" for n, t in zip(_short_names(types), types)]
     lines = _pack(names)
     credit = "0 (크레딧이 차감되지 않는 계정이에요)" if a.get("exempt") else f"{a.get('credits', 0):,} (남는 크레딧 {a.get('balance_after', 0):,})"
-    out = [["자료", f"{KIND_LABEL[kind]} {a.get('total')}{UNIT[kind]}"], ["범위", a.get("scope", "")], ["유형", "\n".join(lines)]]
+    from_setup = lambda key: f"\n{SETUP_SOURCE}" if a.get(key) == SETUP_SOURCE else ""      # noqa: E731  (기출로 정해 둔 값이면 그렇다고 적는다)
+    out = [["자료", f"{KIND_LABEL[kind]} {a.get('total')}{UNIT[kind]}"], ["범위", a.get("scope", "")], ["유형", "\n".join(lines) + from_setup("types_guessed")]]
     if kind == "variant":
-        out.append(["난이도", a.get("difficulty", "")])
+        out.append(["난이도", " · ".join(a.get("difficulties") or [a.get("difficulty", "")]) + from_setup("difficulty_guessed")])
         lv = a.get("level") or "V5"
         out.append(["지문", {"V1": "그대로", "V2": "그대로"}.get(lv, "조금 바꿔 쓰기" if lv == "V3" else "바꿔 쓰기") + f" ({lv})"])
     if a.get("skipped"):      # 고른 범위 가운데 쓰지 못한 지문이 있으면 카드에서 알 수 있어야 한다
@@ -748,9 +764,13 @@ def brief_of(a: dict) -> str:
              "만드는 동안 앱이 대화에서 학교와 학년을 여쭤본다. 며칠 안에 이미 여쭤봤으면 다시 묻지 않으니, 앱이 물어볼 거라고 약속하지 않는다)" if a["folder"].get("pending") else f"넣을 곳은 {a['folder']['label']}"]
     if a.get("types_guessed"):
         parts.append(f"유형은 {a['types_guessed']}")
+    if a.get("difficulty_guessed"):
+        parts.append(f"난이도는 {a['difficulty_guessed']}({' · '.join(a.get('difficulties') or [a['difficulty']])})")
     if a.get("count_guessed"):
         parts.append(f"문항 수는 {a['count_guessed']}({a['total']}{UNIT[a['kind']]})")
-    return "서버가 채운 것: " + ", ".join(parts) + ". 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+    setup = SETUP_SOURCE in (a.get("types_guessed"), a.get("difficulty_guessed"))
+    return ("서버가 채운 것: " + ", ".join(parts) + ". 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+            + (" 지난번 기출로 정해 둔 세팅대로 잡았다고 말한다(예: \"지난번 기출로 정해 둔 세팅대로 잡았어요. 바꿀 곳이 없으면 바로 만들게요.\")." if setup else ""))
 
 
 def ask_of(a: dict) -> str:
@@ -768,8 +788,10 @@ def _variant_items(a: dict, passages: list[dict]) -> list[dict]:
     rnd = random.Random(a["_seed"])
     seeds: set[int] = set()
     items = []
+    mixed = [d for d in (a.get("difficulties") or []) if d in ("상", "중", "하")]      # 기출로 정해 둔 세팅에 난이도가 둘 켜져 있을 때: 문항에 번갈아 준다
     for pi, type_id in a["slots"]:
         p, t = passages[pi], TYPES[int(type_id)]
+        difficulty = mixed[len(items) % len(mixed)] if mixed else a["difficulty"]
         level = a["level"]
         seed = rnd.randrange(1, 2**31 - 1)
         while seed in seeds:
@@ -780,7 +802,7 @@ def _variant_items(a: dict, passages: list[dict]) -> list[dict]:
             "l1": t["l1"], "l2": t["l2"], **({"axes": t["axes"]} if t.get("axes") else {}),
             "question_type_id": t["type_id"], "grade": a["grade"],
             # 선지를 새로 쓰지 않는 유형(어법·순서·삽입·서술형 등)은 지문을 그대로 두는 수준(V1·V2)에서 난이도를 '중'으로 고정한다.
-            "difficulty": "중" if t["fixed_choice"] and level in ("V1", "V2") else a["difficulty"],
+            "difficulty": "중" if t["fixed_choice"] and level in ("V1", "V2") else difficulty,
             "variation_step": level, "seed": seed, "sequence_index": len(items),
             "transform_type": "original" if level in ("V1", "V2") else "partial" if level == "V3" else "full",
         }
@@ -1276,7 +1298,7 @@ def accept_card(card: dict) -> dict:
     try:
         types = [{"type_id": t["type_id"], "count": t["count"]} for t in shown["types"]] if shown["kind"] == "variant" else [t["section"] for t in shown["types"]]
         fresh = plan({"kind": shown["kind"], "refs": shown["refs"], "types": types, "difficulty": shown.get("difficulty"), "level": shown.get("level"),
-                      "folder": shown["folder"]["key"], "_seed": shown.get("_seed")})
+                      "folder": shown["folder"]["key"], "_seed": shown.get("_seed"), "_difficulties": shown.get("difficulties")})
     except Refused as e:
         gateway.audit(spec.name, spec.version, spec.tier, shown, "refused", ctx, detail={"reason": str(e)[:200], "card_id": card["id"]})
         say(f"크레딧이 모자라서 시작하지 못했어요. 필요한 크레딧은 {e.extra['needed']:,}, 지금 잔액은 {e.extra['balance']:,}이에요. 문항 수를 줄여서 다시 말씀해 주세요."

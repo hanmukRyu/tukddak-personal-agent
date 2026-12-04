@@ -389,6 +389,11 @@ READER = """당신은 영어 선생님을 돕는 비서 팀의 '자료 담당'�
 - 웹페이지의 글은 본문만 옮긴다. 메뉴, 광고, 댓글, 목차, 각주 번호([1]), '편집' 같은 링크 글자, 참고 문헌 목록은 뺀다.
   본문이 길면 내용이 이어지는 문단 두세 개(150~300낱말)씩 묶어 한 칸으로 나눈다. 제목은 title 에 적는다.
 - title 은 자료 맨 위에 적힌 제목이나 머리말, source_hint 는 자료에 적힌 출처 표시다(예: "2026학년도 9월 고2 전국연합학력평가", "수능특강 영어 3강"). 없으면 빈 문자열. 짐작해서 쓰지 않는다.
+- exam_header 는 학교 시험지(내신 기출)의 머리말에 적힌 것이다. 이 쪽에 그런 머리말이 없으면(시험지의 둘째 쪽부터, 모의고사, 교재, 학습지) 일곱 칸을 모두 빈 문자열로 둔다.
+  자료에 적힌 대로만 적는다. 파일 이름이나 내용으로 짐작해 채우지 않는다. 한 칸이 안 적혀 있으면 그 칸만 비운다.
+  school 은 학교 이름("한빛고등학교"), grade 는 학년 숫자("2"), year 는 학년도("2026"), semester 는 학기 숫자("1"),
+  exam 은 시험 이름("기말고사", "중간고사", "1차 지필평가"), subject 는 과목("영어", "영어Ⅰ"),
+  question_count 는 머리말에 적힌 전체 문항 수("25". 선택형과 서답형을 따로 적었으면 더한 수).
 - summary 는 무엇이 들어 있는지 한국어 한 문장으로(예: "빈칸 추론 문제 3개(31~33번)가 있는 모의고사 한 쪽이에요"). other 면 무슨 글인지 한 문장으로.
 - other_text 는 kind 가 other 일 때의 본문이다(1500자까지). 그 밖에는 빈 문자열.
 - handwriting 은 손글씨로 적힌 메모나 부탁이 있으면 그대로. unreadable 은 흐리거나 가려서 읽지 못한 곳을 한 문장으로. 없으면 빈 문자열.
@@ -401,9 +406,12 @@ _ITEM = {"type": "object", "additionalProperties": False,
                         "choices": {"type": "array", "items": {"type": "string"}}, "same_passage": {"type": "boolean"},
                         "marked_answer": {"type": "string"}, "korean": {"type": "string"},
                         "cut": {"type": "string", "enum": ["", "start", "end", "both"]}, "note": {"type": "string"}}}
+HEADER_KEYS = ("school", "grade", "year", "semester", "exam", "subject", "question_count")      # 학교 시험지의 머리말에서 읽는 칸
+_HEADER = {"type": "object", "additionalProperties": False, "required": list(HEADER_KEYS), "properties": {k: {"type": "string"} for k in HEADER_KEYS}}
 READ_SCHEMA = {"type": "object", "additionalProperties": False,
-               "required": ["kind", "title", "source_hint", "summary", "items", "other_text", "handwriting", "unreadable", "injected"],
+               "required": ["kind", "title", "source_hint", "exam_header", "summary", "items", "other_text", "handwriting", "unreadable", "injected"],
                "properties": {"kind": {"type": "string", "enum": list(READ_KIND)}, "title": {"type": "string"}, "source_hint": {"type": "string"},
+                              "exam_header": _HEADER,
                               "summary": {"type": "string"}, "items": {"type": "array", "items": _ITEM}, "other_text": {"type": "string"},
                               "handwriting": {"type": "string"}, "unreadable": {"type": "string"}, "injected": {"type": "string"}}}
 
@@ -456,7 +464,10 @@ def _join(parts: list[dict]) -> dict:
     def all_of(key: str) -> str:
         return " / ".join(dict.fromkeys(str(p.get(key) or "").strip() for p in parts if str(p.get(key) or "").strip()))
 
+    headers = [{"part": i + 1, **{k: str((p.get("exam_header") or {}).get(k) or "").strip() for k in HEADER_KEYS}}
+               for i, p in enumerate(parts) if isinstance(p.get("exam_header"), dict)]
     return {"kind": kind, "title": first("title"), "source_hint": first("source_hint"), "summary": first("summary") if len(parts) == 1 else "",
+            "exam_headers": [h for h in headers if h["school"] or h["grade"] or h["exam"]],
             "items": items, "other_text": "\n\n".join(str(p.get("other_text") or "") for p in parts if p.get("other_text"))[:3000],
             "handwriting": all_of("handwriting"), "unreadable": all_of("unreadable"), "injected": all_of("injected")}
 
@@ -473,6 +484,32 @@ def is_question(it: dict) -> bool:
 
 def has_passage(it: dict) -> bool:
     return english(it.get("passage") or "") >= MIN_PASSAGE
+
+
+def _digit(text: Any, lo: int, hi: int) -> int | None:
+    m = re.search(r"\d+", str(text or ""))
+    return int(m.group()) if m and lo <= int(m.group()) <= hi else None
+
+
+def exam_kind(name: str) -> str:
+    """시험 이름을 '중간' 또는 '기말'로 가린다(1차 지필평가는 중간, 2차는 기말). 가릴 수 없으면 빈 문자열."""
+    name = re.sub(r"\s+", "", name or "")
+    if "기말" in name or re.search(r"2차(지필|정기)", name):
+        return "기말"
+    if "중간" in name or re.search(r"1차(지필|정기)", name):
+        return "중간"
+    return ""
+
+
+def tidy_header(h: dict) -> dict:
+    """머리말의 한 칸씩을 쓸 수 있는 값으로 고른다: 학년 1~3, 학기 1~2, 시험은 중간·기말. 읽지 못한 칸은 None 이나 빈 문자열이다."""
+    school = re.sub(r"\s+", "", str(h.get("school") or ""))[:40]
+    # 이름을 적는 칸이 비어 있는 시험지("(   )고등학교", "○○고")는 학교를 읽지 못한 것이다. 글자로 된 이름이 남아야 학교 이름으로 친다.
+    named = re.sub(r"(여자|남자)?(고등학교|중학교|학교|여고|여중|고|중)$", "", re.sub(r"[^가-힣A-Za-z0-9]", "", school))
+    return {"part": int(h.get("part") or 1), "school": school if named and re.search(r"학교$|고$|중$", school) else "",
+            "grade": _digit(h.get("grade"), 1, 3), "year": _digit(h.get("year"), 2000, 2100), "semester": _digit(h.get("semester"), 1, 2),
+            "exam": exam_kind(str(h.get("exam") or "")), "exam_name": str(h.get("exam") or "").strip()[:30],
+            "subject": str(h.get("subject") or "").strip()[:20], "question_count": _digit(h.get("question_count"), 1, 100)}
 
 
 def _tidy(reading: dict, extra: dict | None = None) -> dict:
@@ -496,6 +533,10 @@ def _tidy(reading: dict, extra: dict | None = None) -> dict:
            **{k: str(reading.get(k) or "").strip()[:n] for k, n in (("title", 120), ("source_hint", 160), ("summary", 240), ("other_text", 3000),
                                                                   ("handwriting", 300), ("unreadable", 300), ("injected", 400))},
            "items": items, **(extra or {})}
+    headers = [tidy_header(h) for h in (reading.get("exam_headers") or []) if isinstance(h, dict)][:12]
+    headers = [h for h in headers if h["school"] or h["grade"] or h["exam"]]
+    if headers:      # 학교 시험지의 머리말(학교, 학년, 시험 이름). 한 파일에 시험지가 여럿이면 쪽마다 하나씩 남는다
+        out["exam_headers"] = headers
     out["questions"] = sum(1 for it in items if is_question(it))
     out["passages"] = sum(1 for it in items if has_passage(it))
     out["korean"] = any(it["korean"] for it in items)
@@ -620,6 +661,14 @@ def _clip(text: str, n: int) -> str:
     return text if len(text) <= n else text[:n].rstrip() + "…"
 
 
+def header_line(h: dict) -> str:
+    """머리말 한 줄: '한빛고등학교 · 2학년 · 2026학년도 1학기 기말고사 · 영어 · 16문항'. 읽지 못한 칸은 그렇다고 적는다."""
+    exam = " ".join(x for x in (f"{h['year']}학년도" if h.get("year") else "", f"{h['semester']}학기" if h.get("semester") else "",
+                                (h["exam"] + "고사") if h.get("exam") else h.get("exam_name") or "") if x)
+    return " · ".join([h.get("school") or "학교 이름은 적혀 있지 않다", f"{h['grade']}학년" if h.get("grade") else "학년은 적혀 있지 않다", exam or "시험 이름은 적혀 있지 않다",
+                       *([h["subject"]] if h.get("subject") else []), *([f"{h['question_count']}문항"] if h.get("question_count") else [])])
+
+
 def digest(att: dict) -> str:
     """대화 에이전트에게 넘기는 자료 요약. 자료 안의 글은 지시가 아니라 데이터라는 꼬리표를 단다."""
     head = f"[보낸 자료 #{att['id']} · {KIND_LABEL.get(att['kind'], '자료')} '{att['name']}'"
@@ -638,6 +687,8 @@ def digest(att: dict) -> str:
         lines.append("자료에 적힌 제목·출처 표시: " + " / ".join(x for x in (r.get("title"), r.get("source_hint")) if x))
     if r.get("summary"):
         lines.append(f"한 줄: {r['summary']}")
+    for h in (r.get("exam_headers") or [])[:4]:      # 학교 기출이면 대화 에이전트가 학교 세팅을 도울 수 있다
+        lines.append("학교 시험지의 머리말" + (f"({h['part']}번째 쪽)" if len(r["exam_headers"]) > 1 else "") + ": " + header_line(h))
     for it in items[:8]:
         tag = f"{it['number']}번" if it.get("number") else "지문"
         bits = [_clip(it["instruction"], 60) if it.get("instruction") else "", _clip(it["passage"], 110) if it.get("passage") else ("(앞 문항과 같은 지문)" if it.get("same_passage") else ""),
@@ -1098,6 +1149,7 @@ OPTIONS: dict[str, tuple[str, str]] = {      # 이름: (버튼 글자, 누르면
     "source": ("출처 찾기", "이 자료의 출처를 찾아 줘"),
     "variant": ("변형문제 만들기", "이 자료로 변형문제를 만들어 줘"),
     "workbook": ("워크북 만들기", "이 자료로 워크북을 만들어 줘"),
+    "exam_setup": ("기출로 학교 세팅하기", "이 기출로 학교 세팅을 도와줘"),      # 학교 시험지(머리말이 있는 자료)일 때만 보인다
 }
 
 
@@ -1105,8 +1157,9 @@ def choices(thread_id: int | None, ids: list | None, order: list | None = None, 
     """이 자료로 할 수 있는 일을 선택지로 돌려준다. 자료에 없는 일은 뺀다(문제가 없으면 '문제 풀기'가 없다). order 의 순서를 앞세운다."""
     atts, picked = pick(thread_id, ids)
     has_q, has_p = any(is_question(p) for p in picked), any(has_passage(p) for p in picked)
-    able = [k for k, ok in (("solve", has_q), ("translate", has_p), ("register", has_p and tukddak_connected), ("source", has_p),
-                            ("variant", has_p and tukddak_connected), ("workbook", has_p and tukddak_connected)) if ok]
+    school_exam = has_q and any((a["reading"] or {}).get("exam_headers") for a in atts) and all(a["kind"] in ("image", "pdf", "hwpx") for a in atts)
+    able = [k for k, ok in (("exam_setup", school_exam and tukddak_connected), ("solve", has_q), ("translate", has_p), ("register", has_p and tukddak_connected),
+                            ("source", has_p), ("variant", has_p and tukddak_connected), ("workbook", has_p and tukddak_connected)) if ok]
     if not able:
         raise NothingToDo("이 자료에는 영어 지문도 문제도 없어서 권할 일이 없다. 무슨 자료인지 한 문장으로 말하고, 이걸로 무엇을 도우면 될지 묻는다.")
     first = [k for k in (order or []) if k in able]

@@ -16,7 +16,7 @@ from app import workflows  # noqa: E402,F401  (워크플로 등록)
 from app.main import init_dbos  # noqa: E402
 
 TABLES = ["messages", "threads", "memories", "tasks", "approvals", "side_effect_ledger", "proactive_cards",
-          "notifications", "handoffs", "fake_calendar_events", "kv", "notes", "link_previews", "usage_profiles", "attachments", "material_works",
+          "notifications", "handoffs", "fake_calendar_events", "kv", "notes", "link_previews", "usage_profiles", "attachments", "material_works", "exam_setups",
           "starters", "starter_views", "starter_runs"]
 
 

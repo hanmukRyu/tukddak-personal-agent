@@ -26,7 +26,7 @@ import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from app import materials_fake as fake
 
@@ -42,6 +42,33 @@ VET_A, VET_B, VET_SOURCE = (f"{p}-0000-4000-8000-000000000003" for p in ("aaaaaa
 PROJECT, EXT_SOURCE, MATERIAL, LESSON = (f"{p}-0000-4000-8000-000000000001" for p in ("aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd"))
 SENTENCE = ("People often assume that a new idea arrives in a flash, but most of them grow slowly out of repeated attempts, "
             "small failures, and conversations that seemed unimportant at the time. ")
+
+
+# 가짜 학교 시험지 한 부(25문항): 빈칸(문장) 4, 어법 3, 순서 3, 삽입 2, 어휘 2, 주제 2, 어순 배열 2, 그리고 한 번씩 나온 유형들. 영영풀이는 뚝딱이 만들지 않는 유형이다.
+EXAM_TYPES = [("blank/sentence", "빈칸(문장)", 4, "중"), ("grammar/underline_standard", "어법", 3, "중"), ("order/standard_3", "순서", 3, "중"),
+              ("insertion/standard", "문장 삽입", 2, "중"), ("vocabulary/underline_standard", "어휘(문맥상 낱말)", 2, "중"), ("topic/standard", "주제", 2, "하"),
+              ("oe_arrangement/fixed_arrangement", "서술형 어순배열(단어 고정)", 2, "중"), ("content_match/standard", "내용불일치", 1, "하"),
+              ("summary/two_blank", "요약문", 1, "중"), ("inference/implication", "함축 의미", 1, "중"), ("oe_error_correction/grammar_error", "서술형 어법오류", 1, "하"),
+              ("oe_summary_blank/excerpt_fill", "서술형 요약문 빈칸", 1, "하"), ("oe_korean_translation/basic", "서술형 우리말 영작", 1, "중"), (None, "영영풀이", 1, "하")]
+# 12문항짜리 시험: 유형이 모두 한두 문항이라 근거가 약하다
+EXAM_TYPES_SMALL = [("blank/sentence", "빈칸(문장)", 2, "중"), ("grammar/underline_standard", "어법", 2, "중"), ("order/standard_3", "순서", 1, "중"),
+                    ("insertion/standard", "문장 삽입", 1, "하"), ("topic/standard", "주제", 1, "하"), ("title/standard", "제목", 1, "하"),
+                    ("content_match/standard", "내용불일치", 1, "하"), ("oe_arrangement/fixed_arrangement", "서술형 어순배열(단어 고정)", 1, "중"),
+                    ("oe_error_correction/grammar_error", "서술형 어법오류", 1, "중"), ("oe_korean_translation/basic", "서술형 우리말 영작", 1, "하")]
+
+
+def exam_profile(types: list[tuple], kept: int | None = None) -> dict:
+    """출제 분석의 결과(우리가 읽는 칸만): 유형별 문항 수와 가늠한 난이도. kept 를 주면 앞에서부터 그만큼의 문항만 센다(일부만 읽힌 시험지)."""
+    entries, left = [], kept
+    for coord, label, n, diff in types:
+        if left is not None:
+            n = min(n, left)
+            left -= n
+        if n < 1:
+            continue
+        entries.append({"type_id": (coord or label).replace("/", "_"), "type_label_ko": label, "taxonomy_coordinates": coord, "observed_count": n,
+                        "share": 0, "support_level": "enforced", "point_guides": [{"difficulty_mix": {diff: n}}]})
+    return {"schema_version": 1, "type_entries": entries}
 
 
 def passage(topic: str, n: int = 3) -> str:
@@ -113,6 +140,17 @@ class World:
             {"user_id": TEACHER, "key": "type_preset:exam", "updated_at": "2026-11-28T00:00:00Z",
              "value": [{"id": "1", "label": "지난 중간고사", "typeIds": [12, 10, 15, 16, 11, 22], "typeNames": ["빈칸", "어법", "순서", "삽입", "어휘", "어순 배열"]}]},
         ]
+        # 학교 기출: 올린 원본, 문항 추출, 출제 분석(뚝딱의 생성 서버가 하는 일을 흉내 낸다). 시험이 exam_* 로 어떤 시험지인지 정한다.
+        self.uploads: dict[str, bytes] = {}
+        self.school_exam_extractions: list[dict] = []
+        self.school_exam_extraction_owners: list[dict] = []
+        self.school_exam_partial_consents: list[dict] = []
+        self.school_exam_profiles: list[dict] = []
+        self.exam_sec = 0.2                     # 추출과 분석이 각각 이만큼 걸린다
+        self.exam_types = EXAM_TYPES            # 이 시험지에 나온 유형: [(좌표, 이름, 문항 수, 가늠한 난이도)]
+        self.exam_missing: list[int] = []       # 읽히지 않은 문항 번호(일부만 읽힌 시험지)
+        self.exam_consent_allowed = True
+        self.exam_fail: str | None = None       # 추출이 이 오류 코드로 실패한다
         self.background_tasks: list[dict] = []
         self.background_task_items: list[dict] = []
         self.worksheet_sheets: list[dict] = []
@@ -223,8 +261,31 @@ class World:
             return None
         return self.alias or claims["sub"]
 
+    # ---- 학교 기출의 진행: 읽을 때마다 시간이 지났으면 추출과 분석을 끝낸다
+    def advance_exams(self) -> None:
+        with self.lock:
+            for x in self.school_exam_extractions:
+                if x["status"] != "queued" or time.time() - x["_started"] < self.exam_sec:
+                    continue
+                if self.exam_fail:
+                    x.update(status="failed", error={"code": self.exam_fail, "message": "stub"})
+                    continue
+                total = sum(n for _, _, n, _ in self.exam_types)
+                numbers = [n for n in range(1, total + 1) if n not in self.exam_missing]
+                partial = {"missing_question_count": len(self.exam_missing), "expected_question_count": total, "extracted_question_count": len(numbers),
+                           "missing_question_numbers": list(self.exam_missing), "missing_page_count": 1, "consent_allowed": self.exam_consent_allowed} if self.exam_missing else None
+                x.update(status="succeeded", progress={"phase": "checking", "questions_seen": len(numbers)},
+                         result={"is_valid": not self.exam_missing, "exam_meta": {"school_name": "한빛고등학교", "grade": 2, "declared_question_count": total},
+                                 "questions": [{"number": n} for n in numbers], "partial": partial, "warnings": []})
+            for pf in self.school_exam_profiles:
+                if pf["status"] not in ("queued", "running") or time.time() - pf["_started"] < self.exam_sec:
+                    continue
+                pf.update(status="succeeded", progress_phase="finalize", progress_done=2, progress_total=2, profile=exam_profile(self.exam_types, pf["_kept"]),
+                          history_question_count=pf["_kept"])
+
     # ---- 만들기의 진행: 읽을 때마다 지난 시간만큼 문항을 끝낸다
     def advance(self) -> None:
+        self.advance_exams()
         with self.lock:
             for t in self.background_tasks:
                 if t["status"] != "loading":
@@ -459,6 +520,8 @@ def make_handler(world: World):
             """RLS 흉내: 자기 행만 보인다."""
             if "user_id" in r:
                 return r["user_id"] == user
+            if "_user" in r:      # 학교 기출의 추출·분석 행
+                return r["_user"] == user
             if table in ("worksheet_sheets",):
                 return any(p["id"] == r["project_id"] and p["user_id"] == user for p in world.projects)
             if table in ("worksheet_sheet_items", "workbook_items"):
@@ -469,11 +532,29 @@ def make_handler(world: World):
 
         def do_POST(self):  # noqa: N802
             u = urlparse(self.path)
-            body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0)) or 0) or b"{}")
+            raw = self.rfile.read(int(self.headers.get("content-length", 0)) or 0)
+            if u.path.startswith("/storage/v1/object/uploads/"):      # 파일 올리기(본문이 곧 파일이다). 뚝딱의 저장소처럼 자기 것만, 같은 자리에 두 번은 못 올린다
+                user, path = self._user(), unquote(u.path.removeprefix("/storage/v1/object/uploads/"))
+                if not user:
+                    return self._send(401, {"message": "JWT expired"})
+                world.requests.append(("POST", u.path, {"bytes": len(raw), "content_type": self.headers.get("content-type", "")}))
+                if world.rest_down:
+                    return self._send(500, {"message": "storage unavailable"})
+                with world.lock:
+                    if path in world.uploads:
+                        return self._send(409, {"error": "Duplicate", "message": "The resource already exists"})
+                    world.uploads[path] = raw
+                return self._send(200, {"Key": f"uploads/{path}"})
+            body = json.loads(raw or b"{}")
             grant = parse_qs(u.query).get("grant_type", [""])[0]
             self._from_web("POST", u.path)
             if u.path.startswith("/storage/v1/object/sign/uploads/covers/") and self._user():
                 return self._send(200, {"signedURL": u.path.removeprefix("/storage/v1") + "?token=stub-cover"})
+            if u.path.startswith("/storage/v1/object/sign/uploads/school-exams/") and self._user():
+                if unquote(u.path.removeprefix("/storage/v1/object/sign/uploads/")) not in world.uploads or body.get("expiresIn") != 3600:
+                    return self._send(400, {"error": "not_found"})
+                world.requests.append(("POST", u.path, body))
+                return self._send(200, {"signedURL": u.path.removeprefix("/storage/v1") + "?token=stub-exam"})
             if u.path == "/auth/v1/token" and grant == "password":
                 if body.get("email") in EMAILS and body.get("password") == "right-password":      # 시험용으로 정해 둔 값(실제 계정이 아니다)
                     return self._send(200, world.issue(EMAILS[body["email"]]))
@@ -502,6 +583,54 @@ def make_handler(world: World):
             name = u.path.rsplit("/", 1)[-1]
             world.requests.append(("POST", u.path, body))
             world.advance()
+            if u.path == "/api/v1/school-exam/extract/background":      # 문항 추출 접수(뚝딱 웹의 '기출 올리기'가 부르는 곳)
+                if world.agent_down:
+                    return self._send(503, {"detail": "backend_failure"})
+                req = body.get("request") or {}
+                urls = req.get("content") if isinstance(req.get("content"), list) else [req.get("content")]
+                if (set(body) != {"extraction_id", "school_id", "grade", "storage_path", "request"} or req.get("input_type") not in ("pdf", "image", "hwpx")
+                        or not all(isinstance(x, str) and "/storage/v1/object/sign/uploads/school-exams/" in x and "token=stub-exam" in x for x in urls)
+                        or (req["input_type"] != "image" and len(urls) != 1)):
+                    return self._send(422, {"detail": "invalid request"})
+                with world.lock:
+                    world.school_exam_extractions.append({"id": body["extraction_id"], "_user": user, "school_id": body["school_id"], "grade": body["grade"],
+                                                          "storage_path": body["storage_path"], "status": "queued", "progress": {"phase": "reading", "questions_seen": 0},
+                                                          "result": None, "error": None, "_started": time.time()})
+                return self._send(202, {"extraction_id": body["extraction_id"], "status": "queued"})
+            if u.path == "/api/v1/school-exam/profile/start":      # 출제 분석 접수
+                if world.agent_down:
+                    return self._send(503, {"detail": "backend_failure"})
+                if not set(body) <= {"extraction_ids", "accepted_partial_extraction_ids", "exam_kind", "grade", "school_track"} or body.get("exam_kind") not in ("중간", "기말") \
+                        or not re.fullmatch(r"고[1-3]", str(body.get("grade") or "")):
+                    return self._send(422, {"detail": "invalid request"})
+                with world.lock:
+                    mine = [x for x in world.school_exam_extractions if x["id"] in (body.get("extraction_ids") or []) and x["_user"] == user and x["status"] == "succeeded"]
+                    if len(mine) != len(body.get("extraction_ids") or []) or not mine:
+                        return self._send(422, {"detail": "extraction input integrity failure"})
+                    accepted = set(body.get("accepted_partial_extraction_ids") or [])
+                    consented = {c["extraction_id"] for c in world.school_exam_partial_consents if c["user_id"] == user}
+                    if any(x["result"]["partial"] and not (x["id"] in accepted and x["id"] in consented) for x in mine):
+                        return self._send(422, {"detail": "partial_extraction_unconsented"})
+                    kept = sum(len(x["result"]["questions"]) for x in mine)
+                    job = str(uuid.uuid4())
+                    row = {"id": job, "_user": user, "status": "running", "progress_phase": "labeling", "progress_done": 0, "progress_total": 1, "error": None,
+                           "profile": None, "history_question_count": None, "extraction_ids": [x["id"] for x in mine], "_started": time.time(), "_kept": kept}
+                    if kept < 10:
+                        row.update(status="failed", error="insufficient_history_questions: need at least 10")
+                    world.school_exam_profiles.append(row)
+                return self._send(202, {"profile_job_id": job, "status": "queued", "result": None, "error": None})
+            if u.path in ("/rest/v1/school_exam_extraction_owners", "/rest/v1/school_exam_partial_consents"):
+                if world.rest_down:
+                    return self._send(500, {"code": "XX000", "message": "database unavailable"})
+                if body.get("user_id") != user and not world.alias:      # (평가에서 다른 선생님으로 볼 때는 토큰의 주인과 보이는 선생님이 다르다)
+                    return self._send(403, {"code": "42501", "message": "new row violates row-level security policy"})
+                table = u.path.removeprefix("/rest/v1/")
+                if table.endswith("consents") and (parse_qs(u.query).get("on_conflict") != ["extraction_id"] or "merge-duplicates" not in self.headers.get("prefer", "")):
+                    return self._send(409, {"code": "23505", "message": "duplicate key value violates unique constraint"})
+                with world.lock:
+                    rows = getattr(world, table)
+                    rows[:] = [r for r in rows if r["extraction_id"] != body.get("extraction_id")] + [{**body, "user_id": user if world.alias else body["user_id"]}]
+                return self._send(201)
             if u.path.startswith("/api/v1/passage/"):      # 뚝딱의 지문 분석 서비스(뚝딱 웹이 외부 지문을 넣을 때 부른다)
                 if world.agent_down:
                     return self._send(500, {"detail": "analysis failed"})

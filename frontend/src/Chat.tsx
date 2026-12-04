@@ -4,6 +4,7 @@ import { fmtClock, fmtDay, fmtStamp, get, josa, sameDay, send, stripMem, type Fi
 import { Icon, Markdown, Rows } from './ui'
 import { FileCard, GenResultCard } from './Generation'
 import { AttachButton, AttachTray, ChoicesCard, SentFiles, useAttachments, WorkCard } from './Attachments'
+import { ExamSetupCard, SetupFixForm } from './ExamSetup'
 import { LiveView } from './Live'
 
 export type Msg = { id?: number; key?: string; thread_id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
@@ -274,7 +275,9 @@ function useTypedLines(lines: string[], start: boolean) {
       }
     }
     timer = window.setTimeout(tick, 520)
-    return () => clearTimeout(timer)
+    // 쓰다가 거둘 때는 대본도 비운다. 개발 화면(StrictMode)은 처음 붙을 때 효과를 한 번 거뒀다가 다시 거는데,
+    // 대본이 남아 있으면 다시 걸 때 '이미 쓰는 중'으로 보고 건너뛰어 점 세 개에서 멈춘다(인사도 버튼도 안 나온다).
+    return () => { clearTimeout(timer); script.current = null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start])
   if (shown.done) return { parts: lines.map((text) => ({ text, typing: false, dots: false })), done: true }
@@ -438,7 +441,7 @@ function Message({ m, name, data, onChange, onPick }: { m: Msg; name: string; da
       </div>
     )
   }
-  if (m.role === 'event') return <EventMessage m={m} data={data} onChange={onChange} name={name} />
+  if (m.role === 'event') return <EventMessage m={m} data={data} onChange={onChange} name={name} onPick={onPick} />
   const tools: Json[] = m.meta?.tools ?? []
   const used: Json[] = m.meta?.used_memories ?? []
   // 말한 순서가 기록돼 있으면 그대로, 없으면(예전 대화·브리핑) 도구 줄 → 글 순서로 보여 준다.
@@ -584,6 +587,12 @@ function ToolLines({ tools }: { tools: Json[] }) {
   )
 }
 
+/** 승인한 카드가 시작한, 뚝딱에서 도는 일(자료 만들기, 기출 분석). 진행 카드로 이어 보여 준다. */
+function watchedTask(a: Json | undefined, data: ChatData): Json | null {
+  const id = a?.result?.watch_generation ?? a?.result?.watch_exam_setup
+  return id ? data.tasks.find((x) => x.id === id) ?? null : null
+}
+
 function ToolCards({ tools, name, data, onChange, onPick }: { tools: Json[]; name: string; data: ChatData; onChange: () => void; onPick?: (text: string) => void }) {
   const cards = tools.filter((t) => t.type === 'approval' || t.card)
   if (!cards.length) return null
@@ -592,8 +601,8 @@ function ToolCards({ tools, name, data, onChange, onPick }: { tools: Json[]; nam
       {cards.map((t, i) => {
         if (t.type === 'approval') {
           const a = data.approvals.find((x) => x.id === t.approval.id) ?? t.approval
-          // 뚝딱에 맡긴 자료는 승인한 카드 바로 아래에 진행 카드가 이어진다.
-          const watching = a.result?.watch_generation ? data.tasks.find((x) => x.id === a.result.watch_generation) : null
+          // 뚝딱에 맡긴 자료와 기출 분석은 승인한 카드 바로 아래에 진행 카드가 이어진다.
+          const watching = watchedTask(a, data)
           return (
             <Fragment key={i}>
               <ApprovalCard a={a} onChange={onChange} />
@@ -663,13 +672,16 @@ const APPROVAL_STATE: Record<string, [string, string]> = {
 /** 남에게 닿는 일은 이 카드의 버튼을 눌러야만 실행된다. */
 export function ApprovalCard({ a, onChange }: { a: Json; onChange: () => void }) {
   const [sent, setSent] = useState(false)
+  const [fixing, setFixing] = useState(false)
+  const setup = a.tool === 'tukddak_exam_setup'      // 기출 확인 카드: 왼쪽 버튼은 닫지 않고 고치는 칸을 연다
   const act = async (what: 'approve' | 'reject') => {
     setSent(true)
     try { await send(`/api/approvals/${a.id}/${what}`) } catch (e) { console.warn(String(e)) }
     setTimeout(() => { onChange(); setSent(false) }, 400)
   }
   // 왼쪽 버튼이 '바꾸기'인 카드(자료 만들기)는 닫은 것을 거절이라고 하지 않는다.
-  const state: [string, string] | undefined = a.status === 'rejected' && a.labels ? ['gray', '바꾸려고 닫았어요'] : APPROVAL_STATE[a.status]
+  const state: [string, string] | undefined = a.status === 'rejected' && a.labels ? ['gray', setup ? '닫았어요' : '바꾸려고 닫았어요']
+    : setup && a.status === 'done' ? ['green', '확인했어요'] : APPROVAL_STATE[a.status]
   return (
     <div className={`card approval ${a.status} ${a.tool === 'web_submit' ? 'long' : ''}`}>
       <div className="card-title">
@@ -679,10 +691,12 @@ export function ApprovalCard({ a, onChange }: { a: Json; onChange: () => void })
       {a.rows?.length ? <Rows rows={a.rows} /> : <div className="card-body">{a.preview}</div>}
       {a.note && a.status === 'pending' && <small className="muted">{a.note}</small>}
       {a.tainted && a.status === 'pending' && <div className="warn-line">웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.</div>}
-      {a.status === 'pending' ? (
+      {a.status === 'pending' && fixing ? (
+        <SetupFixForm a={a} onClose={() => setFixing(false)} onChange={onChange} />
+      ) : a.status === 'pending' ? (
         <>
           <div className="card-actions">
-            <button type="button" className="pill white" disabled={sent} onClick={() => act('reject')}>{a.labels?.[0] ?? '거절'}</button>
+            <button type="button" className="pill white" disabled={sent} onClick={() => (setup ? setFixing(true) : act('reject'))}>{a.labels?.[0] ?? '거절'}</button>
             <button type="button" className="pill black" disabled={sent} onClick={() => act('approve')}>{a.labels?.[1] ?? '승인'}</button>
           </div>
           <small className="muted center">{new Date(a.expires_at).toDateString() === new Date().toDateString() ? '' : `${fmtDay(a.expires_at)} `}{fmtClock(a.expires_at)}까지 눌러 주세요</small>
@@ -702,6 +716,10 @@ export function TaskCard({ task, title, name, onChange, inChat }: { task?: Json;
   const steps: Json[] = task?.steps ?? []
   const last = steps[steps.length - 1]?.text
   const making = task?.kind === 'generation'      // 뚝딱에서 자료를 만드는 일
+  const exam = task?.kind === 'exam_setup'        // 뚝딱에서 기출을 분석하는 일
+  const asking = exam && running && task?.input?.phase === 'consent'      // 일부만 읽혀서 선생님의 답을 기다리는 중
+  // 끝난 기출 분석은 대화에 남는 알림(기억한 세팅 카드, 못 끝낸 까닭)이 대신한다.
+  if (exam && inChat && (status === 'done' || status === 'failed')) return null
   // 끝난 자료는 결과 카드가 대신한다: 대화 안에서는 바로 아래에 따라오고, 맡긴 일에서는 이 자리에 보여 준다.
   if (making && !running && inChat) return null
   if (making && !running && task?.outcome) return <GenResultCard o={task.outcome} taskId={task.id} />
@@ -709,6 +727,7 @@ export function TaskCard({ task, title, name, onChange, inChat }: { task?: Json;
   if (inChat && status === 'done') return <div className="line green"><Icon name="check" size={14} />다 알아봤어요</div>
   const head = making
     ? (running ? `${josa(name, '이', '가')} 만드는 중…` : status === 'cancelled' ? '그만뒀어요' : '끝까지 만들지 못했어요')
+    : exam ? (asking ? '답을 기다리고 있어요' : running ? '기출 분석 중' : status === 'done' ? '기출 분석이 끝났어요' : status === 'cancelled' ? '그만뒀어요' : '끝까지 분석하지 못했어요')
     : running ? `${josa(name, '이', '가')} 알아보는 중…` : status === 'done' ? '다 알아봤어요' : status === 'cancelled' ? '그만뒀어요' : '끝까지 알아보지 못했어요'
   return (
     <div className={`card task-card ${status}`}>
@@ -716,7 +735,7 @@ export function TaskCard({ task, title, name, onChange, inChat }: { task?: Json;
         {running ? <span className="box"><Icon name="monitor" size={18} /></span> : <span className={`check ${status !== 'done' ? 'off' : ''}`}><Icon name={status === 'done' ? 'check' : 'close'} size={15} /></span>}
         <div>
           <b>{head}</b>
-          <small className={running ? 'blue' : 'muted'}>{running ? `${last ?? '곧 시작해요'} · ${task?.progress ?? 0}%` : task?.title ?? title}</small>
+          <small className={running ? 'blue' : 'muted'}>{asking ? '일부만 읽혔어요. 어떻게 할지 알려 주세요' : running ? `${last ?? '곧 시작해요'} · ${task?.progress ?? 0}%` : task?.title ?? title}</small>
         </div>
       </div>
       {running && (
@@ -790,7 +809,7 @@ export function HandoffCard({ h, onChange }: { h: Json; onChange: () => void }) 
 }
 
 /** 앱이 대화에 남긴 알림: 승인 결과는 한 줄로, 끝난 조사는 말풍선과 카드로. */
-function EventMessage({ m, data, onChange, name }: { m: Msg; data: ChatData; onChange: () => void; name: string }) {
+function EventMessage({ m, data, onChange, name, onPick }: { m: Msg; data: ChatData; onChange: () => void; name: string; onPick?: (text: string) => void }) {
   const kind: string | undefined = m.meta?.kind ?? (m.meta?.task_id ? 'task_done' : m.content.startsWith('승인한 작업을 실행') ? 'approval_done' : m.content.startsWith('승인을 거절') ? 'approval_rejected' : undefined)
   const at = m.created_at ? ` · ${fmtClock(m.created_at)}` : ''
   if (kind === 'approval_done') return <div className="line green"><Icon name="check" size={14} />{m.meta?.done_text ?? '승인하신 일을 끝냈어요'}{at}</div>
@@ -815,7 +834,7 @@ function EventMessage({ m, data, onChange, name }: { m: Msg; data: ChatData; onC
   }
   if (kind === 'approval_next') {      // 자료함에 넣은 뒤 이어서 띄운 만들기 확인 카드
     const a = data.approvals.find((x) => x.id === m.meta?.approval_id) ?? m.meta?.approval
-    const watching = a?.result?.watch_generation ? data.tasks.find((x) => x.id === a.result.watch_generation) : null
+    const watching = watchedTask(a, data)
     return (
       <div className="msg assistant">
         <div className="bubble"><p>{m.meta?.headline}</p></div>
@@ -823,6 +842,40 @@ function EventMessage({ m, data, onChange, name }: { m: Msg; data: ChatData; onC
           {a && <ApprovalCard a={a} onChange={onChange} />}
           {watching && <TaskCard task={watching} title={watching.title} name={name} onChange={onChange} inChat />}
         </div>
+      </div>
+    )
+  }
+  if (kind === 'exam_setup_done') {      // 기출 분석이 끝났다: 먼저 기억했다는 것을 알리고, 기억한 세팅을 보여 준 뒤에 이어서 할 일을 권한다
+    return (
+      <div className="msg assistant">
+        <div className="line green"><Icon name="check" size={14} />기출 분석이 끝났어요{at}</div>
+        <div className="tool-lines"><div><Icon name="brain" size={14} /><span>분석 결과를 기억해 뒀어요</span></div></div>
+        <div className="bubble"><p>{m.meta?.headline}</p></div>
+        <div className="cards"><ExamSetupCard id={m.meta?.setup_id} onPick={onPick} /></div>
+        {m.meta?.card?.options?.length > 0 && (
+          <>
+            <div className="bubble"><p>{m.meta?.next_headline}</p></div>
+            <div className="cards"><ChoicesCard c={m.meta.card} onPick={onPick} /></div>
+          </>
+        )}
+      </div>
+    )
+  }
+  if (kind === 'exam_setup_partial') {   // 일부만 읽혔다: 읽힌 문항으로 갈지 선생님이 정한다. 이미 정했으면 버튼을 잠근다
+    const task = data.tasks.find((t) => t.id === m.meta?.task_id)
+    const waiting = !!task && task.status === 'running' && task.input?.phase === 'consent'
+    return (
+      <div className="msg assistant">
+        <div className="bubble"><p>{m.meta?.headline}</p></div>
+        {m.meta?.card && <div className="cards"><ChoicesCard c={m.meta.card} onPick={onPick} disabled={!waiting} /></div>}
+      </div>
+    )
+  }
+  if (kind === 'exam_setup_failed') {
+    return (
+      <div className="msg assistant">
+        <div className="line red">기출 분석을 끝내지 못했어요{at}</div>
+        <div className="bubble"><p>{m.meta?.headline ?? m.content}</p></div>
       </div>
     )
   }

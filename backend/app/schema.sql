@@ -245,6 +245,28 @@ create table if not exists usage_profiles (
   analyzed_at timestamptz not null
 );
 
+-- 기출로 정해 둔 학교·학년 세팅(app/examsetup.py). 선생님이 올린 학교 기출을 뚝딱이 분석한 결과를 정해진 칸으로 기억한다.
+-- 문장으로 된 기억(memories)이 아니다: 유형 번호, 문항 수, 난이도 건수만 들어가므로 자료 속 글이 섞일 수 없다.
+create table if not exists exam_setups (
+  id bigserial primary key,
+  user_id text not null,
+  folder_key text not null,                    -- '학교_학년' (뚝딱의 학교·학년 폴더와 같은 열쇠)
+  school text not null,
+  grade int not null,
+  exams jsonb not null default '[]',           -- 근거가 된 기출들: [{extraction_id, label, exam_kind, questions, expected, missing, accepted_partial}]
+  profile_id text,                             -- 뚝딱의 출제 분석 번호
+  type_counts jsonb not null default '[]',     -- 유형별 문항 수: [{type_id, count}] (뚝딱이 만들 수 있는 유형만)
+  unsupported jsonb not null default '[]',     -- 뚝딱이 아직 만들지 않는 유형: [{label, count}]
+  difficulty_counts jsonb not null default '{}',   -- 뚝딱이 문항마다 가늠한 난이도의 건수: {"상": n, "중": n, "하": n}
+  weak boolean not null default false,         -- 근거가 약하다(유형이 모두 한두 문항)
+  type_ids jsonb not null default '[]',        -- 분석으로 켜 둔 유형
+  difficulties jsonb not null default '[]',    -- 분석으로 켜 둔 난이도
+  edited jsonb,                                -- 선생님이 고친 값: {type_ids?, difficulties?}. 있으면 이것이 앞선다
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, folder_key)
+);
+
 -- 사용자별 데이터 분리
 alter table settings add column if not exists last_seen_at timestamptz not null default now();   -- 마지막으로 들어온 때(뒤에서 도는 제안은 최근에 온 사람 것만 만든다)
 alter table proactive_cards drop constraint if exists proactive_cards_dedupe_key_key;            -- 같은 제안 키를 두 사람이 따로 가질 수 있다

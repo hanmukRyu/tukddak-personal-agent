@@ -549,8 +549,9 @@ def test_a_teacher_new_to_tukddak_gets_the_first_material_line(tk, monkeypatch):
     c = tk.login(NEWBIE)                                                                      # 학교도, 만든 자료도 없다
     wait_for(lambda: c.get("/api/usage").json()["state"] == "no_folder", timeout=20)
     got = picked_for(c, NEWBIE)
-    # 무엇으로 만들지 모르는 "모의고사 변형문제 5문항 만들어 줘"는 비서가 되물을 수밖에 없어 싣지 않는다. 일정도 없으니 눌러 볼 것 하나만 남는다
-    assert [(i["type"], i["text"], i["source"]) for i in got] == [("lookup", SAMPLE, "intro")]
+    # 무엇으로 만들지 모르는 "모의고사 변형문제 5문항 만들어 줘"는 비서가 되물을 수밖에 없어 싣지 않는다. 일정도 없다.
+    # 남는 것은 둘이다: 학교 기출 한 부로 하는 학교 세팅(누르면 기출을 보내 달라고 안내한다)과 눌러 볼 것 하나. 뚝딱의 한마디는 붙지 않는다(소개하는 말이 먼저다)
+    assert [(i["type"], i["text"], i["source"], i["lead"]) for i in got] == [("setup", "학교 기출 한 부로 우리 학교 세팅해 줘", "intro", ""), ("lookup", SAMPLE, "intro", "")]
 
 
 def test_no_material_starters_when_there_are_no_credits_to_make_them(tk):

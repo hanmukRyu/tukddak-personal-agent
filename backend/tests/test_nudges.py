@@ -86,7 +86,7 @@ def made(user: str, kind: str = "variant", days_ago: float = 1, sheet: str = "sh
 
 def test_a_teacher_without_a_school_folder_is_offered_to_set_one_and_setting_it_ends_the_offer(account):
     used(account, NEWBIE, "no_folder")
-    first = shown(NEWBIE)[0]
+    first = next(i for i in shown(NEWBIE) if i["text"] == SCHOOL)
     assert (first["type"], first["text"], first["source"]) == ("setup", SCHOOL, "intro")
     assert "학교와 학년을 알려 주시면" in first["lead"]                                          # 여쭙는 말은 버튼이 아니라 뚝딱이 건네는 한마디에 있다
     out = call(NEWBIE, "tukddak_set_school", {"school": "한빛고", "grade": 2})
@@ -249,7 +249,8 @@ def test_a_tapped_offer_rests_and_one_passed_over_on_two_days_rests_for_long(acc
         got = c.get("/api/starters").json()["items"]
         if got and (text or pick):
             view = c.post("/api/starters/seen", json={"ids": [i["id"] for i in got]}).json()["view"]
-            say(c, NEWBIE, text or got[0]["text"], view=view, **({"picked": got[0]["id"]} if pick else {}))
+            mine = next((i for i in got if i["text"] == SCHOOL), got[0])      # 학교 폴더 권유를 누른다(그 앞에 기출로 학교 세팅 권유가 함께 떠 있다)
+            say(c, NEWBIE, text or mine["text"], view=view, **({"picked": mine["id"]} if pick else {}))
         return [i["text"] for i in got]
 
     assert SCHOOL in visit(1, pick=True)                                                       # 눌렀다
@@ -265,18 +266,18 @@ def test_a_tapped_offer_rests_and_one_passed_over_on_two_days_rests_for_long(acc
 
 def test_memory_off_gets_no_offers_because_they_could_not_be_rested(account):
     used(account, NEWBIE, "no_folder")
-    assert keys(NEWBIE) == ["school"]
+    assert keys(NEWBIE) == ["exam_setup", "school"]
     with db.acting_as(NEWBIE):
         db.q("update settings set memory_enabled=false where user_id=:u", u=NEWBIE)
         got = starter.serve()["items"]
-    assert SCHOOL not in [i["text"] for i in got] and all(not i["lead"] for i in got)
+    assert not {SCHOOL, nudges.EXAM_SETUP} & {i["text"] for i in got} and all(not i["lead"] for i in got)
 
 
 def test_each_teacher_gets_offers_from_their_own_account_and_their_own_records(account):
     used(account, NEWBIE, "no_folder")
     used(account, OTHER, "no_sheets")
     task = made(OTHER)
-    assert keys(NEWBIE) == ["school"] and keys(OTHER)[:2] == ["receive", "exam_date"]          # 다른 선생님이 만든 자료나 폴더가 섞이지 않는다
+    assert keys(NEWBIE) == ["exam_setup", "school"] and keys(OTHER)[:2] == ["receive", "exam_date"]          # 다른 선생님이 만든 자료나 폴더가 섞이지 않는다
     with db.acting_as(NEWBIE):
         nudges.received(task)                                                                  # 다른 선생님 쪽에 적힌 기록은
     assert keys(OTHER)[0] == "receive"                                                         # 이 선생님의 권유를 지우지 않는다
@@ -408,3 +409,43 @@ def test_dealing_with_it_on_the_tukddak_web_ends_the_offer_the_same_day(account)
         wait_for(lambda: not starter.running(), timeout=20)
         starter.run("open")                                                                    # 억지로 다시 고르지 않고, 평소처럼
     assert keys(OTHER) == []
+
+
+# ---------------------------------------------------------------- 처음 쓰는 선생님: 기출 한 부로 학교 세팅 (app/examsetup.py)
+
+def test_a_teacher_with_no_folder_and_no_records_is_offered_the_exam_setup_first(account):
+    used(account, NEWBIE, "no_folder")
+    assert keys(NEWBIE)[:2] == ["exam_setup", "school"]                                        # 학교 폴더만 만드는 권유보다 앞에, 그 옆에 놓인다
+    first = shown(NEWBIE)[0]
+    assert (first["type"], first["text"], first["source"]) == ("setup", nudges.EXAM_SETUP, "intro")
+    assert first["lead"] == "학교 기출 한 부만 보내 주시면 폴더를 잡고 그 시험의 유형과 난이도를 기억해 둘게요." and len(first["lead"]) <= starter.LEAD_MAX
+    # 누르면 진행된다: 기출이 아직 없으니 도구가 '보내 달라고 안내하라'고 답한다(비서는 되묻지 않고 그대로 안내한다)
+    out = call(NEWBIE, "tukddak_exam_setup", {})
+    assert out["status"] == "error" and "사진이나 PDF 로 보내 달라고" in out["message"]
+
+
+def test_the_exam_setup_is_on_the_very_first_screen_without_a_word_from_tukddak(account):
+    c = account.login(NEWBIE)
+    wait_for(lambda: c.get("/api/usage").json()["state"] == "no_folder", timeout=20)
+    picked_for_user(NEWBIE)
+    items = shown(NEWBIE)
+    mine = next(i for i in items if i["text"] == nudges.EXAM_SETUP)                            # 아직 한마디도 안 한 선생님에게도 버튼은 놓인다
+    assert mine["lead"] == "" and SCHOOL not in [i["text"] for i in items]                     # 소개하는 말이 먼저다. 없는 것을 짚는 권유는 여전히 건네지 않는다
+
+
+def test_the_exam_setup_is_not_offered_once_there_is_a_folder_a_record_or_a_setup(account):
+    used(account, OTHER, "no_sheets")                                                          # 폴더가 있는 선생님
+    assert "exam_setup" not in keys(OTHER)
+    used(account, VETERAN, "history")                                                          # 만들어 온 선생님
+    assert "exam_setup" not in keys(VETERAN)
+    used(account, NEWBIE, "no_folder")
+    assert "exam_setup" in keys(NEWBIE)
+    with db.acting_as(NEWBIE):                                                                 # 기출 분석이 돌고 있으면 곧바로 거둔다(뒤에서 다시 고르기 전이라도)
+        tid = db.one("""insert into tasks (user_id, title, kind, input, status) values (:u,'한빛고등학교 2학년 · 기말고사','exam_setup','{}','running') returning id""",
+                     u=NEWBIE)["id"]
+    assert "exam_setup" not in keys(NEWBIE)
+    with db.acting_as(NEWBIE):
+        db.q("delete from tasks where id=:i", i=tid)
+    assert "exam_setup" in keys(NEWBIE)
+    made(NEWBIE)                                                                               # 여기서 자료를 만들었다. 이제 처음 쓰는 선생님이 아니다
+    assert "exam_setup" not in keys(NEWBIE)
