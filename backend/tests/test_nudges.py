@@ -433,6 +433,33 @@ def test_the_exam_setup_is_on_the_very_first_screen_without_a_word_from_tukddak(
     assert mine["lead"] == "" and SCHOOL not in [i["text"] for i in items]                     # 소개하는 말이 먼저다. 없는 것을 짚는 권유는 여전히 건네지 않는다
 
 
+# ---------------------------------------------------------------- 처음 온 선생님의 첫 버튼: 자료 만들기가 먼저다
+
+FIRST_VARIANT = "2026년 9월 고2 모의고사 20~24번으로 변형문제 5문항 만들어 줘"
+FIRST_WORKBOOK = "2026년 9월 고2 모의고사 20번으로 워크북 만들어 줘"
+
+
+def test_a_brand_new_teacher_is_first_offered_materials_to_make(account):
+    c = account.login(NEWBIE)
+    wait_for(lambda: c.get("/api/usage").json()["state"] == "no_folder", timeout=20)
+    picked_for_user(NEWBIE)
+    # 학교도 만든 자료도 없는 선생님: 변형문제와 워크북을 만들어 보는 버튼이 맨 앞이고, 기출로 하는 학교 세팅이 그 뒤다. 찾아보기(TED) 버튼은 밀려난다
+    assert [(i["type"], i["text"]) for i in shown(NEWBIE)] == [("variant", FIRST_VARIANT), ("workbook", FIRST_WORKBOOK), ("setup", nudges.EXAM_SETUP)]
+    with db.acting_as(NEWBIE):                                                                 # 누르면 진행된다: 학교가 없어도 계획이 서고 크레딧이 된다
+        variant = generation.plan({"kind": "variant", "refs": [f"q:2-2026-9-{n}" for n in range(20, 25)], "count": 5})
+        workbook = generation.plan({"kind": "workbook", "refs": ["q:2-2026-9-20"]})
+    assert (variant["total"], variant["credits"]) == (5, 25) and (workbook["total"], workbook["credits"]) == (3, 30)
+
+
+def test_the_first_materials_do_not_wait_for_the_usage_records(account, monkeypatch):
+    monkeypatch.setattr(steward, "ENABLED", False)                                             # 뚝딱 담당이 아직 사용 기록을 정리하지 않았다(또는 꺼져 있다)
+    account.login(NEWBIE)
+    picked_for_user(NEWBIE)
+    with db.acting_as(NEWBIE):
+        assert steward.profile() is None
+    assert [i["text"] for i in shown(NEWBIE)] == [FIRST_VARIANT, FIRST_WORKBOOK, starter.SAMPLE[1]]      # 챙길 일은 기록을 정리한 뒤에 온다. 그 자리는 기본 문구가 채운다
+
+
 def test_the_exam_setup_is_not_offered_once_there_is_a_folder_a_record_or_a_setup(account):
     used(account, OTHER, "no_sheets")                                                          # 폴더가 있는 선생님
     assert "exam_setup" not in keys(OTHER)
