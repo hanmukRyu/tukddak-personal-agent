@@ -175,6 +175,12 @@ def auth_logout(request: Request, response: Response) -> dict:
 
 # ---------------------------------------------------------------- 상태
 
+def _greeted() -> bool:
+    from . import steward
+
+    return steward.greeted()
+
+
 @app.get("/api/status")
 def status() -> dict:
     c = cal.get_calendar()
@@ -186,7 +192,8 @@ def status() -> dict:
         "browser": {"name": b.name, "fake": b.is_fake},
         "tukddak": {"connected": vault.connected()},      # 뚝딱에 이어져 있으면 대화에서 변형문제와 워크북을 만들 수 있다
         # 로그인 직후 뚝딱 담당이 처음으로 사용 기록을 정리하는 중이다(2분이 지나도 안 끝났으면 멈춘 것으로 본다)
-        "usage": {"running": 0 < time.time() - float(db.ukv_get("usage:running") or 0) < 120},
+        # hello: 뚝딱 담당의 첫인사가 대화에 남아 있다. 화면의 첫 인사는 이때 제 소개를 다시 하지 않는다
+        "usage": {"running": 0 < time.time() - float(db.ukv_get("usage:running") or 0) < 120, "hello": _greeted()},
         "now_kst": db.now_kst().isoformat(),
         "defaults": {"name": agent.DEFAULT_NAME, "tone": agent.DEFAULT_TONE, "color": agent.DEFAULT_COLOR, "look": agent.DEFAULT_LOOK},
         "tools": [{"name": s.name, "version": s.version, "tier": s.tier, "tier_label": gateway.TIER_LABEL[s.tier],

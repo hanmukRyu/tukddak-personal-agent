@@ -88,7 +88,7 @@ RETRY_GAP_SEC = 120         # 고르다 실패했으면(모델이 답하지 않�
 RUNNING_SEC = 90            # 고르기를 시작하고 이만큼은 '고르는 중'으로 보고 겹쳐 시작하지 않는다(그사이 생긴 일은 고르던 쪽이 이어서 다시 고른다)
 SAID_KEEP_SEC = 12 * 3600    # 뚝딱이 건넨 한마디를 '방금 한 말'로 보고 선생님의 답 앞에 남기는 시간
 CHECK_FRESH_SEC = 24 * 3600  # 뒤에서 확인해 둔 것(뚝딱의 범위와 크레딧, 구글 캘린더)을 화면에 내줄 때 믿는 시간. 이보다 오래됐으면 모르는 것으로 둔다
-CHECK_VERSION = 2           # 확인해 두는 것의 모양이나 기준을 바꾸면 올린다. 예전 기준으로 확인해 둔 것은 화면에 내주지 않고 다시 고른다(1: 무엇으로 만들지 모르는 "모의고사 변형문제 5문항 만들어 줘"를 실었다)
+CHECK_VERSION = 3           # 확인해 두는 것의 모양이나 기준을 바꾸면 올린다. 예전 기준으로 확인해 둔 것은 화면에 내주지 않고 다시 고른다(1: 무엇으로 만들지 모르는 "모의고사 변형문제 5문항 만들어 줘"를 실었다. 2: 학교 폴더가 없는 선생님에게 자료 만들기 버튼이 없었다)
 TEXT_MIN, TEXT_MAX, HINT_MAX = 6, 60, 18
 LEAD_MAX = 50          # 첫 화면에서 뚝딱이 먼저 건네는 한마디(맨 위 제안의 것을 쓴다)
 EVIDENCE_CHARS = 5000       # 모델에게 주는 근거의 글자 상한
@@ -1063,8 +1063,10 @@ def request(reason: str) -> None:
 
 def _intro_materials(tk: dict | None, plans: dict) -> list[tuple[str, str]]:
     """자료를 만들자는 기본 문구. 뒤에서 고를 때 범위와 크레딧을 확인한 것만 남긴다(화면을 열 때는 뚝딱의 응답을 기다리지 않는다).
-    자료를 만들어 온 선생님에게는 저장해 둔 시험 범위로, 막 쓰기 시작한 선생님에게는 뚝딱 담당의 첫인사와 같은 첫 자료(steward.first_material)로 권한다.
-    무엇으로 만들지 정할 수 없으면(학교도 지문도 없다, 범위가 여럿이다) 권하지 않는다. 그런 글은 비서가 되물을 수밖에 없다."""
+    자료를 만들어 온 선생님에게는 저장해 둔 시험 범위로, 막 쓰기 시작한 선생님에게는 뚝딱 담당의 첫인사와 같은 첫 자료(steward.first_buttons)로 권한다.
+    학교·학년 폴더가 없는 선생님에게도 권한다(최근 모의고사로. 학교는 만드는 동안 여쭤본다). 뚝딱 담당이 사용 기록을 정리하기 전이라도 기다리지 않는다:
+    처음 온 선생님의 첫 화면에 자료 만들기 버튼이 없으면 무엇을 하는 곳인지 알 수 없다.
+    무엇으로 만들지 정할 수 없으면(재료가 없다, 범위가 여럿이다) 권하지 않는다. 그런 글은 비서가 되물을 수밖에 없다."""
     from . import steward
 
     if tk is None:
@@ -1072,11 +1074,9 @@ def _intro_materials(tk: dict | None, plans: dict) -> list[tuple[str, str]]:
     p = steward.profile()
     ranges = tk.get("_starter_ranges", [])
     if not ranges or p and p["state"] != "history":
-        first = steward.first_material({**(p["data"] or {}), "state": p["state"]}) if p else None      # 등록한 지문이 있는지는 data 안에 있다
-        if not first:
-            return []
-        _, _, ask = first      # 계획이 세워졌다: 재료가 있고 크레딧도 된다
-        return [("variant", ask if len(ask) <= TEXT_MAX else "등록해 둔 지문으로 변형문제 5문항 만들어 줘")]
+        first = steward.first_buttons({**(p["data"] or {}), "state": p["state"]} if p else None)      # 등록한 지문이 있는지는 data 안에 있다. 계획이 선 것만 온다
+        short = {"variant": "등록해 둔 지문으로 변형문제 5문항 만들어 줘"}      # 등록한 지문의 이름이 길어 버튼에 다 들어가지 않을 때
+        return [(kind, ask if len(ask) <= TEXT_MAX else short[kind]) for kind, ask in first if len(ask) <= TEXT_MAX or kind in short]
     if len(ranges) != 1:
         return []
     out = []
@@ -1094,20 +1094,21 @@ def _lines(f: dict) -> list[dict]:
     """기본 문구의 후보 전부. 줄마다 이 선생님에게 지금 보여도 되는지(ok)와 그 까닭(why)을 선생님의 상태(facts)로 정한다.
     보여도 되는 줄은 '누르면 일이 진행된다'는 것을 확인한 줄뿐이다. 순서가 곧 빈자리를 채우는 순서다."""
     cal, out = f["calendar"], []
-    # 챙길 일이 맨 앞이다. 아직 한마디도 안 한 선생님에게는 건네지 않는다. 첫 화면은 뚝딱이 누구인지 소개하는 말이 먼저고,
+    # 써 본 선생님에게는 챙길 일이 맨 앞이다. 아직 한마디도 안 한 선생님에게는 건네지 않는다. 첫 화면은 뚝딱이 누구인지 소개하는 말이 먼저고,
     # 없는 것(학교, 만든 자료)을 앞세우지 않는다(뚝딱 담당의 첫인사와 같은 생각이다). 한 번이라도 써 본 뒤부터 건넨다.
     # 하나만 다르다: 기출 한 부로 하는 학교 세팅(exam_setup)은 처음 온 선생님에게도 버튼으로 놓는다. 무엇부터 할지 모르는 바로 그때 쓰는 것이고, 없는 것을 짚는 말이 아니다.
     # 그때는 뚝딱의 한마디(lead)를 떼어, 소개하는 말이 먼저 나오게 한다.
     def early(n: dict) -> bool:
         return n["key"] == "exam_setup"
 
-    out += [{"type": n["type"], "text": n["text"], "ok": not f["first"] or early(n),
-             "why": "아직 한마디도 안 한 선생님에게는 건네지 않는다" if f["first"] and not early(n) else n["why"],
-             "key": n["key"], "hint": n.get("hint", ""), "lead": "" if f["first"] else n.get("lead", ""), "rest": n.get("rest", AVOID_DAYS), "row": n.get("row")}
-            for n in f.get("nudges") or []]
-    said = {x["text"] for x in out if x["ok"]}
-    if f["connected"]:
-        out += [{"type": kind, "text": text, "ok": True, "why": "뒤에서 고를 때 범위와 크레딧을 확인했다"} for kind, text in f["materials"] if text not in said]
+    found = [{"type": n["type"], "text": n["text"], "ok": not f["first"] or early(n),
+              "why": "아직 한마디도 안 한 선생님에게는 건네지 않는다" if f["first"] and not early(n) else n["why"],
+              "key": n["key"], "hint": n.get("hint", ""), "lead": "" if f["first"] else n.get("lead", ""), "rest": n.get("rest", AVOID_DAYS), "row": n.get("row")}
+             for n in f.get("nudges") or []]
+    said = {x["text"] for x in found if x["ok"]}
+    make = [{"type": kind, "text": text, "ok": True, "why": "뒤에서 고를 때 범위와 크레딧을 확인했다"} for kind, text in f["materials"] if text not in said] if f["connected"] else []
+    # 아직 한마디도 안 한 선생님에게는 자료 만들기가 맨 앞이다. 뚝딱이 무엇을 하는 곳인지는 한 번 만들어 보면 안다. 학교 세팅은 그 옆에 놓는다.
+    out += make + found if f["first"] else found + make
     this_week, next_week = (cal["this_week"], cal["next_week"]) if cal else (0, 0)
     unknown = "캘린더의 지금 상태를 모른다(읽지 못했거나 확인한 지 오래됐다)" if cal is None else ""
     out.append({"type": "schedule", "text": "이번 주 일정 좀 봐 줘", "ok": bool(this_week), "why": unknown or f"이번 주에 남은 일정 {this_week}개"})
