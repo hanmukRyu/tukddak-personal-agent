@@ -1,5 +1,6 @@
 /** 로그인하지 않았을 때의 대화 화면. 뚝딱이 먼저 말을 걸고, 대화 속 카드로 뚝딱 계정 로그인을 받는다. */
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { forgetTypedGreetings } from './typed'
 import { EXPIRED, finishRedirect, loadConfig, signInWith, signInWithEmail, signOut, warmUp, type AuthConfig, type AuthUser, type Provider } from './auth'
 import { DEFAULT_NAME, themeVars } from './theme'
 import { josa } from './api'
@@ -50,7 +51,7 @@ export function Gate({ children }: { children: ReactNode }) {
 
   if (state === 'loading') return <div className="stage" style={themeVars()}><div className="app" /></div>
   if (state === 'out') return <Login cfg={cfg} error={error} onDone={(u) => { setUser(u); setError(''); setState('in') }} />
-  const logout = () => { signOut().then(() => { setUser(null); setState('out') }) }
+  const logout = () => { signOut().then(() => { forgetTypedGreetings(); setUser(null); setState('out') }) }      // 다음에 들어오는 선생님에게는 인사를 처음부터 쓴다
   return <AuthContext.Provider value={{ user, logout }}>{children}</AuthContext.Provider>
 }
 
