@@ -305,3 +305,42 @@ def test_finding_a_source_reads_what_the_query_function_allows():
     assert {"passage_raw", "passage_refined", "choices", "correct_answer", "instruction", "number", "exam_id"} <= set(re.findall(r"(\w+)\??:", row))
     row = re.search(r"user_passages: \{\s*Row: \{(.*?)\}", db_types, re.S).group(1)
     assert {"passage_text", "source_id", "passage_index", "source_metadata"} <= set(re.findall(r"(\w+)\??:", row))
+
+
+def test_school_exam_calls_go_the_way_the_web_does():
+    """기출 올리기, 문항 추출, 일부만 읽힌 것의 동의, 출제 분석: 뚝딱 웹(학교 설정의 기출)이 보내는 모양 그대로 보낸다."""
+    from app import examsetup
+
+    agent, stage, consent = src("src/utils/schoolExamAgent.ts"), src("src/utils/schoolExamStage.ts"), src("src/utils/schoolExamPartialConsents.ts")
+    # 추출 접수: 본문의 칸, 사진 한 장이면 주소 하나·여러 장이면 배열, 그리고 주인 기록
+    body = tukddak.exam_extract_request("e1", 970, 2, ["school-exams/970/2/a.jpg"], "image", ["https://x/a"])
+    item = re.search(r"const items = units\.map\(\(unit\) => \(\{(.*?)\n  \}\)\);", agent, re.S).group(1)
+    assert set(body) == set(re.findall(r"^    ([a-z_]+):", item, re.M)) == {"extraction_id", "school_id", "grade", "storage_path", "request"}
+    assert set(body["request"]) == {"input_type", "content"} and "input_type: unit.inputType" in item
+    assert "unit.signedUrls.length === 1 ? unit.signedUrls[0] : unit.signedUrls" in item and isinstance(body["request"]["content"], str)
+    assert isinstance(tukddak.exam_extract_request("e1", 970, 2, ["a", "b"], "image", ["u1", "u2"])["request"]["content"], list)
+    assert "unit.storagePaths.join(',')" in item and tukddak.exam_extract_request("e1", 970, 2, ["a", "b"], "image", ["u1", "u2"])["storage_path"] == "a,b"
+    assert "/school-exam/extract/background" in agent and "extract/background" in src_of(tukddak.exam_extract_start)
+    owner = re.search(r"from\('school_exam_extraction_owners' as never\)\s*\.insert\(ids\.map\(\(id\) => \(\{(.*?)\}\)\)", agent, re.S).group(1)
+    assert set(re.findall(r"^\s+(?:\.\.\.\(folder \? \{ )?([a-z_]+):", owner, re.M)) == {"extraction_id", "user_id", "scope_key"}
+    assert all(k in src_of(tukddak.exam_extract_start) for k in ('"extraction_id"', '"user_id"', '"scope_key"'))
+    # 뚝딱이 받는 파일 형식
+    kinds = dict(re.findall(r"(\w+): '(pdf|image|hwpx)'", re.search(r"EXTENSION_INPUT_TYPE[^=]*= \{(.*?)\};", agent, re.S).group(1)))
+    assert {v[0] for v in examsetup.KINDS.values()} == set(kinds.values()) and all(kinds.get(ext) == kind for kind, _, ext in examsetup.KINDS.values())
+    # 출제 분석 접수
+    start = re.search(r"school-exam/profile/start.*?body: JSON\.stringify\(\{(.*?)\n        \}\),", stage, re.S).group(1)
+    assert set(re.findall(r"([a-z_]+):", start)) - {"school_track"} == {"extraction_ids", "accepted_partial_extraction_ids", "exam_kind", "grade"}
+    code = src_of(tukddak.exam_profile_start)
+    assert all(f'"{k}"' in code for k in ("extraction_ids", "accepted_partial_extraction_ids", "exam_kind", "grade")) and 'f"고{int(grade)}"' in code
+    assert "`고${digit}`" in re.search(r"function toAgentGrade.*?\n\}", stage, re.S).group(0)
+    # 일부만 읽힌 것을 받아들인다는 기록
+    row = re.search(r"\.upsert\(\s*\{(.*?)\}(?: as never)?,\s*\{ onConflict: 'extraction_id' \}", consent, re.S).group(1)
+    sent = set(re.findall(r"^\s+([a-z_]+)[,:]", row, re.M))
+    assert sent == {"extraction_id", "user_id", "missing_question_count", "expected_question_count", "missing_page_count", "accepted_at", "updated_at"}
+    assert all(f'"{k}"' in src_of(tukddak.exam_partial_consent) for k in sent) and "on_conflict=extraction_id" in src_of(tukddak.exam_partial_consent).replace('": "', "=").replace("'", "")
+
+
+def src_of(fn) -> str:
+    import inspect
+
+    return inspect.getsource(fn)

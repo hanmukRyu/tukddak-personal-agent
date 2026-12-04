@@ -100,6 +100,8 @@ def approval_wf(user_id: str, approval_id: int) -> dict:
         _report_approval(row, res)
         if res.get("watch_generation"):      # 뚝딱에 접수했다. 이제부터 그 작업의 진행을 지켜본다
             start_generation_watch(int(res["watch_generation"]))
+        if res.get("watch_exam_setup"):     # 기출을 뚝딱에 올렸다. 이제부터 문항 추출과 출제 분석을 지켜본다
+            start_exam_setup_watch(int(res["watch_exam_setup"]))
         if res.get("ask_school"):            # 학교·학년 폴더 없이 만들기 시작했다. 기다리는 동안 학교와 학년을 여쭤본다
             _ask_school(row["thread_id"])
         if res.get("refresh_usage"):         # 폴더가 달라졌다. 뚝딱 담당이 조용히 다시 정리한다
@@ -351,6 +353,59 @@ def start_generation_watch(task_id: int) -> None:
 
 
 # ---------------------------------------------------------------- 뚝딱 담당: 사용 기록 정리 (app/steward.py)
+
+# ---------------------------------------------------------------- 기출로 학교 세팅: 추출과 분석 지켜보기 (app/examsetup.py)
+
+@DBOS.step()
+def _exam_poll(task_id: int) -> dict:
+    from . import examsetup, tukddak
+
+    # 지켜보기에는 끝이 있다. 선생님의 답을 기다리느라 멈췄던 일은 답을 받은 때부터 다시 센다(input.watch_since).
+    age = (db.one("""select extract(epoch from now() - coalesce(to_timestamp(cast(input->>'watch_since' as double precision)), created_at)) as s
+                     from tasks where id=:i and user_id=:u""", i=task_id, u=db.uid()) or {}).get("s")
+    if age is not None and float(age) > examsetup.MAX_WATCH_SEC:
+        return {"done": True, "lost": True, "why": "timeout"}
+    try:
+        return examsetup.poll(task_id)
+    except (tukddak.LoginExpired, tukddak.NotConnected):
+        return {"done": True, "lost": True}
+    except Exception:  # noqa: BLE001  (뚝딱이 잠깐 답하지 않아도 계속 지켜본다. 오래 걸리면 위의 끝에서 닫는다)
+        traceback.print_exc()
+        return {"done": False}
+
+
+@DBOS.step()
+def _exam_finish(task_id: int, state: dict) -> None:
+    from . import examsetup
+
+    examsetup.finish_safely(task_id, state)      # 분석이 끝났으면 선생님의 확인을 기다리지 않고 여기서 기억한다
+
+
+@DBOS.workflow()
+def exam_setup_wf(user_id: str, task_id: int) -> None:
+    from . import examsetup
+
+    with db.acting_as(user_id):
+        while True:
+            state = _exam_poll(task_id)
+            if state.get("done"):
+                break
+            DBOS.sleep(examsetup.POLL_SEC)
+        if state.get("gone") or state.get("waiting"):      # 그만뒀거나, 선생님의 답을 이미 기다리는 중이다
+            return
+        _exam_finish(task_id, state)
+        if state.get("ok"):
+            _starter_request("exam_setup")      # 세팅이 생겼다. 첫 화면 담당이 다시 고른다(기출을 올려 보라는 권유를 거둔다)
+
+
+def start_exam_setup_watch(task_id: int) -> None:
+    """지켜보기를 시작한다. 선생님의 답을 기다리느라 멈췄다가 다시 시작할 때는 새 번호로 띄운다."""
+    row = db.one("select input->>'attempt' as n from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
+    wf_id = f"{db.install_id()}-examsetup-{task_id}-{(row or {}).get('n') or 0}"
+    db.q("update tasks set workflow_id=:w where id=:i", w=wf_id, i=task_id)
+    with SetWorkflowID(wf_id):
+        DBOS.start_workflow(exam_setup_wf, db.uid(), task_id)
+
 
 @DBOS.step()
 def _usage_run(reason: str, force: bool) -> dict:

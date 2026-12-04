@@ -6,7 +6,7 @@
 모델이 제 말로 쓴 자료 제안이 요금을 확인할 수 없어 모두 빠지던 일이 있었다(docs/starter-grounded-report.md).
 
 권유 하나는 이렇게 생겼다.
-  key    같은 권유를 가리는 이름(school, exam_date, receive, first_material, try_workbook, try_variant)
+  key    같은 권유를 가리는 이름(school, exam_setup, exam_date, receive, first_material, try_workbook, try_variant)
   type   유형. 자료 만들기는 starter 의 유형(variant, workbook)을 그대로 써서, 선생님이 그 유형을 쉬게 했으면 함께 쉰다. 그 밖은 setup(뚝딱 설정), receive(파일 받기)
   text   버튼의 글. 선생님이 하는 부탁의 모양이다
   hint   버튼 위의 짧은 꼬리표
@@ -20,7 +20,7 @@
 - 누른 권유와 여러 번 지나친 권유는 쉰다(starter._resting_lines 가 화면 기록에서 센다).
 - 기억을 끈 선생님에게는 권하지 않는다. 반응을 적지 않으니 쉬게 할 수 없고, 돌아올 때마다 같은 말을 건네게 된다.
 
-순서(ORDER)가 곧 먼저 건넬 차례다. 방금 한 일의 마무리(받지 않은 자료)가 가장 먼저고, 그다음이 뚝딱을 쓰는 데 바탕이 되는 것(학교, 시험일),
+순서(ORDER)가 곧 먼저 건넬 차례다. 방금 한 일의 마무리(받지 않은 자료)가 가장 먼저고, 그다음이 뚝딱을 쓰는 데 바탕이 되는 것(시험일, 기출로 학교 세팅, 학교),
 그다음이 아직 해 보지 않은 것(첫 자료, 안 써 본 자료 종류)이다. 뚝딱이 건네는 한마디는 맨 앞의 것 하나뿐이다.
 """
 
@@ -31,7 +31,7 @@ from datetime import datetime, timedelta
 
 from . import db
 
-ORDER = ("receive", "exam_date", "school", "first_material", "try_workbook", "try_variant")
+ORDER = ("receive", "exam_date", "exam_setup", "school", "first_material", "try_workbook", "try_variant")
 REST_DAYS = 14            # 서로 다른 이틀에 보이고도 눌리지 않은 권유가 쉬는 날 수(starter.AVOID_DAYS 와 같다)
 REST_ONCE_DAYS = 60       # 한 번 권하면 되는 권유(학교 설정, 시험일)가 쉬는 날 수
 RECEIVE_DAYS = 7          # 만든 지 이만큼 안 된 자료만 '받아 두실래요'를 권한다. 더 지난 자료는 필요 없었던 것으로 본다
@@ -39,6 +39,7 @@ RECEIVED_KEEP = 60        # 받은 기록을 이만큼만 남긴다
 HELLO_WAIT_DAYS = 3       # 뚝딱 담당의 첫인사(steward.first_steps)가 첫 자료를 권한 직후에는 같은 것을 한마디로 되풀이하지 않는다
 SCHOOL_ASKED_WAIT_DAYS = 3   # 자료를 만들며 학교와 학년을 여쭤본(generation.ask_school) 직후에는 다시 권하지 않는다
 KIND_LABEL = {"variant": "변형문제", "workbook": "워크북"}
+EXAM_SETUP = "학교 기출 한 부로 우리 학교 세팅해 줘"      # 누르면 비서가 기출 시험지를 보내 달라고 바로 안내한다(app/agent.py 의 '기출로 학교 세팅')
 
 
 def _nudge(key: str, kind: str, text: str, lead: str, why: str, hint: str = "", rest: int = REST_DAYS) -> dict:
@@ -62,6 +63,12 @@ def received(task_id: int) -> None:
 def made_here() -> bool:
     """이 앱에서 자료를 만든 적이 있는가(DB 만 읽는다). 뚝딱 담당이 사용 기록을 다시 정리하기 전이라도, 방금 만든 선생님에게 '아직 만들어 보신 자료가 없네요'라고 하지 않게."""
     return bool(db.one("select 1 as x from tasks where user_id=:u and kind='generation' and outcome->>'sheet_id' is not null limit 1", u=db.uid()))
+
+
+def exam_setup_known() -> bool:
+    """기출로 정해 둔 세팅이 있거나, 지금 기출을 분석하는 중인가(DB 만 읽는다). 그런 선생님에게는 기출을 올려 보라고 권하지 않는다."""
+    return bool(db.one("""select 1 as x from exam_setups where user_id=:u
+                          union all select 1 from tasks where user_id=:u and kind='exam_setup' and status in ('queued','running') limit 1""", u=db.uid()))
 
 
 def _when(at: datetime, now: datetime) -> str:
@@ -113,6 +120,10 @@ def from_account(profile: dict | None, materials: list[tuple[str, str]], exam: l
     now = now or time.time()
     data, state = profile.get("data") or {}, profile["state"]
     if state == "no_folder":
+        # 폴더도 만든 자료도 없는 선생님: 무엇부터 할지 막막한 때다. 기출 한 부면 폴더와 그 학교의 유형·난이도가 한 번에 잡힌다. 학교 폴더만 만드는 권유보다 앞에 둔다.
+        if not int(data.get("made", 0) or 0) and not int(data.get("sheets", 0) or 0) and not made_here() and not exam_setup_known():
+            out.append(_nudge("exam_setup", "setup", EXAM_SETUP, "학교 기출 한 부만 보내 주시면 폴더를 잡고 그 시험의 유형과 난이도를 기억해 둘게요.",
+                              "뚝딱에 학교·학년 폴더도 만든 자료도 없고, 기출로 정해 둔 세팅도 없다", hint="처음이라면", rest=REST_ONCE_DAYS))
         asked = db.ukv_get("tukddak:school_asked")
         recently = isinstance(asked, dict) and now - float(asked.get("at") or 0) < SCHOOL_ASKED_WAIT_DAYS * 86400
         if not recently:

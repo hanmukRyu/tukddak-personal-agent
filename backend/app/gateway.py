@@ -165,8 +165,12 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
             args = spec.prepare(ctx, args)
         except Refused as e:
             audit(spec.name, spec.version, spec.tier, args, "refused", ctx, detail={"reason": str(e)[:200]})
-            out = {"status": "error", "message": str(e), **e.extra}
-            return out, {"type": "tool", "name": name, "status": "error", "summary": str(e)}
+            # 거절의 글은 모델에게 주는 안내다. 화면에 보일 한 줄을 따로 줬으면(ui_summary) 그것을 보인다.
+            # 못 한 것이 아니라 선생님께 여쭤볼 것이 남은 경우(ui_asks)는 실패로 그리지 않는다.
+            extra = {k: v for k, v in e.extra.items() if k not in ("ui_summary", "ui_asks")}
+            out = {"status": "error", "message": str(e), **extra}
+            shown = e.extra.get("ui_summary")
+            return out, {"type": "tool", "name": name, "status": "asked" if shown and e.extra.get("ui_asks") else "error", "summary": shown or str(e)}
         except Exception as e:  # noqa: BLE001
             audit(spec.name, spec.version, spec.tier, args, "error", ctx, detail={"error": str(e)[:200]})
             traceback.print_exc()

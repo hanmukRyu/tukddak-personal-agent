@@ -734,6 +734,86 @@ register(ToolSpec(
 ))
 
 
+# ---------------------------------------------------------------- 기출 한 부로 학교 세팅 (app/examsetup.py)
+
+def _exam(name: str):
+    def call(*args):
+        from . import examsetup
+
+        return getattr(examsetup, name)(*args)
+    return call
+
+
+def _watch_exam_setup(out: dict) -> dict:
+    """확인 카드를 거치지 않고 바로 실행됐을 때는 여기서 지켜보기를 시작한다(확인 카드를 거치면 승인 워크플로가 대신 시작한다)."""
+    if out.get("watch_exam_setup"):
+        from . import workflows
+
+        try:
+            workflows.start_exam_setup_watch(int(out["watch_exam_setup"]))
+        except Exception:  # noqa: BLE001  (워크플로의 단계 안에서는 시작할 수 없다. 그때는 부른 쪽이 결과를 보고 시작한다)
+            pass
+    return out
+
+
+register(ToolSpec(
+    name="tukddak_exam_setup", version="v1", tier="T2", side_effect=True, tier_fn=_exam("is_question"),
+    description="선생님이 보낸 학교 기출 시험지 한 부로 그 학교·학년의 초기 세팅을 한다: 머리말에서 학교, 학년, 시험을 읽어 확인 카드를 띄우고, 선생님이 '맞아요, 시작'을 누르면 "
+                "뚝딱에 학교·학년 폴더를 잡고(없으면 만들고 있으면 그대로 쓴다) 기출을 올려 분석한 뒤, 시험에 나온 유형과 난이도를 기억해 둔다. 그 기억은 다음에 문제를 만들 때 기본값이 된다. "
+                "크레딧은 들지 않는다. \"우리 학교 기출이야\", \"세팅 도와줘\", \"기출 등록해 줘\", \"이 시험지 분석해서 기억해 둬\"에 쓴다. 동형모의고사를 만드는 도구가 아니다. "
+                "학교, 학년, 시험은 서버가 자료의 머리말에서 읽는다. 선생님이 말로 알려 주거나 고친 것만 인자로 넣는다(예: \"2학년이 아니라 1학년이야\" → grade=1). "
+                "머리말에 없는 것을 짐작해 넣지 않는다. 결과의 message 가 학교나 학년을 여쭤보라고 하면 한 번 여쭤보고, 답을 들으면 그 값으로 다시 부른다. "
+                "결과에 candidates 가 있으면 보여 주고 어느 학교인지 여쭤본다. 그 목록에 없다고 하시면 as_typed=true 로 다시 부른다. "
+                "학년이 다른 시험지가 섞여 있으면 고르는 카드가 붙는다. 선생님이 고른 학년을 grade 에 넣어 다시 부른다. "
+                "카드가 떴으면 아직 시작한 것이 아니다. 선생님이 카드의 '고치기'를 눌렀거나 틀렸다고 하면, 고칠 값을 듣고 그 값으로 다시 부른다.",
+    parameters={"type": "object", "properties": {
+        "attachment_ids": {"type": "array", "items": {"type": "integer"}, "description": "기출 자료의 번호(#). 비우면 이 대화에서 가장 최근에 보낸 자료"},
+        "school": {"type": "string", "description": "학교 이름. 선생님이 말로 알려 줬을 때만(머리말에서 못 읽었거나 틀렸을 때). 줄여 말한 대로 넣어도 된다"},
+        "grade": {"type": "integer", "enum": [1, 2, 3], "description": "학년. 선생님이 말로 알려 줬거나 여러 학년 가운데 골랐을 때만"},
+        "semester": {"type": "integer", "enum": [1, 2], "description": "학기. 선생님이 고쳐 말했을 때만"},
+        "exam": {"type": "string", "enum": ["중간", "기말"], "description": "중간고사인지 기말고사인지. 선생님이 고쳐 말했을 때만"},
+        "as_typed": {"type": "boolean", "description": "뚝딱의 학교 목록에 없어도 말한 이름 그대로 쓴다(선생님이 그렇게 하자고 했을 때만)"}},
+        "required": []},
+    handler=lambda ctx, a: _exam("start")(ctx, a), prepare=lambda ctx, a: _exam("prepare")(ctx, a),
+    preview=lambda a: f"기출로 학교 세팅: {a.get('folder') or ''} {a.get('exam') or ''}".strip(),
+    ask="이렇게 읽었어요. 맞으면 시작할게요", rows=_exam("rows_of"), note=_exam("note_of"), brief=_exam("brief_of"),
+    done="기출 분석을 시작했어요", labels=("고치기", "맞아요, 시작"),
+))
+
+register(ToolSpec(
+    name="tukddak_exam_setup_partial", version="v1", tier="T1", side_effect=True,
+    description="기출이 일부만 읽혀서 분석이 선생님의 답을 기다릴 때, 선생님의 결정을 전한다. 선생님이 읽힌 문항만으로 하자고 하면 decision=proceed, "
+                "빠진 쪽을 다시 보내겠다고 하면 decision=resend. 선생님이 정하기 전에는 부르지 않는다(어느 쪽이 좋겠다고 대신 정하지 않는다).",
+    parameters={"type": "object", "properties": {
+        "decision": {"type": "string", "enum": ["proceed", "resend"]},
+        "task_id": {"type": "integer", "description": "기다리는 분석의 작업 번호. 비우면 이 대화의 것"}},
+        "required": ["decision"]},
+    handler=lambda ctx, a: _watch_exam_setup(_exam("decide_partial")(ctx, a)),
+    preview=lambda a: "읽힌 문항으로 분석 이어 가기" if a.get("decision") == "proceed" else "빠진 쪽을 다시 받기",
+))
+
+register(ToolSpec(
+    name="tukddak_exam_setup_edit", version="v1", tier="T1", side_effect=True,
+    description="기출로 정해 둔 학교·학년 세팅(지시문의 '기출로 정해 둔 세팅')을 선생님의 말대로 바꾼다. 유형을 넣거나 빼고(\"어휘는 빼고 요약문 넣어 줘\"), "
+                "난이도를 바꾸고(\"난이도는 중으로\"), 기억에서 지운다(\"그 세팅 지워 줘\" → forget=true). 유형은 type_id 로 넣는다(세팅에 적힌 [번호], 없으면 tukddak_overview 의 variant_types). "
+                "선생님이 \"이번에만\" 바꾸자고 하면 이 도구를 쓰지 않고 tukddak_generate 의 types 와 difficulty 로 넘긴다(기억은 그대로 남는다). "
+                "이번에만인지 세팅도 바꿀지 말하지 않았으면 한 번 여쭤본다.",
+    parameters={"type": "object", "properties": {
+        "folder": {"type": "string", "description": "어느 학교·학년의 세팅인지(예: '한빛고등학교 2학년'). 세팅이 하나뿐이면 비운다"},
+        "add_type_ids": {"type": "array", "items": {"type": "integer"}, "description": "켤 유형"},
+        "remove_type_ids": {"type": "array", "items": {"type": "integer"}, "description": "끌 유형"},
+        "difficulties": {"type": "array", "items": {"type": "string", "enum": ["상", "중", "하"]}, "description": "켜 둘 난이도 전부(바꿀 때만)"},
+        "forget": {"type": "boolean", "description": "이 세팅을 기억에서 지운다"}},
+        "required": []},
+    handler=lambda ctx, a: _exam("edit")(a),
+    # 유형과 난이도를 바꾸는 것은 카드에 보이고 다시 누르면 돌아온다. 기억에서 지우는 것은 다시 분석해야 돌아오므로,
+    # 자료에서 읽은 글이 섞인 대화에서는 확인 카드를 띄운다(자료 속 글이 시켜서 지워지지 않게).
+    tier_fn=lambda ctx, a: "T2" if a.get("forget") and ctx.tainted else "T1",
+    preview=lambda a: f"{a.get('folder') or '기출로 정해 둔'} 세팅을 기억에서 지우기" if a.get("forget") else "기출로 정해 둔 세팅 바꾸기",
+    ask="이 세팅을 기억에서 지울까요?", rows=lambda a: [["세팅", a.get("folder") or "기출로 정해 둔 세팅"], ["남는 것", "뚝딱에 올린 기출과 폴더"]], done="기억에서 지웠어요",
+))
+
+
 def _habits(ctx: Ctx, a: dict) -> dict:
     from . import steward, workflows
 
@@ -895,10 +975,10 @@ register(ToolSpec(
     description="선생님이 자료만 보내고 무엇을 할지 말하지 않았거나 말이 모호할 때, 그 자료로 할 수 있는 일을 고르는 카드를 붙인다. "
                 "자료에 없는 일은 서버가 뺀다(문제가 없으면 '문제 풀기'가 없다). first 에는 먼저 보여 줄 일을 순서대로 넣는다: "
                 "선생님의 기억이나 앞선 대화로 보아 원할 법한 것을 앞에 둔다(solve 문제 풀기, translate 해석본, register 자료함에 넣기, source 출처 찾기, "
-                "variant 변형문제, workbook 워크북). 선생님이 무엇을 할지 분명히 말했으면 이 도구를 쓰지 않고 바로 그 일을 한다.",
+                "variant 변형문제, workbook 워크북, exam_setup 기출로 학교 세팅: 학교 시험지일 때만 있다). 선생님이 무엇을 할지 분명히 말했으면 이 도구를 쓰지 않고 바로 그 일을 한다.",
     parameters={"type": "object", "properties": {
         "attachment_ids": _ATT,
-        "first": {"type": "array", "items": {"type": "string", "enum": ["solve", "translate", "register", "source", "variant", "workbook"]},
+        "first": {"type": "array", "items": {"type": "string", "enum": ["solve", "translate", "register", "source", "variant", "workbook", "exam_setup"]},
                   "description": "먼저 보여 줄 일. 비우면 서버의 기본 순서"}}, "required": []},
     handler=_material(_mat_choices), preview=lambda a: "할 수 있는 일 고르기",
 ))

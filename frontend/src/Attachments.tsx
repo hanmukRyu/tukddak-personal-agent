@@ -275,7 +275,7 @@ export function ChoicesCard({ c, onPick, disabled }: { c: Json; onPick?: (text: 
       <div className="card-title"><span className="q">?</span><b>{c.title}</b></div>
       <div className="choices">
         {(c.options as Json[]).map((o) => (
-          <button key={o.key} type="button" data-choice={o.key} disabled={disabled || !onPick} onClick={() => onPick?.(o.prompt)}>{o.label}</button>
+          <button key={o.key} type="button" data-choice={o.key} disabled={disabled || !onPick} onClick={() => onPick?.(o.prompt)}>{o.label}{o.sub && <small>{o.sub}</small>}</button>
         ))}
       </div>
     </div>
