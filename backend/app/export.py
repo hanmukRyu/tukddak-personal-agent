@@ -718,7 +718,13 @@ def _ready_settings(page: Any, readiness: _MaterialReadiness, fmt: str, deadline
                 expected["cover_design"] = design
             if expected:
                 _open_design(page)
-            if _states(page, expected) == expected:
+            now = _states(page, expected)
+            # 동형모의고사 문제지에는 표지 칸이 없다(뚝딱 웹 FirstMaterialDesignPanel 이 sheet.type 이 mock 이면 '표지 · 목차 · 간지'를 숨긴다).
+            # 정답지와 해설지 스위치가 저장된 값대로 떠 있는데 표지 스위치만 없으면, 패널이 덜 뜬 것이 아니라 그 칸이 없는 자료다. 표지는 견주지 않는다.
+            rest = {k: v for k, v in expected.items() if k not in ("cover", "cover_design")}
+            if "cover" in expected and now.get("cover") is None and rest and all(now.get(k) == v for k, v in rest.items()):
+                expected, now = rest, {k: now[k] for k in rest}
+            if now == expected:
                 if readiness.saved is not None:
                     _confirm_saved_design(page, readiness, deadline)
                 _check_settings_read(page, readiness)

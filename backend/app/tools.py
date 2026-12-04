@@ -653,6 +653,44 @@ register(ToolSpec(
 ))
 
 
+def _mock(name: str):
+    def call(*args):
+        from . import mockexam
+
+        return getattr(mockexam, name)(*args)
+    return call
+
+
+register(ToolSpec(
+    name="tukddak_mock_exam", version="v1", tier="T3", side_effect=True, tier_fn=_mock("tier_of"),
+    description="뚝딱에서 동형모의고사를 만든다: 그 학교 기출의 유형 비중대로, 선생님의 시험 범위 지문으로 한 회분(기본 30문항, 1~60문항)을 만든다. "
+                "\"동형모의고사 만들어 줘\", \"우리 학교 시험처럼 한 회분 만들어 줘\"에 쓴다. 한 문항에 20크레딧이 드는 일이라 부르면 확인 카드가 뜨고, "
+                "선생님이 카드의 '만들기'를 눌러야 시작된다. 학교·학년, 기출, 범위, 유형별 문항 수, 크레딧과 남는 크레딧은 서버가 정해 카드에 적는다(직접 계산해 말하지 않는다). "
+                "인자는 선생님이 말한 것만 넣는다. 아무것도 말하지 않았으면 인자 없이 부른다: 기출은 비서가 기억한 것(없으면 선생님이 뚝딱에 올려 둔 것)을, "
+                "범위는 저장해 둔 시험 범위를, 문항 수는 30을 쓴다. 범위를 말했으면 tukddak_find_material 로 찾은 refs 를 넣는다. "
+                "유형별 문항 수를 말로 고치면 types 에 바뀐 줄만 넣는다(type_id 는 앞선 결과의 '지금 줄'에 적힌 것). 난이도는 기출 수준, 더 어렵게, 조금 쉽게 셋 가운데 하나다. "
+                "유형과 난이도 밖의 바꿀 점(예: '어법은 관계사 위주로')은 request 에 한 줄로 넣는다. 뚝딱이 반영하지 못할 수 있다는 말을 함께 한다. "
+                "결과가 error 이면 아무것도 만들어지지 않았고 차감도 없다. message 에 적힌 원인과 다음에 할 일을 그대로 전한다"
+                "(기출이 없음 → 기출을 보내 달라고 한다, 범위가 없음 → 범위를 여쭤본다, 분석 중 → 끝나면 앱이 확인 카드를 이어 띄운다). "
+                "크레딧이 모자라면 고르는 카드가 붙는다. 선생님이 줄여 만들기를 고르면 count 에 그 문항 수를 넣어 다시 부른다. "
+                "만들기는 20~45분(31문항부터 40~60분) 걸리고, 끝나면 결과가 이 대화에 남는다. 다 만든 뒤 빠진 문항을 더 만들지 먼저 묻지 않는다.",
+    parameters={"type": "object", "properties": {
+        "folder": {"type": "string", "description": "학교·학년(folder_key 나 '한빛고 2학년' 같은 이름). 선생님이 말했을 때만. 비우면 기출을 기억해 둔 학교"},
+        "refs": {"type": "array", "items": {"type": "string"}, "description": "시험 범위의 꼬리표. 선생님이 범위를 말했을 때만, 찾기 도구가 준 값 그대로. 비우면 저장해 둔 범위"},
+        "count": {"type": "integer", "description": "전체 문항 수(1~60). 선생님이 말했을 때만. 비우면 30"},
+        "types": {"type": "array", "items": {"type": "object", "properties": {"type_id": {"type": "string"}, "count": {"type": "integer"}}},
+                  "description": "유형별 문항 수를 고칠 때만: [{type_id, count}]. 넣은 줄만 바뀌고 전체 문항 수는 그 합으로 바뀐다"},
+        "difficulty": {"type": "string", "enum": ["기출 수준", "더 어렵게", "조금 쉽게"]},
+        "request": {"type": "string", "description": "유형과 난이도 밖의 바꿀 점을 선생님의 말 그대로 한 줄로"}},
+        "required": []},
+    handler=lambda ctx, a: _mock("start")(ctx, a),
+    prepare=lambda ctx, a: _mock("prepare")(ctx, {k: a.get(k) for k in ("folder", "refs", "count", "types", "difficulty", "request")}),   # 그 밖의 값(크레딧 등)은 받지 않는다
+    preview=lambda a: f"뚝딱에서 만들기: {a.get('title') or '동형모의고사'}",
+    ask="이대로 만들까요?", ask_fn=_mock("ask_of"), rows=_mock("rows_of"), note_fn=_mock("note_of"), brief=_mock("brief_of"), form=_mock("form_of"),
+    done="만들기 시작했어요", labels=("바꾸기", "만들기"),
+))
+
+
 def _set_school_prepare(ctx: Ctx, a: dict) -> dict:
     """등록하기 전에 뚝딱의 학교 목록에서 학교를 찾아 둔다(읽기만). 못 찾았거나 여럿이면 등록으로 넘어가지 않고 모델에게 돌려준다."""
     from . import generation
@@ -760,7 +798,7 @@ register(ToolSpec(
     name="tukddak_exam_setup", version="v1", tier="T2", side_effect=True, tier_fn=_exam("is_question"),
     description="선생님이 보낸 학교 기출 시험지 한 부로 그 학교·학년의 초기 세팅을 한다: 머리말에서 학교, 학년, 시험을 읽어 확인 카드를 띄우고, 선생님이 '맞아요, 시작'을 누르면 "
                 "뚝딱에 학교·학년 폴더를 잡고(없으면 만들고 있으면 그대로 쓴다) 기출을 올려 분석한 뒤, 시험에 나온 유형과 난이도를 기억해 둔다. 그 기억은 다음에 문제를 만들 때 기본값이 된다. "
-                "크레딧은 들지 않는다. \"우리 학교 기출이야\", \"세팅 도와줘\", \"기출 등록해 줘\", \"이 시험지 분석해서 기억해 둬\"에 쓴다. 동형모의고사를 만드는 도구가 아니다. "
+                "크레딧은 들지 않는다. \"우리 학교 기출이야\", \"세팅 도와줘\", \"기출 등록해 줘\", \"이 시험지 분석해서 기억해 둬\"에 쓴다. 동형모의고사는 이 도구가 아니라 tukddak_mock_exam 으로 만든다. "
                 "학교, 학년, 시험은 서버가 자료의 머리말에서 읽는다. 선생님이 말로 알려 주거나 고친 것만 인자로 넣는다(예: \"2학년이 아니라 1학년이야\" → grade=1). "
                 "머리말에 없는 것을 짐작해 넣지 않는다. 결과의 message 가 학교나 학년을 여쭤보라고 하면 한 번 여쭤보고, 답을 들으면 그 값으로 다시 부른다. "
                 "결과에 candidates 가 있으면 보여 주고 어느 학교인지 여쭤본다. 그 목록에 없다고 하시면 as_typed=true 로 다시 부른다. "

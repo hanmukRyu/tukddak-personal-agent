@@ -62,6 +62,8 @@ class ToolSpec:
     ask_fn: Callable[[dict[str, Any]], str] | None = None      # 인자에 따라 달라지는 질문("450크레딧으로 만들까요?")
     labels: tuple[str, str] | None = None                      # 확인 카드의 버튼 글자 (거절, 승인). 없으면 '거절', '승인'
     brief: Callable[[dict[str, Any]], str] | None = None       # 확인 카드를 띄운 뒤 모델에게 알려 줄 것(서버가 무엇을 채웠는지)
+    note_fn: Callable[[dict[str, Any]], str | None] | None = None   # 인자에 따라 달라지는 한마디(예: 문항 수에 따라 걸리는 시간)
+    form: Callable[[dict[str, Any]], dict | None] | None = None     # 확인 카드 안에서 값을 고치는 칸에 쓸 것(예: 동형모의고사의 유형별 문항 수)
     # 모델에게 내놓지 않는 도구. 앱의 코드만 확인 카드를 만들 수 있고(인자를 모델이 짓지 못한다), 실행은 여느 도구처럼 승인 버튼으로만 한다.
     internal: bool = False
 
@@ -257,12 +259,20 @@ def approval_view(row: dict) -> dict[str, Any]:
             rows = [[k, str(v)] for k, v in spec.rows(row["args"]) if v]
         except Exception:  # noqa: BLE001
             rows = []
+    note, form = (spec.note() if spec and spec.note else None), None
+    try:
+        if spec and spec.note_fn:
+            note = spec.note_fn(row["args"])
+        if spec and spec.form and row["status"] == "pending":
+            form = spec.form(row["args"])
+    except Exception:  # noqa: BLE001
+        pass
     return {
         "id": row["id"], "tool": row["tool"], "tier": row["tier"], "tier_label": TIER_LABEL[row["tier"]],
-        "title": _ask(spec, row["args"]), "rows": rows,
+        "title": _ask(spec, row["args"]), "rows": rows, "form": form,
         "labels": list(spec.labels) if spec and spec.labels else None,
         "done_text": (spec.done if spec and spec.done else "승인하신 일을 끝냈어요"),
-        "note": (spec.note() if spec and spec.note else None),
+        "note": note,
         "preview": row["preview"], "tainted": row["tainted"], "status": row["status"],
         "expires_at": row["expires_at"].isoformat(), "thread_id": row["thread_id"],
         "result": row.get("result"),

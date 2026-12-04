@@ -344,3 +344,65 @@ def src_of(fn) -> str:
     import inspect
 
     return inspect.getsource(fn)
+
+
+def test_mock_exam_calls_go_the_way_the_web_does():
+    """동형모의고사: 접수(차감과 작업 기록 → 생성 서버 → 접수 확정), 문제지 묶기, 환불, 닫기, 그만하기. 뚝딱 웹이 부르는 이름과 칸 그대로 부른다."""
+    from app import mockexam
+
+    stage, task, cancel = src("src/utils/schoolExamStage.ts"), src("src/utils/schoolExamMockTask.ts"), src("src/utils/schoolExamMockCancel.ts")
+    types, plan = src("src/types/schoolExam.ts"), src("src/components/screens/dashboard/schoolProfile/mockFlow/buildMockPlan.ts")
+    assemble, exams = src("supabase/functions/school-mock-assemble/index.ts"), src("src/utils/schoolExamExtractions.ts")
+    wish = src("src/pages/dev/mock-live/mockRoundConstraints.ts")
+    # 이름: 서버 함수, 묶는 함수, 생성 서버의 길, 작업 종류, 단가의 이름
+    for name, where in ((tukddak.MOCK_PREPARE_RPC, task), (tukddak.MOCK_DISPATCHED_RPC, task), (tukddak.MOCK_REJECT_RPC, task), (tukddak.MOCK_CANCEL_RPC, cancel),
+                        (tukddak.MOCK_REFUND_RPC, stage), (tukddak.MOCK_ASSEMBLE_FN, stage), (tukddak.MOCK_GENERATE_PATH, stage), (tukddak.MOCK_TASK_TYPE, types),
+                        (f"'{tukddak.MOCK_KIND}'", stage), ("read_folder_exam_extractions", exams)):
+        assert name in where, name
+    # 서버 함수에 넘기는 칸
+    assert all(k in task for k in ("p_mock_exam_id:", "p_target_count:", "p_task_name:", "p_metadata:", "p_task_id:")) and "p_task_id:" in cancel
+    assert all(k in src_of(tukddak.mock_prepare) for k in ("p_mock_exam_id", "p_target_count", "p_task_name", "p_metadata"))
+    assert all(k in stage for k in ("p_charge_id:", "p_kind: 'school_mock'", "p_actual_units:")) and all(
+        k in src_of(tukddak.mock_refund) for k in ("p_charge_id", "p_kind", "p_actual_units"))
+    assert "p_scope_key: folder, p_grade: grade" in exams and all(k in src_of(tukddak.exam_extractions) for k in ("p_scope_key", "p_grade", 'f"folder:{school}"'))
+    # 단가와 문항 수의 범위
+    assert int(re.search(r"SCHOOL_MOCK_CREDIT_PER_ITEM = (\d+)", stage).group(1)) == mockexam.RATE == tukddak_stub.MOCK_RATE
+    assert int(re.search(r"DEFAULT_MOCK_TARGET_COUNT = (\d+)", types).group(1)) == mockexam.DEFAULT_COUNT
+    assert int(re.search(r"MAX_MOCK_TARGET_COUNT = (\d+)", types).group(1)) == mockexam.MAX_COUNT
+    # 생성 서버로 가는 본문과 작업 기록의 칸: 우리가 쓰는 이름이 뚝딱 웹의 코드에 그대로 있다
+    a = {"folder": {"key": "한빛고등학교_2", "label": "한빛고등학교 2학년", "project_id": "p", "school": "한빛고등학교", "grade": "2"}, "school_id": 970,
+         "extraction_ids": ["e1"], "accepted_partial": ["e1"], "exam_kind": "기말", "types": [{"type_id": "blank", "label": "빈칸", "count": 3}, {"type_id": "x", "label": "x", "count": 0}],
+         "total": 3, "difficulty": "더 어렵게", "request": "어법은 관계사 위주로"}
+    passages = [{"kind": "mock", "ref": "q:2-2026-9-20", "label": "2026년 9월 고2 모의고사 20번", "text": "A b c.", "original_question_id": "q1",
+                 "source": {"source_year": 2026, "source_month": 9, "source_grade": 2, "source_organization": "", "source_question_number": 20}},
+                {"kind": "external", "ref": "ext:s:0", "label": "3과 1번", "text": "D e f.", "passage_id": "u1", "source": {}},
+                {"kind": "supplementary", "ref": "sup:1", "label": "수특 3강 1번", "text": "G h i.", "supplementary_passage_id": "s1", "source": {}}]
+    body, meta = mockexam.build_request(a, "m1", passages, {"type_entries": []})
+    assert set(body) <= set(tukddak.MOCK_REQUEST_KEYS) and set(meta) <= set(tukddak.MOCK_METADATA_KEYS) and meta["dispatch_request"] == body
+    assert all(re.search(rf"\b{k}\b", stage) for k in body), [k for k in body if not re.search(rf"\b{k}\b", stage)]
+    assert all(re.search(rf"\b{k}\b", task) for k in meta), [k for k in meta if not re.search(rf"\b{k}\b", task)]
+    assert body["grade"] == "고2" and body["school_grade"] == "2" and body["teacher_constraints"]["requested_types"] == [{"type_id": "blank", "count": 3}]      # 0문항인 줄은 싣지 않는다
+    assert [p["passage_id"] for p in body["passages"]] == ["q1", "u1", "s1"]
+    assert [p["cost_source_type"] for p in body["passages"]] == ["mock_exam", "external_passage", "supplementary_material"]
+    scope = src("src/utils/mockExamScope.ts")
+    assert all(f"'{k}'" in scope for k in ("mock_exam", "external_passage", "supplementary_material"))
+    assert body["passages"][0]["source"] == {"source_year": 2026, "source_month": 9, "source_grade": 2, "source_question_number": 20, "original_question_id": "q1"}      # 빈 칸은 뺀다
+    assert meta["schoolId"] == 970 and "examFolder" not in meta and [p["title"] for p in meta["input_passages"]] == [p["label"] for p in passages]
+    folder_meta = mockexam.build_request({**a, "school_id": None}, "m1", passages, None)[1]
+    assert folder_meta["examFolder"] == "folder:한빛고등학교" and "schoolId" not in folder_meta and "profile_document" not in folder_meta["dispatch_request"]
+    # 난이도 세 가지와 그때 보내는 값, 유형별 문항 수를 나누는 법
+    weights = re.search(r"export function difficultyWeights.*?\n\}", wish, re.S).group(0)
+    assert "{ 중: 1, 상: 2 }" in weights and "{ 하: 2, 중: 1 }" in weights and mockexam.LEVELS == {"기출 수준": None, "더 어렵게": {"중": 1, "상": 2}, "조금 쉽게": {"하": 2, "중": 1}}
+    assert f"'{mockexam.SCHOOL_ONLY}'" in plan and "b.share - a.share || b.observed_count - a.observed_count" in plan and "e.observed_count > 0 && e.share > 0" in plan
+    # 작업 이름
+    assert "동형모의고사" in src("src/utils/schoolExamMockTaskLabel.ts") and mockexam.task_name("한빛고등학교", "2") == "한빛고등학교 2학년 · 동형모의고사"
+    # 묶기의 본문과 오류 코드, 닫을 때의 조건
+    assert all(k in assemble for k in ("mock_exam_id", "school_name", "task_id", "already_assembled", "item_count", "NO_RENDERABLE_QUESTIONS", "ASSEMBLE_IN_PROGRESS", "MOCK_NOT_READY"))
+    assert all(k in src_of(tukddak.mock_assemble) for k in ('"mock_exam_id"', '"task_id"', '"school_name"', "item_count", "project_id"))
+    assert all(k in src_of(mockexam.settle) + src_of(mockexam._assemble) for k in ("NO_RENDERABLE_QUESTIONS", "ASSEMBLE_IN_PROGRESS", "MOCK_NOT_READY", "TASK_NOT_ACTIVE"))
+    settle = src("src/utils/schoolExamMockSettle.ts")
+    assert settle.index("assembleMockExam") < settle.index("refundSchoolMockCredit")      # 묶은 뒤에 환불한다. 우리도 같은 순서다
+    ours = src_of(mockexam.settle)
+    assert ours.index("_assemble(inp") < ours.index("_close(job, charge, min(made, total), made)")
+    assert "cancelled_at" in task and "cancelled_at" in src_of(mockexam._set_cancelled) and "metadata->>cancelled_at" in src_of(tukddak.mock_task_patch)
+    assert all(k in src_of(tukddak.mock_task_patch) for k in ("in.(loading,finalizing)", "task_type"))

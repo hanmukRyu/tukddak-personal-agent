@@ -6,6 +6,7 @@ import { Icon, Markdown, Rows } from './ui'
 import { FileCard, GenResultCard } from './Generation'
 import { AttachButton, AttachTray, ChoicesCard, SentFiles, useAttachments, WorkCard } from './Attachments'
 import { ExamSetupCard, SetupFixForm } from './ExamSetup'
+import { MockFixForm } from './MockExam'
 import { LiveView } from './Live'
 
 export type Msg = { id?: number; key?: string; thread_id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
@@ -769,13 +770,14 @@ export function ApprovalCard({ a, onChange }: { a: Json; onChange: () => void })
   const [sent, setSent] = useState(false)
   const [fixing, setFixing] = useState(false)
   const setup = a.tool === 'tukddak_exam_setup'      // 기출 확인 카드: 왼쪽 버튼은 닫지 않고 고치는 칸을 연다
+  const mock = a.tool === 'tukddak_mock_exam' && !!a.form      // 동형모의고사 확인 카드: 왼쪽 버튼은 유형별 문항 수와 난이도를 고치는 주문서를 연다
   const act = async (what: 'approve' | 'reject') => {
     setSent(true)
     try { await send(`/api/approvals/${a.id}/${what}`) } catch (e) { console.warn(String(e)) }
     setTimeout(() => { onChange(); setSent(false) }, 400)
   }
   // 왼쪽 버튼이 '바꾸기'인 카드(자료 만들기)는 닫은 것을 거절이라고 하지 않는다.
-  const state: [string, string] | undefined = a.status === 'rejected' && a.labels ? ['gray', setup ? '닫았어요' : '바꾸려고 닫았어요']
+  const state: [string, string] | undefined = a.status === 'rejected' && a.labels ? ['gray', setup || a.tool === 'tukddak_mock_exam' ? '닫았어요' : '바꾸려고 닫았어요']
     : setup && a.status === 'done' ? ['green', '확인했어요'] : APPROVAL_STATE[a.status]
   return (
     <div className={`card approval ${a.status} ${a.tool === 'web_submit' ? 'long' : ''}`}>
@@ -787,11 +789,11 @@ export function ApprovalCard({ a, onChange }: { a: Json; onChange: () => void })
       {a.note && a.status === 'pending' && <small className="muted">{a.note}</small>}
       {a.tainted && a.status === 'pending' && <div className="warn-line">웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.</div>}
       {a.status === 'pending' && fixing ? (
-        <SetupFixForm a={a} onClose={() => setFixing(false)} onChange={onChange} />
+        mock ? <MockFixForm a={a} onClose={() => setFixing(false)} onChange={onChange} /> : <SetupFixForm a={a} onClose={() => setFixing(false)} onChange={onChange} />
       ) : a.status === 'pending' ? (
         <>
           <div className="card-actions">
-            <button type="button" className="pill white" disabled={sent} onClick={() => (setup ? setFixing(true) : act('reject'))}>{a.labels?.[0] ?? '거절'}</button>
+            <button type="button" className="pill white" disabled={sent} onClick={() => (setup || mock ? setFixing(true) : act('reject'))}>{a.labels?.[0] ?? '거절'}</button>
             <button type="button" className="pill black" disabled={sent} onClick={() => act('approve')}>{a.labels?.[1] ?? '승인'}</button>
           </div>
           <small className="muted center">{new Date(a.expires_at).toDateString() === new Date().toDateString() ? '' : `${fmtDay(a.expires_at)} `}{fmtClock(a.expires_at)}까지 눌러 주세요</small>
@@ -953,6 +955,14 @@ function EventMessage({ m, data, onChange, name, onPick }: { m: Msg; data: ChatD
             <div className="cards"><ChoicesCard c={m.meta.card} onPick={onPick} /></div>
           </>
         )}
+      </div>
+    )
+  }
+  if (kind === 'mock_note') {      // 동형모의고사를 이어서 준비하다가 여쭤볼 것이 생겼다(범위가 없음, 크레딧이 모자람)
+    return (
+      <div className="msg assistant">
+        <div className="bubble"><p>{m.meta?.headline}</p></div>
+        {m.meta?.card && <div className="cards"><ChoicesCard c={m.meta.card} onPick={onPick} /></div>}
       </div>
     )
   }

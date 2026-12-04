@@ -12,6 +12,7 @@
 - '디자인 설정' 단추를 누르면 패널(aside[aria-label="디자인 설정"])이 열리고, 그 안의 스위치(role=switch, aria-label 이 이름)로 표지·정답지·해설지 등을 넣고 뺀다.
   같은 패널에 글자 칸(표지 제목, 선생님 이름, 머리말, 바닥글 문구), 숫자 단추('글자 크기 줄이기/키우기'), 고르는 칸(단, 테마 색, 표지 디자인은 radiogroup, 용지는 combobox)이 있다.
   표지 칸들은 표지를 넣어야 나타나고, '제본용 여백'은 접혀 있는 '고급' 안에 있다. 워크북에는 단을 고르는 칸이 없다.
+  동형모의고사 문제지(sheet.type 이 mock)에는 표지·목차·간지 칸이 없고 표지도 찍히지 않는다(뚝딱 웹 FirstMaterialDesignPanel 의 isSchoolMock).
   스위치를 바꾸면 쪽을 다시 나누고(그동안 내보내기를 누르면 "페이지를 나누는 중이에요" 안내 뒤 끝나는 대로 인쇄를 연다) 설정을 저장하려 한다.
   문항을 불러오는 동안에는 자리 표시([data-slot="skeleton"])가 보인다. 디자인 조회는 별개라 문항 뒤에 끝날 수도 있다.
 - 열기만 해도 선생님 계정에 쓰는 요청을 보낸다(최근 자료 표시, 설정 저장, 환영 크레딧, 사용 기록, 썸네일, 로그인 갱신).
@@ -132,9 +133,10 @@ function render(aside) {
     document.body.append(list)
   }
   aside.append(paper)
-  for (const name of ['표지', '목차', '간지']) toggle(name)
+  const mock = state.sheet && state.sheet.type === 'mock'
+  if (!mock) for (const name of ['표지', '목차', '간지']) toggle(name)
   radios('테마 색', ['블루', '흑백', '오렌지', '그린'], true)
-  if (state.settings['표지']) {
+  if (!mock && state.settings['표지']) {
     radios('표지 디자인', ['인물형', '그래픽형', '기본형'])
     field('표지 제목', 'textarea'); field('표지 부제', 'textarea'); field('선생님 이름', 'input'); field('표지 학교명', 'input')
   }
@@ -269,6 +271,7 @@ async function loadDesign() {
     await new Promise(done => setTimeout(done, __COMMIT_MS__))
     const view = saved?.view || {}
     for (const key in STORED) if (typeof view[key] === 'boolean') state.settings[STORED[key]] = view[key]
+    if (state.sheet.type === 'mock') state.settings['표지'] = false
     if (typeof view.headerEnabled !== 'boolean') state.settings['머리말'] = true
     if (typeof view.fontSize === 'number') state.numbers['글자 크기'] = view.fontSize
     if (view.coverTemplate) state.choices['표지 디자인'] = COVER_NAMES[view.coverTemplate]
@@ -300,6 +303,7 @@ async function boot() {
   design.onclick = panel
   document.getElementById('actions').append(design, button)
   state.sheet = (await r.json())[0]
+  if (state.sheet && state.sheet.type === 'mock') state.settings['표지'] = false
   if (!state.sheet) { document.getElementById('preview').textContent = '삭제됐거나 주소가 잘못됐어요. 대시보드에서 자료를 다시 열어주세요.'; return }
   const table = state.sheet.type === 'workbook' ? 'workbook_items' : 'worksheet_sheet_items'
   const items = await (await api('/rest/v1/' + table + '?sheet_id=eq.' + sheet)).json()
