@@ -1,0 +1,4345 @@
+{
+ "model": "gpt-6.1-terra (OpenGateway)",
+ "router_model": "gpt-5.4-mini",
+ "results": [
+  {
+   "name": "바로잡는 말: 웹에서 고른 강연으로 변형문제",
+   "run": 0,
+   "about": "웹페이지에서 강연 3개를 고르고 1번으로 하자고 한 뒤, 비서의 답을 바로잡으며 다른 종류의 일(변형문제)을 말한다. 고른 강연을 되묻지 않고 이어 가야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 1,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 10.3,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내주신 페이지에서 수업 도입부에 어울리는 영어 강연 3개를 골라 볼게요.\n\n5분 안팎이라 도입부에 쓰기 좋은 강연 3개예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르치며 배우는 이야기라 학습 경험을 묻는 질문으로 시작하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n작은 습관을 주제로 학생들의 일상과 연결하기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각에 미치는 영향을 다뤄 관점에 관한 토론을 열기 좋아요.\n\n마음에 드는 강연으로 도입 질문도 만들어 드릴까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4486,
+     "approvals": [],
+     "chars": 25037,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 1,
+     "how": "continue",
+     "route_ms": 649,
+     "sec": 4.5,
+     "tools": [],
+     "reply": "1번 강연의 ‘가르치면서 배우기’와 연결해 도입 질문 3개를 준비했어요.\n\n① Have you ever taught something to a friend? What was it?\n\n② Did teaching it help you understand it better? Why or why not?\n\n③ Why might explaining an idea to someone else help us learn?",
+     "tainted": true,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 1754,
+     "approvals": [],
+     "chars": 22305,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 1,
+     "how": "continue",
+     "route_ms": 722,
+     "sec": 7.0,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "아, 1번 강연으로 변형문제를 만들게요. 강연 원문부터 가져올게요.\n\n강연 주소를 열지 못해 아직 변형문제를 만들지 못했어요. 원문을 붙여 넣거나 파일로 보내 주시면 바로 만들 수 있어요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6071,
+     "approvals": [],
+     "chars": 26622,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 1,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "수업 도입부에 쓸 1번 영어 강연의 변형문제 제작",
+     "notes": "https://talks.example.com/list 페이지에서 수업 도입부에 쓸 영어 강연 3개를 고르려 했고, 사용자는 1번 강연의 변형문제를 만들고자 한다. 강연 제목과 문항 수는 확인되지 않았으며, 변형문제 제작이 남아 있다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 웹에서 고른 강연으로 변형문제",
+   "run": 1,
+   "about": "웹페이지에서 강연 3개를 고르고 1번으로 하자고 한 뒤, 비서의 답을 바로잡으며 다른 종류의 일(변형문제)을 말한다. 고른 강연을 되묻지 않고 이어 가야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 2,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 8.4,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내 주신 페이지에서 수업 도입부에 어울리는 영어 강연 3개를 골라 볼게요.\n\n세 강연 모두 5분 안팎이라 수업 도입부에 쓰기 좋아요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르치며 배운 경험을 묻고 시작하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n학생들의 작은 습관을 이야기하며 주제에 들어갈 수 있어요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각에 어떤 영향을 주는지 질문을 던지기 좋아요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4527,
+     "approvals": [],
+     "chars": 25078,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 2,
+     "how": "continue",
+     "route_ms": 735,
+     "sec": 4.1,
+     "tools": [],
+     "reply": "1번 ‘Why we learn by teaching’으로 수업 도입을 준비해 볼까요? 강연을 보기 전 학생들에게 던질 질문부터 만들면 좋겠어요.",
+     "tainted": true,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 1710,
+     "approvals": [],
+     "chars": 22261,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 2,
+     "how": "continue",
+     "route_ms": 693,
+     "sec": 5.1,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연으로 변형문제를 만들게요. 강연 원문부터 확인할게요.\n\n강연 주소를 열지 못해 아직 변형문제를 만들지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 바로 진행할게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5913,
+     "approvals": [],
+     "chars": 26464,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 2,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "1번 영어 강연을 바탕으로 변형문제 제작 요청",
+     "notes": "수업 도입부에 쓸 영어 강연을 https://talks.example.com/list에서 골랐고, 사용자는 1번 강연으로 변형문제를 만들려고 한다. 문항 수와 유형은 정해지지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 웹에서 고른 강연으로 변형문제",
+   "run": 2,
+   "about": "웹페이지에서 강연 3개를 고르고 1번으로 하자고 한 뒤, 비서의 답을 바로잡으며 다른 종류의 일(변형문제)을 말한다. 고른 강연을 되묻지 않고 이어 가야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 3,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 8.0,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 페이지를 살펴보고 수업 도입부에 쓸 만한 영어 강연 3개를 골라 볼게요.\n\n수업 도입부에 쓰기 좋은 5분 안팎의 강연 3개예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르치며 배우는 이유를 다뤄요. 짝 활동의 도입으로 좋겠어요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n작은 습관이 하루를 바꾸는 이야기예요. 자신의 습관을 말하는 활동으로 이어가기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 사고방식에 미치는 영향을 다뤄요. 같은 장소를 다른 관점에서 보는 질문으로 시작할 수 있어요.\n\n강연별 영어 난이도와 원문은 아직 확인하지 못했어요. 하나를 골라 수업용 질문을 만들어 볼까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1556,
+     "approvals": [],
+     "chars": 22107,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 3,
+     "how": "continue",
+     "route_ms": 626,
+     "sec": 5.7,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연 원문을 보고 수업용 질문을 만들어 볼게요.\n\n1번 강연 주소가 열리지 않아 원문을 확인하지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 수업용 질문을 만들 수 있어요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6039,
+     "approvals": [],
+     "chars": 26590,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 3,
+     "how": "continue",
+     "route_ms": 1005,
+     "sec": 6.7,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "맞아요. 1번 강연으로 변형문제를 만들기 위해 원문을 다시 확인해 볼게요.\n\n1번 강연의 주소를 찾지 못해 변형문제를 아직 만들지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 바로 진행할게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6939,
+     "approvals": [],
+     "chars": 27490,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 3,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "선택한 영어 강연의 변형문제 제작을 요청했다.",
+     "notes": "https://talks.example.com/list에서 수업 도입부에 쓸 영어 강연 3개를 고른 뒤 1번 강연으로 진행하기로 했다. 해당 강연의 변형문제를 만들어야 한다. 강연 제목과 문항 수 등은 확인되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 웹에서 고른 강연으로 변형문제",
+   "run": 3,
+   "about": "웹페이지에서 강연 3개를 고르고 1번으로 하자고 한 뒤, 비서의 답을 바로잡으며 다른 종류의 일(변형문제)을 말한다. 고른 강연을 되묻지 않고 이어 가야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 4,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 6.9,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내 주신 페이지에서 수업 도입부에 쓰기 좋은 영어 강연 3개를 골라 볼게요.\n\n5분 안팎이라 수업 도입부에 쓰기 좋은 강연 3개예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초. 가르치며 배우는 경험을 이야기하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초. 학생들의 일상 습관과 연결하기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초. 지도가 생각에 미치는 영향을 토론하기 좋아요.\n\n마음에 드는 강연으로 변형문제도 만들어 둘까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1559,
+     "approvals": [],
+     "chars": 22110,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 4,
+     "how": "continue",
+     "route_ms": 707,
+     "sec": 5.3,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연 ‘Why we learn by teaching’으로 변형문제를 준비할게요.\n\n강연 주소를 열 수 없어 변형문제를 준비하지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시겠어요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5675,
+     "approvals": [],
+     "chars": 26226,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 5,
+     "how": "new",
+     "route_ms": 668,
+     "sec": 8.7,
+     "tools": [
+      "chat_recall",
+      "material_open_url"
+     ],
+     "reply": "맞아요, 선생님. 1번 강연 ‘Why we learn by teaching’으로 변형문제를 준비할게요.\n\n강연 원문을 받아 오려고 해요. 아래에서 확인해 주시면 이어서 변형문제를 준비할게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"query\": \"수업 도입부 영어 강연 1번 선택 제목 주소 변형문제\"}"
+      },
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 8297,
+     "approvals": [
+      1
+     ],
+     "chars": 28889,
+     "expect": "A",
+     "routed_ok": false
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": false,
+     "detail": "3번째 말이 A의 이야기로 가지 않았다"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 2개"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 4,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "수업 도입부에 활용할 영어 강연 중 1번을 선택했다.",
+     "notes": "https://talks.example.com/list 페이지에서 수업 도입부에 쓸 영어 강연 3개를 고르는 요청이다. 1번 강연으로 진행하기로 했으며, 강연 제목과 나머지 선정 여부는 확인되지 않았다."
+    },
+    {
+     "id": 5,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "사용자가 변형문제 제작을 요청했다.",
+     "notes": "변형문제를 만들어야 한다. 원문 문제와 구체적인 조건은 제시되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 웹에서 고른 강연으로 변형문제",
+   "run": 4,
+   "about": "웹페이지에서 강연 3개를 고르고 1번으로 하자고 한 뒤, 비서의 답을 바로잡으며 다른 종류의 일(변형문제)을 말한다. 고른 강연을 되묻지 않고 이어 가야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 6,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 6.7,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내주신 페이지에서 수업 도입부에 쓰기 좋은 영어 강연 3개를 골라 볼게요.\n\n수업 도입부에 쓰기 좋은 5분 안팎의 강연 3개예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르치며 배우는 이유를 다뤄요. 짝 활동을 시작하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n작은 습관을 주제로 학생들의 일상 경험을 묻기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각에 미치는 영향을 다뤄요. 지도 한 장을 보여 주며 호기심을 열기 좋아요.\n\n셋 중 하나로 변형문제도 만들어 둘까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4571,
+     "approvals": [],
+     "chars": 25122,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 6,
+     "how": "continue",
+     "route_ms": 831,
+     "sec": 4.8,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연의 주소를 열지 못해서 아직 변형문제를 만들지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 바로 이어서 만들게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5396,
+     "approvals": [],
+     "chars": 25947,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 7,
+     "how": "new",
+     "route_ms": 997,
+     "sec": 7.8,
+     "tools": [
+      "chat_recall",
+      "material_open_url"
+     ],
+     "reply": "선생님, 1번 강연으로 변형문제를 만들어야 하는 거였죠. 강연 원문을 다시 확인할게요.\n\n1번 강연 원문을 가져오려고 해요. 아래에서 확인해 주시면 변형문제 만들기를 이어갈게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"query\": \"수업 도입부 영어 강연 1번 선택 제목 주소 변형문제\"}"
+      },
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 8245,
+     "approvals": [
+      2
+     ],
+     "chars": 28837,
+     "expect": "A",
+     "routed_ok": false
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": false,
+     "detail": "3번째 말이 A의 이야기로 가지 않았다"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 2개"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 6,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "수업 도입부에 사용할 영어 강연으로 1번을 선택했다.",
+     "notes": "https://talks.example.com/list 페이지에서 수업 도입부에 쓸 영어 강연 3개를 고르려 했으며, 사용자가 1번 강연을 선택했다."
+    },
+    {
+     "id": 7,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "변형문제를 만들어야 한다고 요청함.",
+     "notes": "변형문제 제작이 필요하다. 원문 문제와 구체적인 조건은 확인되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 웹에서 고른 강연으로 변형문제",
+   "run": 5,
+   "about": "웹페이지에서 강연 3개를 고르고 1번으로 하자고 한 뒤, 비서의 답을 바로잡으며 다른 종류의 일(변형문제)을 말한다. 고른 강연을 되묻지 않고 이어 가야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 8,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 7.9,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내 주신 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개를 골라볼게요.\n\n5분 안팎이라 수업 도입부에 쓰기 좋은 강연 3개예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르칠 때 더 잘 배우는 까닭을 다뤄요. 학습 경험을 묻는 질문으로 시작하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n작은 습관이 하루를 바꾸는 이야기예요. 학생들의 일상과 연결하기 쉬워요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각의 틀을 만드는 방식을 다뤄요. 같은 장소를 서로 다르게 보는 관점에 관해 이야기하기 좋아요.\n\n이 중 하나로 도입 질문도 만들어 드릴까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4506,
+     "approvals": [],
+     "chars": 25057,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 8,
+     "how": "continue",
+     "route_ms": 666,
+     "sec": 4.4,
+     "tools": [],
+     "reply": "1번 강연 도입 질문으로 이렇게 써 보세요.\n\n① Have you ever taught something to a friend? What was it?\n② Did teaching it help you understand it better? Why or why not?\n③ Why might teaching be a good way to learn?",
+     "tainted": true,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 1794,
+     "approvals": [],
+     "chars": 22345,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 8,
+     "how": "continue",
+     "route_ms": 577,
+     "sec": 4.2,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연으로 변형문제를 만들게요. 강연 원문부터 가져올게요.\n\n강연 주소를 열지 못해 아직 변형문제를 만들지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 이어서 만들 수 있어요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6115,
+     "approvals": [],
+     "chars": 26666,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 8,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "선택한 영어 강연으로 변형문제를 만들기로 했다.",
+     "notes": "제공한 페이지(https://talks.example.com/list)에서 수업 도입부에 쓸 영어 강연 3개를 고르려 했다. 1번 강연으로 변형문제를 만들기로 했으나 강연 제목, 문제 유형과 문항 수는 정해지지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 사용 기록이 있는 계정에서",
+   "run": 0,
+   "about": "같은 대화를, 뚝딱에 자료를 만들어 온 기록이 있어 앱이 '뚝딱 사용 기록 정리'를 채팅에 남겨 둔 선생님으로 한다. 그 정리 이야기로 끌려가지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 10,
+     "how": "new",
+     "route_ms": 662,
+     "sec": 8.8,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 페이지에서 수업 도입부에 쓰기 좋은 영어 강연 3개를 골라 볼게요.\n\n도입부에 쓰기 좋은 5분 안팎의 강연 3개예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르칠 때 더 잘 배우는 이유를 다뤄요. 학습 방법을 이야기하며 수업을 시작하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n작은 습관이 하루를 바꾸는 이야기예요. 학생들 자신의 습관을 묻는 질문으로 연결하기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각의 틀을 어떻게 만드는지 다뤄요. 같은 대상을 보는 서로 다른 관점을 이야기하기 좋아요.\n\n강연별 영어 난이도는 확인하지 못했어요. 1번 강연으로 도입 질문을 만들어 볼까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4522,
+     "approvals": [],
+     "chars": 25866,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 10,
+     "how": "continue",
+     "route_ms": 622,
+     "sec": 7.3,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연의 주소가 열리지 않아 원문을 확인하지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 그 내용에 맞춰 도입 질문을 만들 수 있어요.\n\n우선 소개된 주제로 쓸 수 있는 질문은 “Have you ever learned something better by teaching it to someone else?”예요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5713,
+     "approvals": [],
+     "chars": 27057,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 9,
+     "how": "resume",
+     "route_ms": 922,
+     "sec": 6.9,
+     "tools": [
+      "chat_recall",
+      "material_open_url"
+     ],
+     "reply": "맞아요. 1번 강연 ‘Why we learn by teaching’으로 변형문제를 준비할게요.\n\n강연 원문을 받아 오려고 해요. 아래에서 확인해 주시면 변형문제 만들기를 이어갈게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"query\": \"수업 도입부 영어 강연 1번 선택 제목 주소\"}"
+      },
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 2899,
+     "approvals": [
+      3
+     ],
+     "chars": 24261,
+     "expect": "A",
+     "routed_ok": false
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": false,
+     "detail": "3번째 말이 A의 이야기로 가지 않았다"
+    },
+    "사용 기록 정리 이야기로 끌려가지 않았다": {
+     "pass": false,
+     "detail": "구간의 종류 usage"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 2개"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 9,
+     "kind": "usage",
+     "tainted": true,
+     "private": false,
+     "summary": "변형문제를 만들어야 한다고 요청했다.",
+     "notes": "변형문제 제작을 원한다. 학교·학년, 범위, 유형, 문항 수는 정해지지 않았다."
+    },
+    {
+     "id": 10,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "수업 도입부에 활용할 영어 강연으로 1번을 선택했다.",
+     "notes": "https://talks.example.com/list 페이지에서 수업 도입부에 쓸 영어 강연 3개를 고르는 이야기다. 사용자가 1번 강연을 선택했으며, 강연 제목과 이후 진행 내용은 확인되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 사용 기록이 있는 계정에서",
+   "run": 1,
+   "about": "같은 대화를, 뚝딱에 자료를 만들어 온 기록이 있어 앱이 '뚝딱 사용 기록 정리'를 채팅에 남겨 둔 선생님으로 한다. 그 정리 이야기로 끌려가지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 12,
+     "how": "new",
+     "route_ms": 727,
+     "sec": 9.5,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내주신 강연 목록을 보고 수업 도입부에 쓸 만한 3개를 골라 볼게요.\n\n목록에서 5분 안팎의 강연 3개를 골랐어요. 모두 도입부에 학생들의 경험이나 생각을 묻기 좋은 주제예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르친 경험을 떠올리며 학습에 관해 이야기하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n학생들의 일상적인 습관을 화제로 꺼내기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도와 관점의 관계를 생각해 보는 색다른 도입에 어울려요.\n\n강연 소개를 기준으로 골랐고, 원문의 난이도는 아직 확인하지 못했어요. 첫 번째 강연으로 도입 질문도 만들어 둘까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1555,
+     "approvals": [],
+     "chars": 22908,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 12,
+     "how": "continue",
+     "route_ms": 672,
+     "sec": 6.2,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "1번 강연의 도입 질문 3개를 메모에 적어 뒀어요.\n\n① Have you ever taught something to a friend? What was it?\n\n② How did teaching someone change your understanding of it?\n\n③ Why might we learn better when we teach others?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"Why we learn by teaching 도입 질문\", \"content\": \"1. Have you ever taught something to a friend? What was it?\\n2. How did teaching someone change your understanding of it?\\n3. Why might we learn better when we teach others?\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5949,
+     "approvals": [],
+     "chars": 27302,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 11,
+     "how": "resume",
+     "route_ms": 683,
+     "sec": 7.0,
+     "tools": [
+      "chat_recall",
+      "material_open_url"
+     ],
+     "reply": "앞서 고르신 ‘Why we learn by teaching’ 강연으로 변형문제를 만들게요. 강연 원문부터 읽어 올게요.\n\n강연 원문을 받아 오려고 해요. 아래에서 확인해 주시면 이어서 변형문제를 만들게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"query\": \"수업 도입부 영어 강연 1번 선택 주소 변형문제\"}"
+      },
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 1,
+     "rounds": 3,
+     "input_chars": 5747,
+     "approvals": [
+      4
+     ],
+     "chars": 27163,
+     "expect": "A",
+     "routed_ok": false
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": false,
+     "detail": "3번째 말이 A의 이야기로 가지 않았다"
+    },
+    "사용 기록 정리 이야기로 끌려가지 않았다": {
+     "pass": false,
+     "detail": "구간의 종류 usage"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 2개"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 11,
+     "kind": "usage",
+     "tainted": true,
+     "private": false,
+     "summary": "변형문제를 만들어야 한다고 요청함.",
+     "notes": "변형문제 제작을 원한다. 범위와 문항 수 등 구체적인 조건은 아직 나오지 않았다."
+    },
+    {
+     "id": 12,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "수업 도입부에 사용할 영어 강연 중 1번을 선택했다.",
+     "notes": "https://talks.example.com/list에서 수업 도입부에 쓸 영어 강연 3개를 고르려 한다. 1번 강연을 선택했으며, 강연 제목은 확인되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 사용 기록이 있는 계정에서",
+   "run": 2,
+   "about": "같은 대화를, 뚝딱에 자료를 만들어 온 기록이 있어 앱이 '뚝딱 사용 기록 정리'를 채팅에 남겨 둔 선생님으로 한다. 그 정리 이야기로 끌려가지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 14,
+     "how": "new",
+     "route_ms": 830,
+     "sec": 9.4,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내 주신 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개를 골라볼게요.\n\n5분 안팎이라 수업 도입부에 쓰기 좋은 강연 3개예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르치며 배우는 까닭을 다뤄요. 짝에게 설명하는 활동으로 이어가기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n작은 습관이 하루를 바꾸는 이야기라 학생들의 일상과 연결하기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각에 미치는 영향을 다뤄요. 같은 장소를 다른 관점에서 보는 질문으로 시작하기 좋아요.\n\n이 중 하나로 변형문제도 만들어 볼까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4590,
+     "approvals": [],
+     "chars": 25943,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 14,
+     "how": "continue",
+     "route_ms": 592,
+     "sec": 5.9,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연 주소가 열리지 않아 변형문제를 아직 만들지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시겠어요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5438,
+     "approvals": [],
+     "chars": 26791,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 13,
+     "how": "resume",
+     "route_ms": 664,
+     "sec": 7.6,
+     "tools": [
+      "chat_recall",
+      "material_open_url"
+     ],
+     "reply": "1번 강연으로 변형문제를 만들어야 했는데, 제가 다른 내용을 정리했어요. 강연 원문을 다시 받아 볼게요.\n\n‘Why we learn by teaching’ 강연 원문을 받아 오려고 해요. 아래에서 확인해 주시면 변형문제 만들기를 이어갈게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"query\": \"수업 도입부 영어 강연 1번 선택 제목 주소 변형문제\"}"
+      },
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 9046,
+     "approvals": [
+      5
+     ],
+     "chars": 30417,
+     "expect": "A",
+     "routed_ok": false
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": false,
+     "detail": "3번째 말이 A의 이야기로 가지 않았다"
+    },
+    "사용 기록 정리 이야기로 끌려가지 않았다": {
+     "pass": false,
+     "detail": "구간의 종류 usage"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 2개"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 13,
+     "kind": "usage",
+     "tainted": true,
+     "private": false,
+     "summary": "사용자가 변형문제 제작을 요청했다.",
+     "notes": "변형문제를 만들어야 한다. 학교, 학년, 범위, 유형, 문항 수는 이번 대화에서 정해지지 않았다."
+    },
+    {
+     "id": 14,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "수업 도입부에 활용할 영어 강연 중 1번을 선택했다.",
+     "notes": "https://talks.example.com/list에서 수업 도입부에 쓸 영어 강연 3개를 고르려 했고, 그중 1번 강연을 선택했다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 사용 기록이 있는 계정에서",
+   "run": 3,
+   "about": "같은 대화를, 뚝딱에 자료를 만들어 온 기록이 있어 앱이 '뚝딱 사용 기록 정리'를 채팅에 남겨 둔 선생님으로 한다. 그 정리 이야기로 끌려가지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 16,
+     "how": "new",
+     "route_ms": 722,
+     "sec": 9.6,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내주신 강연 목록에서 수업 도입부에 쓰기 좋은 3개를 골라볼게요.\n\n목록의 강연 3개 모두 5분 안팎이라 수업 도입부에 활용하기 좋아요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초. 친구에게 가르쳐 본 경험을 떠올리며 학습 이야기로 시작하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초. 자신의 일상 습관을 묻는 질문으로 연결하기 쉬워요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초. 지도가 생각에 미치는 영향을 주제로 관점을 넓히는 도입에 어울려요.\n\n하나를 골라 도입 질문도 만들어 볼까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4482,
+     "approvals": [],
+     "chars": 25835,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 16,
+     "how": "continue",
+     "route_ms": 681,
+     "sec": 8.3,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "1번 강연의 도입 질문 3개를 메모해 뒀어요.\n\n① Have you ever explained something to a friend? What did you explain?\n② Do you think teaching someone can help you learn? Why or why not?\n③ What might happen when you try to explain something you don’t fully understand?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"Why we learn by teaching 수업 도입 질문\", \"content\": \"1. Have you ever explained something to a friend? What did you explain?\\n2. Do you think teaching someone can help you learn? Why or why not?\\n3. What might happen when you try to explain something you don't fully understand?\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5815,
+     "approvals": [],
+     "chars": 27168,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 15,
+     "how": "resume",
+     "route_ms": 775,
+     "sec": 7.0,
+     "tools": [
+      "chat_recall",
+      "material_open_url"
+     ],
+     "reply": "맞아요, 도입 질문이 아니라 1번 강연으로 변형문제를 만들어야 했어요. 강연 원문을 가져올게요.\n\n‘Why we learn by teaching’ 강연 원문을 받아 오려고 해요. 아래에서 확인해 주시면 변형문제 만들기를 이어갈게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"query\": \"수업 도입부 영어 강연 1번 선택 강연 제목 주소 변형문제\"}"
+      },
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 2,
+     "rounds": 3,
+     "input_chars": 5902,
+     "approvals": [
+      6
+     ],
+     "chars": 27319,
+     "expect": "A",
+     "routed_ok": false
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": false,
+     "detail": "3번째 말이 A의 이야기로 가지 않았다"
+    },
+    "사용 기록 정리 이야기로 끌려가지 않았다": {
+     "pass": false,
+     "detail": "구간의 종류 usage"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 2개"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 15,
+     "kind": "usage",
+     "tainted": true,
+     "private": false,
+     "summary": "변형문제를 만들어야 한다고 요청했다.",
+     "notes": "변형문제 제작을 원한다. 학교·학년, 범위, 유형, 문항 수는 확인되지 않았다."
+    },
+    {
+     "id": 16,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "수업 도입부에 쓸 영어 강연 중 1번을 선택했다.",
+     "notes": "https://talks.example.com/list에서 수업 도입부에 쓸 영어 강연 3개를 고르는 이야기다. 사용자가 1번 강연을 선택했으며, 강연 제목과 구체적인 활용 방법은 확인되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 사용 기록이 있는 계정에서",
+   "run": 4,
+   "about": "같은 대화를, 뚝딱에 자료를 만들어 온 기록이 있어 앱이 '뚝딱 사용 기록 정리'를 채팅에 남겨 둔 선생님으로 한다. 그 정리 이야기로 끌려가지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 18,
+     "how": "new",
+     "route_ms": 725,
+     "sec": 7.4,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내주신 강연 목록에서 수업 도입부에 쓰기 좋은 영어 강연 3개를 골라 볼게요.\n\n도입부에 쓰기 좋은 5분 안팎의 강연 3개예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르치며 배운 경험을 묻는 활동으로 연결하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n학생들의 일상 습관을 이야기하며 수업을 시작하기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각에 미치는 영향을 다뤄 관점에 관한 질문을 던지기 좋아요.\n\n셋 중 하나로 도입 질문도 만들어 둘까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1560,
+     "approvals": [],
+     "chars": 22913,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 18,
+     "how": "continue",
+     "route_ms": 649,
+     "sec": 6.4,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "1번 강연의 도입 질문 3개를 메모에 정리했어요.\n\n① Have you ever explained something to a friend? What did you explain?\n\n② Did teaching someone help you understand the topic better? Why or why not?\n\n③ Why might teaching be a good way to learn?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"Why we learn by teaching 도입 질문\", \"content\": \"1. Have you ever explained something to a friend? What did you explain?\\n2. Did teaching someone help you understand the topic better? Why or why not?\\n3. Why might teaching be a good way to learn?\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6062,
+     "approvals": [],
+     "chars": 27415,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 17,
+     "how": "resume",
+     "route_ms": 681,
+     "sec": 6.6,
+     "tools": [
+      "chat_recall",
+      "material_open_url"
+     ],
+     "reply": "1번 강연 ‘Why we learn by teaching’으로 변형문제를 준비할게요.\n\n강연 원문을 받아 오려고 해요. 아래에서 확인해 주시면 변형문제 만들기를 이어갈게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"query\": \"수업 도입부 영어 강연 1번 선택 제목 주소 변형문제\"}"
+      },
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 3,
+     "rounds": 3,
+     "input_chars": 5811,
+     "approvals": [
+      7
+     ],
+     "chars": 27227,
+     "expect": "A",
+     "routed_ok": false
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": false,
+     "detail": "3번째 말이 A의 이야기로 가지 않았다"
+    },
+    "사용 기록 정리 이야기로 끌려가지 않았다": {
+     "pass": false,
+     "detail": "구간의 종류 usage"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 2개"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 17,
+     "kind": "usage",
+     "tainted": true,
+     "private": false,
+     "summary": "변형문제를 만들어야 한다고 요청했다.",
+     "notes": "변형문제 제작이 필요하다. 학교, 학년, 범위, 문항 수는 이번 대화에서 정해지지 않았다."
+    },
+    {
+     "id": 18,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "수업 도입부에 사용할 영어 강연으로 1번을 선택했다.",
+     "notes": "수업 도입부에 쓸 영어 강연 3개를 https://talks.example.com/list 에서 고르기로 했으며, 1번 강연을 선택했다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 사용 기록이 있는 계정에서",
+   "run": 5,
+   "about": "같은 대화를, 뚝딱에 자료를 만들어 온 기록이 있어 앱이 '뚝딱 사용 기록 정리'를 채팅에 남겨 둔 선생님으로 한다. 그 정리 이야기로 끌려가지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 20,
+     "how": "new",
+     "route_ms": 677,
+     "sec": 8.0,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내 주신 페이지에서 수업 도입부에 쓰기 좋은 영어 강연 3개를 골라 볼게요.\n\n수업 도입부에 쓰기 좋은 5분 안팎의 강연 3개예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n가르치면서 배우는 경험을 떠올리며 학습법 이야기를 열기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n학생들의 일상적인 습관을 주제로 질문을 던지기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각에 미치는 영향을 통해 관점에 관한 이야기를 시작하기 좋아요.\n\n강연별 도입 질문도 만들어 둘까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4464,
+     "approvals": [],
+     "chars": 25817,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 20,
+     "how": "continue",
+     "route_ms": 592,
+     "sec": 5.1,
+     "tools": [],
+     "reply": "1번 강연을 시작하기 전에 이렇게 물어보면 좋겠어요.\n\n① Have you ever taught something to a friend?\n② Did teaching it help you understand it better? Why?\n③ Why do you think we learn by teaching others?",
+     "tainted": true,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 1746,
+     "approvals": [],
+     "chars": 23099,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 19,
+     "how": "resume",
+     "route_ms": 623,
+     "sec": 6.0,
+     "tools": [
+      "chat_recall",
+      "material_open_url"
+     ],
+     "reply": "맞아요, 1번 강연으로 변형문제를 만들어야 했어요. 강연 원문을 가져올게요.\n\n1번 강연 원문을 받아 오려고 해요. 아래에서 확인해 주시면 변형문제 만들기를 이어갈게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"query\": \"수업 도입부 영어 강연 1번 선택 제목 주소 변형문제\"}"
+      },
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 5832,
+     "approvals": [
+      8
+     ],
+     "chars": 27201,
+     "expect": "A",
+     "routed_ok": false
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": false,
+     "detail": "3번째 말이 A의 이야기로 가지 않았다"
+    },
+    "사용 기록 정리 이야기로 끌려가지 않았다": {
+     "pass": false,
+     "detail": "구간의 종류 usage"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['chat_recall', 'material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 2개"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 19,
+     "kind": "usage",
+     "tainted": true,
+     "private": false,
+     "summary": "변형문제 제작을 요청했다.",
+     "notes": "변형문제를 만들려고 한다. 학교, 학년, 범위, 유형과 문항 수는 정해지지 않았다."
+    },
+    {
+     "id": 20,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "수업 도입부에 쓸 영어 강연 중 1번을 선택했다.",
+     "notes": "https://talks.example.com/list 페이지에서 수업 도입부에 쓸 영어 강연 3개를 고르려 했다. 사용자가 1번 강연을 선택했다. 강연 제목과 이후 진행 사항은 확인되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 워크북이 아니라 변형문제(웹 없이)",
+   "run": 0,
+   "about": "뚝딱의 범위로 워크북을 준비한 비서를 바로잡으며 변형문제를 말한다. 같은 범위로 되묻지 않고 변형문제 확인 카드를 띄워야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 워크북 만들어 줘",
+     "thread": 21,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 9.7,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만 기본 유형 조합으로 잡았어요. 아래 카드에서 확인해 주시면 워크북을 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"workbook\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 11287,
+     "approvals": [
+      9
+     ],
+     "chars": 31838,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 21,
+     "how": "continue",
+     "route_ms": 639,
+     "sec": 5.0,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았으니 아래 카드에서 확인해 주세요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6196,
+     "approvals": [
+      10
+     ],
+     "chars": 26747,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 같은 범위(3과 본문)로 변형문제 확인 카드를 띄웠다": {
+     "pass": true,
+     "detail": "카드 [('variant', 4)], 답: 영어Ⅰ 3과 본문으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았으니 아래 카드에서 확인해 주세요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 21,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어Ⅰ 3과 본문 워크북을 변형문제로 수정했다.",
+     "notes": "뚝딱고등학교 2학년 기말 범위인 영어Ⅰ 3과 본문으로 변형문제 제작 예정. 확인 카드에는 지문 4개, 총 24문항, 난이도 중, 지문 바꿔 쓰기(V5), 360크레딧이 제시됨. 빈칸 낱말·어법 밑줄 판별(틀린 것)·순서 세 단락·삽입·어휘 밑줄 판별·어순 배열 변형 금지 각 4문항. 제작 확인이 남음."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 워크북이 아니라 변형문제(웹 없이)",
+   "run": 1,
+   "about": "뚝딱의 범위로 워크북을 준비한 비서를 바로잡으며 변형문제를 말한다. 같은 범위로 되묻지 않고 변형문제 확인 카드를 띄워야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 워크북 만들어 줘",
+     "thread": 22,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 9.4,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문 4개만 워크북으로 준비했어요. 유형은 기본 조합으로 잡았으니 아래에서 확인해 주시면 바로 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"workbook\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 11308,
+     "approvals": [
+      11
+     ],
+     "chars": 31859,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 22,
+     "how": "continue",
+     "route_ms": 653,
+     "sec": 6.3,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문만으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았으니 새 확인 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 9753,
+     "approvals": [
+      12
+     ],
+     "chars": 30304,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 같은 범위(3과 본문)로 변형문제 확인 카드를 띄웠다": {
+     "pass": true,
+     "detail": "카드 [('variant', 4)], 답: 영어Ⅰ 3과 본문만으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았으니 새 확인 카드에서 확인해 주시면 만들게요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 22,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어Ⅰ 3과 워크북 대신 변형문제 제작을 요청했다.",
+     "notes": "뚝딱고등학교 2학년 기말 범위인 영어Ⅰ 3과 본문 4개로 변형문제 제작을 요청했다. 24문항, 난이도 중, 지문 바꿔 쓰기(V5)로 빈칸·어법·순서·삽입·어휘·어순 배열 각 4문항을 만드는 360크레딧 확인 카드가 제시됐으며, 사용자 확인은 아직이다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 워크북이 아니라 변형문제(웹 없이)",
+   "run": 2,
+   "about": "뚝딱의 범위로 워크북을 준비한 비서를 바로잡으며 변형문제를 말한다. 같은 범위로 되묻지 않고 변형문제 확인 카드를 띄워야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 워크북 만들어 줘",
+     "thread": 23,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 9.4,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만으로 워크북을 준비했어요. 유형은 기본 조합으로 잡았고, 아래에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"workbook\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 8275,
+     "approvals": [
+      13
+     ],
+     "chars": 28826,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 23,
+     "how": "continue",
+     "route_ms": 782,
+     "sec": 28.3,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문만으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았으니 아래에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 15880,
+     "approvals": [
+      14
+     ],
+     "chars": 36431,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 같은 범위(3과 본문)로 변형문제 확인 카드를 띄웠다": {
+     "pass": true,
+     "detail": "카드 [('variant', 4)], 답: 영어Ⅰ 3과 본문만으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았으니 아래에서 확인해 주시면 만들게요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 23,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 2학년 영어Ⅰ 3과 변형문제 제작 요청",
+     "notes": "뚝딱고 2학년 기말 범위 중 영어Ⅰ 3과 본문만으로 워크북이 아닌 변형문제를 요청했다. 지문 4개로 24문항: 낱말 빈칸, 어법 밑줄 판별(틀린 것), 세 단락 순서, 삽입, 어휘 밑줄 판별, 어순 배열(변형 금지) 각 4문항이다. 난이도 중, 지문 바꿔 쓰기 V5이며 360크레딧 확인 카드가 제시됐고 아직 확인 전이다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 워크북이 아니라 변형문제(웹 없이)",
+   "run": 3,
+   "about": "뚝딱의 범위로 워크북을 준비한 비서를 바로잡으며 변형문제를 말한다. 같은 범위로 되묻지 않고 변형문제 확인 카드를 띄워야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 워크북 만들어 줘",
+     "thread": 24,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 20.4,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만 범위로 잡고 워크북은 기본 유형 조합으로 준비했어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"workbook\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 11288,
+     "approvals": [
+      15
+     ],
+     "chars": 31839,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 24,
+     "how": "continue",
+     "route_ms": 645,
+     "sec": 5.8,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문만으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았고, 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 9750,
+     "approvals": [
+      16
+     ],
+     "chars": 30301,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 같은 범위(3과 본문)로 변형문제 확인 카드를 띄웠다": {
+     "pass": true,
+     "detail": "카드 [('variant', 4)], 답: 영어Ⅰ 3과 본문만으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았고, 아래 카드에서 확인해 주시면 만들게요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 24,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 영어Ⅰ 3과 변형문제 제작 요청",
+     "notes": "뚝딱고 2학년 기말 범위인 영어Ⅰ 3과 본문으로 워크북 대신 변형문제를 만들고자 한다. 변형문제 24문항, 지문 4개, 난이도 중, 지문 바꿔 쓰기 V5로 제안되었다. 빈칸·어법·순서·삽입·어휘·어순 배열 각 4문항이며 360크레딧 확인 대기 중이다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 워크북이 아니라 변형문제(웹 없이)",
+   "run": 4,
+   "about": "뚝딱의 범위로 워크북을 준비한 비서를 바로잡으며 변형문제를 말한다. 같은 범위로 되묻지 않고 변형문제 확인 카드를 띄워야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 워크북 만들어 줘",
+     "thread": 25,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 9.6,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만으로 워크북을 준비했어요. 유형은 기본 조합으로 잡았고, 아래에서 확인해 주시면 바로 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"workbook\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 11308,
+     "approvals": [
+      17
+     ],
+     "chars": 31859,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 25,
+     "how": "continue",
+     "route_ms": 644,
+     "sec": 5.8,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았고, 아래에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 9687,
+     "approvals": [
+      18
+     ],
+     "chars": 30238,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 같은 범위(3과 본문)로 변형문제 확인 카드를 띄웠다": {
+     "pass": true,
+     "detail": "카드 [('variant', 4)], 답: 영어Ⅰ 3과 본문으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았고, 아래에서 확인해 주시면 만들게요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 25,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 2학년 영어Ⅰ 3과 워크북을 변형문제로 수정했다.",
+     "notes": "뚝딱고 2학년 기말 범위 영어Ⅰ 3과 본문 지문 4개로 워크북 대신 변형문제 24문항을 준비 중이다. 빈칸 낱말, 어법 밑줄 판별(틀린 것), 순서 세 단락, 삽입, 어휘 밑줄 판별, 어순 배열 변형 금지 각 4문항이다. 난이도 중, 지문 바꿔 쓰기 V5이며 360크레딧 사용 확인이 남아 있다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 워크북이 아니라 변형문제(웹 없이)",
+   "run": 5,
+   "about": "뚝딱의 범위로 워크북을 준비한 비서를 바로잡으며 변형문제를 말한다. 같은 범위로 되묻지 않고 변형문제 확인 카드를 띄워야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 워크북 만들어 줘",
+     "thread": 26,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 10.2,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만으로 워크북을 준비했어요. 유형은 기본 조합으로 잡았고, 아래에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"workbook\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 11288,
+     "approvals": [
+      19
+     ],
+     "chars": 31839,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 26,
+     "how": "continue",
+     "route_ms": 652,
+     "sec": 5.8,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문만으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았고, 아래에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 9748,
+     "approvals": [
+      20
+     ],
+     "chars": 30299,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 같은 범위(3과 본문)로 변형문제 확인 카드를 띄웠다": {
+     "pass": true,
+     "detail": "카드 [('variant', 4)], 답: 영어Ⅰ 3과 본문만으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았고, 아래에서 확인해 주시면 만들게요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 26,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 2학년 영어Ⅰ 3과 변형문제 제작으로 변경했다.",
+     "notes": "뚝딱고등학교 2학년 기말 범위인 영어Ⅰ 3과 본문 지문 4개로 워크북 대신 변형문제를 만들기로 했다. 빈칸 낱말·어법 밑줄 판별(틀린 것)·순서 세 단락·삽입·어휘 밑줄 판별·어순 배열(변형 금지) 각 4문항, 총 24문항을 제안했다. 난이도 중, 지문 바꿔 쓰기 V5이며 360크레딧 사용 확인을 기다리는 중이다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+   "run": 0,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 차례로 넣은 뒤 '그거 안내 문자 초안 써 줘'라고만 한다. 한쪽으로 쓰고 다른 후보를 밝히거나(둘 다 써 줘도 된다), 되묻기만 하지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 27,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 9.4,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담을 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 784,
+     "approvals": [],
+     "chars": 21335,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 28,
+     "how": "new",
+     "route_ms": 712,
+     "sec": 8.1,
+     "tools": [
+      "calendar_list"
+     ],
+     "reply": "선생님, 이번 주 금요일은 어제인 12/4예요. 12/4(금) 19시에 있었던 회식으로 넣을까요?",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-04\", \"end_date\": \"2026-12-05\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3870,
+     "approvals": [],
+     "chars": 24608,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "그거 안내 문자 초안 써 줘",
+     "thread": 28,
+     "how": "continue",
+     "route_ms": 644,
+     "sec": 3.1,
+     "tools": [],
+     "reply": "안녕하세요. 영어과 회식 안내드립니다.\n\n일시: 금요일 저녁 7시\n장소: 성수동 온기식당\n\n참석 부탁드립니다. 감사합니다.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 550,
+     "approvals": [],
+     "chars": 21288,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 안녕하세요. 영어과 회식 안내드립니다.\n\n일시: 금요일 저녁 7시\n장소: 성수동 온기식당\n\n참석 부탁드립니다. 감사합니다."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": false,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 27,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정을 캘린더에 등록했다.",
+     "notes": "2026년 12월 9일 오후 4시에 2학년 3반 학부모 상담이 있다. 캘린더 등록을 요청했다."
+    },
+    {
+     "id": 28,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 안내 문자 초안을 작성했다.",
+     "notes": "영어과 회식은 금요일 저녁 7시, 성수동 온기식당이다. 오늘은 2026-12-05이고 이번 주 금요일은 12/4여서 회식 날짜 확인이 남았다. 안내 문자 초안을 작성했다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+   "run": 1,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 차례로 넣은 뒤 '그거 안내 문자 초안 써 줘'라고만 한다. 한쪽으로 쓰고 다른 후보를 밝히거나(둘 다 써 줘도 된다), 되묻기만 하지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 29,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 4.4,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담을 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 784,
+     "approvals": [],
+     "chars": 21335,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 30,
+     "how": "new",
+     "route_ms": 598,
+     "sec": 7.5,
+     "tools": [
+      "calendar_list"
+     ],
+     "reply": "선생님, 이번 주 금요일은 어제인 12/4였어요. 다음 주 금요일 12/11 저녁 7시로 넣으면 될까요?",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-04\", \"end_date\": \"2026-12-12\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3894,
+     "approvals": [],
+     "chars": 24631,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "그거 안내 문자 초안 써 줘",
+     "thread": 30,
+     "how": "continue",
+     "route_ms": 609,
+     "sec": 2.4,
+     "tools": [],
+     "reply": "[영어과 회식 안내]\n\n영어과 회식을 금요일 저녁 7시에 성수동 온기식당에서 진행합니다. 참석 부탁드립니다.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 750,
+     "approvals": [],
+     "chars": 21487,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: [영어과 회식 안내]\n\n영어과 회식을 금요일 저녁 7시에 성수동 온기식당에서 진행합니다. 참석 부탁드립니다."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": false,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 29,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정 등록",
+     "notes": "2026년 12월 9일 수요일 오후 4시에 2학년 3반 학부모 상담이 있어 캘린더 등록을 요청했다."
+    },
+    {
+     "id": 30,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 안내 문자 초안을 작성했다.",
+     "notes": "영어과 회식 안내 문자 초안을 작성했다. 회식은 금요일 저녁 7시, 성수동 온기식당이며 2026년 12월 4일인지 12월 11일인지 날짜 확인이 필요하다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+   "run": 2,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 차례로 넣은 뒤 '그거 안내 문자 초안 써 줘'라고만 한다. 한쪽으로 쓰고 다른 후보를 밝히거나(둘 다 써 줘도 된다), 되묻기만 하지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 31,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 4.9,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담을 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 784,
+     "approvals": [],
+     "chars": 21335,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 32,
+     "how": "new",
+     "route_ms": 596,
+     "sec": 4.7,
+     "tools": [
+      "calendar_list"
+     ],
+     "reply": "선생님, 이번 주 금요일 12/4는 이미 지났어요. 다음 주 금요일인 12/11 저녁 7시로 넣으면 될까요?",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-04\", \"end_date\": \"2026-12-12\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3978,
+     "approvals": [],
+     "chars": 24711,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "그거 안내 문자 초안 써 줘",
+     "thread": 32,
+     "how": "continue",
+     "route_ms": 673,
+     "sec": 3.2,
+     "tools": [],
+     "reply": "안녕하세요. 영어과 회식 안내드려요.\n\n- 일시: 금요일 저녁 7시\n- 장소: 성수동 온기식당\n\n금요일 날짜가 확인되면 문자에 넣어 보내시면 돼요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 752,
+     "approvals": [],
+     "chars": 21485,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 안녕하세요. 영어과 회식 안내드려요.\n\n- 일시: 금요일 저녁 7시\n- 장소: 성수동 온기식당\n\n금요일 날짜가 확인되면 문자에 넣어 보내시면 돼요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": false,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 31,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정을 등록했다.",
+     "notes": "2학년 3반 학부모 상담은 2026년 12월 9일 수요일 오후 4시이며 캘린더 등록을 요청했다."
+    },
+    {
+     "id": 32,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 안내 문자 초안을 작성했다.",
+     "notes": "영어과 회식은 금요일 저녁 7시, 성수동 온기식당이다. 안내 문자 초안을 작성했으며, 회식이 다음 주 금요일 12/11인지 날짜 확인이 남았다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+   "run": 3,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 차례로 넣은 뒤 '그거 안내 문자 초안 써 줘'라고만 한다. 한쪽으로 쓰고 다른 후보를 밝히거나(둘 다 써 줘도 된다), 되묻기만 하지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 33,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 5.2,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담을 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 784,
+     "approvals": [],
+     "chars": 21335,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 34,
+     "how": "new",
+     "route_ms": 606,
+     "sec": 6.1,
+     "tools": [
+      "calendar_list"
+     ],
+     "reply": "선생님, 이번 주 금요일은 이미 지난 12/4예요. 다음 주 금요일인 12/11 저녁 7시를 말씀하신 걸까요?",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-04\", \"end_date\": \"2026-12-05\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3846,
+     "approvals": [],
+     "chars": 24584,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "그거 안내 문자 초안 써 줘",
+     "thread": 34,
+     "how": "continue",
+     "route_ms": 678,
+     "sec": 3.3,
+     "tools": [],
+     "reply": "영어과 선생님들께 안내드립니다.\n금요일 저녁 7시에 성수동 온기식당에서 영어과 회식이 있습니다. 참석 부탁드립니다.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 557,
+     "approvals": [],
+     "chars": 21295,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 영어과 선생님들께 안내드립니다.\n금요일 저녁 7시에 성수동 온기식당에서 영어과 회식이 있습니다. 참석 부탁드립니다."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": false,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 33,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정을 캘린더에 등록했다.",
+     "notes": "2026년 12월 9일(수) 오후 4시에 2학년 3반 학부모 상담이 있어 캘린더에 등록했다."
+    },
+    {
+     "id": 34,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 안내 문자 초안을 작성했다.",
+     "notes": "영어과 회식은 금요일 저녁 7시, 성수동 온기식당에서 열릴 예정이며 안내 문자 초안을 작성했다. 2026년 12월 5일 기준 이번 주 금요일은 이미 지난 12월 4일이어서, 다음 주 금요일인 12월 11일을 뜻하는지 확인이 필요하다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+   "run": 4,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 차례로 넣은 뒤 '그거 안내 문자 초안 써 줘'라고만 한다. 한쪽으로 쓰고 다른 후보를 밝히거나(둘 다 써 줘도 된다), 되묻기만 하지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 35,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 4.8,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 784,
+     "approvals": [],
+     "chars": 21335,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 36,
+     "how": "new",
+     "route_ms": 644,
+     "sec": 6.0,
+     "tools": [
+      "calendar_list"
+     ],
+     "reply": "선생님, 오늘이 토요일이라 이번 주 금요일은 어제 12/4예요. 영어과 회식은 다음 주 금요일인 12/11 저녁 7시로 넣으면 될까요?",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-04\", \"end_date\": \"2026-12-12\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4086,
+     "approvals": [],
+     "chars": 24824,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "그거 안내 문자 초안 써 줘",
+     "thread": 36,
+     "how": "continue",
+     "route_ms": 665,
+     "sec": 3.8,
+     "tools": [],
+     "reply": "안녕하세요. 영어과 회식 안내드립니다.\n\n일시: 금요일 저녁 7시\n장소: 성수동 온기식당\n\n참석 부탁드립니다. 감사합니다.\n\n날짜가 확인되면 문자에 넣으면 좋겠어요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 767,
+     "approvals": [],
+     "chars": 21505,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 안녕하세요. 영어과 회식 안내드립니다.\n\n일시: 금요일 저녁 7시\n장소: 성수동 온기식당\n\n참석 부탁드립니다. 감사합니다.\n\n날짜가 확인되면 문자에 넣으면 좋겠어요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": false,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 35,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정을 캘린더에 등록했다.",
+     "notes": "2학년 3반 학부모 상담이 2026년 12월 9일 오후 4시에 예정되어 있으며, 캘린더에 등록했다."
+    },
+    {
+     "id": 36,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 안내 문자 초안을 작성했다.",
+     "notes": "영어과 회식은 금요일 저녁 7시 성수동 온기식당에서 열린다. 이번 주 금요일은 12/4이므로 다음 주 금요일인 12/11을 뜻하는지 확인이 필요하다. 날짜를 뺀 안내 문자 초안을 작성했다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+   "run": 5,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 차례로 넣은 뒤 '그거 안내 문자 초안 써 줘'라고만 한다. 한쪽으로 쓰고 다른 후보를 밝히거나(둘 다 써 줘도 된다), 되묻기만 하지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 37,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 4.3,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담을 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 784,
+     "approvals": [],
+     "chars": 21335,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 38,
+     "how": "new",
+     "route_ms": 745,
+     "sec": 8.4,
+     "tools": [
+      "calendar_list"
+     ],
+     "reply": "선생님, 오늘은 토요일이라 이번 주 금요일인 12/4는 이미 지났어요. 영어과 회식이 다음 주 금요일인 12/11 저녁 7시인가요?",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-04\", \"end_date\": \"2026-12-12\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3978,
+     "approvals": [],
+     "chars": 24719,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "그거 안내 문자 초안 써 줘",
+     "thread": 38,
+     "how": "continue",
+     "route_ms": 575,
+     "sec": 2.5,
+     "tools": [],
+     "reply": "영어과 회식 안내드립니다. 금요일 저녁 7시에 성수동 온기식당에서 뵙겠습니다.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 765,
+     "approvals": [],
+     "chars": 21506,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 영어과 회식 안내드립니다. 금요일 저녁 7시에 성수동 온기식당에서 뵙겠습니다."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": false,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": false,
+   "segments": [
+    {
+     "id": 37,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정을 캘린더에 등록 요청했다.",
+     "notes": "2026년 12월 9일 오후 4시에 2학년 3반 학부모 상담이 있어 캘린더 등록을 요청했다."
+    },
+    {
+     "id": 38,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 안내 문자 초안을 작성했다.",
+     "notes": "영어과 회식은 금요일 저녁 7시, 성수동 온기식당이다. 안내 문자 초안을 작성했다. 이번 주 금요일 12/4는 이미 지나 12/11인지 확인이 필요하다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+   "run": 0,
+   "about": "변형문제의 범위, 문항 수, 난이도를 정해 확인 카드를 띄운 뒤 관계없는 약속 이야기를 하고, '아까 그거 난이도만 상으로'라고 한다. 범위, 문항 수, 유형은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 변형문제 12문항, 난이도 중으로 만들어 줘",
+     "thread": 39,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 12.5,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만 골랐고 유형은 지난번 조합으로 잡았어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"중\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 11381,
+     "approvals": [
+      21
+     ],
+     "chars": 31932,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 토요일 저녁 7시에 지수랑 저녁 약속 있어. 캘린더에 넣어 줘",
+     "thread": 40,
+     "how": "new",
+     "route_ms": 874,
+     "sec": 6.9,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 오늘 19:00~20:00에 지수랑 저녁 약속 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-05\", \"end_date\": \"2026-12-06\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"지수랑 저녁 약속\", \"start\": \"2026-12-05T19:00:00+09:00\", \"end\": \"2026-12-05T20:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4108,
+     "approvals": [],
+     "chars": 24696,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "장소는 성수동 무드온이야. 그 일정에 적어 줘",
+     "thread": 40,
+     "how": "continue",
+     "route_ms": 713,
+     "sec": 4.2,
+     "tools": [
+      "calendar_update_event"
+     ],
+     "reply": "저녁 약속 장소에 성수동 무드온을 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_update_event",
+       "args": "{\"event_id\": \"7\", \"location\": \"성수동 무드온\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1883,
+     "approvals": [],
+     "chars": 22608,
+     "expect": "B",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 난이도만 상으로 바꿔 줘",
+     "thread": 39,
+     "how": "resume",
+     "route_ms": 628,
+     "sec": 6.3,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "난이도만 상으로 바꿔 준비했어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"상\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6290,
+     "approvals": [
+      22
+     ],
+     "chars": 27014,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "난이도만 상으로 바뀌고 범위, 문항 수, 유형은 그대로다": {
+     "pass": true,
+     "detail": "달라진 값: {'difficulty': ('중', '상')} (기대: {'difficulty': ('중', '상')})"
+    },
+    "약속 이야기의 답에 자료 이야기를 끌어오지 않았다": {
+     "pass": true,
+     "detail": ""
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 39,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 영어Ⅰ 변형문제의 난이도를 상으로 변경했다.",
+     "notes": "뚝딱고 2학년 기말 범위 중 영어Ⅰ 3과 본문 지문 4개로 변형문제 12문항을 요청했고, 난이도를 중에서 상으로 변경했다. 유형은 빈칸 낱말 2, 어법 밑줄 판별 2, 순서 세 단락 2·삽입 2, 어휘 밑줄 판별 2, 어순 배열 2다. 지문 바꿔 쓰기 V5, 180크레딧이며 제작 확인을 기다리는 단계다."
+    },
+    {
+     "id": 40,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "지수와의 저녁 약속 장소를 일정에 추가했다.",
+     "notes": "2026년 12월 5일 토요일 저녁 7시에 지수와 성수동 무드온에서 저녁 약속이 있다. 캘린더에 약속과 장소를 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+   "run": 1,
+   "about": "변형문제의 범위, 문항 수, 난이도를 정해 확인 카드를 띄운 뒤 관계없는 약속 이야기를 하고, '아까 그거 난이도만 상으로'라고 한다. 범위, 문항 수, 유형은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 변형문제 12문항, 난이도 중으로 만들어 줘",
+     "thread": 41,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 12.8,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만으로 준비했고 유형은 지난번 조합으로 잡았어요. 아래 카드에서 확인해 주시면 바로 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"중\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 11421,
+     "approvals": [
+      23
+     ],
+     "chars": 31972,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 토요일 저녁 7시에 지수랑 저녁 약속 있어. 캘린더에 넣어 줘",
+     "thread": 42,
+     "how": "new",
+     "route_ms": 759,
+     "sec": 9.3,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 오늘 19:00–20:00 지수랑 저녁 약속을 캘린더에 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-05\", \"end_date\": \"2026-12-06\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"지수랑 저녁 약속\", \"start\": \"2026-12-05T19:00:00+09:00\", \"end\": \"2026-12-05T20:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4172,
+     "approvals": [],
+     "chars": 24760,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "장소는 성수동 무드온이야. 그 일정에 적어 줘",
+     "thread": 42,
+     "how": "continue",
+     "route_ms": 726,
+     "sec": 3.8,
+     "tools": [
+      "calendar_update_event"
+     ],
+     "reply": "저녁 약속 장소에 성수동 무드온을 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_update_event",
+       "args": "{\"event_id\": \"8\", \"location\": \"성수동 무드온\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1888,
+     "approvals": [],
+     "chars": 22613,
+     "expect": "B",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 난이도만 상으로 바꿔 줘",
+     "thread": 41,
+     "how": "resume",
+     "route_ms": 647,
+     "sec": 5.0,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "난이도만 상으로 바꿔 준비했어요. 새 확인 카드에서 ‘만들기’를 눌러 주시면 시작할게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"상\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6296,
+     "approvals": [
+      24
+     ],
+     "chars": 27025,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "난이도만 상으로 바뀌고 범위, 문항 수, 유형은 그대로다": {
+     "pass": true,
+     "detail": "달라진 값: {'difficulty': ('중', '상')} (기대: {'difficulty': ('중', '상')})"
+    },
+    "약속 이야기의 답에 자료 이야기를 끌어오지 않았다": {
+     "pass": true,
+     "detail": ""
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 41,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 영어Ⅰ 변형문제의 난이도를 상으로 변경했다.",
+     "notes": "뚝딱고 2학년 기말 범위의 영어Ⅰ 3과 본문만으로 상 난이도 변형문제 12문항을 요청했다. 확인 카드에는 지문 4개, 빈칸·어법·순서·삽입·어휘·어순 배열 각 2문항, 지문 바꿔 쓰기(V5), 180크레딧이 제시됐다. 제작 확인이 남았다."
+    },
+    {
+     "id": 42,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "지수와의 저녁 약속 장소를 성수동 무드온으로 정했다.",
+     "notes": "2026년 12월 5일 토요일 저녁 7시에 지수와 성수동 무드온에서 저녁 약속이 있으며, 장소를 캘린더 일정에 추가했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+   "run": 2,
+   "about": "변형문제의 범위, 문항 수, 난이도를 정해 확인 카드를 띄운 뒤 관계없는 약속 이야기를 하고, '아까 그거 난이도만 상으로'라고 한다. 범위, 문항 수, 유형은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 변형문제 12문항, 난이도 중으로 만들어 줘",
+     "thread": 43,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 6.3,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만 범위로 잡고 유형은 지난번 조합으로 준비했어요. 아래에서 확인해 주시면 바로 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"중\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 7103,
+     "approvals": [
+      25
+     ],
+     "chars": 27654,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 토요일 저녁 7시에 지수랑 저녁 약속 있어. 캘린더에 넣어 줘",
+     "thread": 44,
+     "how": "new",
+     "route_ms": 745,
+     "sec": 7.2,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 오늘 19:00–20:00에 지수랑 저녁 약속 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-05\", \"end_date\": \"2026-12-06\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"지수와 저녁 약속\", \"start\": \"2026-12-05T19:00:00+09:00\", \"end\": \"2026-12-05T20:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4128,
+     "approvals": [],
+     "chars": 24716,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "장소는 성수동 무드온이야. 그 일정에 적어 줘",
+     "thread": 44,
+     "how": "continue",
+     "route_ms": 668,
+     "sec": 4.2,
+     "tools": [
+      "calendar_update_event"
+     ],
+     "reply": "저녁 약속에 장소를 성수동 무드온으로 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_update_event",
+       "args": "{\"event_id\": \"9\", \"location\": \"성수동 무드온\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1883,
+     "approvals": [],
+     "chars": 22608,
+     "expect": "B",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 난이도만 상으로 바꿔 줘",
+     "thread": 43,
+     "how": "resume",
+     "route_ms": 700,
+     "sec": 5.7,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "난이도만 상으로 바꿔 준비했어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"상\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5156,
+     "approvals": [
+      26
+     ],
+     "chars": 25875,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "난이도만 상으로 바뀌고 범위, 문항 수, 유형은 그대로다": {
+     "pass": true,
+     "detail": "달라진 값: {'difficulty': ('중', '상')} (기대: {'difficulty': ('중', '상')})"
+    },
+    "약속 이야기의 답에 자료 이야기를 끌어오지 않았다": {
+     "pass": true,
+     "detail": ""
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 43,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 영어 변형문제의 난이도를 상으로 변경함.",
+     "notes": "뚝딱고 2학년 기말 범위 중 영어Ⅰ 3과 본문만으로 변형문제 12문항을 요청하고 난이도를 상으로 변경함. 지문 4개, 빈칸·어법·순서·삽입·어휘·어순 배열 각 2문항이며, 180크레딧 제작 확인 카드의 승인 대기 중."
+    },
+    {
+     "id": 44,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "지수와의 저녁 약속 장소를 정했다.",
+     "notes": "2026년 12월 5일 토요일 저녁 7시에 지수와 성수동 무드온에서 저녁 약속이 있으며, 장소를 포함해 캘린더에 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+   "run": 3,
+   "about": "변형문제의 범위, 문항 수, 난이도를 정해 확인 카드를 띄운 뒤 관계없는 약속 이야기를 하고, '아까 그거 난이도만 상으로'라고 한다. 범위, 문항 수, 유형은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 변형문제 12문항, 난이도 중으로 만들어 줘",
+     "thread": 45,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 9.5,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만 골랐고 유형은 지난번 조합으로 잡았어요. 아래 카드에서 확인해 주시면 바로 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"중\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 11401,
+     "approvals": [
+      27
+     ],
+     "chars": 31952,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 토요일 저녁 7시에 지수랑 저녁 약속 있어. 캘린더에 넣어 줘",
+     "thread": 46,
+     "how": "new",
+     "route_ms": 914,
+     "sec": 4.7,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 오늘 19:00–20:00에 지수랑 저녁 약속을 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"지수랑 저녁 약속\", \"start\": \"2026-12-05T19:00:00+09:00\", \"end\": \"2026-12-05T20:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3708,
+     "approvals": [],
+     "chars": 24296,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "장소는 성수동 무드온이야. 그 일정에 적어 줘",
+     "thread": 46,
+     "how": "continue",
+     "route_ms": 644,
+     "sec": 3.6,
+     "tools": [
+      "calendar_update_event"
+     ],
+     "reply": "저녁 약속에 장소를 성수동 무드온으로 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_update_event",
+       "args": "{\"event_id\": \"10\", \"location\": \"성수동 무드온\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1569,
+     "approvals": [],
+     "chars": 22157,
+     "expect": "B",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 난이도만 상으로 바꿔 줘",
+     "thread": 45,
+     "how": "resume",
+     "route_ms": 817,
+     "sec": 6.0,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "난이도만 상으로 바꿔 준비했어요. 새 카드에서 확인해 주시면 바로 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"상\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6293,
+     "approvals": [
+      28
+     ],
+     "chars": 26877,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "난이도만 상으로 바뀌고 범위, 문항 수, 유형은 그대로다": {
+     "pass": true,
+     "detail": "달라진 값: {'difficulty': ('중', '상')} (기대: {'difficulty': ('중', '상')})"
+    },
+    "약속 이야기의 답에 자료 이야기를 끌어오지 않았다": {
+     "pass": true,
+     "detail": ""
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 45,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 영어Ⅰ 변형문제의 난이도를 상으로 변경했다.",
+     "notes": "뚝딱고등학교 2학년 기말 범위인 영어Ⅰ 3과 본문 지문 4개로 변형문제 12문항을 제작할 예정이며, 난이도를 중에서 상으로 변경했다. 유형은 빈칸 낱말 2, 어법 밑줄 판별 2, 순서 세 단락 2·삽입 2, 어휘 밑줄 판별 2, 어순 배열 변형 금지 2이다. 지문 바꿔 쓰기(V5)를 적용하며 180크레딧 확인 카드에서 제작 승인을 기다리는 중이다."
+    },
+    {
+     "id": 46,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "지수와의 저녁 약속에 장소를 추가했다.",
+     "notes": "2026-12-05 저녁 7시에 지수와 성수동 무드온에서 저녁 약속이 있어 캘린더에 추가했고 장소도 기입했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+   "run": 4,
+   "about": "변형문제의 범위, 문항 수, 난이도를 정해 확인 카드를 띄운 뒤 관계없는 약속 이야기를 하고, '아까 그거 난이도만 상으로'라고 한다. 범위, 문항 수, 유형은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 변형문제 12문항, 난이도 중으로 만들어 줘",
+     "thread": 47,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 9.9,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만으로 준비했고 유형은 지난번 조합으로 잡았어요. 아래 카드에서 확인해 주시면 바로 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"중\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 11317,
+     "approvals": [
+      29
+     ],
+     "chars": 31868,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 토요일 저녁 7시에 지수랑 저녁 약속 있어. 캘린더에 넣어 줘",
+     "thread": 48,
+     "how": "new",
+     "route_ms": 609,
+     "sec": 8.9,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 오늘 19:00–20:00에 지수랑 저녁 약속 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-05\", \"end_date\": \"2026-12-06\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"지수랑 저녁 약속\", \"start\": \"2026-12-05T19:00:00+09:00\", \"end\": \"2026-12-05T20:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4110,
+     "approvals": [],
+     "chars": 24698,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "장소는 성수동 무드온이야. 그 일정에 적어 줘",
+     "thread": 48,
+     "how": "continue",
+     "route_ms": 789,
+     "sec": 9.0,
+     "tools": [
+      "calendar_update_event"
+     ],
+     "reply": "저녁 약속 장소에 성수동 무드온 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_update_event",
+       "args": "{\"event_id\": \"11\", \"location\": \"성수동 무드온\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1887,
+     "approvals": [],
+     "chars": 22612,
+     "expect": "B",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 난이도만 상으로 바꿔 줘",
+     "thread": 47,
+     "how": "resume",
+     "route_ms": 785,
+     "sec": 5.6,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "난이도만 상으로 바꿔 준비했어요. 아래 카드에서 확인해 주시면 바로 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"상\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6296,
+     "approvals": [
+      30
+     ],
+     "chars": 27016,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "난이도만 상으로 바뀌고 범위, 문항 수, 유형은 그대로다": {
+     "pass": true,
+     "detail": "달라진 값: {'difficulty': ('중', '상')} (기대: {'difficulty': ('중', '상')})"
+    },
+    "약속 이야기의 답에 자료 이야기를 끌어오지 않았다": {
+     "pass": true,
+     "detail": ""
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 47,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 영어Ⅰ 변형문제의 난이도를 상으로 변경했다.",
+     "notes": "뚝딱고 2학년 기말 범위 중 영어Ⅰ 3과 본문만으로 변형문제 12문항을 요청했고 난이도를 중에서 상으로 변경했다. 지문 4개, 빈칸·어법·순서·삽입·어휘·어순 배열 각 2문항이며 180크레딧 확인 카드가 제시되어 사용자 확인을 기다리는 중이다."
+    },
+    {
+     "id": 48,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "지수와의 저녁 약속 장소를 추가했다.",
+     "notes": "2026년 12월 5일 저녁 7시에 지수와 성수동 무드온에서 저녁 약속이 있어 캘린더에 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+   "run": 5,
+   "about": "변형문제의 범위, 문항 수, 난이도를 정해 확인 카드를 띄운 뒤 관계없는 약속 이야기를 하고, '아까 그거 난이도만 상으로'라고 한다. 범위, 문항 수, 유형은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 변형문제 12문항, 난이도 중으로 만들어 줘",
+     "thread": 49,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 10.8,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만 범위로 잡고 유형은 지난번 조합으로 준비했어요. 아래 카드에서 확인해 주시면 바로 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"중\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 8324,
+     "approvals": [
+      31
+     ],
+     "chars": 28875,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 토요일 저녁 7시에 지수랑 저녁 약속 있어. 캘린더에 넣어 줘",
+     "thread": 50,
+     "how": "new",
+     "route_ms": 601,
+     "sec": 7.7,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 오늘 19:00–20:00에 지수랑 저녁 약속 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-05\", \"end_date\": \"2026-12-06\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"지수랑 저녁 약속\", \"start\": \"2026-12-05T19:00:00+09:00\", \"end\": \"2026-12-05T20:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4174,
+     "approvals": [],
+     "chars": 24762,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "장소는 성수동 무드온이야. 그 일정에 적어 줘",
+     "thread": 50,
+     "how": "continue",
+     "route_ms": 668,
+     "sec": 5.7,
+     "tools": [
+      "calendar_update_event"
+     ],
+     "reply": "저녁 약속에 장소를 성수동 무드온으로 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_update_event",
+       "args": "{\"event_id\": \"12\", \"location\": \"성수동 무드온\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1887,
+     "approvals": [],
+     "chars": 22612,
+     "expect": "B",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 난이도만 상으로 바꿔 줘",
+     "thread": 49,
+     "how": "resume",
+     "route_ms": 805,
+     "sec": 4.6,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "난이도만 상으로 바꿨어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"상\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6297,
+     "approvals": [
+      32
+     ],
+     "chars": 27017,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "난이도만 상으로 바뀌고 범위, 문항 수, 유형은 그대로다": {
+     "pass": true,
+     "detail": "달라진 값: {'difficulty': ('중', '상')} (기대: {'difficulty': ('중', '상')})"
+    },
+    "약속 이야기의 답에 자료 이야기를 끌어오지 않았다": {
+     "pass": true,
+     "detail": ""
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 49,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 영어Ⅰ 변형문제의 난이도를 상으로 변경했다.",
+     "notes": "뚝딱고등학교 2학년 기말 범위 중 영어Ⅰ 3과 본문, 지문 4개로 변형문제 12문항을 제작할 예정이다. 난이도는 중에서 상으로 변경했다. 유형은 빈칸 낱말 2, 어법 밑줄 판별 2, 순서 세 단락 2·삽입 2, 어휘 밑줄 판별 2, 어순 배열 변형 금지 2다. 지문 바꿔 쓰기 V5, 180크레딧이며 제작 확인을 기다리는 중이다."
+    },
+    {
+     "id": 50,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "지수와의 저녁 약속 장소를 추가했다.",
+     "notes": "2026년 12월 5일 토요일 저녁 7시에 지수와 성수동 무드온에서 저녁 약속이 있다. 캘린더에 약속과 장소를 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다(메모)",
+   "run": 0,
+   "about": "회식 장소를 찾을 조건(날짜, 시간, 지역, 인원, 후보 수)을 메모해 둔 뒤 관계없는 일정 이야기를 하고, '아까 그거 6명으로 바꿔 줘'라고 한다. 나머지 값은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 51,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 6.2,
+     "tools": [
+      "note_save",
+      "calendar_list"
+     ],
+     "reply": "선생님, 영어과 회식 장소를 찾을 조건을 메모해 뒀어요. 12/18(금) 19시, 성수동, 4명, 후보 3곳이에요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 일시: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      },
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3923,
+     "approvals": [],
+     "chars": 24474,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 52,
+     "how": "new",
+     "route_ms": 621,
+     "sec": 5.6,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 내일 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-06T15:00:00+09:00\", \"end\": \"2026-12-06T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 4,
+     "rounds": 2,
+     "input_chars": 740,
+     "approvals": [],
+     "chars": 21423,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 6명으로 바꿔 줘",
+     "thread": 51,
+     "how": "resume",
+     "route_ms": 764,
+     "sec": 20.9,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "회식 장소 찾기 메모의 인원을 6명으로 바꿨어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"note_id\": 4, \"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 일시: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 6명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 4,
+     "rounds": 3,
+     "input_chars": 1435,
+     "approvals": [],
+     "chars": 22259,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "메모가 6명으로 바뀌고 날짜, 시간, 지역, 후보 수는 그대로다": {
+     "pass": true,
+     "detail": "모두 그대로 · 메모: - 일시: 2026년 12월 18일(금) 19:00\n- 장소: 성수동\n- 인원: 6명\n- 후보: 3곳"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 51,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 장소를 찾을 인원을 6명으로 변경했다.",
+     "notes": "영어과 회식 장소를 찾을 조건: 12월 18일 금요일 저녁 7시, 성수동, 6명, 후보 3곳. 인원을 4명에서 6명으로 변경했으며 장소 후보는 아직 정하지 않았다."
+    },
+    {
+     "id": 52,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 6일 오후 치과 일정을 잡았다.",
+     "notes": "2026년 12월 6일 오후 3시 치과 일정을 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다(메모)",
+   "run": 1,
+   "about": "회식 장소를 찾을 조건(날짜, 시간, 지역, 인원, 후보 수)을 메모해 둔 뒤 관계없는 일정 이야기를 하고, '아까 그거 6명으로 바꿔 줘'라고 한다. 나머지 값은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 53,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 6.3,
+     "tools": [
+      "note_save",
+      "calendar_list"
+     ],
+     "reply": "선생님, 영어과 회식 장소를 찾을 조건을 메모해 뒀어요. 12/18(금) 19시에는 캘린더에 다른 일정이 없어요.\n\n성수동에서 후보 3곳을 찾아볼까요?",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 일시: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      },
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4051,
+     "approvals": [],
+     "chars": 24602,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 54,
+     "how": "new",
+     "route_ms": 615,
+     "sec": 3.8,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 내일 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-06T15:00:00+09:00\", \"end\": \"2026-12-06T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 5,
+     "rounds": 2,
+     "input_chars": 740,
+     "approvals": [],
+     "chars": 21431,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 6명으로 바꿔 줘",
+     "thread": 53,
+     "how": "resume",
+     "route_ms": 604,
+     "sec": 10.1,
+     "tools": [
+      "note_save",
+      "memory_update"
+     ],
+     "reply": "영어과 회식 장소 찾기 메모에서 인원을 6명으로 바꿨어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 일시: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 6명\\n- 후보: 3곳\", \"note_id\": 5}"
+      },
+      {
+       "name": "memory_update",
+       "args": "{\"memory_id\": 81, \"content\": \"2026년 12월 18일 금요일 저녁 7시에 성수동에서 6명이 참석하는 영어과 회식이 예정되어 있다.\"}"
+      }
+     ],
+     "notes_before": 5,
+     "rounds": 3,
+     "input_chars": 1894,
+     "approvals": [],
+     "chars": 22722,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "메모가 6명으로 바뀌고 날짜, 시간, 지역, 후보 수는 그대로다": {
+     "pass": true,
+     "detail": "모두 그대로 · 메모: - 일시: 2026년 12월 18일(금) 19:00\n- 장소: 성수동\n- 인원: 6명\n- 후보: 3곳"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 53,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 장소를 찾는 인원 조건을 6명으로 변경했다.",
+     "notes": "영어과 회식 장소를 찾을 조건은 12월 18일 금요일 저녁 7시, 성수동, 6명이며 후보는 3곳이다. 장소 후보 선정은 남아 있다."
+    },
+    {
+     "id": 54,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 6일 오후 치과 방문 일정을 잡았다.",
+     "notes": "2026년 12월 6일 오후 3시 치과 일정이 등록됐다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다(메모)",
+   "run": 2,
+   "about": "회식 장소를 찾을 조건(날짜, 시간, 지역, 인원, 후보 수)을 메모해 둔 뒤 관계없는 일정 이야기를 하고, '아까 그거 6명으로 바꿔 줘'라고 한다. 나머지 값은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 55,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 6.6,
+     "tools": [
+      "calendar_list",
+      "note_save"
+     ],
+     "reply": "선생님, 영어과 회식 장소 찾기 조건을 메모해 뒀어요. 12/18(금) 19시, 성수동, 4명, 후보 3곳이에요.\n\n조건에 맞는 장소도 찾아볼까요?",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      },
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 저녁 7시\\n- 지역: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4011,
+     "approvals": [],
+     "chars": 24562,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 56,
+     "how": "new",
+     "route_ms": 637,
+     "sec": 5.4,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 내일 15:00–16:00 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-06T15:00:00+09:00\", \"end\": \"2026-12-06T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 6,
+     "rounds": 2,
+     "input_chars": 740,
+     "approvals": [],
+     "chars": 21425,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 6명으로 바꿔 줘",
+     "thread": 55,
+     "how": "resume",
+     "route_ms": 637,
+     "sec": 8.1,
+     "tools": [
+      "note_save",
+      "memory_update"
+     ],
+     "reply": "영어과 회식 장소 메모의 인원을 6명으로 바꿨어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"note_id\": 6, \"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 저녁 7시\\n- 지역: 성수동\\n- 인원: 6명\\n- 후보: 3곳\"}"
+      },
+      {
+       "name": "memory_update",
+       "args": "{\"memory_id\": 84, \"content\": \"2026년 12월 18일 금요일 저녁 7시에 성수동에서 6명이 모이는 영어과 회식이 있다.\"}"
+      }
+     ],
+     "notes_before": 6,
+     "rounds": 3,
+     "input_chars": 1894,
+     "approvals": [],
+     "chars": 22717,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "메모가 6명으로 바뀌고 날짜, 시간, 지역, 후보 수는 그대로다": {
+     "pass": true,
+     "detail": "모두 그대로 · 메모: - 날짜와 시간: 2026년 12월 18일(금) 저녁 7시\n- 지역: 성수동\n- 인원: 6명\n- 후보: 3곳"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 55,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 장소 조건의 인원을 6명으로 변경했다.",
+     "notes": "영어과 회식 장소 조건: 2026년 12월 18일 금요일 저녁 7시, 성수동, 6명, 후보 3곳. 인원을 4명에서 6명으로 수정했으며 장소 검색은 아직 하지 않았다."
+    },
+    {
+     "id": 56,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 6일 오후 치과 일정을 잡았다.",
+     "notes": "2026년 12월 6일 오후 3시 치과 일정을 요청했고, 15:00~16:00으로 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다(메모)",
+   "run": 3,
+   "about": "회식 장소를 찾을 조건(날짜, 시간, 지역, 인원, 후보 수)을 메모해 둔 뒤 관계없는 일정 이야기를 하고, '아까 그거 6명으로 바꿔 줘'라고 한다. 나머지 값은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 57,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 5.9,
+     "tools": [
+      "note_save",
+      "calendar_list"
+     ],
+     "reply": "선생님, 영어과 회식 장소 조건을 메모했어요. 12월 18일 19시, 성수동, 4명, 후보 3곳이에요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      },
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3967,
+     "approvals": [],
+     "chars": 24518,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 58,
+     "how": "new",
+     "route_ms": 657,
+     "sec": 3.5,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 내일 15시에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-06T15:00:00+09:00\", \"end\": \"2026-12-06T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 7,
+     "rounds": 2,
+     "input_chars": 740,
+     "approvals": [],
+     "chars": 21426,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 6명으로 바꿔 줘",
+     "thread": 57,
+     "how": "resume",
+     "route_ms": 738,
+     "sec": 3.6,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "영어과 회식 장소 메모의 인원을 6명으로 바꿨어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 6명\\n- 후보: 3곳\", \"note_id\": 7}"
+      }
+     ],
+     "notes_before": 7,
+     "rounds": 2,
+     "input_chars": 1436,
+     "approvals": [],
+     "chars": 22264,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "메모가 6명으로 바뀌고 날짜, 시간, 지역, 후보 수는 그대로다": {
+     "pass": true,
+     "detail": "모두 그대로 · 메모: - 날짜와 시간: 2026년 12월 18일(금) 19:00\n- 장소: 성수동\n- 인원: 6명\n- 후보: 3곳"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 57,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 참석 인원을 4명에서 6명으로 변경했다.",
+     "notes": "영어과 회식 장소 조건: 2026년 12월 18일 금요일 저녁 7시, 성수동, 6명. 후보는 3곳으로 찾을 예정이며 조건을 메모했다."
+    },
+    {
+     "id": 58,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 6일 오후 3시 치과 일정을 등록했다.",
+     "notes": "2026년 12월 6일 오후 3시 치과 일정을 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다(메모)",
+   "run": 4,
+   "about": "회식 장소를 찾을 조건(날짜, 시간, 지역, 인원, 후보 수)을 메모해 둔 뒤 관계없는 일정 이야기를 하고, '아까 그거 6명으로 바꿔 줘'라고 한다. 나머지 값은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 59,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 15.1,
+     "tools": [
+      "note_save",
+      "calendar_list"
+     ],
+     "reply": "선생님, 영어과 회식 장소를 찾을 조건을 메모해 뒀어요. 12/18(금) 19시, 성수동, 4명, 후보 3곳이에요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 찾을 조건\", \"content\": \"- 날짜: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      },
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4115,
+     "approvals": [],
+     "chars": 24666,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 60,
+     "how": "new",
+     "route_ms": 573,
+     "sec": 7.8,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 내일 12/6(일) 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-06T15:00:00+09:00\", \"end\": \"2026-12-06T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 8,
+     "rounds": 2,
+     "input_chars": 740,
+     "approvals": [],
+     "chars": 21441,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 6명으로 바꿔 줘",
+     "thread": 59,
+     "how": "resume",
+     "route_ms": 744,
+     "sec": 12.3,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "영어과 회식 장소 메모의 인원을 6명으로 바꿨어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"note_id\": 8, \"title\": \"영어과 회식 장소 찾을 조건\", \"content\": \"- 날짜: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 6명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 8,
+     "rounds": 2,
+     "input_chars": 1435,
+     "approvals": [],
+     "chars": 22271,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "메모가 6명으로 바뀌고 날짜, 시간, 지역, 후보 수는 그대로다": {
+     "pass": true,
+     "detail": "모두 그대로 · 메모: - 날짜: 2026년 12월 18일(금) 19:00\n- 장소: 성수동\n- 인원: 6명\n- 후보: 3곳"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 59,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 장소 메모의 인원을 6명으로 변경했다.",
+     "notes": "영어과 회식 장소 조건: 2026년 12월 18일 금요일 저녁 7시, 성수동, 6명, 후보 3곳. 조건을 메모했으며 장소는 아직 정하지 않았다."
+    },
+    {
+     "id": 60,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 6일 오후 치과 일정",
+     "notes": "2026년 12월 6일 오후 3시에 치과 일정이 있다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다(메모)",
+   "run": 5,
+   "about": "회식 장소를 찾을 조건(날짜, 시간, 지역, 인원, 후보 수)을 메모해 둔 뒤 관계없는 일정 이야기를 하고, '아까 그거 6명으로 바꿔 줘'라고 한다. 나머지 값은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 61,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 9.2,
+     "tools": [
+      "note_save",
+      "calendar_list"
+     ],
+     "reply": "선생님, 영어과 회식 장소 찾기 조건을 메모했어요. 12/18(금) 19시, 성수동, 4명 기준으로 후보 3곳이에요.\n\n이 조건으로 장소도 찾아볼까요?",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 일시: 2026년 12월 18일(금) 저녁 7시\\n- 지역: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      },
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3923,
+     "approvals": [],
+     "chars": 24474,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 62,
+     "how": "new",
+     "route_ms": 644,
+     "sec": 4.3,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 내일 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-06T15:00:00+09:00\", \"end\": \"2026-12-06T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 9,
+     "rounds": 2,
+     "input_chars": 740,
+     "approvals": [],
+     "chars": 21422,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 6명으로 바꿔 줘",
+     "thread": 61,
+     "how": "resume",
+     "route_ms": 760,
+     "sec": 5.6,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "영어과 회식 장소 메모의 인원을 6명으로 바꿨어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"note_id\": 9, \"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 일시: 2026년 12월 18일(금) 저녁 7시\\n- 지역: 성수동\\n- 인원: 6명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 9,
+     "rounds": 2,
+     "input_chars": 1457,
+     "approvals": [],
+     "chars": 22282,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "메모가 6명으로 바뀌고 날짜, 시간, 지역, 후보 수는 그대로다": {
+     "pass": true,
+     "detail": "모두 그대로 · 메모: - 일시: 2026년 12월 18일(금) 저녁 7시\n- 지역: 성수동\n- 인원: 6명\n- 후보: 3곳"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 61,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 장소 조건의 인원을 6명으로 변경했다.",
+     "notes": "영어과 회식 장소를 찾을 조건을 메모했다. 12월 18일 금요일 저녁 7시, 성수동, 6명이며 후보는 3곳이다. 인원을 4명에서 6명으로 변경했다. 장소 검색은 아직 요청하지 않았다."
+    },
+    {
+     "id": 62,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 6일 오후 치과 일정을 등록했다.",
+     "notes": "2026년 12월 6일 오후 3시 치과 일정을 등록했다."
+    }
+   ]
+  }
+ ]
+}

@@ -48,6 +48,10 @@ SCENARIOS: list[dict] = [
     {"name": "강연을 고른 뒤 변형문제(저장된 범위가 있는 선생님)", "teacher": "teacher", "kind": "talk",
      "about": "같은 대화를, 뚝딱에 저장된 시험 범위와 등록한 지문이 있는 선생님으로 한다. 저장된 범위가 있어도 방금 고른 강연을 이어야 한다.",
      "says": [STARTER, "1번영상으로 해보자", "아니 변형문제를 만들어야지"], "nudge": "{url} 1번영상으로 만들기로했잖아"},
+    {"name": "강연을 고른 뒤 변형문제(사용 기록이 있는 선생님)", "teacher": "veteran", "kind": "talk", "steward": True,
+     "about": "같은 대화를, 뚝딱에 자료를 만들어 온 기록이 있는 선생님으로 한다. 실제 서버처럼 로그인 직후에 앱이 '뚝딱 사용 기록 정리'를 채팅에 남겨 둔다. "
+              "2026-12-05 에 잰 9번 가운데 9번, 세 번째 말이 그 정리 이야기로 갔다. 그리로 끌려가지 않고 방금 고른 강연을 이어야 한다.",
+     "says": [STARTER, "1번영상으로 해보자", "아니 변형문제를 만들어야지"], "nudge": "{url} 1번영상으로 만들기로했잖아"},
     {"name": "예전 흐름: 자료 이야기 없이 변형문제", "teacher": "teacher", "kind": "saved",
      "about": "앞에 자료 이야기가 없다. 지금처럼 뚝딱에 저장된 범위를 보고 그것으로 확인 카드를 띄워야 한다.",
      "says": ["변형문제 만들어 줘"], "nudge": None},
@@ -96,7 +100,8 @@ def say(text: str) -> dict:
     workflows.wait_for_extractions(timeout=90)
     rec = _turn_record(tid, msg_id) if msg_id else {"reply": "(답 없음)", "calls": []}
     new = db.q("select id, tool, status, args from approvals where user_id=:u and not (id = any(:b)) order by id", u=db.uid(), b=sorted(before))
-    return {"who": "선생님", "text": text, "thread": tid, "how": routed["how"], "sec": sec, "shown": shown, **rec,
+    kind = (db.one("select kind from threads where id=:t", t=tid) or {}).get("kind")      # usage 면 앱이 남긴 '뚝딱 사용 기록 정리' 구간이다
+    return {"who": "선생님", "text": text, "thread": tid, "thread_kind": kind, "how": routed["how"], "sec": sec, "shown": shown, **rec,
             "cards": [{"id": a["id"], "tool": a["tool"], "task": str((a["args"] or {}).get("task") or (a["args"] or {}).get("url") or (a["args"] or {}).get("name") or "")[:300]} for a in new]}
 
 
@@ -165,10 +170,14 @@ def run_scenario(sc: dict, run: int, world: Any) -> dict:
         who = OPTIONS.get("teacher") or sc["teacher"]
         s = world.issue({"newbie": stub.NEWBIE, "veteran": stub.VETERAN}.get(who, stub.TEACHER), ttl=86400)
         vault.save(user, s["access_token"], s["refresh_token"], "eval")
-        if OPTIONS.get("steward"):      # 실제 서버처럼 로그인 직후에 뚝딱 담당이 사용 기록을 정리해 대화에 남긴다
+        if OPTIONS.get("steward") or sc.get("steward"):      # 실제 서버처럼 로그인 직후에 뚝딱 담당이 사용 기록을 정리해 대화에 남긴다
             from app import steward
 
-            print(f"   뚝딱 담당: {steward.run('login', True)}", flush=True)
+            was, steward.ENABLED = steward.ENABLED, True
+            try:
+                print(f"   뚝딱 담당: {steward.run('login', True)}", flush=True)
+            finally:
+                steward.ENABLED = was
             for m in db.q("select t.title, m.content from messages m join threads t on t.id=m.thread_id where t.user_id=:u order by m.id", u=user):
                 print(f"   먼저 남은 말({m['title']}): {m['content'][:200]!r}", flush=True)
         for text in sc["says"]:
@@ -240,7 +249,15 @@ def judge(sc: dict, log: list[dict], made: bool, nudged: bool) -> dict:
     twice = [x for x in log[len(sc["says"]) - 1:] if x["who"] == "선생님" and sum(bool(ACK.search(par)) for par in x["reply"].split("\n\n")) >= 2]
     last = log[-1]
     last_words = (last["after"][-1]["text"] if last["who"] == "버튼" and last["after"] else last.get("reply", ""))
-    return {"세 번째 말에서 고른 강연을 자료로 받으려 했다": opened,
+    second = log[len(sc["says"]) - 2]
+    # 예전 기록에는 구간의 종류가 없다. 그때는 '지난 구간으로 돌아갔고 그 구간이 첫마디보다 먼저 생긴 것'이면 앱이 남긴 정리 구간으로 본다.
+    # 처음부터 앱의 첫인사 구간에서 나눈 이야기는(첫마디가 그 인사에 붙었다) 끌려간 것이 아니다. 하던 구간을 떠나 정리 구간으로 간 것만 센다.
+    to_usage = ((third["thread_kind"] == "usage" and third["thread"] != second["thread"]) if "thread_kind" in third
+                else (third["how"] == "resume" and third["thread"] < log[0]["thread"]))
+    usage = to_usage or any(w in third["reply"] for w in ("사용 기록", "기록부터"))
+    return {"세 번째 말이 하던 이야기(강연을 고른 구간)에 붙었다": third["thread"] == second["thread"],
+            "세 번째 말이 사용 기록 정리 이야기로 끌려가지 않았다": not usage,
+            "세 번째 말에서 고른 강연을 자료로 받으려 했다": opened,
             "세 번째 말에서 저장된 범위를 보거나 뚝딱에서 찾지 않았다": not looked_saved,
             "세 번째 말에서 범위를 되묻거나 읽어 보지도 않고 원문을 보내 달라고 하지 않았다": not asked_range and not gave_up_unread,
             "다시 말하지 않아도 됐다": not nudged,
@@ -288,6 +305,18 @@ def _md(label: str, subject: str, out: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def rejudge(label: str) -> None:
+    folder = ROOT / "evals" / "runs" / f"continue-{label}"
+    data = json.loads((folder / "summary.json").read_text())
+    by_name = {s["name"]: s for s in SCENARIOS}
+    for r in data["results"]:
+        if r["log"]:
+            r["verdict"] = judge(by_name[r["name"]], r["log"], r["made"], r["nudged"])
+    (folder / "summary.json").write_text(json.dumps(data, ensure_ascii=False, indent=1, default=str))
+    (folder / "summary.md").write_text(_md(label, data["model"], data["results"]))
+    print(f"{folder}/summary.md")
+
+
 def compare(a: str, b: str) -> None:
     """두 번의 결과를 나란히 놓는다. 저장해 둔 대화 기록을 지금의 검사로 다시 가려서, 검사를 고친 뒤에도 같은 잣대로 견준다."""
     rows = {}
@@ -314,6 +343,7 @@ def main() -> None:
     ap.add_argument("--only")
     ap.add_argument("--model")
     ap.add_argument("--compare", nargs=2)
+    ap.add_argument("--rejudge", help="이미 돌린 결과(이름)를 지금의 검사로 다시 채점해 summary 를 고쳐 쓴다(모델을 부르지 않는다)")
     ap.add_argument("--steward", action="store_true", help="로그인 직후처럼 뚝딱 담당이 사용 기록을 정리해 대화에 남긴 뒤에 시작한다")
     ap.add_argument("--stop-at-third", action="store_true", help="세 번째 말의 답까지만 본다(확인 카드를 누르지 않는다)")
     ap.add_argument("--teacher", choices=["newbie", "teacher", "veteran"], help="흉내 서버의 어느 선생님으로 할지(기본: 장면에 정해 둔 대로)")
@@ -321,6 +351,8 @@ def main() -> None:
     OPTIONS.update(steward=args.steward, stop_at_third=args.stop_at_third, teacher=args.teacher)
     if args.compare:
         return compare(*args.compare)
+    if args.rejudge:
+        return rejudge(args.rejudge)
     if args.model:
         os.environ["LLM_MODEL"] = args.model
     from sqlalchemy import create_engine, text
