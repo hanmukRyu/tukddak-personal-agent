@@ -348,8 +348,10 @@ register(ToolSpec(
 
 def _handoff(ctx: Ctx, url: str, reason: str) -> dict:
     """로그인·결제 화면은 사용자에게 넘긴다. 대화 안의 카드와 알림을 만든다."""
-    h = db.one("insert into handoffs (user_id, thread_id, url, reason) values (:u,:t,:url,:r) returning id",
-               u=db.uid(), t=ctx.thread_id, url=url, r=reason)
+    # 선생님이 직접 하신 뒤 이어서 할 일은 지금 이 부탁이다. 카드를 나중에 여셔도 그 사이의 다른 말을 할 일로 삼지 않게 적어 둔다
+    asked = db.one("select content from messages where thread_id=:t and role='user' order by id desc limit 1", t=ctx.thread_id) if ctx.thread_id else None
+    h = db.one("insert into handoffs (user_id, thread_id, url, reason, task) values (:u,:t,:url,:r,:k) returning id",
+               u=db.uid(), t=ctx.thread_id, url=url, r=reason, k=asked["content"][:600] if asked else None)
     db.notify("handoff", "직접 해 주실 일이 있어요", f"{reason}: {url}", {"handoff_id": h["id"], "thread_id": ctx.thread_id})
     return {"kind": "handoff", "title": "여기는 직접 해 주세요", "body": reason, "url": url, "handoff_id": h["id"]}
 
@@ -1152,11 +1154,8 @@ def _web_submit_rows(a: dict) -> list[list[str]]:
     rows = [["어디에", f"{a.get('where')} · {a.get('title')}"], ["누를 단추", a.get("button")]]
     fields = [[str(k), str(v)] for k, v in (a.get("fields") or [])]
     rows += fields
-    # 화면에 적힌 글(주문할 물건, 가격, 배송지 등). 입력칸의 이름과 단추 글자뿐이면 위에 이미 다 있으니 싣지 않는다
-    rest = str(a.get("screen") or "")
-    for word in [k for k, _v in fields] + [str(a.get("button") or "")]:
-        rest = rest.replace(word, "")
-    if len(rest.strip()) > 8:
+    # 화면에 적힌 글(주문할 물건, 가격, 배송지 등). 칸 이름, 선택지, 단추 글자는 화면에서 읽을 때 이미 뺐다(app/websession.py). 남은 것이 있으면 짧아도 싣는다
+    if str(a.get("screen") or "").strip():
         rows.append(["화면에 적힌 내용", str(a.get("screen")) + ("\n…(화면의 글이 길어 앞부분만 실었어요. 뒤쪽이 달라져도 누르지 않아요.)" if a.get("screen_cut") else "")])
     return rows
 

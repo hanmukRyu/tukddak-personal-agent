@@ -487,9 +487,17 @@ def human_done(handoff_id: int) -> dict:
         add_event_message(h["thread_id"], "기다리던 브라우저가 닫혀서 이어서 하지 못했다.",
                           {"kind": "web_report", "headline": "기다리는 동안 브라우저가 닫혀서 이어서 하지 못했어요. 한 번 더 시켜 주세요."})
         return {"ok": True, "resumed": False}
-    sess.call(lambda s: s.end_human())
-    if sess.site is not None and sess.call(lambda s: s.signed_in()):
-        sitelogins.save_session(sess.site.key, sess.call(lambda s: s.page.context.storage_state()), logged_in_now=True)
+    try:
+        sess.call(lambda s: s.end_human())
+        if sess.site is not None and sess.call(lambda s: s.signed_in()):
+            sitelogins.save_session(sess.site.key, sess.call(lambda s: s.page.context.storage_state()), logged_in_now=True)
+    except (websession.Closed, TimeoutError):      # 누르시는 사이에 브라우저가 닫혔다. 조용히 끝내지 않고 그렇다고 알린다
+        from .workflows import add_event_message
+
+        sess.close()
+        add_event_message(h["thread_id"], "기다리던 브라우저가 닫혀서 이어서 하지 못했다.",
+                          {"kind": "web_report", "headline": "기다리는 동안 브라우저가 닫혀서 이어서 하지 못했어요. 한 번 더 시켜 주세요."})
+        return {"ok": True, "resumed": False}
     sess.waiting = ""
     return {"ok": True, "resumed": resume_async(sess, "선생님이 이 화면에서 직접 하셨다고 알렸다. 맡은 일을 이어서 한다.")}
 
@@ -569,7 +577,7 @@ def open_handoff(handoff_id: int) -> dict:
     선생님이 거기서 직접 하신 뒤 '다 했어요'를 누르면, 앞서 부탁하신 일을 그 브라우저에서 이어서 한다."""
     from .browser import assert_public_url
 
-    h = db.one("select id, thread_id, url, status, live_session, created_at from handoffs where id=:i and user_id=:u", i=handoff_id, u=db.uid())
+    h = db.one("select id, thread_id, url, status, live_session, created_at, task from handoffs where id=:i and user_id=:u", i=handoff_id, u=db.uid())
     if not h or h["status"] != "open":
         return {"status": "gone", "message": "이미 끝난 일이에요."}
     sess = websession.get(h["live_session"])
@@ -586,7 +594,7 @@ def open_handoff(handoff_id: int) -> dict:
     # 이어서 할 일은 이 넘기기를 낳은 부탁이다: 넘기기가 생기기 전의 마지막 말. 그 뒤에 하신 다른 말을 할 일로 삼지 않는다
     asked = db.one("select content from messages where thread_id=:t and role='user' and created_at <= :c order by id desc limit 1",
                    t=h["thread_id"], c=h["created_at"]) if h["thread_id"] else None
-    run = Run(task=(asked["content"][:600] if asked else "지금 화면에서 볼 수 있는 내용을 읽어 정리한다"), start_url=h["url"],
+    run = Run(task=h["task"] or (asked["content"][:600] if asked else "지금 화면에서 볼 수 있는 내용을 읽어 정리한다"), start_url=h["url"],
               site_key=site.key if site else None, thread_id=h["thread_id"], opened=True)
     sess.run = run
     sess.call(lambda s: (s.goto(h["url"]), s.begin_human()))

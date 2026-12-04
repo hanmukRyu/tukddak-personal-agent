@@ -774,7 +774,7 @@ export function HandoffCard({ h, onChange }: { h: Json; onChange: () => void }) 
         </div>
       </div>
       <div className="card-body">{h.reason}</div>
-      {err && <div className="warn-line">{err}</div>}
+      {err && <div className="warn-line">{err} {/^https?:/.test(h.url) && <a href={h.url} target="_blank" rel="noreferrer">내 브라우저에서 직접 열기</a>}</div>}
       {open && (
         <>
           <div className="card-actions">

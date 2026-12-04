@@ -396,3 +396,4 @@ create table if not exists site_logins (
 );
 -- 넘기기 카드가 가리키는, 비서가 쓰던 브라우저(app/websession.py). 선생님이 우리 화면 안에서 그 브라우저를 직접 조작한다.
 alter table handoffs add column if not exists live_session text;
+alter table handoffs add column if not exists task text;      -- 이 넘기기를 낳은 부탁(선생님이 직접 하신 뒤 이어서 할 일)
