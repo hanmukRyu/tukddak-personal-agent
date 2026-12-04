@@ -876,3 +876,17 @@ def test_done_after_the_browser_closed_says_so_instead_of_failing(base):
     assert webagent.human_done(out["card"]["handoff_id"]) == {"ok": True, "resumed": False}
     msg = db.one("select meta from messages where thread_id=:t and role='event'", t=tid)
     assert "브라우저가 닫혀서" in msg["meta"]["headline"]
+
+
+def test_work_started_from_a_card_that_then_pauses_is_not_reported_as_finished(base):
+    from app import workflows
+
+    tid = new_thread(tainted=True)
+    out, ui = gateway.call(gateway.Ctx(thread_id=tid, tainted=True, call_id="c1"), "web_agent", {"task": "가격을 본다", "start_url": f"{base}/demo/site/"})
+    drive([lambda s: ("ask_human", {"reason": "직접 봐 주세요."})])
+    row = gateway.claim_approval(ui["approval"]["id"])
+    res = gateway.execute_approved(row)
+    workflows._report_approval(row, res)
+    lines = [m["meta"] for m in db.q("select meta from messages where thread_id=:t and role='event' order by id", t=tid)]
+    assert [m["kind"] for m in lines] == ["web_report", "approval_done"]
+    assert "시작했어요" in lines[1]["done_text"] and "해 봤어요" not in lines[1]["done_text"]      # 넘기기 카드에서 멈췄는데 해 봤다고 하지 않는다

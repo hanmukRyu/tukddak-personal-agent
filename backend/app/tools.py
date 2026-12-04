@@ -1099,6 +1099,8 @@ def _web_agent(ctx: Ctx, a: dict) -> dict:
         if out["kind"] == "failed":
             return {"status": "error", "message": out["message"]}
         webagent.post_outcome(out, run)
+        if out["kind"] != "done":      # 선생님이 직접 하실 화면이나 확인 카드에서 멈췄다. 일을 해 봤다고 알리지 않는다
+            return {"status": "ok", "done_text": "웹에서 일을 시작했어요. 아래에서 이어서 확인해 주세요"}
         return {"status": "ok"}
     return webagent.tool_result(out, run)
 

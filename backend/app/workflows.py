@@ -62,7 +62,7 @@ def _report_approval(row: dict, res: dict) -> None:
     ok = res.get("status") not in ("error", "uncertain")
     text = f"승인한 작업을 실행했어요: {row['preview']}" if ok else f"승인한 작업을 끝내지 못했어요: {res.get('message')}"
     spec = gateway.REGISTRY.get(row["tool"])
-    done_text = (spec.done if spec and spec.done else "승인하신 일을 끝냈어요")
+    done_text = res.get("done_text") or (spec.done if spec and spec.done else "승인하신 일을 끝냈어요")      # 도구가 끝난 것이 아니라고 알려 주면 그 말을 쓴다
     add_event_message(row["thread_id"], text, {"kind": "approval_done" if ok else "approval_failed", "approval_id": row["id"], "ok": ok,
                                                "done_text": done_text, **({} if ok else {"reason": str(res.get("user_message") or res.get("message") or "")[:400]})})
     db.notify("approval_done" if ok else "approval_failed", done_text if ok else "승인하신 일을 끝내지 못했어요",
