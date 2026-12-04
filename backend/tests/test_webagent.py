@@ -260,9 +260,9 @@ def test_connect_from_settings_with_challenge(base):
     res = entrust(challenge=True)
     assert res["status"] == "needs_human"
     sess = websession.get(res["live"])
-    assert webagent.connect_done(res["live"])["status"] == "needs_human"      # 아직 풀지 않았다
+    assert webagent.connect_done("mock", res["live"])["status"] == "needs_human"      # 아직 풀지 않았다
     _solve_as_teacher(sess)
-    assert webagent.connect_done(res["live"])["status"] == "ok"
+    assert webagent.connect_done("mock", res["live"])["status"] == "ok"
     assert db.one("select status from site_logins where site='mock'")["status"] == "ok"
     wait_for(lambda: websession.get(res["live"]) is None)                     # 연결이 끝나면 그 브라우저는 닫는다
 
@@ -560,6 +560,8 @@ def test_login_wall_found_by_the_reader_opens_in_the_assistants_browser(base):
     db.q("insert into messages (thread_id, role, content) values (:t,'user','내 주문 내역 알려 줘')", t=tid)
     h = db.one("insert into handoffs (user_id, thread_id, url, reason) values ('demo',:t,:u,'로그인이 필요한 페이지예요') returning id",
                t=tid, u=f"{base}/demo/site/my/orders")
+    time.sleep(0.05)
+    db.q("insert into messages (thread_id, role, content) values (:t,'user','고마워. 그리고 그 주문은 취소해 줘')", t=tid)      # 카드를 열기 전에 다른 말을 하셨다
     d = drive([say("주문은 분필 12색 세트 한 건이에요")])
     c = TestClient(main.app)
     live = c.post(f"/api/handoffs/{h['id']}/open").json()["live"]
@@ -574,6 +576,7 @@ def test_login_wall_found_by_the_reader_opens_in_the_assistants_browser(base):
     assert c.post(f"/api/handoffs/{h['id']}/done").json()["resumed"]
     msg = wait_for(lambda: db.one("select * from messages where thread_id=:t and role='event'", t=tid))
     assert "분필 12색 세트" in msg["content"] and "분필 12색 세트" in d.seen[0] and "내 주문 내역 알려 줘" in json.dumps(d.seen_inputs[0], ensure_ascii=False)
+    assert "취소" not in json.dumps(d.seen_inputs[0], ensure_ascii=False)      # 이어서 한 일은 이 카드를 낳은 부탁이지, 그 뒤에 하신 말이 아니다
     assert CANARY not in everything_stored() and CANARY not in json.dumps(d.seen_inputs, ensure_ascii=False)
 
 
@@ -709,3 +712,106 @@ def test_a_malformed_tool_call_does_not_end_the_whole_task(base):
     out, _run = webagent.start(new_thread(), "게시판을 본다", f"{base}/demo/site/")
     assert out["kind"] == "done" and out["answer"] == "게시판을 봤어요"
     assert "번호(숫자)" in d.seen[1] and "번호(숫자)" in d.seen[2] and "지금 화면에 없다" in d.seen[3] and "교무회의" in d.seen[4]
+
+
+# ---------------------------------------------------------------- 두 번째 코드 리뷰에서 나온 것
+
+def test_a_slow_browser_is_not_reported_as_closed_to_the_viewer(base, monkeypatch):
+    live = entrust(challenge=True)["live"]
+    c = TestClient(main.app)
+    assert c.get(f"/api/live/{live}/frame").status_code == 200
+    monkeypatch.setattr(websession.WebSession, "frame_jpeg", lambda _s: (_ for _ in ()).throw(TimeoutError()))
+    monkeypatch.setattr(websession.WebSession, "live_where", lambda _s: (_ for _ in ()).throw(TimeoutError()))
+    assert c.get(f"/api/live/{live}/frame").status_code == 503      # 늦는 것은 닫힌 것(404)이 아니다. 화면은 다시 물어본다
+    assert c.get(f"/api/live/{live}").status_code == 503
+
+
+def test_the_viewer_shows_the_browser_only_while_the_teacher_drives_and_does_not_keep_it_alive(base):
+    sess = websession.open_session(new_thread())      # 비서가 일하는 중인 브라우저
+    sess.call(lambda s: s.goto(f"{base}/demo/site/board"))
+    c = TestClient(main.app)
+    assert c.get(f"/api/live/{sess.id}/frame").status_code == 409 and c.get(f"/api/live/{sess.id}").json()["url"] == ""
+    sess.call(lambda s: s.begin_human())
+    sess.last_used = 1.0
+    assert c.get(f"/api/live/{sess.id}/frame").status_code == 200 and c.get(f"/api/live/{sess.id}").json()["url"].endswith("/board")
+    assert sess.last_used == 1.0      # 화면을 보여 주는 것만으로는 '쓰고 있다'로 치지 않는다(열어 둔 채 자리를 비워도 기다리는 시간은 끝난다)
+
+
+def test_card_for_a_button_outside_a_form_shows_what_was_typed_elsewhere_on_the_screen(base):
+    sess = websession.open_session(new_thread())
+    sess.call(lambda s: (s.goto(f"{base}/demo/site/spa"), s.page.fill("#body", "본문에 쓴 글"), s.page.fill("[name=passengerName]", "김선생")))
+    got = sess.call(lambda s: s.prepare_submit(None, "게시"))
+    fields = dict(got["fields"])
+    assert fields["본문"] == "본문에 쓴 글" and fields["탑승자"] == "김선생"      # 단추 둘레 밖의 칸도, 이름에 pass 가 든 칸도 보인다
+    assert fields["입력한 내용 (안쪽 화면)"] == "안쪽 편집기의 글"                 # 안쪽 화면(iframe)의 편집기에 쓴 글도 보인다
+    assert got["screen_cut"] and len(got["screen"]) == 4000
+    mark, fp = sess.submit["mark"], sess.submit["fingerprint"]
+    sess.call(lambda s: s.page.evaluate("document.getElementById('total').textContent = '합계 9,000,000원'"))      # 카드에 실리지 않은 뒤쪽 글이 달라졌다
+    assert "달라졌어요" in sess.call(lambda s: s.do_submit(mark, fp))["message"]
+    sess.call(lambda s: s.page.evaluate("document.getElementById('total').textContent = '합계 1,000원'"))
+    sess.call(lambda s: s.prepare_submit(None, "게시"))
+    mark, fp = sess.submit["mark"], sess.submit["fingerprint"]
+    sess.call(lambda s: s.page.frame_locator("#ed").locator("body").evaluate("b => { b.innerText = '바뀐 글' }"))      # 안쪽 편집기의 글이 달라졌다
+    assert "달라졌어요" in sess.call(lambda s: s.do_submit(mark, fp))["message"]
+
+
+def test_leaving_a_screen_with_unsaved_text_is_not_blocked(base):
+    d = drive([
+        lambda s: ("type", {"n": num(s, '입력칸 "메모"'), "text": "쓰던 글"}),
+        lambda s: ("goto", {"url": f"{base}/demo/site/board"}),
+        say("게시판을 봤어요"),
+    ])
+    out, _run = webagent.start(new_thread(), "게시판을 본다", f"{base}/demo/site/guarded")
+    assert out["kind"] == "done" and "교무회의" in d.seen[2] and "열지 못했다" not in d.seen[2]
+
+
+def test_a_submit_that_takes_too_long_is_reported_as_uncertain_not_failed(base, monkeypatch):
+    assert entrust()["status"] == "ok"
+    drive([lambda s: ("request_submit", {"text": "결제하기", "kind": "order"})])
+    out, _run = webagent.start(new_thread(), "분필을 주문한다", f"{base}/demo/site/checkout?item=1", "mock")
+    row = db.one("select * from approvals where id=:i", i=out["approval"]["id"])
+    monkeypatch.setattr(websession.WebSession, "do_submit", lambda _s, _m, _f: (_ for _ in ()).throw(TimeoutError()))
+    res = gateway.execute_approved(gateway.claim_approval(row["id"]))
+    assert res["status"] == "uncertain" and "사이트에서 먼저 확인" in res["message"]      # 눌렀을 수 있으니, 다시 시키기 전에 확인하시라고 알린다
+    wait_for(lambda: websession.get(row["args"]["session"]) is None)                  # 자리를 붙들고 있지 않는다
+
+
+def test_one_teacher_cannot_hold_every_browser(base):
+    drive([lambda s: ("ask_human", {"reason": "직접 봐 주세요."})] * 3)
+    lives = []
+    for _ in range(3):      # 넘기기 카드를 두고 같은 일을 거듭 시켰다
+        out, _run = webagent.start(new_thread(), "본다", f"{base}/demo/site/")
+        assert out["kind"] == "human"
+        lives.append(out["card"]["live"])
+    wait_for(lambda: websession.get(lives[0]) is None)      # 가장 오래 기다리던 브라우저를 닫고 새로 띄웠다
+    assert websession.get(lives[1]) is not None and websession.get(lives[2]) is not None
+    with db.acting_as("someone-else"):      # 다른 선생님이 쓸 자리가 하나 남아 있다
+        websession.open_session(None).close()
+
+
+def test_connect_done_only_takes_the_browser_opened_for_connecting(base):
+    sitelogins.save("mock", "te", seal("mock", mocksite.ACCOUNT["id"], CANARY))
+    mocksite.STATE["challenge"] = True
+    drive([say("주문 내역이에요")])
+    out, _run = webagent.start(new_thread(), "주문 내역을 읽어 온다", f"{base}/demo/site/my/orders", "mock")      # 대화에서 하던 일이 추가 확인에서 멈췄다
+    live = out["card"]["live"]
+    _solve_as_teacher(websession.get(live))
+    assert webagent.connect_done("mock", live)["status"] == "gone"      # 설정 화면의 길로는 이 브라우저를 닫지 못한다
+    time.sleep(0.5)
+    assert websession.get(live) is not None and websession.get(live).run is not None
+
+
+def test_decided_web_submit_card_in_old_chat_shows_its_real_status(base):
+    from app import segments
+
+    assert entrust()["status"] == "ok"
+    tid = new_thread()
+    drive([lambda s: ("request_submit", {"text": "결제하기", "kind": "order"})])
+    out, ui = gateway.call(gateway.Ctx(thread_id=tid, call_id="c1"), "web_agent", {"task": "분필을 주문한다", "site": "mock", "start_url": f"{base}/demo/site/checkout?item=1"})
+    aid = ui["card"]["approval"]["id"]
+    db.q("insert into messages (thread_id, role, content, meta) values (:t,'assistant','확인해 주세요', cast(:m as jsonb))", t=tid,
+         m=db.jsonb({"tools": [{"type": "tool", "name": "web_agent", "status": "ok", "card": ui["card"]}]}))
+    assert TestClient(main.app).post(f"/api/approvals/{aid}/reject").json()["ok"]
+    db.q("delete from messages where thread_id=:t and role='event'", t=tid)      # 결과를 알린 줄은 더 뒤쪽 쪽에 있어 이번에 함께 읽히지 않았다고 친다
+    got = segments.timeline()
+    assert [a["status"] for a in got["refs"]["approvals"] if a["id"] == aid] == ["rejected"]      # 화면은 대화에 적어 둔 옛 모습이 아니라 지금 상태로 그린다

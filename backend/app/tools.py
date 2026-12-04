@@ -1135,9 +1135,12 @@ def _web_submit(ctx: Ctx, a: dict) -> dict:
     if sess is None:
         return {"status": "error", "message": "기다리는 동안 브라우저가 닫혀서 보내지 못했어요. 한 번 더 시켜 주세요."}
     try:
-        res = sess.call(lambda s: s.do_submit(a["mark"], a["fingerprint"]), timeout=60)
+        res = sess.call(lambda s: s.do_submit(a["mark"], a["fingerprint"]), timeout=100)
     except websession.Closed:
         return {"status": "error", "message": "기다리는 동안 브라우저가 닫혀서 보내지 못했어요. 한 번 더 시켜 주세요."}
+    except TimeoutError:      # 단추는 눌렀을 수 있다. 실패했다고 하면 선생님이 같은 것을 한 번 더 보내게 된다
+        sess.close()
+        return {"status": "uncertain", "message": "단추를 누른 뒤 화면이 오래 걸려서 끝까지 확인하지 못했어요. 보내졌을 수 있으니, 다시 시키기 전에 그 사이트에서 먼저 확인해 주세요."}
     if res["status"] != "ok":
         sess.close()
         return res
@@ -1154,7 +1157,7 @@ def _web_submit_rows(a: dict) -> list[list[str]]:
     for word in [k for k, _v in fields] + [str(a.get("button") or "")]:
         rest = rest.replace(word, "")
     if len(rest.strip()) > 8:
-        rows.append(["화면에 적힌 내용", a.get("screen")])
+        rows.append(["화면에 적힌 내용", str(a.get("screen")) + ("\n…(화면의 글이 길어 앞부분만 실었어요. 뒤쪽이 달라져도 누르지 않아요.)" if a.get("screen_cut") else "")])
     return rows
 
 

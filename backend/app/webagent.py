@@ -305,7 +305,7 @@ def _ask_approval(sess: websession.WebSession, run: Run, a: dict) -> dict | str:
     tier = websession.submit_tier(str(a.get("kind") or "post"), got)
     spec = gateway.REGISTRY["web_submit"]
     args = {"session": sess.id, "mark": sess.submit["mark"], "fingerprint": sess.submit["fingerprint"], "kind": "order" if tier == "T3" else "post",
-            "where": _host(got["url"]), "title": got["title"], "button": got["button"], "fields": got["fields"], "screen": got["screen"], "task": run.task[:300]}
+            "where": _host(got["url"]), "title": got["title"], "button": got["button"], "fields": got["fields"], "screen": got["screen"], "screen_cut": got["screen_cut"], "task": run.task[:300]}
     appr = gateway.create_approval(run.ctx(), spec, args, tier)
     gateway.audit(spec.name, spec.version, tier, args, "approval_required", run.ctx(), approval_id=appr["id"])
     sess.waiting = "approval"
@@ -536,10 +536,11 @@ def _connect_result(sess: websession.WebSession, result: str) -> dict:
     return {"status": "error", "message": f"{site.name} 로그인 화면을 열지 못했어요. 잠시 뒤에 다시 해 주세요."}
 
 
-def connect_done(session_id: str) -> dict:
-    """선생님이 추가 확인을 마쳤다고 했다. 로그인됐으면 그 상태를 적어 두고 브라우저를 닫는다."""
+def connect_done(site_key: str, session_id: str) -> dict:
+    """선생님이 추가 확인을 마쳤다고 했다. 로그인됐으면 그 상태를 적어 두고 브라우저를 닫는다.
+    그 사이트를 연결하려고 띄운 브라우저만 받는다(대화에서 하던 일의 브라우저를 이 길로 닫지 못한다)."""
     sess = websession.get(session_id)
-    if sess is None or sess.site is None:
+    if sess is None or sess.site is None or sess.site.key != site_key or sess.purpose != "connect":
         return {"status": "gone", "message": "기다리는 동안 브라우저가 닫혔어요. 다시 연결해 주세요."}
     if sess.call(lambda s: s.signed_in()):
         sess.call(lambda s: s.end_human())
@@ -568,7 +569,7 @@ def open_handoff(handoff_id: int) -> dict:
     선생님이 거기서 직접 하신 뒤 '다 했어요'를 누르면, 앞서 부탁하신 일을 그 브라우저에서 이어서 한다."""
     from .browser import assert_public_url
 
-    h = db.one("select id, thread_id, url, status, live_session from handoffs where id=:i and user_id=:u", i=handoff_id, u=db.uid())
+    h = db.one("select id, thread_id, url, status, live_session, created_at from handoffs where id=:i and user_id=:u", i=handoff_id, u=db.uid())
     if not h or h["status"] != "open":
         return {"status": "gone", "message": "이미 끝난 일이에요."}
     sess = websession.get(h["live_session"])
@@ -582,7 +583,9 @@ def open_handoff(handoff_id: int) -> dict:
         sess = websession.open_session(h["thread_id"], site, sitelogins.load_session(site.key) if site else None)
     except Exception as e:  # noqa: BLE001
         return {"status": "error", "message": str(e) if isinstance(e, (websession.Busy, ValueError)) else "브라우저를 띄우지 못했어요."}
-    asked = db.one("select content from messages where thread_id=:t and role='user' order by id desc limit 1", t=h["thread_id"]) if h["thread_id"] else None
+    # 이어서 할 일은 이 넘기기를 낳은 부탁이다: 넘기기가 생기기 전의 마지막 말. 그 뒤에 하신 다른 말을 할 일로 삼지 않는다
+    asked = db.one("select content from messages where thread_id=:t and role='user' and created_at <= :c order by id desc limit 1",
+                   t=h["thread_id"], c=h["created_at"]) if h["thread_id"] else None
     run = Run(task=(asked["content"][:600] if asked else "지금 화면에서 볼 수 있는 내용을 읽어 정리한다"), start_url=h["url"],
               site_key=site.key if site else None, thread_id=h["thread_id"], opened=True)
     sess.run = run

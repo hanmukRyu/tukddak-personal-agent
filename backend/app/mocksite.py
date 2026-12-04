@@ -207,6 +207,21 @@ def newtab() -> Response:
     return _page("새 창 링크", '<p><a id="pop" href="/demo/site/board" target="_blank" style="display:inline-block;padding:20px">새 창에서 게시판 열기</a></p>')
 
 
+@router.get("/spa", response_class=HTMLResponse)
+def spa() -> Response:
+    """form 없이 스크립트로 보내는 글쓰기 화면. 단추는 도구 줄에, 본문은 다른 곳과 안쪽 화면(iframe)에 있다(확인 카드가 보낼 내용을 빠뜨리지 않는지 보는 시험용)."""
+    return _page("새 글", '<section id="bar"><p>' + "안내문입니다. " * 700 + '</p><p id="total">합계 1,000원</p><button id="pub" type="button">게시</button></section>'
+                 '<div><input name="passengerName" aria-label="탑승자"><textarea id="body" aria-label="본문"></textarea></div>'
+                 '<iframe id="ed" srcdoc="&lt;body contenteditable&gt;안쪽 편집기의 글&lt;/body&gt;" width="300" height="80"></iframe>')
+
+
+@router.get("/guarded", response_class=HTMLResponse)
+def guarded() -> Response:
+    """쓰던 글이 있으면 떠날 때 확인 창을 띄우는 화면(글쓰기 화면이 흔히 이렇다)."""
+    return _page("쓰던 글", '<p><label>메모 <input id="memo" name="memo"></label></p>'
+                 "<script>addEventListener('beforeunload', e => { e.preventDefault(); e.returnValue = '나갈까요?'; });</script>")
+
+
 @router.get("/redirect")
 def redirect(to: str = "") -> Response:
     return RedirectResponse(to or "/demo/site/", status_code=302)

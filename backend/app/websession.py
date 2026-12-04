@@ -40,6 +40,7 @@ from .config import settings
 
 log = logging.getLogger("uvicorn.error")
 MAX_SESSIONS = 3            # 동시에 띄워 두는 브라우저 수(Cloud Run 한 인스턴스의 메모리 4Gi 안에서)
+MAX_PER_USER = 2            # 그 가운데 한 선생님이 쓸 수 있는 수
 IDLE_SEC = 150              # 아무도 쓰지 않으면 닫는다
 WAIT_SEC = 35 * 60          # 선생님(직접 하기, 승인)을 기다리는 동안은 이만큼 둔다(승인 카드의 유효 시간 30분보다 조금 길게)
 VIEW = {"width": 1100, "height": 800}
@@ -47,12 +48,15 @@ HAND_VIEW = {"width": 420, "height": 760}     # 선생님이 휴대폰 폭의 �
 SAFE = {"GET", "HEAD", "OPTIONS"}
 KEYS = {"Enter", "Backspace", "Tab", "Escape", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"}
 
+# 값을 읽지 않는 칸: 비밀번호, 일회용 번호, 카드 번호. 이름에 pass 가 들어 있을 뿐인 칸(passenger, passport)은 가리지 않는다.
+SECRET_JS = r"/passw|passwd|(^|[^a-z])pass([^a-z]|$)|pwd|(^|[^a-z])pw([^a-z]|$)|secret|(^|[^a-z])otp([^a-z]|$)|cvc|cvv|card.?num/i"
+
 # 화면에서 누르거나 입력할 수 있는 것을 찾아 번호를 붙인다(data-td). 비밀번호 칸의 값은 읽지 않는다.
 OBSERVE_JS = r"""([start, limit]) => {
   const vis = e => { const r = e.getBoundingClientRect(); if (r.width < 3 || r.height < 3) return false;
     const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0'; };
   const secret = e => e.type === 'password' || e.hasAttribute('data-td-secret')
-    || /pass|pwd|(^|[^a-z])pw([^a-z]|$)|secret|otp|cvc|cvv|card.?num/i.test(`${e.name || ''} ${e.id || ''} ${e.getAttribute('autocomplete') || ''}`);
+    || SECRET_RE.test(`${e.name || ''} ${e.id || ''} ${e.getAttribute('autocomplete') || ''}`);
   const squash = s => (s || '').replace(/\s+/g, ' ').trim();
   const label = e => squash(e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText) || e.placeholder || e.title || e.name || '').slice(0, 40);
   document.querySelectorAll('[data-td]').forEach(e => e.removeAttribute('data-td'));
@@ -88,7 +92,7 @@ OBSERVE_JS = r"""([start, limit]) => {
   let n = start; const els = [];
   for (const [e, it] of found) { if (!keep.has(e)) continue; e.setAttribute('data-td', String(n)); els.push({ n, ...it }); n++; }
   return { els, more: found.length - els.length, text: document.body ? document.body.innerText : '', title: document.title };
-}"""
+}""".replace("SECRET_RE", SECRET_JS)
 
 # 글자로 누를 것을 찾는다. 딱 맞는 것을 먼저, 없으면 그 글자가 들어 있는 것 가운데 가장 짧은 것을 고른다.
 FIND_JS = r"""([q, n]) => {
@@ -114,26 +118,50 @@ READ_SUBMIT_JS = r"""([sel, mark, maxValue, maxFields]) => {
   const squash = s => (s || '').replace(/[ \t\r\f\v]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
   const one = s => (s || '').replace(/\s+/g, ' ').trim();
   const vis = x => { const r = x.getBoundingClientRect(); const s = getComputedStyle(x); return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none'; };
-  const secret = x => x.type === 'password' || x.hasAttribute('data-td-secret') || /pass|pwd|(^|[^a-z])pw([^a-z]|$)|secret|otp|cvc|cvv|card.?num/i.test(`${x.name || ''} ${x.id || ''} ${x.getAttribute('autocomplete') || ''}`);
+  const secret = x => x.type === 'password' || x.hasAttribute('data-td-secret') || SECRET_RE.test(`${x.name || ''} ${x.id || ''} ${x.getAttribute('autocomplete') || ''}`);
   const label = x => one(x.getAttribute('aria-label') || (x.labels && x.labels[0] && x.labels[0].innerText) || x.placeholder || x.title || x.name || '').slice(0, 40);
   const form = e.closest('form');
-  const box = form || e.closest('main, [role=main], article, section') || document.body;
+  // 단추가 form 안에 있으면 그 form 이 보내는 칸을 읽는다. form 이 없으면(스크립트로 보내는 화면) 어느 칸이 나갈지 알 수 없으므로 이 화면의 칸을 모두 읽는다.
+  const box = form || document.body;
+  const shown = form || e.closest('main, [role=main], article, section') || document.body;
   const fields = []; let tooBig = false;
   for (const x of box.querySelectorAll('input, textarea, select, [contenteditable=""], [contenteditable=true]')) {
     const tag = x.tagName.toLowerCase(), type = (x.getAttribute('type') || '').toLowerCase();
-    if (['hidden', 'submit', 'button', 'image', 'reset', 'file'].includes(type) || !vis(x)) continue;
+    if (['hidden', 'submit', 'button', 'image', 'reset', 'file'].includes(type)) continue;
+    const seen = vis(x);
+    if (!seen && !(form && x.name)) continue;      // 보이지 않아도 form 이 함께 보내는 칸(편집기가 글을 옮겨 두는 칸 등)은 싣는다
     if (secret(x)) { fields.push([label(x) || '비밀 칸', '(가려 둔 값)']); continue; }
     if (type === 'checkbox' || type === 'radio') { if (x.checked) fields.push([label(x) || one(x.parentElement && x.parentElement.innerText).slice(0, 40) || type, '선택함']); continue; }
     const v = tag === 'select' ? one((x.selectedOptions[0] || {}).text) : (x.isContentEditable ? squash(x.innerText) : squash(x.value));
     if (v.length > maxValue) tooBig = true;
-    if (v) fields.push([label(x) || '입력한 내용', v.slice(0, maxValue)]);
+    if (v) fields.push([(label(x) || '입력한 내용') + (seen ? '' : ' (화면에 보이지 않는 칸)'), v.slice(0, maxValue)]);
   }
   if (fields.length > maxFields) tooBig = true;
   if (mark) e.setAttribute('data-td-submit', mark);
+  const all = squash(shown.innerText);
   return { button: one(e.innerText || e.value || e.getAttribute('aria-label') || e.title).slice(0, 60), action: form ? (form.getAttribute('action') || '') : '',
-           method: form ? (form.method || 'get').toLowerCase() : '', fields, too_big: tooBig, screen: squash(box.innerText).slice(0, 1200),
+           method: form ? (form.method || 'get').toLowerCase() : '', in_form: !!form, fields, too_big: tooBig, screen: all.slice(0, 4000), screen_all: all.slice(0, 200000),
            url: location.href.split('#')[0], title: document.title.slice(0, 80) };
-}"""
+}""".replace("SECRET_RE", SECRET_JS)
+
+# 단추가 form 밖에 있을 때, 다른 안쪽 화면(편집기가 든 iframe 등)에 넣어 둔 값도 함께 읽는다.
+FRAME_FIELDS_JS = r"""([maxValue]) => {
+  const squash = s => (s || '').replace(/[ \t\r\f\v]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
+  const one = s => (s || '').replace(/\s+/g, ' ').trim();
+  const vis = x => { const r = x.getBoundingClientRect(); const s = getComputedStyle(x); return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  const secret = x => x.type === 'password' || x.hasAttribute('data-td-secret') || SECRET_RE.test(`${x.name || ''} ${x.id || ''} ${x.getAttribute('autocomplete') || ''}`);
+  const label = x => one(x.getAttribute('aria-label') || (x.labels && x.labels[0] && x.labels[0].innerText) || x.placeholder || x.title || x.name || '').slice(0, 40);
+  const fields = []; let tooBig = false;
+  const editable = document.body && document.body.isContentEditable ? [document.body] : [];
+  for (const x of [...editable, ...document.querySelectorAll('input, textarea, select, [contenteditable=""], [contenteditable=true]')]) {
+    const tag = x.tagName.toLowerCase(), type = (x.getAttribute('type') || '').toLowerCase();
+    if (['hidden', 'submit', 'button', 'image', 'reset', 'file', 'checkbox', 'radio'].includes(type) || !vis(x) || secret(x)) continue;
+    const v = tag === 'select' ? one((x.selectedOptions[0] || {}).text) : (x.isContentEditable ? squash(x.innerText) : squash(x.value));
+    if (v.length > maxValue) tooBig = true;
+    if (v) fields.push([(label(x) || '입력한 내용') + ' (안쪽 화면)', v.slice(0, maxValue)]);
+  }
+  return { fields, too_big: tooBig };
+}""".replace("SECRET_RE", SECRET_JS)
 
 # 승인 카드는 보낼 내용을 잘라 내지 않고 다 보여 준다. 이보다 길거나 칸이 많으면 카드에 다 담을 수 없으므로 보내지 않는다.
 SUBMIT_MAX_VALUE = 20000
@@ -161,7 +189,7 @@ def registrable(host: str) -> str:
 
 
 def submit_fingerprint(got: dict) -> str:
-    blob = json.dumps([got["url"], got["button"], got["action"], got["method"], got["fields"], got["screen"]], ensure_ascii=False)
+    blob = json.dumps([got["url"], got["button"], got["action"], got["method"], got["fields"], got["screen_digest"]], ensure_ascii=False)
     return hashlib.sha256(blob.encode()).hexdigest()[:24]
 
 
@@ -262,17 +290,20 @@ class WebSession:
                 except queue.Empty:
                     break
 
-    def call(self, fn: Callable[["WebSession"], Any], timeout: float = 90) -> Any:
-        """이 브라우저의 스레드에서 fn 을 돌리고 결과를 받는다."""
+    def call(self, fn: Callable[["WebSession"], Any], timeout: float = 90, touch: bool = True) -> Any:
+        """이 브라우저의 스레드에서 fn 을 돌리고 결과를 받는다.
+        touch 가 False 면 '쓰고 있다'로 치지 않는다(화면을 보여 주기만 하는 호출. 화면을 열어 둔 채 자리를 비워도 기다리는 시간은 끝나야 한다)."""
         if self.state == "closed" or self._stop:
             raise Closed("브라우저가 닫혔어요")
-        self.last_used = time.time()
+        if touch:
+            self.last_used = time.time()
         box: Future = Future()
         self._q.put((fn, box))
         try:
             return box.result(timeout)
         finally:
-            self.last_used = time.time()
+            if touch:
+                self.last_used = time.time()
 
     def close(self, save: bool = True) -> None:
         self._save_on_close = save
@@ -431,6 +462,9 @@ class WebSession:
 
     def _dialog(self, dialog) -> None:
         try:
+            if dialog.type == "beforeunload":      # '이 화면을 떠날까요?'. 떠나는 것은 사이트에 무엇을 남기는 일이 아니다. 닫아 버리면 글을 쓰던 화면에 갇힌다
+                dialog.accept()
+                return
             self.notices.append(f"페이지가 띄운 창: {dialog.message[:200]}")
             if self._writes > 0 or self.state == "human":
                 dialog.accept()
@@ -616,6 +650,25 @@ class WebSession:
 
     # ------------------------------------------------------------ 승인받는 제출
 
+    def _read_submit(self, frame, selector: str, mark: str) -> dict | None:
+        """마지막 단추가 보낼 내용을 화면에서 읽는다. 승인 카드를 만들 때와 누르기 직전에 똑같이 읽어서 견준다."""
+        got = frame.evaluate(READ_SUBMIT_JS, [selector, mark, SUBMIT_MAX_VALUE, SUBMIT_MAX_FIELDS])
+        if not got:
+            return None
+        if not got["in_form"]:      # form 없이 보내는 화면이다. 다른 안쪽 화면(편집기가 든 iframe 등)에 넣어 둔 값도 나갈 수 있으니 함께 싣는다
+            for f in [f for f in self.page.frames if f is not frame and f.url.startswith(("http", "about:")) and not self._internal(f.url)][:6]:
+                try:
+                    more = f.evaluate(FRAME_FIELDS_JS, [SUBMIT_MAX_VALUE])
+                except Exception:  # noqa: BLE001  (닫혔거나 읽을 수 없는 화면)
+                    continue
+                got["fields"] += more["fields"]
+                got["too_big"] = got["too_big"] or more["too_big"]
+            got["too_big"] = got["too_big"] or len(got["fields"]) > SUBMIT_MAX_FIELDS
+        text = got.pop("screen_all")
+        got["screen_digest"] = hashlib.sha256(text.encode()).hexdigest()[:24]
+        got["screen_cut"] = len(text) > len(got["screen"])
+        return got
+
     def prepare_submit(self, n: int | None, text: str | None) -> dict | None:
         hit = self._target(n, text)
         if hit is None:
@@ -624,7 +677,7 @@ class WebSession:
         mark = secrets.token_hex(8)
         try:
             loc.evaluate("(e, m) => e.setAttribute('data-td-pick', m)", mark)
-            got = frame.evaluate(READ_SUBMIT_JS, [f'[data-td-pick="{mark}"]', mark, SUBMIT_MAX_VALUE, SUBMIT_MAX_FIELDS])
+            got = self._read_submit(frame, f'[data-td-pick="{mark}"]', mark)
         except Exception:  # noqa: BLE001
             return None
         if not got:
@@ -640,7 +693,7 @@ class WebSession:
         if not sub or sub["mark"] != mark:
             return {"status": "error", "message": "승인을 기다리던 화면이 아니에요. 보내지 않았어요."}
         try:
-            got = sub["frame"].evaluate(READ_SUBMIT_JS, [f'[data-td-submit="{mark}"]', "", SUBMIT_MAX_VALUE, SUBMIT_MAX_FIELDS])
+            got = self._read_submit(sub["frame"], f'[data-td-submit="{mark}"]', "")
         except Exception:  # noqa: BLE001
             got = None
         if not got:
@@ -690,12 +743,21 @@ class WebSession:
         except Exception:  # noqa: BLE001
             pass
 
+    def live_where(self) -> dict:
+        """우리 화면에 보여 줄 지금 주소와 제목. 선생님이 직접 조작하는 동안에만 알려 준다."""
+        if self.state != "human":
+            return {"url": "", "title": ""}
+        self._come_back()
+        return self.where()
+
     def frame_jpeg(self) -> bytes:
+        """우리 화면에 보여 줄 그림. 선생님이 직접 조작하는 동안에만 준다(비서가 일하는 동안의 화면은 내보내지 않는다)."""
+        if self.state != "human":
+            raise PermissionError("지금은 화면을 보여 드릴 수 없어요")
         if self._frame and time.time() - self._frame[0] < 0.25:
             return self._frame[1]
-        if self.state == "human":
-            self._fold_popup()      # 직접 조작하다 새 창이 열렸으면 지금 창으로 가져온다(보여 드리는 창은 하나다)
-            self._come_back()
+        self._fold_popup()      # 직접 조작하다 새 창이 열렸으면 지금 창으로 가져온다(보여 드리는 창은 하나다)
+        self._come_back()
         img = self.page.screenshot(type="jpeg", quality=60)
         self._frame = (time.time(), img)
         return img
@@ -734,13 +796,20 @@ _opening = 0      # 지금 띄우는 중인 브라우저 수(자리를 미리 �
 
 def open_session(thread_id: int | None, site: loginbox.Site | None = None, state: dict | None = None) -> WebSession:
     """새 브라우저를 띄운다. site 를 주면 그 사이트 안에 가둔 브라우저이고, state 는 다시 넣을 로그인 상태다.
-    자리가 없으면 띄우지 않는다. 열려 있는 브라우저는 모두 누군가의 일을 하고 있거나 선생님을 기다리는 중이라서, 남의 것을 닫아 자리를 만들지 않는다."""
+    한 선생님은 MAX_PER_USER 개까지만 쓴다. 그만큼 이미 있으면 그 선생님을 기다리던 것 가운데 가장 오래된 것을 닫고 띄운다(한 사람이 자리를 다 차지해 남을 막지 않게).
+    그래도 자리가 없으면 띄우지 않는다. 남의 브라우저는 일하는 중이거나 그 선생님을 기다리는 중이라서 닫지 않는다."""
     global _opening
     with _guard:
         live = [s for s in _sessions.values() if s.state != "closed" and not s._stop]
-        if len(live) + _opening >= MAX_SESSIONS:
-            mine = any(s.user_id == db.uid() and s.waiting for s in live)
-            raise Busy("지금은 브라우저를 더 띄울 수 없어요. " + ("기다리고 있는 확인을 먼저 마쳐 주세요." if mine else "잠시 뒤에 다시 시켜 주세요."))
+        mine = [s for s in live if s.user_id == db.uid()]
+        if len(mine) >= MAX_PER_USER or len(live) + _opening >= MAX_SESSIONS:
+            waiting = sorted((s for s in mine if s.waiting), key=lambda s: (s.waiting != "human", s.last_used))      # 직접 하기를 기다리던 것부터, 오래된 것부터
+            if waiting:
+                waiting[0].close(save=False)
+                live.remove(waiting[0])
+                mine.remove(waiting[0])
+        if len(mine) >= MAX_PER_USER or len(live) + _opening >= MAX_SESSIONS:
+            raise Busy("지금은 브라우저를 더 띄울 수 없어요. 잠시 뒤에 다시 시켜 주세요.")
         _opening += 1
     try:
         s = WebSession(db.uid(), thread_id, site, state)
