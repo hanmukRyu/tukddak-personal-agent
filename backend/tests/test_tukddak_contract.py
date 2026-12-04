@@ -344,3 +344,28 @@ def src_of(fn) -> str:
     import inspect
 
     return inspect.getsource(fn)
+
+
+def test_credit_packs_and_payment_confirm_match_tukddak():
+    """이 앱이 파는 크레딧 팩(app/credits.py)과 뚝딱의 승인 기능에 보내는 요청이 뚝딱 저장소의 지금 코드와 같다."""
+    from app import credits
+
+    plans, web, index = src("supabase/functions/_shared/plans.ts"), src("src/utils/payment.ts"), src("supabase/functions/payment-confirm/index.ts")
+
+    def table(name: str) -> dict[str, int]:
+        body = re.search(rf"export const {name}: Record<string, number> = \{{(.*?)\}};", plans, re.S).group(1)
+        return {k: int(v) for k, v in re.findall(r"^\s*(\w+): (\d+),", body, re.M)}
+
+    prices, grants, bonus, original = table("PLAN_PRICES"), table("PLAN_CREDITS"), table("PLAN_BONUS_CREDITS"), table("PLAN_ORIGINAL_PRICES")
+    on_sale = set(re.findall(r"^  (pack\d+): \{", web, re.M)) - {"pack500first"}      # 첫 충전 전용 팩은 이 앱에서 팔지 않는다
+    assert {p["id"] for p in credits.PACKS} == on_sale
+    for p in credits.PACKS:
+        assert (p["price"], p["credits"], p["bonus"], p["original"]) == (prices[p["id"]], grants[p["id"]], bonus.get(p["id"], 0), original[p["id"]]), p["id"]
+        assert f"orderName: '{p['order_name']}'" in web
+    # 주문 번호의 모양과 승인 요청의 이름
+    assert "return `${planId}-q${quantity}_${timestamp}_${random}`;" in web
+    assert "const { paymentKey, orderId, amount } = await req.json();" in index
+    assert r"orderId.match(/^([a-z0-9]+)-q(\d+)_/)" in index
+    # 답에서 읽는 것과, 결과를 모를 때 결제 기록에서 찾아 보는 칸
+    assert "creditBalance," in index and "sync_status: syncStatus," in index
+    assert all(col in index for col in ("order_id: orderId,", "credits_to_grant: creditsToGrant,", "credits_granted: false,"))

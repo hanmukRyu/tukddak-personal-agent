@@ -91,6 +91,10 @@ class World:
         self.item_sec, self.fail_next, self.down = 0.15, 0, False
         self.lose_reply = False  # True 면 접수는 하고(차감, 작업 생성) 답은 500 으로 준다. 요청이 처리된 뒤 답이 끊긴 상황이다
         self.cancel_down = 0     # 이만큼의 cancel-task 요청에 500 을 준다
+        self.payments: list[dict] = []      # 결제 기록(payment-confirm 이 적는다)
+        self.pay_error: str | None = None   # 토스가 승인을 거절한 것처럼 이 오류 코드로 답한다(결제도 크레딧도 없다)
+        self.pay_lose_reply = False         # True 면 결제를 기록하고 크레딧도 주지만 답은 500 으로 준다
+        self.pay_defer = False              # True 면 결제는 기록하는데 크레딧 지급이 밀린다(sync_status=deferred)
         self.requests: list[tuple[str, str, dict]] = []     # (method, path, body) — 무엇이 나갔는지 시험이 확인한다
         self.web_requests: list[tuple[str, str]] = []       # 가짜 뚝딱 웹 화면(tukddak_web_stub.py)이 보낸 요청. 서버의 브라우저가 쓰기를 막는지 시험이 본다
         self.web_ready_ms = 400                             # 그 화면이 문항을 불러와 내보낼 준비가 되기까지
@@ -697,7 +701,7 @@ def make_handler(world: World):
                     world.projects.append(row)
                 return self._send(201, [row])
             handler = {"credit-balance": self.fn_balance, "data-query": self.fn_query, "variant-generate-starter": self.fn_variant,
-                       "generate-starter": self.fn_workbook, "cancel-task": self.fn_cancel}.get(name)
+                       "generate-starter": self.fn_workbook, "cancel-task": self.fn_cancel, "payment-confirm": self.fn_payment}.get(name)
             if not handler or not u.path.startswith("/functions/v1/"):
                 return self._send(404, {"msg": "not found"})
             code, out = handler(user, body)
@@ -706,6 +710,35 @@ def make_handler(world: World):
             self._send(code, out)
 
         # ---- 함수들
+        def fn_payment(self, user: str, body: dict):
+            """뚝딱의 payment-confirm 흉내: 주문 번호에서 팩과 수량을 읽고, 금액을 견주고, 결제를 기록하고, 크레딧을 준다(토스 승인은 늘 된 것으로 친다)."""
+            prices = {"pack3000": (30000, 3000), "pack7000": (60000, 7000), "pack13000": (100000, 13000)}
+            m = re.match(r"^([a-z0-9]+)-q(\d+)_", str(body.get("orderId") or ""))
+            if not body.get("paymentKey") or not m or not body.get("amount"):
+                return 400, {"success": False, "error": {"code": "BAD_REQUEST", "message": "필수 파라미터가 누락됐어요."}}
+            plan, qty = m.group(1), int(m.group(2))
+            if plan not in prices:
+                return 400, {"success": False, "error": {"code": "INVALID_PLAN", "message": "유효하지 않은 플랜이에요."}}
+            if int(body["amount"]) != prices[plan][0] * qty:
+                return 400, {"success": False, "error": {"code": "AMOUNT_MISMATCH", "message": "결제 금액이 일치하지 않아요."}}
+            if world.pay_error:
+                return 400, {"success": False, "error": {"code": world.pay_error, "message": "카드사에서 결제를 거절했어요."}}
+            with world.lock:
+                if any(p["order_id"] == body["orderId"] for p in world.payments):      # 진짜 뚝딱은 토스 승인부터 다시 하므로 이미 처리된 결제로 거절된다
+                    return 400, {"success": False, "error": {"code": "ALREADY_PROCESSED_PAYMENT", "message": "이미 처리된 결제예요."}}
+                grant = 0 if world.pay_defer else prices[plan][1] * qty
+                world.payments.append({"id": str(uuid.uuid4()), "user_id": user, "toss_payment_key": body["paymentKey"], "order_id": body["orderId"],
+                                       "amount": int(body["amount"]), "plan_id": plan, "status": "confirmed", "credits_to_grant": prices[plan][1] * qty,
+                                       "credits_granted": bool(grant), "quantity": qty, "created_at": _now()})
+                if grant:
+                    world.ledger.append({"id": str(uuid.uuid4()), "user_id": user, "amount": grant, "type": "purchase", "reference_id": body["orderId"],
+                                         "description": "크레딧 구매", "created_at": _now()})
+            if world.pay_lose_reply:
+                return 500, {"success": False, "error": {"code": "INTERNAL_ERROR", "message": "결제를 처리하지 못했어요"}}
+            return 200, {"success": True, "payment": {"orderId": body["orderId"], "paymentKey": body["paymentKey"], "amount": body["amount"], "method": "카드"},
+                         "billing": {"planTier": plan, "creditsAdded": grant, "creditBalance": world.balance(user),
+                                     "sync_status": "ok" if grant else "deferred", "partial": not grant}}
+
         def fn_balance(self, user: str, body: dict):
             return 200, {"success": True, "balance": world.balance(user), "plan_tier": "free", "exempt_until": None}
 

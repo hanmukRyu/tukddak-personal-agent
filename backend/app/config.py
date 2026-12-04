@@ -45,6 +45,8 @@ class Settings:
     tukddak_dev_token: str | None   # 로그인을 끈 서버(로컬 개발, 평가)에서만 쓰는 뚝딱 토큰. 로그인이 켜지면 무시한다
     llm_reader_model: str           # 자료 담당의 모델(사진·문서 읽기, 풀이, 해석). 비우면 대화 모델
     attach_keep_days: int           # 선생님이 올린 원본 파일을 보관하는 날 수
+    toss_client_key: str | None     # 토스페이먼츠 결제위젯의 공개 열쇠. 없으면 이 앱에서 크레딧을 충전하지 못한다(app/credits.py)
+    toss_secret_key: str | None     # 테스트 열쇠(test_…)로 붙일 때만 쓴다. 라이브 결제의 승인은 뚝딱이 한다
 
     @property
     def public(self) -> bool:
@@ -104,6 +106,8 @@ def load() -> Settings:
         tukddak_dev_token=os.getenv("TUKDDAK_DEV_TOKEN") or None,
         llm_reader_model=os.getenv("LLM_READER_MODEL") or os.getenv("LLM_MODEL", "gpt-6.1-terra"),
         attach_keep_days=int(os.getenv("ATTACH_KEEP_DAYS", "7")),
+        toss_client_key=os.getenv("TOSS_CLIENT_KEY") or None,
+        toss_secret_key=os.getenv("TOSS_SECRET_KEY") or None,
     )
 
 
