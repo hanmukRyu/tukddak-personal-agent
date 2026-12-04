@@ -6,6 +6,8 @@ import { Empty, Icon, SubPage, Switch } from './ui'
 import { Mascot, type MascotState } from './Mascot'
 import { usePoll } from './hooks'
 import { useAuth } from './Login'
+import { LiveView } from './Live'
+import { sealLogin } from './seal'
 
 export type MePage = null | 'persona' | 'memory' | 'connections' | 'routines' | 'audit' | 'demo'
 
@@ -24,14 +26,14 @@ type Props = {
 
 export function Me(props: Props) {
   const { page, setPage, settings, status, memories } = props
-  const [conn] = usePoll<Json>('/api/connections', 15000, null)
+  const [conn, reloadConn] = usePoll<Json>('/api/connections', 15000, null)
   const [routines, reloadRoutines] = usePoll<Json[]>('/api/routines', 5000, [])
   const { user, logout } = useAuth()
   if (!settings) return null
   const back = () => setPage(null)
   if (page === 'persona') return <Persona settings={settings} defaults={status?.defaults} reload={props.reloadSettings} onBack={back} />
   if (page === 'memory') return <Memories items={memories} enabled={settings.memory_enabled} reload={() => { props.reloadMemories(); props.reloadSettings() }} onBack={back} />
-  if (page === 'connections') return <Connections data={conn} onBack={back} />
+  if (page === 'connections') return <Connections data={conn} reload={reloadConn} onBack={back} />
   if (page === 'routines') return <Routines settings={settings} routines={routines} notifications={props.notifications} reload={() => { reloadRoutines(); props.reloadSettings(); props.reloadNotifications() }} onBack={back} />
   if (page === 'audit') return <Audit onBack={back} />
   if (page === 'demo') return <DemoTools settings={settings} status={status} routine={routines[0]} reload={props.reloadSettings} onReset={props.onReset} onBack={back} />
@@ -234,7 +236,100 @@ function Memories({ items, enabled, reload, onBack }: { items: Json[]; enabled: 
 
 // ---------------------------------------------------------------- 연결
 
-function Connections({ data, onBack }: { data: Json; onBack: () => void }) {
+/**
+ * 계정을 맡기는 칸(네이버부터). 아이디와 비밀번호는 이 화면에서 암호화해서 보낸다(seal.ts 의 sealLogin). 서버와 비서는 열어 볼 수 없다.
+ * 맡기면 바로 한 번 로그인해 본다. 사이트가 캡차나 추가 인증을 물으면 비서가 쓰는 브라우저를 여기에 띄워 직접 하시게 한다.
+ * 끊으면 맡긴 비밀번호와 로그인 상태를 지운다.
+ */
+function SiteLogin({ item, reload }: { item: Json; reload: () => void }) {
+  const [id, setId] = useState('')
+  const [pw, setPw] = useState('')
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState('')
+  const [live, setLive] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
+  const [again, setAgain] = useState(false)
+  const connected = item.status === 'connected'
+  const after = (r: Json) => {
+    setLive(r.status === 'needs_human' ? r.live : null)
+    setMsg(r.status === 'ok' ? '' : r.message ?? '')
+    if (r.status === 'ok') { setPw(''); setAgain(false) }
+    reload()
+  }
+  const failed = (e: unknown) => {
+    const m = /"detail":"([^"]+)"/.exec(String(e))
+    setMsg(m ? m[1] : '잘 안 됐어요. 잠시 뒤에 다시 해 주세요.')
+  }
+  const connect = async () => {
+    setBusy('로그인해 보는 중…'); setMsg('')
+    try {
+      if (!window.isSecureContext || !crypto.subtle) throw new Error('"detail":"이 주소에서는 비밀번호를 암호화할 수 없어요. https 주소로 열어 주세요."')
+      const sealed = await sealLogin(item.id, id.trim(), pw)
+      setPw('')
+      after(await send(`/api/site-logins/${item.id}`, 'POST', sealed))
+    } catch (e) { failed(e) }
+    setBusy('')
+  }
+  const retry = async () => {
+    setBusy('로그인해 보는 중…'); setMsg('')
+    try { after(await send(`/api/site-logins/${item.id}/login`)) } catch (e) { failed(e) }
+    setBusy('')
+  }
+  const drop = async () => {
+    setBusy('끊는 중…')
+    try { await send(`/api/site-logins/${item.id}`, 'DELETE'); setAsking(false); setMsg(''); setLive(null) } catch (e) { failed(e) }
+    setBusy('')
+    reload()
+  }
+  const state = item.login_status === 'ok' ? '로그인돼 있어요.' : item.login_status === 'needs_human' ? `${item.name}가 추가 확인을 요청했어요. 직접 확인해 주셔야 해요.`
+    : item.login_status === 'bad_credentials' ? '아이디나 비밀번호가 맞지 않았어요. 다시 맡겨 주세요.' : '아직 로그인해 보지 않았어요.'
+  const form = (
+    <>
+      <label className="field"><span>{item.name} 아이디</span><input value={id} onChange={(e) => setId(e.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} /></label>
+      <label className="field"><span>비밀번호</span><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="off" /></label>
+      <p>비밀번호는 이 화면에서 암호화해서 보내요. 서버에는 암호문만 남고, 비서(AI)는 볼 수 없어요. 로그인 칸을 채울 때만 쓰여요.</p>
+      <div className="card-actions">
+        {again && <button type="button" className="pill white" onClick={() => setAgain(false)}>취소</button>}
+        <button type="button" className="pill black" disabled={!!busy || !id.trim() || !pw} onClick={connect}>{busy || '연결하기'}</button>
+      </div>
+    </>
+  )
+  return (
+    <div className="site-login">
+      {!connected || again ? form : (
+        <>
+          <p><b>{item.label}</b> 계정이 연결돼 있어요. {state}</p>
+          {asking ? (
+            <>
+              <p>끊으면 맡겨 두신 비밀번호와 로그인 상태를 지워요. 다시 쓰려면 새로 연결해야 해요.</p>
+              <div className="card-actions">
+                <button type="button" className="pill white" onClick={() => setAsking(false)}>그대로 두기</button>
+                <button type="button" className="pill danger" disabled={!!busy} onClick={drop}>{busy || '끊기'}</button>
+              </div>
+            </>
+          ) : (
+            <div className="card-actions">
+              <button type="button" className="pill white" onClick={() => setAsking(true)}>연결 끊기</button>
+              {item.login_status === 'bad_credentials'
+                ? <button type="button" className="pill black" onClick={() => setAgain(true)}>다시 맡기기</button>
+                : item.login_status !== 'ok' && <button type="button" className="pill black" disabled={!!busy} onClick={retry}>{busy || '로그인해 보기'}</button>}
+            </div>
+          )}
+        </>
+      )}
+      {msg && <div className="warn-line">{msg}</div>}
+      {live && (
+        <LiveView
+          live={live} title={`${item.name} 추가 확인`} doneLabel="확인했어요" hint={`${item.name}가 로그인하는 데 추가 확인을 요청했어요. 아래 화면에서 직접 확인해 주세요.`}
+          onDone={async () => { try { after(await send(`/api/site-logins/${item.id}/done`, 'POST', { live })) } catch (e) { failed(e); setLive(null) } }}
+          onClose={() => { send(`/api/live/${live}`, 'DELETE').catch(() => {}); setLive(null); reload() }}   // 닫으면 그 브라우저도 닫는다(다시 하려면 '로그인해 보기')
+        />
+      )}
+    </div>
+  )
+}
+
+function Connections({ data, reload, onBack }: { data: Json; reload: () => void; onBack: () => void }) {
   const [cat, setCat] = useState('전체')
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<string | null>(null)
@@ -262,7 +357,9 @@ function Connections({ data, onBack }: { data: Json; onBack: () => void }) {
           )
           return (
             <li key={i.id} className={`st-${i.status}`}>
-              {i.status === 'connected' ? (
+              {i.status === 'linkable' ? (
+                <button type="button" className="service" onClick={() => setOpen(open === i.id ? null : i.id)}>{body}<span className="add" aria-label="연결하기"><Icon name="plus" size={18} /></span></button>
+              ) : i.status === 'connected' ? (
                 <button type="button" className="service" onClick={() => setOpen(open === i.id ? null : i.id)}>{body}</button>
               ) : i.status === 'available' ? (
                 <a className="service" href={i.connect_url}>{body}<span className="add" aria-label="연결하기"><Icon name="plus" size={18} /></span></a>
@@ -270,6 +367,7 @@ function Connections({ data, onBack }: { data: Json; onBack: () => void }) {
                 <div className="service">{body}</div>
               )}
               {open === i.id && i.note && <p className="service-note">{i.note}</p>}
+              {open === i.id && i.kind === 'site_login' && i.status !== 'soon' && <SiteLogin item={i} reload={reload} />}
             </li>
           )
         })}

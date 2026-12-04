@@ -377,3 +377,23 @@ alter table threads add column if not exists keywords jsonb not null default '[]
 -- 잊어 달라는 말이 오간 구간, 잊을 낱말이 남은 구간은 닫는다(closed): 다시 이어지지 않는다. private 은 그보다 약하다: 지난 이야기 목록과 찾기에서 빠지고
 -- 다른 이야기에서 그 구간으로 돌아갈 수 없지만, 선생님이 바로 그 이야기를 하던 중이면 이어 갈 수는 있다(기억 하나를 지웠다고 하던 이야기가 끊기지 않게).
 alter table threads add column if not exists closed boolean not null default false;
+
+-- 맡긴 사이트 계정(app/sitelogins.py). 선생님이 설정 화면에서 맡긴 아이디·비밀번호와, 그 계정으로 로그인한 브라우저 상태를 둔다.
+-- sealed: 화면(브라우저)이 공개키로 암호화한 봉투다. 서버와 DB 는 이 암호문만 본다. 여는 열쇠는 DB 에 없고, 로그인 부품(app/loginbox)만 쥔다.
+-- session_ciphertext: 로그인된 브라우저 상태(쿠키 등)를 서버 키(Fernet)로 암호화한 것. 새 브라우저에 다시 넣어 이어 쓴다.
+-- 연결을 끊으면 행을 지운다(비밀번호 봉투와 세션이 함께 사라진다).
+create table if not exists site_logins (
+  user_id text not null,
+  site text not null,
+  label text not null default '',            -- 화면에 보여 줄 가린 아이디(ab****). 화면이 만들어 보낸다
+  sealed jsonb not null,
+  session_ciphertext text,
+  status text not null default 'new',        -- new(아직 로그인해 보지 않음) | ok | needs_human(추가 확인이 떠서 선생님을 기다림) | bad_credentials
+  last_login_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, site)
+);
+-- 넘기기 카드가 가리키는, 비서가 쓰던 브라우저(app/websession.py). 선생님이 우리 화면 안에서 그 브라우저를 직접 조작한다.
+alter table handoffs add column if not exists live_session text;
+alter table handoffs add column if not exists task text;      -- 이 넘기기를 낳은 부탁(선생님이 직접 하신 뒤 이어서 할 일)

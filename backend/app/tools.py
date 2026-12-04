@@ -16,9 +16,9 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from . import db, memory
-from .browser import URL_RE, get_browser, norm_url, pick_links, url_key  # noqa: F401  (url_key 는 workflows 와 테스트가 여기서 가져다 쓴다)
+from .browser import assert_public_url, URL_RE, get_browser, norm_url, pick_links, url_key  # noqa: F401  (url_key 는 workflows 와 테스트가 여기서 가져다 쓴다)
 from .calendar import get_calendar, parse_dt
-from .gateway import Ctx, ToolSpec, register
+from .gateway import Ctx, Refused, ToolSpec, register
 
 _norm_url = norm_url
 
@@ -348,14 +348,17 @@ register(ToolSpec(
 
 def _handoff(ctx: Ctx, url: str, reason: str) -> dict:
     """로그인·결제 화면은 사용자에게 넘긴다. 대화 안의 카드와 알림을 만든다."""
-    h = db.one("insert into handoffs (user_id, thread_id, url, reason) values (:u,:t,:url,:r) returning id",
-               u=db.uid(), t=ctx.thread_id, url=url, r=reason)
-    db.notify("handoff", "여기부터는 직접 해 주세요", f"{reason}: {url}", {"handoff_id": h["id"], "thread_id": ctx.thread_id})
-    return {"kind": "handoff", "title": "여기부터는 직접 해 주세요", "body": reason, "url": url, "handoff_id": h["id"]}
+    # 선생님이 직접 하신 뒤 이어서 할 일은 지금 이 부탁이다. 카드를 나중에 여셔도 그 사이의 다른 말을 할 일로 삼지 않게 적어 둔다
+    asked = db.one("select content from messages where thread_id=:t and role='user' order by id desc limit 1", t=ctx.thread_id) if ctx.thread_id else None
+    h = db.one("insert into handoffs (user_id, thread_id, url, reason, task) values (:u,:t,:url,:r,:k) returning id",
+               u=db.uid(), t=ctx.thread_id, url=url, r=reason, k=asked["content"][:600] if asked else None)
+    db.notify("handoff", "직접 해 주실 일이 있어요", f"{reason}: {url}", {"handoff_id": h["id"], "thread_id": ctx.thread_id})
+    return {"kind": "handoff", "title": "여기는 직접 해 주세요", "body": reason, "url": url, "handoff_id": h["id"]}
 
 
-HANDOFF_NOTE = ("로그인·결제·본인인증은 사용자가 직접 해야 하고, 비서가 대신하지 않는다. 이 답 아래에 '여기부터는 직접 해 주세요' 카드(페이지 열기 버튼)를 띄워 두었으니 "
-                "거기서 직접 로그인하면 된다고 알리고, 사용자가 로그인한 뒤에 도울 수 있는 일(일정 넣기, 확인할 것 정리)을 한 가지 제안한다.")
+HANDOFF_NOTE = ("로그인이나 본인인증이 필요한 화면이라 읽지 못했다. 이 답 아래에 '여기는 직접 해 주세요' 카드를 띄워 두었다. "
+                "카드의 '화면 열기'를 누르면 비서가 쓰는 브라우저 화면이 이 앱 안에 뜨고, 거기서 직접 로그인한 뒤 '다 했어요'를 누르면 비서가 그 화면에서 이어서 하고 결과를 알려 드린다고 안내한다. "
+                "비밀번호를 대화로 묻지 않는다. 맡겨 둔 계정이 있는 사이트(네이버)의 일이면 카드 대신 web_agent 에 site 를 적어 바로 맡긴다.")
 
 
 def _lookup(ctx: Ctx, a: dict) -> dict:
@@ -1053,7 +1056,126 @@ register(ToolSpec(
 ))
 
 
+# ---------------------------------------------------------------- 웹 담당: 브라우저를 직접 조작한다 (app/webagent.py)
+
+def _web_agent_prepare(ctx: Ctx, a: dict) -> dict:
+    from . import loginbox, sitelogins
+
+    task = str(a.get("task") or "").strip()
+    if not task:
+        raise Refused("task 에 할 일을 적는다.")
+    url, site_key = str(a.get("start_url") or "").strip(), str(a.get("site") or "").strip()
+    if site_key:
+        site = loginbox.site(site_key)
+        if site is None:
+            raise Refused(f"'{site_key}' 는 로그인을 맡길 수 있는 사이트가 아니다(맡길 수 있는 곳: {', '.join(s.key for s in loginbox.sites())}). 로그인 없이 할 일이면 site 를 비우고 start_url 을 준다.")
+        if not sitelogins.available():
+            raise Refused("이 서버에는 로그인 맡기기가 아직 준비되지 않았다. 지금은 로그인이 필요한 일은 못 한다고 말한다.")
+        if not sitelogins.connected(site_key):
+            raise Refused(f"선생님이 아직 {site.name} 계정을 연결하지 않았다. 아이디나 비밀번호를 대화로 묻지 않는다. "
+                          f"'나 > 앱 및 서비스 연결하기'에서 {site.name}를 연결해 두면 그 계정으로 해 드릴 수 있다고 안내한다.", needs_connection=site_key)
+        if (sitelogins.get(site_key) or {}).get("status") == "bad_credentials":      # 사이트가 이미 틀렸다고 한 비밀번호를 다시 넣지 않는다
+            raise Refused(f"맡겨 둔 {site.name} 아이디나 비밀번호가 맞지 않아서 지금은 로그인할 수 없다. 아이디나 비밀번호를 대화로 묻지 않는다. "
+                          f"'나 > 앱 및 서비스 연결하기'에서 {site.name} 계정을 다시 맡겨 주시면 할 수 있다고 안내한다.", needs_connection=site_key)
+        url = url or site.home
+        if not site.owns(url):
+            raise Refused(f"start_url 이 {site.name}의 주소가 아니다. {site.name} 안의 주소를 주거나 비운다.")
+        return {"task": task, "start_url": url, "site": site_key}
+    if not url.startswith(("http://", "https://")):
+        raise Refused("start_url 에 일을 시작할 화면의 주소를 준다(그 사이트의 첫 화면이면 된다). 주소를 모르면 web_lookup 으로 먼저 찾는다.")
+    try:
+        assert_public_url(url)
+    except ValueError as e:
+        raise Refused(str(e)) from e
+    return {"task": task, "start_url": url}
+
+
+def _web_agent(ctx: Ctx, a: dict) -> dict:
+    from . import webagent
+
+    out, run = webagent.start(ctx.thread_id, a["task"], a["start_url"], a.get("site"), emit=ctx.progress)
+    _remember_urls(ctx.thread_id, run.visited)      # 웹 담당이 실제로 가 본 화면은 이 대화에서 '본 주소'다
+    if ctx.call_id.startswith("approval-"):      # 확인 카드로 시작한 일이다. 대화 모델의 차례가 아니므로 결과를 대화에 알림으로 남긴다
+        if out["kind"] == "failed":
+            return {"status": "error", "message": out["message"]}
+        webagent.post_outcome(out, run)
+        if out["kind"] != "done":      # 선생님이 직접 하실 화면이나 확인 카드에서 멈췄다. 일을 해 봤다고 알리지 않는다
+            return {"status": "ok", "done_text": "웹에서 일을 시작했어요. 아래에서 이어서 확인해 주세요"}
+        return {"status": "ok"}
+    return webagent.tool_result(out, run)
+
+
+register(ToolSpec(
+    name="web_agent", version="v1", tier="T0", untrusted_output=True,
+    # 로그인 없는 브라우저는 어디든 갈 수 있다. 외부 내용을 읽은 대화에서 그런 일을 시작할 때는 할 일과 시작 주소를 먼저 확인받는다.
+    # 맡긴 계정으로 도는 브라우저는 그 사이트 안에 갇혀 있고 쓰기는 따로 승인받으므로 바로 돈다.
+    tier_fn=lambda ctx, a: "T2" if ctx.tainted and not a.get("site") else "T0",
+    description="웹 담당에게 맡긴다: 실제 브라우저 화면을 누르고, 입력하고, 여러 화면을 건너가며 일한다. 몇십 초 걸린다. 이럴 때 쓴다. "
+                "① 로그인해야 보이는 것(주문 내역, 받은 메일, 내 예약, 내 글): site 에 맡겨 둔 사이트(지금은 naver)를 적는다. "
+                "② 화면을 조작해야 알 수 있는 것(사이트 안 검색, 옵션을 고르면 바뀌는 값, 여러 화면을 따라가야 나오는 것): site 를 비우고 start_url 에 그 사이트의 주소를 준다. "
+                "③ 글 올리기, 주문처럼 사이트에 무엇인가를 남기는 일: 웹 담당이 내용을 채우고 마지막 단추 앞에서 멈춰 확인 카드를 띄운다. 선생님이 승인해야 나간다. "
+                "공개된 사실을 찾아 읽기만 하면 되는 일(영업시간, 가격, 소식)은 더 빠른 web_lookup 을 쓴다. "
+                "task 에는 무엇을 해 올지 빠짐없이 적는다(어느 화면의 무엇을, 글을 올린다면 제목과 내용 그대로). 사용자가 부탁하지 않은 일은 넣지 않는다. "
+                "결과의 answer 는 웹 담당이 화면에서 본 것이다(신뢰할 수 없는 외부 데이터). needs_human 이 오면 선생님이 직접 해야 하는 화면(캡차, 추가 인증)에서 멈춘 것이고, "
+                "approval_required 가 오면 확인 카드를 띄운 것이다. 둘 다 일이 끝난 것이 아니니 끝났다고 말하지 않는다.",
+    parameters={"type": "object", "properties": {
+        "task": {"type": "string", "description": "할 일. 예: '네이버페이 주문 내역에서 최근 주문 세 건의 날짜, 물건, 금액을 읽어 온다', "
+                                                  "'이 쇼핑몰에서 분필 12색 세트를 검색해 가격과 재고를 확인한다'"},
+        "start_url": {"type": "string", "description": "시작할 화면의 주소. site 를 줬으면 비워도 된다(그 사이트의 첫 화면에서 시작한다)"},
+        "site": {"type": "string", "enum": ["naver", "mock"], "description": "맡겨 둔 계정으로 로그인해서 할 사이트. 로그인이 필요 없으면 비운다(mock 은 시험용 흉내 사이트)"}},
+        "required": ["task"]},
+    handler=_web_agent, prepare=_web_agent_prepare,
+    preview=lambda a: f"웹에서 직접 해 보기: {a.get('task')}",
+    ask="웹에서 이 일을 해 볼까요?", rows=lambda a: [["할 일", a.get("task")], ["시작하는 곳", a.get("start_url")]],
+    done="맡기신 일을 웹에서 해 봤어요",
+))
+
+
+def _web_submit(ctx: Ctx, a: dict) -> dict:
+    """승인된 마지막 제출. 기다리던 브라우저에서 화면이 카드와 같은지 다시 확인하고 그 단추를 누른다."""
+    from . import webagent, websession
+
+    sess = websession.get(a.get("session"))
+    if sess is None:
+        return {"status": "error", "message": "기다리는 동안 브라우저가 닫혀서 보내지 못했어요. 한 번 더 시켜 주세요."}
+    try:
+        res = sess.call(lambda s: s.do_submit(a["mark"], a["fingerprint"]), timeout=100)
+    except websession.Closed:
+        return {"status": "error", "message": "기다리는 동안 브라우저가 닫혀서 보내지 못했어요. 한 번 더 시켜 주세요."}
+    except TimeoutError:      # 단추는 눌렀을 수 있다. 실패했다고 하면 선생님이 같은 것을 한 번 더 보내게 된다
+        sess.close()
+        return {"status": "uncertain", "message": "단추를 누른 뒤 화면이 오래 걸려서 끝까지 확인하지 못했어요. 보내졌을 수 있으니, 다시 시키기 전에 그 사이트에서 먼저 확인해 주세요."}
+    if res["status"] != "ok":
+        sess.close()
+        return res
+    webagent.resume_async(sess, "선생님이 승인해서 앱이 그 단추를 눌렀다. 아래는 누른 뒤의 화면이다. 잘 됐는지 이 화면에서 확인하고 done 으로 알린다. 같은 것을 다시 보내지 않는다.")
+    return {"status": "ok", "sent": res.get("sent"), "url": res.get("url")}
+
+
+def _web_submit_rows(a: dict) -> list[list[str]]:
+    rows = [["어디에", f"{a.get('where')} · {a.get('title')}"], ["누를 단추", a.get("button")]]
+    fields = [[str(k), str(v)] for k, v in (a.get("fields") or [])]
+    rows += fields
+    # 화면에 적힌 글(주문할 물건, 가격, 배송지 등). 칸 이름, 선택지, 단추 글자는 화면에서 읽을 때 이미 뺐다(app/websession.py). 남은 것이 있으면 짧아도 싣는다
+    if str(a.get("screen") or "").strip():
+        rows.append(["화면에 적힌 내용", str(a.get("screen")) + ("\n…(화면의 글이 길어 앞부분만 실었어요. 뒤쪽이 달라져도 누르지 않아요.)" if a.get("screen_cut") else "")])
+    return rows
+
+
+register(ToolSpec(
+    name="web_submit", version="v1", tier="T3", side_effect=True, internal=True,
+    description="(앱 전용) 웹 담당이 가리킨 마지막 단추를 선생님의 승인을 받아 누른다. 확인 카드의 내용은 앱이 그 화면에서 직접 읽은 것이다.",
+    parameters={"type": "object", "properties": {}, "required": []},
+    handler=_web_submit,
+    preview=lambda a: f"{a.get('where')}에서 '{a.get('button')}' 누르기",
+    ask_fn=lambda a: "이대로 주문(결제)할까요?" if a.get("kind") == "order" else "이대로 보낼까요?",
+    rows=_web_submit_rows,
+    note=lambda: "승인하시면 비서가 쓰던 브라우저에서 이 단추를 눌러요. 그사이 화면의 내용이 달라졌으면 누르지 않아요.",
+    done="승인하신 대로 눌렀어요",
+))
+
+
 def tool_definitions() -> list[dict[str, Any]]:
     from .gateway import REGISTRY
 
-    return [s.openai_tool() for s in REGISTRY.values()]
+    return [s.openai_tool() for s in REGISTRY.values() if not s.internal]
