@@ -1,6 +1,7 @@
 /** 대화 화면: 하나로 이어지는 채팅의 말풍선, 대화 속 카드(한 일·확인·진행 중인 일), 들어왔을 때의 인사와 제안, 입력창. */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { fmtClock, fmtDay, fmtStamp, get, josa, sameDay, send, stripMem, type FirstScreen, type Json } from './api'
+import { forgetTypedGreetings, typedOnce } from './typed'
 import { Icon, Markdown, Rows } from './ui'
 import { FileCard, GenResultCard } from './Generation'
 import { AttachButton, AttachTray, ChoicesCard, SentFiles, useAttachments, WorkCard } from './Attachments'
@@ -97,6 +98,7 @@ function useStarters(on: boolean, typing: { current: boolean }) {
   /** 선생님이 말을 보냈다. 인사와 제안을 거둔다(다시 들어오거나 한참 뒤에 돌아올 때까지). */
   const hide = () => {
     dismissed.current = true
+    forgetTypedGreetings()
     setMode(null)
     const next = starterBatch([])
     current.current = next
@@ -249,9 +251,6 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, load
   )
 }
 
-// 이 화면을 연 뒤로 끝까지 써 보인 인사. 다른 탭에 갔다 오면 채팅 화면이 새로 그려지는데, 이미 다 읽은 인사를 처음부터 다시 쓰지 않는다.
-const typedOnce = new Set<string>()
-
 /** 인사를 뚝딱의 말풍선으로 한 글자씩 쓴다. 쓰는 동안에는 점 세 개, 다 쓰면 done.
     다 쓴 뒤에 글이 바뀌면(맞춤 제안이 늦게 왔다) 다시 쓰지 않고 바로 바꾼다. 움직임을 줄인 화면에서는 곧바로 다 보인다.
     같은 인사를 이미 끝까지 써 보였으면(다른 탭에 갔다 돌아왔다) 다시 쓰지 않고 곧바로 다 보인다. */
@@ -260,10 +259,12 @@ function useTypedLines(lines: string[], start: boolean) {
   const [shown, setShown] = useState<{ line: number; chars: number; done: boolean }>({ line: 0, chars: 0, done: reduce })
   const script = useRef<string[] | null>(null)
   const key = lines.join('\n')
-  const known = typedOnce.has(key)
+  // 쓰기 시작할 차례에 이미 써 보인 인사면 '다 쓴 것'으로 굳힌다. 굳혀 두어야 그 뒤에 글이 바뀌어도(맞춤 제안이 늦게 왔다) 바로 바꿔 보인다.
+  // 그때그때 견줘 보기만 하면, 바뀐 글은 처음 보는 글인데 쓰기를 시작할 계기는 이미 지나가 점 세 개에서 멈춘다.
+  if (start && !shown.done && !script.current && typedOnce.has(key)) setShown({ line: 0, chars: 0, done: true })
   useEffect(() => { if (shown.done) typedOnce.add(key) }, [shown.done, key])
   useEffect(() => {
-    if (!start || script.current || shown.done || known) return
+    if (!start || script.current || shown.done) return
     script.current = lines
     let line = 0, chars = 0, timer = 0
     const tick = () => {
@@ -287,7 +288,7 @@ function useTypedLines(lines: string[], start: boolean) {
     return () => { clearTimeout(timer); script.current = null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start])
-  if (shown.done || known) return { parts: lines.map((text) => ({ text, typing: false, dots: false })), done: true }
+  if (shown.done) return { parts: lines.map((text) => ({ text, typing: false, dots: false })), done: true }
   const fixed = script.current ?? lines
   return {
     done: false,
