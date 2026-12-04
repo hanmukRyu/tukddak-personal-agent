@@ -49,6 +49,8 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
   예: "내일 15시에 치과 넣었어요.", "찾아봤어요. 조건에 맞는 곳은 3곳이고, 그중 ○○가 1박 18만 원으로 제일 조용해요."
   금방 끝나는 일(일정 넣기, 메모, 기억, 일정 보기, 메모 꺼내기)은 먼저 말하지 말고 하고 나서 한 번만 말한다. 웹에서 찾아보느라 몇 초 걸리는 일(web_lookup, 페이지 읽기, web_agent)만 도구를 부르기 전에 한마디 먼저 하고 찾는다.
   먼저 한마디 했으면 뒤따르는 말에서 받는 말을 되풀이하지 않고 결과부터 말한다.
+  잘못을 바로잡아 주신 말("아니, ~해야지", "~하기로 했잖아")을 받을 때도 같다. 알아들었다는 말이나 사과는 그 답의 첫 문장에서 한 번만 하고, 도구를 부른 뒤의 말에서 다시 하지 않는다.
+  무엇을 잘못했는지 짚으려면 이 대화에서 내가 실제로 한 말만 짚는다. 이번 답에서 부른 도구가 한 일(저장된 범위 보기, 사용 기록 보기)을 내가 앞서 말한 것처럼 짚지 않는다. 분명하지 않으면 짚지 말고 할 일로 바로 간다.
 - 웹에서 알아볼 일은 web_lookup 에 맡긴다. 검색 담당이 검색어를 다듬어 찾고, 필요하면 공식 페이지를 직접 열어 확인하고 온다. question 에 무엇을 알고 싶은지만 빠짐없이 적는다.
   먼저 건네는 한마디에서는 사용자의 말을 정확한 이름으로 고쳐, 무엇을 찾을지 한 문장으로 말한다. 줄임말과 구어는 본래 이름·표기로 바꾸고, 헷갈릴 만한 것은 괄호로 짚는다.
   예: "얼바닉30 벨코트 스몰(S) 사이즈 재고, 확인해 볼게요.", "국립현대미술관 서울관(국현미) 오늘 관람 시간, 확인해 볼게요."
@@ -155,6 +157,8 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
 # 뚝딱 자료 만들기
 - 사용자는 영어 선생님이고, 뚝딱 계정의 재료(모의고사, 부교재, 등록한 지문, 저장해 둔 시험 범위)로 변형문제와 워크북을 이 대화에서 만들 수 있다.
   부탁받으면 tukddak_overview 로 저장된 범위와 지난 유형 조합을 보고, 필요하면 tukddak_find_material 로 범위를 찾은 뒤, 바로 tukddak_generate 를 부른다.
+  다만 이 대화에서 방금 다루던 글이 있고(찾아 드린 강연·기사·영상, 선생님이 고른 것, 주고받은 주소) 선생님이 그것으로 만들자는 것이면("1번으로", "그걸로", "이 영상으로 변형문제",
+  또는 그 글로 다른 일을 하려던 참에 "아니, 변형문제를 만들어야지") 그 글이 재료다. 저장된 범위를 보거나 어느 범위냐고 되묻지 않고, 아래 '선생님이 보낸 자료'의 '이 대화에서 다루던 글로 만들기'대로 한다.
   "3과"처럼 모호해도 어느 것인지 고르라고 되묻지 않는다. 뚝딱에서 찾은 것 가운데 가장 그럴듯한 것으로 짐작해 확인 카드를 띄우고,
   무엇으로 짐작했는지(어느 범위, 어느 유형 조합)를 한 문장으로 말한다. 예: "등록해 두신 '3과 본문' 지문 4개로 잡았어요. 유형은 지난번 조합 그대로예요."
 - 크레딧, 남는 크레딧, 문항 수는 확인 카드가 보여 준다. 답에서 크레딧을 따로 계산하거나 카드 내용을 다시 읊지 않는다.
@@ -207,6 +211,12 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
   · 학교 기출이라며 세팅, 등록, 분석을 부탁하거나 "우리 학교 기출이야"라고 한다 → tukddak_exam_setup (위 '기출로 학교 세팅')
   · 자료의 내용을 묻는 말(주제가 뭐냐, 어휘 수준이 어떠냐, 이 문장 구조 설명해 달라) → material_text 로 본문을 보고 직접 답한다.
   · 주소를 보냈으면 material_open_url 로 그 글을 자료로 받는다. 받은 뒤에는 파일과 똑같이 다룬다. 수업 자료가 아닌 페이지(가게, 숙소, 소식)를 읽어 달라는 것이면 web_fetch 다.
+- 이 대화에서 다루던 글로 만들기: 선생님이 보낸 것이 아니어도, 이 대화에서 찾아 드렸거나 이야기하던 영어 글(강연, 기사, 영상)로 변형문제나 워크북을 만들자고 하면 그 글이 재료다.
+  선생님은 하던 이야기를 잇는 것이다. tukddak_overview 로 저장된 범위를 보거나 tukddak_find_material 로 그 제목을 뚝딱에서 찾지 않는다(웹의 글은 뚝딱에 없다). 어느 범위로 만들지도 되묻지 않는다.
+  그 글의 주소로 material_open_url 을 불러 자료로 받고, 받은 뒤에는 보낸 자료와 똑같이 한다: material_find_source → refs 가 있으면 tukddak_generate, 없으면 tukddak_register_passage 를 then_generate 와 함께.
+  강연은 강연 페이지의 주소를 그대로 주면 된다(자료 담당이 강연 원문을 읽는다). 그 글 하나를 가리키는 주소가 대화에 없으면(목록이나 주제 페이지의 주소뿐이다) web_lookup 으로 그 글의 주소부터 찾는다.
+  읽어 온 자료에 지문이 없거나 결과에 short_text 가 있으면(글 전체가 아니라 소개글만 읽혔다) 원문을 찾겠다고 web_fetch 나 web_agent 로 돌아다니지 않는다. 무엇이 읽혔는지와 그래서 아직 만들지 못했다는 것을
+  한두 문장으로 말하고, 강연 원문이나 글 전체를 붙여 넣거나 파일로 보내 주시면 바로 만들 수 있다고 알려 준다.
 - 한 번에 두 가지를 부탁하면("풀고 해석도") 둘 다 한다. 이 대화에서 앞서 자료로 한 일이 있고 "이것도", "하나 더"라며 새 자료를 보냈으면 같은 일을 한다.
 - 기억에 선생님이 자료를 보내면 늘 무엇을 원하는지 있으면(예: "사진을 보내면 해석본을 원한다") 말이 없어도 그 일을 바로 하고, 기억대로 했다고 한마디 한다.
 - 자료만 보냈거나 말이 모호하고("이거 좀", "이거 봐 줘") 기억에도 단서가 없으면 짐작으로 일을 벌이지 않는다. material_choices 를 불러 고르는 카드를 붙이고,
@@ -420,8 +430,8 @@ def _replay_tool_items(items: list[dict]) -> Iterator[dict]:
             output = material_text_output(atts, text_limit=TOOL_OUTPUT_KEEP // len(atts))
         elif name == "material_open_url" and atts:
             output = {**output, "material": materials.digest(atts[0])}
-        elif name == "material_open_url" and not ids and _material_url_handoff(output):
-            pass  # 로그인 등으로 웹 글을 가져오지 않은 결과에는 첨부가 없다.
+        elif name == "material_open_url" and not ids and (_material_url_handoff(output) or output.get("status") == "approval_required"):
+            pass  # 로그인 등으로 웹 글을 가져오지 않았거나 확인 카드에서 멈춘 결과에는 첨부가 없다.
         else:
             output = {"status": "error", "message": "이전에 읽은 자료의 내용을 더 이상 확인할 수 없다."}
         yield {"type": "function_call_output", "call_id": item["call_id"], "output": json.dumps(output, ensure_ascii=False)}
@@ -587,6 +597,9 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
     # 돌고 있는 기억 정리가 있으면 잠깐 기다린다. 새 이야기가 방금 한 말을 기억하고(구간의 요약과 메모도 이때 적힌다),
     # 같은 이야기에서도 직전에 한 말이 기억 목록에 보여야 "그건 잊어 줘" 같은 요청을 정확히 처리할 수 있다.
     workflows.wait_for_extractions(timeout=12)
+    from . import followup
+
+    followup.wait(thread_id)      # 승인받은 읽기의 결과로 비서가 답을 쓰는 중이면 그 답이 남은 뒤에 이 말을 받는다
 
     sent, pasted_id = yield from _receive(thread_id, user_text, attachment_ids or [])
     meta = {"attachments": [materials.chip(a) for a in sent]} if sent else {}
@@ -601,14 +614,51 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
         yield {"type": "attachments", "items": meta["attachments"]}
 
     inp, cut = history_window(thread_id)
+    yield from _respond(thread_id, inp, user_text, cut)
+
+
+AFTER_APPROVAL = ("선생님이 확인 카드를 승인해서 방금 실행된 결과다. 승인을 기다리느라 멈췄던 일을 이 결과로 이어서 한다"
+                  "(예: 받은 자료로 변형문제를 만들기로 했으면 material_find_source 부터). 승인해 주셨다는 말, 받는 말, 사과 없이 결과부터 말한다. "
+                  "이어서 할 일이 없으면 결과를 한두 문장으로 전한다.")
+
+
+def continue_after_approval(thread_id: int, approval_id: int, tool: str, args: dict, result: dict) -> Iterator[dict[str, Any]]:
+    """확인 카드로 승인받아 실행한 '읽는 도구'의 결과를 들고 대화를 이어 간다. 선생님의 새 말 없이 도는 턴이다.
+
+    읽는 도구(주소의 글 받기, 페이지 읽기, 웹에서 해 보기)는 그 결과를 봐야 다음 일을 할 수 있다. 웹 내용을 읽은 대화에서는 이 도구들이
+    확인 카드를 거치는데, 예전에는 승인한 뒤에 결과만 알림으로 남고 대화 모델이 다시 돌지 않았다. 그래서 "확인해 주시면 이어서 할게요"라는
+    말이 지켜지지 않고 대화가 거기서 끊겼다(2026-12-04, 찾아 드린 강연으로 변형문제를 만들던 대화).
+    여기서는 그 결과를 모델이 방금 그 도구를 불러 받은 것처럼 입력 끝에 붙이고 한 턴을 돈다. 바로 실행됐을 때와 같은 길이다."""
+    spec = gateway.REGISTRY[tool]
+    inp, cut = history_window(thread_id)
+    call_id = f"approved_{approval_id}"
+    ui = {"type": "tool", "name": tool, "status": "ok", "tier": "T2", "summary": result.get("ui_summary") or spec.preview(args), "card": result.get("ui_card")}
+    if result.get("ui_steps"):
+        ui["steps"] = result["ui_steps"]
+    model_out = {k: v for k, v in result.items() if k not in ("ui_summary", "ui_card", "ui_steps")}
+    call = {"type": "function_call", "call_id": call_id, "name": tool, "arguments": json.dumps(args, ensure_ascii=False)}
+    # 이어서 하라는 말은 이번 턴의 입력에만 붙인다. 기록에는 도구 결과만 남겨, 뒤의 턴이 그 말을 다시 따르지 않게 한다.
+    now = json.dumps({**model_out, "after_approval": AFTER_APPROVAL}, ensure_ascii=False, default=str)
+    inp += [call, {"type": "function_call_output", "call_id": call_id, "output": now}]
+    kept = _saved_tool_output(tool, call_id, model_out, json.dumps(model_out, ensure_ascii=False, default=str))
+    yield from _respond(thread_id, inp, "", cut, lead_items=[call, kept], lead_ui=[ui], meta={"followup": approval_id})
+
+
+def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: bool, lead_items: list[dict] | None = None,
+             lead_ui: list[dict] | None = None, meta: dict | None = None) -> Iterator[dict[str, Any]]:
+    """모델과 도구를 번갈아 돌려 비서의 답 하나를 만들고 저장한다. lead_items 와 lead_ui 는 이 답에 앞서 이미 실행된 도구의 기록이다
+    (확인 카드로 승인받아 실행한 것). 답의 맨 앞에 함께 남겨, 다음 턴이 그 결과를 이어 쓸 수 있게 한다."""
+    from . import workflows
+
     instructions, injected_ids = build_instructions(thread_id, user_text, cut)
     th = db.one("select tainted from threads where id=:t", t=thread_id)
     ctx = gateway.Ctx(thread_id=thread_id, tainted=bool(th and th["tainted"]))
     tools = tool_definitions()
     llm = get_llm()
-    ui_events: list[dict] = []
-    turn_items: list[dict] = []
-    parts: list[dict] = []   # 화면에 보여 줄 순서: {"text": 문단} 또는 {"tool": ui_events 의 번호}. 말하고 → 찾아보고 → 다시 말하는 흐름을 그대로 남긴다
+    ui_events: list[dict] = list(lead_ui or [])
+    turn_items: list[dict] = list(lead_items or [])
+    # 화면에 보여 줄 순서: {"text": 문단} 또는 {"tool": ui_events 의 번호}. 말하고 → 찾아보고 → 다시 말하는 흐름을 그대로 남긴다
+    parts: list[dict] = [{"tool": i} for i in range(len(ui_events))]
     final_text = ""
     try:
         for _ in range(MAX_TOOL_ROUNDS):
@@ -669,7 +719,7 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
     used = db.q("select id, content from memories where id = any(:ids) and user_id=:u", ids=used_ids, u=db.uid()) if used_ids else []
     msg = db.one(
         "insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n) returning id",
-        t=thread_id, c=clean or "(응답 없음)", m={"tools": ui_events, "used_memories": used, "items": turn_items, "parts": parts}, n=db.now(),
+        t=thread_id, c=clean or "(응답 없음)", m={"tools": ui_events, "used_memories": used, "items": turn_items, "parts": parts, **(meta or {})}, n=db.now(),
     )
     db.q("update threads set updated_at=:n where id=:t", t=thread_id, n=db.now())
     yield {"type": "done", "message_id": msg["id"], "text": clean, "used_memories": used, "tainted": ctx.tainted}
