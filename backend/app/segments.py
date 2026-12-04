@@ -134,6 +134,8 @@ def timeline(limit: int = PAGE, before: int | None = None) -> dict:
                 undo[u["kind"]].add(int(u["id"]))
             if t.get("type") == "approval" and (t.get("approval") or {}).get("id"):
                 approvals.add(int(t["approval"]["id"]))
+            elif card.get("kind") == "approval" and (card.get("approval") or {}).get("id"):      # 도구가 띄운 확인 카드(웹 담당의 마지막 제출)
+                approvals.add(int(card["approval"]["id"]))
             elif card.get("kind") == "task" and card.get("task_id"):
                 tasks.add(int(card["task_id"]))
             elif card.get("kind") == "handoff" and card.get("handoff_id"):

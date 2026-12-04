@@ -2,7 +2,7 @@
 # 개인 비서(뚝딱)를 Cloud Run 에 올린다. 여러 번 돌려도 되고, 이미 있는 것은 그대로 둔다.
 #   ops/deploy-gcloud.sh             # 이미지 빌드 → 배포
 #   ops/deploy-gcloud.sh setup       # 처음 한 번: DB 사용자·데이터베이스, 서비스 계정, 비밀값을 만들고 이어서 배포
-#   ops/deploy-gcloud.sh secrets     # .env 의 LLM 키가 바뀌었을 때 비밀값만 새로 올린다. 토큰 보관 키가 아직 없으면 이때 만든다
+#   ops/deploy-gcloud.sh secrets     # .env 의 LLM 키가 바뀌었을 때 비밀값만 새로 올린다. 토큰 보관 키와 맡긴 비밀번호를 여는 키가 아직 없으면 이때 만든다
 #
 # 어디에: 뚝딱 에이전트와 같은 프로젝트·리전의 새 서비스 하나. 기존 서비스는 건드리지 않는다.
 # 무엇이 필요한가: gcloud 로그인, 이 폴더의 .env (LLM_BASE_URL, LLM_API_KEY, LLM_MODEL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY),
@@ -22,7 +22,8 @@ IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy/${SERVICE}
 CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
 # 비밀값 이름. 값은 Secret Manager 에만 두고 이 저장소와 명령 기록에는 남기지 않는다.
 S_LLM="${SERVICE}-llm-api-key"; S_DB="${SERVICE}-database-url"; S_DBOS="${SERVICE}-dbos-url"; S_SESSION="${SERVICE}-session-secret"
-S_TOKEN="${SERVICE}-token-key"   # 선생님의 뚝딱 로그인 토큰을 DB 에 암호화해 둘 때 쓰는 키(Fernet). 바꾸면 모두 다시 로그인해야 한다
+S_TOKEN="${SERVICE}-token-key"   # 선생님의 뚝딱 로그인 토큰과 맡긴 사이트의 로그인 상태를 DB 에 암호화해 둘 때 쓰는 키(Fernet). 바꾸면 모두 다시 로그인해야 한다
+S_SEAL="${SERVICE}-login-seal-key"   # 선생님이 맡긴 사이트 비밀번호(화면에서 암호화한 봉투)를 여는 개인키(RSA-3072). 로그인 부품(backend/app/loginbox)만 읽는다. 바꾸면 모두 다시 맡겨야 한다
 G() { gcloud --project="$PROJECT_ID" --quiet "$@"; }
 env_of() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- ; }
 
@@ -60,12 +61,15 @@ secrets_only() {
   printf '%s' "$(env_of LLM_API_KEY)" | put_secret "$S_LLM"
   # 토큰 보관 키는 한 번만 만든다(화면과 파일에 남기지 않는다). 이미 있으면 그대로 둔다.
   G secrets describe "$S_TOKEN" >/dev/null 2>&1 || python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end="")' | put_secret "$S_TOKEN"
+  # 맡긴 비밀번호를 여는 개인키도 한 번만 만든다. 만든 값은 곧바로 Secret Manager 로 보내고 화면과 파일에 남기지 않는다.
+  G secrets describe "$S_SEAL" >/dev/null 2>&1 || openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 2>/dev/null | put_secret "$S_SEAL"
 }
 
 deploy() {
   local tag number url
   tag="$(git rev-parse --short HEAD)$(git diff --quiet || echo -dirty)"
   G secrets describe "$S_TOKEN" >/dev/null 2>&1 || { echo "토큰 보관 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
+  G secrets describe "$S_SEAL" >/dev/null 2>&1 || { echo "맡긴 비밀번호를 여는 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
   number="$(G projects describe "$PROJECT_ID" --format='value(projectNumber)')"
   url="https://${SERVICE}-${number}.${REGION}.run.app"
   echo "== 이미지 빌드 (${tag})"
@@ -77,7 +81,7 @@ deploy() {
     --allow-unauthenticated --execution-environment=gen2 --cpu=2 --memory=4Gi --no-cpu-throttling \
     --min-instances=0 --max-instances=1 --concurrency=80 --timeout=3600 \
     --add-cloudsql-instances="$CONN" \
-    --set-secrets="DATABASE_URL=${S_DB}:latest,DBOS_SYSTEM_DATABASE_URL=${S_DBOS}:latest,LLM_API_KEY=${S_LLM}:latest,SESSION_SECRET=${S_SESSION}:latest,TOKEN_ENCRYPTION_KEY=${S_TOKEN}:latest" \
+    --set-secrets="DATABASE_URL=${S_DB}:latest,DBOS_SYSTEM_DATABASE_URL=${S_DBOS}:latest,LLM_API_KEY=${S_LLM}:latest,SESSION_SECRET=${S_SESSION}:latest,TOKEN_ENCRYPTION_KEY=${S_TOKEN}:latest,LOGIN_SEAL_PRIVATE_KEY=${S_SEAL}:latest" \
     --set-env-vars="^|^REQUIRE_LOGIN=1|PUBLIC_BASE_URL=${url}|BROWSER_MODE=playwright|LLM_BASE_URL=$(env_of LLM_BASE_URL)|LLM_MODEL=$(env_of LLM_MODEL)|LLM_SMALL_MODEL=$(env_of LLM_SMALL_MODEL)|SUPABASE_URL=$(env_of SUPABASE_URL)|SUPABASE_PUBLISHABLE_KEY=$(env_of SUPABASE_PUBLISHABLE_KEY)|LOGIN_ALLOWED_EMAILS=${LOGIN_ALLOWED_EMAILS:-}" \
     >/dev/null
   echo "주소: $(G run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
