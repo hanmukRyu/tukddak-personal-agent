@@ -955,7 +955,7 @@ def finish(task_id: int, row: dict, remote: dict | None) -> dict:
                "missing": max(0, total - made), "reasons": reasons, "cancelled": cancelled, "stalled": stalled, "charged": charged, "refunded": refunded,
                "refund_seen": seen, "net": charged - refunded, "balance": balance, "sheet_id": sheet_id if made else None,
                "url": f"{settings.tukddak_web_url}/worksheet?project={project_id}&sheet={sheet_id}" if made and sheet_id and project_id else None,
-               "first": generation.view_items(items[:1], "variant")[0] if items else None, "headline": headline, "school_paper": bool(made),
+               "first": generation.view_items(items[:1], "variant")[0] if items else None, "headline": headline, "school_paper": bool(made) and not stopped,
                "closed_by": done.get("by")}
     step = {"done": "다 만들었어요", "cancelled": "그만뒀어요", "failed": "만들지 못했어요"}[status]
     db.q("""update tasks set status=:s, progress=100, outcome=cast(:o as jsonb), result=:r, steps = steps || cast(:st as jsonb), updated_at=now()
@@ -970,10 +970,12 @@ def finish(task_id: int, row: dict, remote: dict | None) -> dict:
 
 
 def school_paper(task_id: int) -> dict:
-    """결과 카드의 '학교 시험지 양식 PDF 받기'가 쓸 값. 그 PDF 가 만들어져 있을 때만 주소를 준다. {status: none|waiting|ready, url?, pages?}."""
+    """결과 카드의 '학교 시험지 양식 PDF 받기'가 쓸 값. 그 PDF 가 만들어져 있을 때만 주소를 준다. {status: none|waiting|ready, url?, pages?}.
+    그만둔 회차에는 주지 않는다. 그만해도 생성 서버는 끝까지 만들고 그 PDF 에는 뒤늦게 만든 문항까지 실려서, 값을 치른 문제지와 달라진다(stage 에서 6문항 중 2문항에서 그만뒀는데 PDF 에는 6문항이 실렸다)."""
     row = db.one("select input, outcome from tasks where id=:i and user_id=:u and kind='generation'", i=task_id, u=db.uid())
     inp = (row or {}).get("input") or {}
-    if not row or inp.get("kind") != "mock" or not ((row.get("outcome") or {}).get("made")):
+    o = (row or {}).get("outcome") or {}
+    if not row or inp.get("kind") != "mock" or not o.get("made") or o.get("cancelled") or o.get("stalled"):
         return {"status": "none"}
     paper = tukddak.mock_school_paper(inp["mock_exam_id"])
     if not paper or paper.get("status") == "failed":
