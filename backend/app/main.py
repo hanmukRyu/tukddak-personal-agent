@@ -985,7 +985,7 @@ def site_login_again(site: str) -> dict:
 @app.post("/api/site-logins/{site}/done")
 def site_login_done(site: str, body: LiveIn) -> dict:
     _site_or_404(site)
-    return webagent.connect_done(body.live)
+    return webagent.connect_done(site, body.live)
 
 
 @app.delete("/api/site-logins/{site}")
@@ -1011,9 +1011,11 @@ def _live(sid: str) -> websession.WebSession:
 def live_state(sid: str) -> dict:
     s = _live(sid)
     try:
-        where = s.call(lambda x: x.where(), timeout=15)
-    except Exception:  # noqa: BLE001
+        where = s.call(lambda x: x.live_where(), timeout=15, touch=False)
+    except websession.Closed:
         raise HTTPException(404, "브라우저가 닫혔어요") from None
+    except Exception:  # noqa: BLE001  (브라우저가 다른 일을 하느라 늦는 것이다. 닫힌 것이 아니니 화면은 다시 물어본다)
+        raise HTTPException(503, "브라우저가 잠시 바빠요") from None
     return {"state": s.state, "width": websession.HAND_VIEW["width"], "height": websession.HAND_VIEW["height"], **where}
 
 
@@ -1021,9 +1023,13 @@ def live_state(sid: str) -> dict:
 def live_frame(sid: str) -> Response:
     s = _live(sid)
     try:
-        img = s.call(lambda x: x.frame_jpeg(), timeout=15)
-    except Exception:  # noqa: BLE001
+        img = s.call(lambda x: x.frame_jpeg(), timeout=15, touch=False)
+    except websession.Closed:
         raise HTTPException(404, "브라우저가 닫혔어요") from None
+    except PermissionError as e:      # 비서가 일하는 동안의 화면은 내보내지 않는다
+        raise HTTPException(409, str(e)) from None
+    except Exception:  # noqa: BLE001  (브라우저가 다른 일을 하느라 늦는 것이다. 닫힌 것이 아니니 화면은 다시 물어본다)
+        raise HTTPException(503, "브라우저가 잠시 바빠요") from None
     return Response(img, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
