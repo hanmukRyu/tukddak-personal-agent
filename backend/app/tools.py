@@ -1072,6 +1072,9 @@ def _web_agent_prepare(ctx: Ctx, a: dict) -> dict:
         if not sitelogins.connected(site_key):
             raise Refused(f"선생님이 아직 {site.name} 계정을 연결하지 않았다. 아이디나 비밀번호를 대화로 묻지 않는다. "
                           f"'나 > 앱 및 서비스 연결하기'에서 {site.name}를 연결해 두면 그 계정으로 해 드릴 수 있다고 안내한다.", needs_connection=site_key)
+        if (sitelogins.get(site_key) or {}).get("status") == "bad_credentials":      # 사이트가 이미 틀렸다고 한 비밀번호를 다시 넣지 않는다
+            raise Refused(f"맡겨 둔 {site.name} 아이디나 비밀번호가 맞지 않아서 지금은 로그인할 수 없다. 아이디나 비밀번호를 대화로 묻지 않는다. "
+                          f"'나 > 앱 및 서비스 연결하기'에서 {site.name} 계정을 다시 맡겨 주시면 할 수 있다고 안내한다.", needs_connection=site_key)
         url = url or site.home
         if not site.owns(url):
             raise Refused(f"start_url 이 {site.name}의 주소가 아니다. {site.name} 안의 주소를 주거나 비운다.")

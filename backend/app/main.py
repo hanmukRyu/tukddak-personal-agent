@@ -62,7 +62,8 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="뚝딱 조교", lifespan=lifespan)
-app.include_router(mocksite.router)
+if not settings.public:      # 흉내 사이트(/demo/site)는 내 컴퓨터에서만 연다. 밖에 연 서버에는 그 주소가 아예 없다
+    app.include_router(mocksite.router)
 
 
 @app.middleware("http")
@@ -1039,6 +1040,12 @@ def live_input(sid: str, ev: dict[str, Any]) -> dict:
     except Exception:  # noqa: BLE001  (조작 하나가 안 먹어도 화면은 계속 본다)
         return {"ok": False}
     return {"ok": True}
+
+
+@app.delete("/api/live/{sid}")
+def live_close(sid: str) -> dict:
+    """추가 확인 화면을 닫았다. 연결하려고 띄운 브라우저면 닫아서 자리를 비운다(대화에서 하던 일의 브라우저는 그대로 둔다)."""
+    return webagent.connect_cancel(sid)
 
 
 @app.get("/api/audit")

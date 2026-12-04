@@ -109,7 +109,7 @@ FIND_JS = r"""([q, n]) => {
 }"""
 
 # 마지막 제출 단추와, 그 단추가 보낼 내용을 페이지에서 읽는다. 승인 카드에 이것을 그대로 보여 주고, 실행 직전에 다시 읽어 같은지 본다.
-READ_SUBMIT_JS = r"""([sel, mark]) => {
+READ_SUBMIT_JS = r"""([sel, mark, maxValue, maxFields]) => {
   const e = document.querySelector(sel); if (!e) return null;
   const squash = s => (s || '').replace(/[ \t\r\f\v]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
   const one = s => (s || '').replace(/\s+/g, ' ').trim();
@@ -118,20 +118,26 @@ READ_SUBMIT_JS = r"""([sel, mark]) => {
   const label = x => one(x.getAttribute('aria-label') || (x.labels && x.labels[0] && x.labels[0].innerText) || x.placeholder || x.title || x.name || '').slice(0, 40);
   const form = e.closest('form');
   const box = form || e.closest('main, [role=main], article, section') || document.body;
-  const fields = [];
+  const fields = []; let tooBig = false;
   for (const x of box.querySelectorAll('input, textarea, select, [contenteditable=""], [contenteditable=true]')) {
     const tag = x.tagName.toLowerCase(), type = (x.getAttribute('type') || '').toLowerCase();
     if (['hidden', 'submit', 'button', 'image', 'reset', 'file'].includes(type) || !vis(x)) continue;
     if (secret(x)) { fields.push([label(x) || '비밀 칸', '(가려 둔 값)']); continue; }
     if (type === 'checkbox' || type === 'radio') { if (x.checked) fields.push([label(x) || one(x.parentElement && x.parentElement.innerText).slice(0, 40) || type, '선택함']); continue; }
     const v = tag === 'select' ? one((x.selectedOptions[0] || {}).text) : (x.isContentEditable ? squash(x.innerText) : squash(x.value));
-    if (v) fields.push([label(x) || '입력한 내용', v.slice(0, 2000)]);
+    if (v.length > maxValue) tooBig = true;
+    if (v) fields.push([label(x) || '입력한 내용', v.slice(0, maxValue)]);
   }
+  if (fields.length > maxFields) tooBig = true;
   if (mark) e.setAttribute('data-td-submit', mark);
   return { button: one(e.innerText || e.value || e.getAttribute('aria-label') || e.title).slice(0, 60), action: form ? (form.getAttribute('action') || '') : '',
-           method: form ? (form.method || 'get').toLowerCase() : '', fields, screen: squash(box.innerText).slice(0, 1200),
+           method: form ? (form.method || 'get').toLowerCase() : '', fields, too_big: tooBig, screen: squash(box.innerText).slice(0, 1200),
            url: location.href.split('#')[0], title: document.title.slice(0, 80) };
 }"""
+
+# 승인 카드는 보낼 내용을 잘라 내지 않고 다 보여 준다. 이보다 길거나 칸이 많으면 카드에 다 담을 수 없으므로 보내지 않는다.
+SUBMIT_MAX_VALUE = 20000
+SUBMIT_MAX_FIELDS = 40
 
 PAY_WORDS = re.compile(r"결제|주문|구매|구입|송금|이체|입금|충전|예매|pay|order|checkout|purchase|buy", re.I)
 
@@ -311,6 +317,10 @@ class WebSession:
             return True
         return settings.public and not self._public_host(url)
 
+    def _internal(self, url: str) -> bool:
+        """밖에 연 서버에서, 이 컴퓨터나 내부망의 주소인가."""
+        return settings.public and url.startswith(("http://", "https://")) and not self._public_host(url)
+
     def _come_back(self) -> None:
         try:
             url = self.page.url
@@ -368,6 +378,14 @@ class WebSession:
             if not top and self._stray(self.page.url):      # 서버가 돌려보내 닿은 밖의 화면이다. 그 화면이 부르는 것은 아무것도 보내지 않는다
                 route.abort("blockedbyclient")
                 return
+            if not top and settings.public:      # 안쪽 화면(프레임)이 돌려보내기로 내부 주소에 닿았으면, 그 화면이 부르는 것도 보내지 않는다
+                try:
+                    inner = request.frame.url
+                except Exception:  # noqa: BLE001
+                    inner = ""
+                if self._internal(inner):
+                    route.abort("blockedbyclient")
+                    return
             if request.method in SAFE:
                 route.continue_()
                 return
@@ -474,7 +492,8 @@ class WebSession:
         self._els = {}
         out: dict[str, Any] = {"url": self.page.url, "title": "", "text": "", "els": [], "more": 0}
         n = 1
-        frames = [self.page.main_frame] + [f for f in self.page.frames if f is not self.page.main_frame and f.url.startswith("http")][:4]
+        frames = [self.page.main_frame] + [f for f in self.page.frames
+                                           if f is not self.page.main_frame and f.url.startswith("http") and not self._internal(f.url)][:4]
         for i, f in enumerate(frames):
             try:
                 got = f.evaluate(OBSERVE_JS, [n, limit if i == 0 else 25])
@@ -497,7 +516,7 @@ class WebSession:
             f = self._els[int(n)]
             return f, f.locator(f'[data-td="{int(n)}"]').first
         if text:
-            for f in [self.page.main_frame] + [f for f in self.page.frames if f is not self.page.main_frame][:4]:
+            for f in [self.page.main_frame] + [f for f in self.page.frames if f is not self.page.main_frame and not self._internal(f.url)][:4]:
                 try:
                     if f.evaluate(FIND_JS, [text, 9000]):
                         return f, f.locator('[data-td="9000"]').first
@@ -605,11 +624,13 @@ class WebSession:
         mark = secrets.token_hex(8)
         try:
             loc.evaluate("(e, m) => e.setAttribute('data-td-pick', m)", mark)
-            got = frame.evaluate(READ_SUBMIT_JS, [f'[data-td-pick="{mark}"]', mark])
+            got = frame.evaluate(READ_SUBMIT_JS, [f'[data-td-pick="{mark}"]', mark, SUBMIT_MAX_VALUE, SUBMIT_MAX_FIELDS])
         except Exception:  # noqa: BLE001
             return None
         if not got:
             return None
+        if got.get("too_big"):      # 카드에 다 보여 드릴 수 없는 것은 승인받지 않는다(보이지 않는 부분이 함께 나가면 안 된다)
+            return {"too_big": True}
         self.submit = {"mark": mark, "frame": frame, "fingerprint": submit_fingerprint(got)}
         return got
 
@@ -619,15 +640,18 @@ class WebSession:
         if not sub or sub["mark"] != mark:
             return {"status": "error", "message": "승인을 기다리던 화면이 아니에요. 보내지 않았어요."}
         try:
-            got = sub["frame"].evaluate(READ_SUBMIT_JS, [f'[data-td-submit="{mark}"]', ""])
+            got = sub["frame"].evaluate(READ_SUBMIT_JS, [f'[data-td-submit="{mark}"]', "", SUBMIT_MAX_VALUE, SUBMIT_MAX_FIELDS])
         except Exception:  # noqa: BLE001
             got = None
         if not got:
             return {"status": "error", "message": "승인하신 뒤에 화면이 바뀌어서 누를 단추를 찾지 못했어요. 보내지 않았어요."}
-        if submit_fingerprint(got) != fingerprint:
+        if got.get("too_big") or submit_fingerprint(got) != fingerprint:
             return {"status": "error", "message": "승인하신 뒤에 화면의 내용이 달라졌어요. 보여 드린 것과 다른 것이 나갈 수 있어서 보내지 않았어요."}
         self.submit = None
         self.sent = []
+        # 누르기 전에 '손댄 화면'으로 표시해 둔다. 누른 뒤 새 화면으로 넘어가면 _new_document 가 풀어 주고(그 화면은 비서가 아직 손대지 않았다),
+        # 넘어가지 않았으면 그대로 남아서 이 화면에서 이어지는 쓰기 요청은 다시 관문을 지나야 한다.
+        self._touched = True
         self._writes += 1
         try:
             sub["frame"].locator(f'[data-td-submit="{mark}"]').first.click(timeout=8000)
@@ -641,7 +665,6 @@ class WebSession:
             return {"status": "uncertain", "message": f"단추를 누르는 중에 문제가 생겼어요({type(e).__name__}). 보내졌는지 그 사이트에서 확인해 주세요."}
         finally:
             self._writes -= 1
-            self._touched = True      # 이 화면에서 이어지는 요청은 다시 관문을 지나야 한다(새 화면으로 넘어갔으면 그때 풀린다)
         return {"status": "ok", "sent": self.sent[:5], **self.where()}
 
     # ------------------------------------------------------------ 선생님이 직접 하기
@@ -655,6 +678,8 @@ class WebSession:
             pass
 
     def end_human(self) -> None:
+        self._fold_popup()      # 선생님이 새 창에서 마치셨으면 그 화면에서 이어 간다. 남겨 두면 비서의 다음 누르기가 엉뚱한 창을 가져온다
+        self._come_back()
         self.state = "agent"
         self._touched = False
         if not self.domains:      # 로그인 없이 돌던 브라우저에서 선생님이 직접 로그인하셨을 수 있다. 이제부터는 그 사이트 안에만 머문다
@@ -668,6 +693,9 @@ class WebSession:
     def frame_jpeg(self) -> bytes:
         if self._frame and time.time() - self._frame[0] < 0.25:
             return self._frame[1]
+        if self.state == "human":
+            self._fold_popup()      # 직접 조작하다 새 창이 열렸으면 지금 창으로 가져온다(보여 드리는 창은 하나다)
+            self._come_back()
         img = self.page.screenshot(type="jpeg", quality=60)
         self._frame = (time.time(), img)
         return img
@@ -692,6 +720,8 @@ class WebSession:
         elif kind == "back":
             self.page.go_back(wait_until="domcontentloaded", timeout=10000)
         self.page.wait_for_timeout(120)
+        self._fold_popup()
+        self._come_back()
         self._frame = None
 
 
@@ -699,20 +729,26 @@ class WebSession:
 
 _sessions: dict[str, WebSession] = {}
 _guard = threading.Lock()
+_opening = 0      # 지금 띄우는 중인 브라우저 수(자리를 미리 잡아 둔다)
 
 
 def open_session(thread_id: int | None, site: loginbox.Site | None = None, state: dict | None = None) -> WebSession:
-    """새 브라우저를 띄운다. site 를 주면 그 사이트 안에 가둔 브라우저이고, state 는 다시 넣을 로그인 상태다."""
+    """새 브라우저를 띄운다. site 를 주면 그 사이트 안에 가둔 브라우저이고, state 는 다시 넣을 로그인 상태다.
+    자리가 없으면 띄우지 않는다. 열려 있는 브라우저는 모두 누군가의 일을 하고 있거나 선생님을 기다리는 중이라서, 남의 것을 닫아 자리를 만들지 않는다."""
+    global _opening
     with _guard:
-        live = [s for s in _sessions.values() if s.state != "closed"]
-        if len(live) >= MAX_SESSIONS:
-            idle = sorted((s for s in live if not s.waiting), key=lambda s: s.last_used)
-            if not idle:
-                raise Busy("지금은 브라우저를 더 띄울 수 없어요. 기다리고 있는 확인을 먼저 마쳐 주세요.")
-            idle[0].close()
-    s = WebSession(db.uid(), thread_id, site, state)
-    with _guard:
-        _sessions[s.id] = s
+        live = [s for s in _sessions.values() if s.state != "closed" and not s._stop]
+        if len(live) + _opening >= MAX_SESSIONS:
+            mine = any(s.user_id == db.uid() and s.waiting for s in live)
+            raise Busy("지금은 브라우저를 더 띄울 수 없어요. " + ("기다리고 있는 확인을 먼저 마쳐 주세요." if mine else "잠시 뒤에 다시 시켜 주세요."))
+        _opening += 1
+    try:
+        s = WebSession(db.uid(), thread_id, site, state)
+        with _guard:
+            _sessions[s.id] = s
+    finally:
+        with _guard:
+            _opening -= 1
     return s
 
 
@@ -722,9 +758,10 @@ def get(session_id: str | None) -> WebSession | None:
     return s if s is not None and s.state != "closed" and s.user_id == db.uid() else None
 
 
-def close_for(user_id: str, site_key: str) -> None:
+def close_for(user_id: str, site_key: str, purpose: str | None = None) -> None:
+    """그 선생님이 그 사이트로 띄워 둔 브라우저를 닫는다. purpose 를 주면 그 쓰임의 것만 닫는다."""
     for s in list(_sessions.values()):
-        if s.user_id == user_id and s.site is not None and s.site.key == site_key:
+        if s.user_id == user_id and s.site is not None and s.site.key == site_key and (purpose is None or s.purpose == purpose):
             s.close(save=False)
 
 
