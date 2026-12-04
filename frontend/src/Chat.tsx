@@ -48,6 +48,7 @@ export type Hello = 'said' | 'wait' | null
     source 가 intro 인 것은 글이 정해져 있는 기본 문구다. 서버가 이 선생님의 상태에 맞는 줄만 보낸다(일정이 있을 때만 일정 버튼).
     그래서 세 개보다 적거나 하나도 없을 수 있다(그때는 인사만 뜬다). */
 type Starter = { id: number | null; type: string; text: string; hint?: string; lead?: string; source?: string }
+const HELLO_WAIT_MS = 8000      // 뚝딱 담당의 첫인사를 기다리는 시간의 끝. 새 선생님의 정리는 몇 초면 끝난다
 const SEEN_MS = 2000      // 제안이 이만큼 화면에 떠 있어야 '보였다'고 알린다(잠깐 스친 것을 안 누른 것으로 세지 않게)
 
 type StarterBatch = { items: Starter[]; view: { current: number | null } }
@@ -182,7 +183,12 @@ export function Chat({ name, now, tainted, tukddak, note, hello, msgs, live, bus
   // 어디서 보냈든(제안 카드 수락, 고르는 카드) 말이 나가면 인사와 제안을 거둔다.
   const hideWelcome = starters.hide
   const reloadStarters = starters.again
-  useEffect(() => { if (hello === 'said') reloadStarters.current() }, [hello, reloadStarters])
+  // 화면을 연 뒤에 첫인사가 도착했을 때만 다시 읽는다. 이미 있던 인사라면 처음 읽은 것으로 충분하다.
+  const helloWas = useRef(hello)
+  useEffect(() => {
+    if (hello === 'said' && helloWas.current !== 'said') reloadStarters.current()
+    helloWas.current = hello
+  }, [hello, reloadStarters])
   useEffect(() => { if (busy) hideWelcome() }, [busy]) // eslint-disable-line react-hooks/exhaustive-deps
   const submit = () => {
     if (busy || files.uploading) return
@@ -330,15 +336,18 @@ function Welcome({ mode, top, name, now, tukddak, note, hello, batch, loaded, on
   const lead = batch.items.find((s) => s.lead)?.lead      // 맞춤 제안이 앞에 오므로 그 한마디가 먼저다. 없으면 챙길 일(기본 문구 자리에 실린다)의 한마디
   const [late, setLate] = useState(false)
   useEffect(() => { const t = setTimeout(() => setLate(true), 1200); return () => clearTimeout(t) }, [])
+  // 첫인사를 기다리는 것은 HELLO_WAIT_MS 까지만. 상태를 읽지 못했거나 정리가 오래 걸리면(오래 써 온 선생님의 기록) 더 기다리지 않고 소개와 버튼을 내놓는다.
+  const [waited, setWaited] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setWaited(true), HELLO_WAIT_MS); return () => clearTimeout(t) }, [])
   // 처음 온 선생님에게는 누구인지와 하는 일을 소개하고, 돌아온 선생님에게는 짧게 맞는다.
   const hour = (now ? new Date(now) : new Date()).getHours()
   // 인사는 쓰기 시작할 때 정한 것으로 둔다. 뒤늦게 한마디가 도착해도 이미 쓴 인사를 다른 문장으로 바꾸지 않는다.
   const greeting = useRef<string | null>(null)
   if (greeting.current === null && (loaded || late)) greeting.current = backGreeting(hour, name, Boolean(lead))
   // 처음 온 선생님: 뚝딱 담당의 첫인사가 대화에 있으면(said) 누구인지와 하는 일을 다시 소개하지 않는다. 같은 인사를 두 번 하게 된다.
-  // 그 인사가 곧 올 수 있는 동안(wait)에는 쓰지 않고 기다린다. 먼저 써 버리면 뒤에 도착한 인사와 겹친다. 오지 않는 것으로 정해지면 그때 소개한다.
+  // 그 인사가 곧 올 수 있는 동안(wait)에는 쓰지 않고 기다린다. 먼저 써 버리면 뒤에 도착한 인사와 겹친다. 오지 않는 것으로 정해지거나 기다릴 만큼 기다렸으면 그때 소개한다.
   const said = mode === 'first' && hello === 'said'
-  const hold = mode === 'first' && hello === 'wait'
+  const hold = mode === 'first' && hello === 'wait' && !waited
   const lines = hold ? [] : mode === 'first'
     ? said ? (lead ? [lead] : []) : [`안녕하세요, 선생님. ${josa(name, '이에요', '예요')}.`, lead || (tukddak
       ? '변형문제와 워크북 만들기, 일정 챙기기, 웹에서 찾아보고 비교하기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
@@ -417,7 +426,7 @@ function Welcome({ mode, top, name, now, tukddak, note, hello, batch, loaded, on
       observe.disconnect()
       document.removeEventListener('visibilitychange', check)
     }
-  }, [batch, typed.done])
+  }, [batch, typed.done, hold])      // hold: 움직임을 줄인 화면은 처음부터 done 이라, 기다림이 끝나 버튼이 나타나는 때를 이것으로 안다
   return (
     <div className={'welcome' + (top ? '' : ' back')}>
       <div className="msg assistant welcome-talk" aria-live="polite">
