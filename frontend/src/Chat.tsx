@@ -20,7 +20,7 @@ type Props = {
   name: string
   now?: string
   tainted?: boolean      // 지금 이야기에 웹이나 보낸 자료에서 읽은 내용이 섞여 있다
-  tukddak?: boolean      // 뚝딱에 이어져 있다(대화에서 변형문제와 워크북을 만들 수 있다)
+  tukddak?: boolean      // 뚝딱에 이어져 있다(대화에서 변형문제와 워크북, 동형모의고사를 만들 수 있다)
   // 인사 아래에 보여 줄 한 줄: 뚝딱 담당이 지금 사용 기록을 정리하는 중일 때
   note?: { title: string; sub?: string } | null
   // 뚝딱 담당의 첫인사(서버가 대화에 남기는 메시지). said: 대화에 있다. wait: 곧 올 수 있다(사용 기록을 정리하는 중이거나 아직 모른다). null: 없다.
@@ -391,7 +391,7 @@ function Welcome({ mode, top, name, now, tukddak, note, hello, batch, loaded, la
   const hold = mode === 'first' && hello === 'wait' && !waited
   const lines = hold ? [] : mode === 'first'
     ? said ? (lead ? [lead] : []) : [`안녕하세요, 선생님. ${josa(name, '이에요', '예요')}.`, lead || (tukddak
-      ? '변형문제와 워크북 만들기, 일정 챙기기, 웹에서 찾아보고 비교하기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
+      ? '변형문제와 워크북, 동형모의고사 만들기, 일정 챙기기, 웹에서 찾아보고 비교하기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
       : '일정 챙기기, 웹에서 찾아보고 비교하기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.')]
     : [greeting.current ?? backGreeting(hour, name, Boolean(lead)), ...(lead ? [lead] : [])]
   // 자료를 보내면 해 주는 일의 안내는 인사가 아니라 참고 글이다. 한 글자씩 쓰지 않고, 인사를 다 쓴 뒤에 한 번에 보인다.
