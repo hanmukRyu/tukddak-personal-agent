@@ -816,8 +816,9 @@ def settle(inp: dict, m: dict | None, why: str | None, wait_others: bool = True)
         raise
 
 
-def reasons_of(result: dict, labels: dict[str, str]) -> list[str]:
-    """못 만든 문항을 유형별로 읽는다. 생성 서버가 남긴 기록이 있을 때만 말한다(없으면 빈 목록: 숫자만 말한다)."""
+def reasons_of(result: dict, labels: dict[str, str], short: int | None = None) -> list[str]:
+    """못 만든 문항을 유형별로 읽는다. 생성 서버가 남긴 기록이 있을 때만 말한다(없으면 빈 목록: 숫자만 말한다).
+    short: 실제로 모자란 문항 수. 유형별로 덜 나온 수의 합이 이보다 크면, 생성 서버가 다른 유형으로 채운 것이라 그렇게 말한다."""
     missing: dict[str, int] = {}
     why: dict[str, str] = {}
     rt = result.get("requested_types") if isinstance(result.get("requested_types"), dict) else {}
@@ -841,9 +842,29 @@ def reasons_of(result: dict, labels: dict[str, str]) -> list[str]:
                     names.setdefault(str(f["type_id"]), str(f["display_name"]))
     if not missing:
         return []
-    said = {"no_feasible_passage": "이 범위의 지문으로는 낼 수 없었어요", "type_not_observed": "기출에서 찾지 못한 유형이에요"}
-    parts = [f"{names.get(t, '이름 없는 유형')} {n}문항" + (f"({said[why[t]]})" if why.get(t) in said else "") for t, n in sorted(missing.items(), key=lambda kv: -kv[1])[:5]]
-    return ["못 만든 유형: " + ", ".join(parts)]
+    # 이름과 까닭은 생성 서버가 자리마다 남긴 기록에도 있다(stage 의 실패한 회차에서 본 모양). 주문서에 없는 유형의 이름과, 그 유형이 가장 자주 막힌 까닭을 거기서 읽는다
+    seen: dict[str, dict[str, int]] = {}
+    logs = [f for k in ("generation_diagnostics", "imitation_lane") for f in ((result.get(k) or {}).get("failures") or []) if isinstance(result.get(k), dict) and isinstance(f, dict)]
+    for f in logs:
+        tid = str(f.get("type_id") or "")
+        if tid not in missing:
+            continue
+        if f.get("display_name"):
+            names.setdefault(tid, str(f["display_name"]).split(" / ")[0].strip())
+        code = str(f.get("status") or (f.get("messages") or [""])[0] or "")
+        seen.setdefault(tid, {})[code] = seen.setdefault(tid, {}).get(code, 0) + 1
+    for tid, codes in seen.items():
+        why.setdefault(tid, max(codes, key=codes.get))
+    said = {"no_feasible_passage": "이 범위의 지문으로는 낼 수 없었어요", "type_not_observed": "기출에서 찾지 못한 유형이에요",
+            "source_bundle_planning_failed": "이 범위의 지문으로는 낼 수 없었어요", "passage_exposure_conflict": "다른 문항과 지문이 겹쳐 뺐어요",
+            "slot_deadline": "시간 안에 만들지 못했어요", "attempts_exhausted": "검수를 통과하지 못했어요", "repeated_rejection": "검수를 통과하지 못했어요"}
+    ranked = sorted(missing.items(), key=lambda kv: -kv[1])
+    parts = [f"{names[t]} {n}문항" + (f"({said[why[t]]})" if why.get(t) in said else "") for t, n in ranked if t in names][:5]
+    rest = sum(n for t, n in ranked if t not in names) + sum(n for t, n in [x for x in ranked if x[0] in names][5:])
+    if not parts:      # 이름을 아는 유형이 하나도 없다. 숫자만 말한다
+        return []
+    head = "주문보다 덜 나온 유형(일부는 다른 유형으로 채웠어요): " if short is not None and sum(missing.values()) > short else "못 만든 유형: "
+    return [head + ", ".join(parts) + (f", 그 밖에 {rest}문항" if rest else "")]
 
 
 def finish(task_id: int, row: dict, remote: dict | None) -> dict:
@@ -902,7 +923,7 @@ def finish(task_id: int, row: dict, remote: dict | None) -> dict:
         try:
             result = (tukddak.mock_row(inp["mock_exam_id"], with_result=True) or {}).get("result") or {}
             if made < total and not stopped:
-                reasons = reasons_of(result, {t["type_id"]: t["label"] for t in inp.get("types") or []})
+                reasons = reasons_of(result, {t["type_id"]: t["label"] for t in inp.get("types") or []}, total - made)
             res = result.get("teacher_instruction_resolution") if isinstance(result.get("teacher_instruction_resolution"), dict) else {}
             if inp.get("request") and res.get("unresolved"):
                 note = "말씀하신 요청 가운데 반영하지 못한 것이 있어요."

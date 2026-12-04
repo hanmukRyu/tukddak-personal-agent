@@ -396,6 +396,21 @@ def test_exams_uploaded_on_the_web_are_found_analysed_and_then_the_card_follows(
     assert len(tk.world.school_exam_extractions) == 1 and tk.world.balance() == 1240      # 기출을 다시 올리지 않았다
 
 
+def test_reasons_are_read_the_way_stage_leaves_them():
+    """stage 의 실패한 회차(60문항 중 59문항)가 남긴 모양 그대로: 못 만든 수는 requested_types.missing 에, 이름과 까닭은 자리마다 남긴 기록에 있다."""
+    result = {"requested_types": {"missing": {"oe_vocab_error": 2, "imitation:faf28f65": 1, "imitation:cb7dda3a": 1}, "unresolved": []},
+              "generation_diagnostics": {"failures": [
+                  {"type_id": "implication", "messages": ["not accepted by set runner"]},      # 나중에 채워진 자리의 기록이다. 못 만든 유형이 아니다
+                  {"type_id": "oe_vocab_error", "display_name": "서술형 어법오류(어휘오류 교정) / constructed_response_conditions", "status": "source_bundle_planning_failed"},
+                  {"type_id": "oe_vocab_error", "display_name": "서술형 어법오류(어휘오류 교정) / constructed_response_conditions", "status": "source_bundle_planning_failed"}]},
+              "imitation_lane": {"failures": [{"type_id": "imitation:faf28f65", "display_name": "복수 정답 내용 추론형", "status": "새로 생긴 까닭"}]}}
+    assert mockexam.reasons_of(result, {}) == ["못 만든 유형: 서술형 어법오류(어휘오류 교정) 2문항(이 범위의 지문으로는 낼 수 없었어요), 복수 정답 내용 추론형 1문항, 그 밖에 1문항"]
+    assert mockexam.reasons_of(result, {}, 1)[0].startswith("주문보다 덜 나온 유형(일부는 다른 유형으로 채웠어요): 서술형 어법오류")      # 모자란 것은 1문항뿐이다. 나머지는 다른 유형으로 채웠다
+    assert mockexam.reasons_of(result, {}, 4)[0].startswith("못 만든 유형: ")
+    assert mockexam.reasons_of({"requested_types": {"missing": {"x": 2}}}, {}) == []      # 이름을 모르면 숫자만 말한다
+    assert mockexam.reasons_of({"generation_diagnostics": {"failures": [{"type_id": "grammar", "messages": ["slot_deadline"]}]}}, {"grammar": "어법"}) == []      # 예전 모양: 유형별 수가 없다
+
+
 # ---------------------------------------------------------------- 먼저 권하기
 
 def test_a_near_exam_gets_one_suggestion_that_only_opens_the_card(tk):  # noqa: F811
