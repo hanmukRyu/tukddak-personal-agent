@@ -1037,7 +1037,8 @@ def next_option(setup: dict) -> dict | None:
 
 
 def suggestions() -> list[dict]:
-    """먼저 권하는 제안 카드. 기출 분석을 기억해 둔 학교의 시험이 NEAR_DAYS 안으로 다가왔고, 이번 시험에 아직 만들지 않았을 때 한 번 권한다.
+    """먼저 권하는 제안 카드. 기출이 준비된 학교(비서가 분석을 기억해 뒀거나, 선생님이 뚝딱에 올려 둔 기출이 있다)의 시험이 NEAR_DAYS 안으로 다가왔고,
+    이번 시험에 아직 만들지 않았을 때 한 번 권한다.
     권하기만 한다: 카드를 누르면 대화에 확인 카드가 뜨고, 크레딧은 그 카드의 '만들기'로만 나간다.
     시험 범위가 뚝딱에 저장돼 있지 않아도 권한다(범위는 뚝딱 웹의 홈에서만 저장되므로, 비서만 쓰는 선생님에게는 없다). 그때는 누르면 대화에서 범위부터 여쭌다."""
     from . import examsetup
@@ -1046,9 +1047,10 @@ def suggestions() -> list[dict]:
         if not tukddak.vault.connected():
             return []
         setups = {r["folder_key"]: r for r in examsetup.all_setups()}
-        if not setups:
-            return []
         dates = [d for d in generation.exam_dates() if 0 <= d["days_left"] <= NEAR_DAYS]
+        if not dates:
+            return []
+        folders = {f["key"]: f for f in generation.folders()}
         ranges = {r["key"]: r for r in generation.saved_ranges()}
         bal = tukddak.balance()
     except Exception:  # noqa: BLE001  (뚝딱을 못 읽으면 권하지 않는다)
@@ -1057,8 +1059,15 @@ def suggestions() -> list[dict]:
     for d in sorted(dates, key=lambda d: d["days_left"]):
         folder_key, _, season = d["key"].partition("|")
         setup, rng = setups.get(folder_key), ranges.get(d["key"])
-        if not setup:
-            continue
+        basis = examsetup.basis(setup) if setup else None
+        if not setup:      # 비서로 기출을 등록한 적은 없어도, 뚝딱에 올려 둔 기출이 있으면 권한다(누르면 그 기출을 쓰고, 분석이 아직이면 분석부터 한다)
+            try:
+                ex = exams_for(folders[folder_key]) if folder_key in folders else None
+            except Exception:  # noqa: BLE001  (이 학교의 기출을 못 읽었다. 이번에는 권하지 않는다)
+                ex = None
+            if not ex or not ex["ids"]:
+                continue
+            basis = f"뚝딱에 올려 두신 {ex['label']}"
         if db.one("""select 1 as x from tasks where user_id=:u and kind='generation' and input->>'kind'='mock' and input->>'folder_key'=:k
                      and created_at > now() - interval '45 days' limit 1""", u=db.uid(), k=folder_key):
             continue      # 이번 시험에 이미 만들었다
@@ -1068,14 +1077,15 @@ def suggestions() -> list[dict]:
         n = min(DEFAULT_COUNT, can)
         exam = d["season"].split("년 ", 1)[-1]
         when = "오늘이에요" if d["days_left"] == 0 else f"{d['days_left']}일 남았어요"
+        have = "분석해 둔" if setup else "올려 두신"
         out.append({"category": "material", "emoji": "📝", "score": 0.9, "search_query": None,      # 시험이 코앞인 일이라 하루 상한 안에서 먼저 실리게 한다
                     "title": f"{exam} 대비 동형모의고사를 만들어 둘 수 있어요.",
-                    "body": f"{d['folder']} {exam}가 {when}. " + (f"분석해 둔 기출과 저장해 두신 범위로 동형모의고사 {n}문항을 만들어 둘까요?" if rng else
-                                                                 f"분석해 둔 기출로 동형모의고사 {n}문항을 만들어 둘까요? 누르면 시험 범위부터 여쭤볼게요."),
+                    "body": f"{d['folder']} {exam}가 {when}. " + (f"{have} 기출과 저장해 두신 범위로 동형모의고사 {n}문항을 만들어 둘까요?" if rng else
+                                                                 f"{have} 기출로 동형모의고사 {n}문항을 만들어 둘까요? 누르면 시험 범위부터 여쭤볼게요."),
                     "suggested_prompt": f"{d['folder']} 동형모의고사 {n}문항 만들어 줘", "dedupe_key": f"mock:{folder_key}:{season}",
                     "action": {"tool": TOOL, "confirm": True, "args": {"folder": folder_key, "count": n, **({"refs": rng["refs"]} if rng else {})},
                                "ask": f"동형모의고사 {n}문항을 준비할까요?",
-                               "rows": [["학교", d["folder"]], ["시험", f"{exam} · {d['exam_date']}"], ["기출", examsetup.basis(setup)],
+                               "rows": [["학교", d["folder"]], ["시험", f"{exam} · {d['exam_date']}"], ["기출", basis],
                                         ["범위", "저장해 두신 범위" if rng else "누르면 여쭤볼게요"], ["크레딧", "차감되지 않는 계정이에요" if bal["exempt"] else f"{n * RATE:,} (확인 카드에서 한 번 더 보여 드려요)"]],
                                "note": "누르면 대화에 확인 카드가 떠요. 크레딧은 그 카드의 ‘만들기’를 눌러야 나가요." if rng else
                                        "누르면 대화에서 시험 범위를 여쭤보고 확인 카드를 띄워요. 크레딧은 그 카드의 ‘만들기’를 눌러야 나가요.",

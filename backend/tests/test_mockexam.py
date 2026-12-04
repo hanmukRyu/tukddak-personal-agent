@@ -439,6 +439,17 @@ def test_without_a_saved_range_the_suggestion_asks_for_the_range_first(tk):  # n
     assert not [a for a in tk.c.get("/api/approvals").json() if a["tool"] == "tukddak_mock_exam"] and posts(tk, "prepare_school_exam_mock_task") == []
 
 
+def test_exams_uploaded_on_the_web_are_enough_for_a_suggestion(tk):  # noqa: F811
+    """비서로 기출을 등록한 적이 없어도, 뚝딱에 올려 둔 기출이 있는 학교의 시험이 가까우면 권한다."""
+    with db.acting_as(TEACHER):
+        assert mockexam.suggestions() == []      # 비서도 뚝딱도 기출을 모른다
+    ready(tk)
+    assert tk.c.delete(f"/api/exam-setups/{tk.c.get('/api/exam-setups').json()[0]['id']}").status_code == 200      # 비서의 기억에는 없고 뚝딱에만 기출이 있다
+    with db.acting_as(TEACHER):
+        [card] = mockexam.suggestions()
+    assert "올려 두신 기출과 저장해 두신 범위로 동형모의고사 30문항을 만들어 둘까요?" in card["body"] and dict(card["action"]["rows"])["기출"].startswith("뚝딱에 올려 두신 ")
+
+
 def test_no_suggestion_without_an_analysed_exam_or_when_the_exam_is_far(tk):  # noqa: F811
     with db.acting_as(TEACHER):
         assert mockexam.suggestions() == []      # 기출 분석이 없다
