@@ -436,8 +436,12 @@ def start_usage(reason: str, force: bool = False) -> None:
 
     if not steward.ENABLED:
         return
-    if reason == "login" and steward.due() and not steward.profile():      # 처음 정리하는 동안에는 첫 화면이 '정리하고 있어요'를 보여 준다
-        db.ukv_set("usage:running", time.time())
+    if reason == "login" and steward.due():
+        p = steward.profile()
+        # 처음 정리하는 동안에는 첫 화면이 '정리하고 있어요'를 보여 준다. 정리는 해 뒀는데 첫인사를 아직 알리지 못했을 때도 그렇다(이번 로그인에 그 인사가 온다).
+        # 화면의 첫 인사는 이 표시가 있는 동안 제 소개를 쓰지 않고 기다린다. 먼저 쓰면 뒤에 도착한 첫인사와 겹친다.
+        if not p or p["state"] != "history" and not (p.get("announced") or {}).get("start"):
+            db.ukv_set("usage:running", time.time())
     who = hashlib.sha256(db.uid().encode()).hexdigest()[:10]
     with SetWorkflowID(f"{db.install_id()}-usage-{who}-{db.epoch()}-{reason}-{int(time.time() // 10)}"):
         DBOS.start_workflow(usage_wf, db.uid(), reason, force)
