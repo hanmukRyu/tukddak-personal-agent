@@ -101,6 +101,10 @@ def main() -> None:
             text = hello.inner_text()
             ok("첫인사는 반가움과 도울 일부터 말하고, 학교나 등록을 꺼내지 않는다", "선생님, 반가워요! 오늘부터 선생님 수업 준비를 옆에서 도울 조교" in text
                and "가볍게 하나 만들어 보실래요?" in text and not any(w in text for w in ("없어요", "등록", "학교", "PC")), text[:300])
+            whole = page.locator(".msgs").inner_text()
+            talk = page.locator(".welcome-talk .bubble").all_inner_texts()
+            ok("인사는 한 번만 한다: 뚝딱 담당의 첫인사가 있으면 화면이 제 소개를 다시 쓰지 않는다", whole.count("반가워요") == 1 and "안녕하세요, 선생님." not in whole
+               and "맡겨 주세요" not in whole and len(talk) == 1 and talk[0].startswith("시험지나 교재 사진"), f"{talk} / {whole[:300]}")
             page.screenshot(path=str(SHOTS / "4-hello.png"))
             g.say(page, "9월 고2 모의고사 20~24번으로 변형문제 5문항 만들어 줘")
             pending = page.locator(".card.approval.pending")
@@ -137,6 +141,9 @@ def main() -> None:
             ok("만든 자료가 없는 선생님에게는 인사와 함께, 가진 재료로 준비한 첫 자료의 확인 카드를 채팅 안에 건넨다", "선생님, 반가워요!" in text
                and "뚝딱고등학교 2학년 폴더와 등록해 두신 '영어Ⅰ 3과 본문' 지문, 잘 봤어요." in text and "변형문제 5문항" in text
                and "75크레딧으로 만들까요?" in text and len(world.starts()) == before, text[:400])
+            page.locator(".welcome > small").wait_for(timeout=15000)
+            text = page.locator(".msgs").inner_text()
+            ok("첫 자료의 확인 카드를 붙인 인사 뒤에도 화면이 제 소개를 다시 쓰지 않는다", text.count("반가워요") == 1 and "안녕하세요, 선생님." not in text, text[:300])
             page.screenshot(path=str(SHOTS / "8-first-material.png"))
             offer.get_by_role("button", name="만들기").click()
             t = g.wait_done(page, 1)
