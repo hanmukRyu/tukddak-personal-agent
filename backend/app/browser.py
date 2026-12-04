@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, quote_plus, unquote, urlparse
@@ -143,6 +144,12 @@ def build_page(url: str, title: str, got: dict, max_chars: int = 8000) -> Page:
     return Page(url, title, body[:max_chars], reason, list(got.get("links") or []), bool(got.get("has_search")))
 
 
+def extract(page) -> dict:
+    """열린 페이지에서 글자·옵션·링크를 모은다. 결과를 글자(JSON)로 받아 온다.
+    객체로 받으면, window.Map 을 제 함수로 바꿔 둔 사이트(국립중앙도서관 같은 오래된 사이트)에서는 브라우저가 아무것도 돌려주지 못한다."""
+    return json.loads(page.evaluate("() => JSON.stringify((" + EXTRACT_JS + ")())"))
+
+
 class NoSearchBox(Exception):
     """사이트 안 검색을 하려 했는데 검색창이 없거나 보내지지 않았다."""
 
@@ -187,7 +194,7 @@ class PlaywrightBrowser:
                     except Exception as e:  # noqa: BLE001
                         raise NoSearchBox(f"사이트 검색이 되지 않았어요({type(e).__name__}). links 에서 골라 여세요.") from e
                     _settle(page)
-                return page.url, page.title(), page.evaluate(EXTRACT_JS)
+                return page.url, page.title(), extract(page)
             finally:
                 b.close()
 
