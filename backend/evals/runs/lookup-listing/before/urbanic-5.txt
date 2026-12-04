@@ -1,0 +1,13 @@
+== 얼바닉30 최근 신제품 · 9.2s
+[0.1] 화면: 찾는 중 · 얼바닉30 최근 신제품
+[2.1] 화면: 찾는 중 · Urbanic 30 최근 신제품 2026년 12월
+[2.4] 다듬기: kind=fact query='Urbanic 30 최근 신제품 2026년 12월' must=[] site='urbanic30.com' restated='Urbanic 30의 최근 신제품'
+[9.2] 검색(detail) '얼바닉30 최근 신제품' → 근거 5 + 그 밖 12
+        - https://urbanic30.com/
+        - https://www.urbanic30.com/shop/brand.html?brand_id=1&brand_type=BRAND
+        - https://urbanic30.com/shop/shopbrand.html?type=P&xcode=007
+        - https://urbanic30.com/shop/shopdetail.html?GfDT=bm99W15G&branduid=2215184&current_category=001&mcode=001&scode=&search=&sort=manual&type=X&xcode=001
+        - https://www.urbanic30.com/m/product.html?branduid=2214994
+        요약: 얼바닉30의 공식 사이트에서는 최근 신제품으로 26 Winter와 Art & Craft, Curated by Urbanic를 전면에 내세우고 있어요. 26 Winter 컬렉션에는 Karakoram Down Parka가 628,000원, Monti Fleece가 139,000원, Officer Corduroy Pants가 198,000원, Setesdal Beanie가 89,000원으로 보이고, Art & Craft는 아티스트 협업으로 소개돼 있어요. ([urbanic30.com](https://urbanic30.com/?utm_source=openai))   공식 브랜드 상품 목록에는 Doily Crochet Skirt 480,000원, Concho Garrison Belt 398,000원, French Sleeve Tee 59,000원, V-neck Sleeveless 48,000원, Milo Sleeveless 40,000원 등이 보이고, 현재 보이는 목록 기준으로는 40여 종의 상품이 나열돼 있어요. 상품명과 가격은 공식 브랜드 페이지와 상품 분류 페이지에서 확인할 수 있어요. ([urbanic30.com](https://www.urbanic30.com
+[9.2] 화면: 확인 끝 · 검색 결과를 모았어요
+-- 돌려준 것: {'verified': 0, 'unverified': 0, 'pages': 0, 'page_url': '', 'from_search': 1, 'opened': 0, 'seconds': 9.2}

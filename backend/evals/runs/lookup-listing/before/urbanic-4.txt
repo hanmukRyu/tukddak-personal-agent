@@ -1,0 +1,12 @@
+== 얼바닉30 이번 시즌 신제품 · 9.1s
+[0.1] 화면: 찾는 중 · 얼바닉30 이번 시즌 신제품
+[3.0] 화면: 찾는 중 · Urbanic 30 2026 겨울 시즌 신제품
+[3.2] 다듬기: kind=fact query='Urbanic 30 2026 겨울 시즌 신제품' must=[] site='urbanic30.com' restated='Urbanic 30 이번 시즌 신제품'
+[9.1] 검색(detail) '얼바닉30 이번 시즌 신제품' → 근거 4 + 그 밖 20
+        - https://www.urbanic30.com/
+        - https://www.urbanic30.com/shop/brand.html?brand_id=1&brand_type=BRAND
+        - https://urbanic30.com/shop/page.html?id=14
+        - https://urbanic30.com/m/page.html?id=1
+        요약: 얼바닉30의 공식 사이트에서 이번 시즌 신상품은 “Urbanic Selects”와 “26 Winter” 캠페인으로 소개돼요. 대표 상품으로 Karakoram Down Parka 628,000원, Monti Fleece 139,000원, Officer Corduroy Pants 198,000원, Setesdal Beanie 89,000원이 보이고, 공식 쇼핑 페이지에서 바로 구매할 수 있어요. ([urbanic30.com](https://www.urbanic30.com/?utm_source=openai))   공식 사이트에는 한국어로 된 브랜드 소개와 연락처가 함께 있고, 주소는 서울 강남구 도산대로55길 46, 전화는 02-3443-1078로 적혀 있어요. ([urbanic30.com](https://www.urbanic30.com/shop/brand.html?brand_id=1&brand_type=BRAND&utm_source=openai))   또 다른 공식 소개 페이지에서는 얼바닉30이 “이번 시즌” 프랑스 영화감독 에릭 로메르 작품에서 영감을 받은 21 SS 캠페인을 설명해요. 그 페이지는 2021년 시즌 아카이브 성격이라 현재 시즌 신제품과는 다르지
+[9.1] 화면: 확인 끝 · 검색 결과를 모았어요
+-- 돌려준 것: {'verified': 0, 'unverified': 0, 'pages': 0, 'page_url': '', 'from_search': 1, 'opened': 0, 'seconds': 9.1}
