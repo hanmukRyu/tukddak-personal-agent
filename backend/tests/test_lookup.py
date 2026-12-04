@@ -502,7 +502,65 @@ def test_logo_link_named_only_by_its_aria_label_is_read_as_a_link():
             page.route("https://shop.example.com/brand", lambda r: r.fulfill(content_type="text/html; charset=utf-8", body=(
                 '<a href="/" aria-label="홈으로"><img src="/logo.png" alt=""></a><a href="/list">NEW ARRIVALS</a><a href="/blank"><img src="/x.png" alt=""></a>')))
             page.goto("https://shop.example.com/brand")
-            links = page.evaluate(browser.EXTRACT_JS)["links"]
+            links = browser.extract(page)["links"]
         finally:
             b.close()
     assert links == [{"text": "홈으로", "url": "https://shop.example.com/"}, {"text": "NEW ARRIVALS", "url": "https://shop.example.com/list"}]   # 이름이 없는 링크는 여전히 뺀다
+
+
+def test_page_that_replaces_built_in_map_is_still_read():
+    """오래된 사이트 가운데는 window.Map 을 제 함수로 바꿔 둔 곳이 있다. 그러면 브라우저가 객체를 돌려주지 못해 페이지 전체를 못 읽었다.
+    (국립중앙도서관 공지 목록: 아홉 번 열려다 모두 "'NoneType' object has no attribute 'get'" 로 실패했다. 2026-12-04)"""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as p:
+        if not os.path.exists(p.chromium.executable_path):
+            pytest.skip("chromium 이 없다")
+        b = p.chromium.launch(headless=True)
+        try:
+            page = b.new_page()
+            page.route("https://lib.example.com/notice", lambda r: r.fulfill(content_type="text/html; charset=utf-8", body=(
+                '<script>window.Map = function(){ this.map = new Object }</script><p>공지공고목록</p><a href="/notice/1">본관 계단 보수 알림</a>')))
+            page.goto("https://lib.example.com/notice")
+            got = browser.extract(page)
+        finally:
+            b.close()
+    assert "공지공고목록" in got["text"] and got["links"] == [{"text": "본관 계단 보수 알림", "url": "https://lib.example.com/notice/1"}]
+
+
+def test_page_that_failed_to_open_is_not_fetched_again(clean, mall):
+    """열다가 오류가 난 주소(시간 초과가 아닌 것)는 다시 열어도 같다. 같은 주소를 거듭 여느라 시간을 쓰지 않고, 모델에게는 같은 까닭을 바로 돌려준다."""
+    def fetch(url, max_chars=8000, search=None, timeout_ms=25000):
+        mall.fetched.append((url, search))
+        if url == NEW:
+            raise RuntimeError("net::ERR_HTTP2_PROTOCOL_ERROR")
+        return mall.pages[url]
+    mall.fetch = fetch
+    clean.json_responses = [PLAN_LIST]
+    clean.script = [call("open", url=NEW), call("finish", pages=[HOME], verified=[], unverified=["신상품 목록을 열지 못했어요"], page_url=HOME)]
+    res = lookup.run(ASKED_LIST)
+    assert [u for u, _ in mall.fetched] == [HOME, NEW]                     # 미리 열 때 한 번뿐. 모델이 다시 열라고 해도 가져오지 않는다
+    assert "ERR_HTTP2_PROTOCOL_ERROR" in json.loads(clean.seen_inputs[1][-1]["output"])["message"]
+    assert [pg["url"] for pg in res["pages"]] == [HOME]
+
+
+def test_site_that_refuses_automated_access_is_not_opened_again(clean, mall):
+    """자동 접속을 막는 사이트(Access Denied)는 다른 페이지를 열어도 같다. 한 번 막힌 뒤로는 그 사이트를 더 열지 않고, 못 읽었다고 알린다."""
+    mall.pages[HOME] = Page(HOME, "Access Denied", "Access Denied\nYou don't have permission to access this page on this server.")
+    clean.json_responses = [PLAN_LIST]
+    clean.script = [call("open", url=NEW), call("finish", pages=[], verified=[], unverified=["사이트가 자동 접속을 막아 신상품 목록을 확인하지 못했어요"], page_url="")]
+    res = lookup.run(ASKED_LIST, allowed={NEW})                            # 목록 페이지의 주소는 열어도 되는 주소다(사용자가 줬다)
+    assert [u for u, _ in mall.fetched] == [HOME]                          # 그래도 막힌 뒤로는 같은 사이트의 목록 페이지를 열지 않았다
+    assert "자동 접속을 막" in json.loads(clean.seen_inputs[1][-1]["output"])["message"]
+    assert res["pages"] == [] and res["unverified"] and res["from_search"]                # 못 읽었다고 알리고, 검색이 알려 준 것은 '확인한 것이 아니다'와 함께 넘긴다
+
+
+def test_tool_result_cut_for_the_next_turn_says_it_was_cut():
+    """다음 턴으로 넘길 때 긴 찾아보기 결과는 앞부분만 남긴다. 잘렸다는 표시가 없으면 비서는 남은 조각이 전부인 줄 알고
+    "확인되지 않았어요"라고 답한다("그중에 제일 싼 건 뭐야?"에 세 번 가운데 두 번 그랬다. 2026-12-04). 잘렸으면 다시 찾아보라고 적어 둔다."""
+    from app import agent
+
+    long = json.dumps({"status": "ok", "pages": [{"url": HOME, "content": "가 " * 3000}]}, ensure_ascii=False)
+    kept = agent._saved_tool_output("web_lookup", "c1", {}, long)["output"]
+    assert len(kept) < len(long) and "다시 찾아" in kept[-80:]
+    short = json.dumps({"status": "ok"})
+    assert agent._saved_tool_output("web_lookup", "c2", {}, short)["output"] == short    # 짧은 결과는 그대로

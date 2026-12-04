@@ -207,6 +207,8 @@ class Trail:
     blocked: list[dict] = field(default_factory=list)     # 로그인·결제 화면이라 사람이 해야 하는 페이지
     down: set[str] = field(default_factory=set)           # 접속 시간이 초과된 사이트. 이번 찾아보기에서는 다시 열지 않는다
     slow: dict[str, int] = field(default_factory=dict)    # 사이트마다 시간이 초과된 횟수
+    failed: dict[str, str] = field(default_factory=dict)  # 열다가 오류가 난 주소와 그 까닭(시간 초과가 아닌 것). 다시 열어도 같으니 다시 열지 않는다
+    refused: set[str] = field(default_factory=set)        # 자동 접속을 막는 사이트. 다른 페이지를 열어도 같으니 더 열지 않는다
     lock: threading.Lock = field(default_factory=threading.Lock)
     opening: dict[str, threading.Lock] = field(default_factory=dict)
 
@@ -272,6 +274,9 @@ def _search(trail: Trail, queries: list[str], style: str, tag: str = "") -> list
     return out
 
 
+REFUSED = "그 사이트({site})는 자동 접속을 막고 있어요(Access Denied). 다른 페이지도 열지 않았어요. 다른 사이트에서 찾거나, 못 읽었다고 unverified 에 적고 finish 하세요."
+REFUSAL = re.compile(r"access denied|403 forbidden|request blocked|접근이 (거부|차단)", re.I)
+
 DOWN = "그 사이트({site})는 조금 전에 접속 시간이 초과됐어요. 다시 열지 않았어요. 다른 사이트에서 찾거나, 지금까지 본 것으로 finish 하고 확인하지 못한 것은 unverified 에 적으세요."
 
 
@@ -288,6 +293,10 @@ def _open(trail: Trail, url: str, search: str | None = None, timeout_ms: int = O
     with gate:
         if key in trail.pages:
             return trail.pages[key]
+        if key in trail.failed:
+            return trail.failed[key]
+        if host(url) in trail.refused:
+            return REFUSED.format(site=host(url))
         if host(url) in trail.down:   # 응답하지 않는 사이트를 거듭 여느라 시간을 다 쓰지 않는다(2026-12-04: 한 번에 8~12초씩, 모두 52초가 걸렸다)
             return DOWN.format(site=host(url))
         return _open_now(trail, url, key, search, timeout_ms)
@@ -309,6 +318,8 @@ def _open_now(trail: Trail, url: str, key: str, search: str | None, timeout_ms: 
                 trail.slow[host(url)] = trail.slow.get(host(url), 0) + 1
                 if timeout_ms >= OPEN_MS or trail.slow[host(url)] >= 2:
                     trail.down.add(host(url))
+        else:   # 시간 초과가 아닌 오류는 다시 열어도 같다(2026-12-04: 같은 주소 셋을 세 번씩 다시 열다 31초가 걸렸다)
+            trail.failed[key] = f"페이지를 열지 못했어요: {why}"
         return f"페이지를 열지 못했어요: {why}"
     trail.pages[key] = page
     trail.pages.setdefault(url_key(page.url), page)
@@ -316,6 +327,8 @@ def _open_now(trail: Trail, url: str, key: str, search: str | None, timeout_ms: 
     trail.allow([url, page.url] + [ln["url"] for ln in page.links])
     if page.needs_human:
         trail.blocked.append({"url": page.url, "reason": page.needs_human})
+    if len(page.text) < 600 and REFUSAL.search(f"{page.title} {page.text[:300]}"):
+        trail.refused.add(host(page.url))   # 사이트가 자동 접속을 막았다. 그 페이지는 그대로 돌려주고(모델이 막힌 것을 본다), 같은 사이트는 더 열지 않는다
     return page
 
 
