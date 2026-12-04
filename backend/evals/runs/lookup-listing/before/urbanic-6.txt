@@ -1,0 +1,12 @@
+== 얼바닉30 공식몰 신상품 · 6.2s
+[0.1] 화면: 찾는 중 · 얼바닉30 공식몰 신상품
+[2.6] 화면: 찾는 중 · Urbanic 30 공식몰 신상품 2026년 12월
+[2.9] 다듬기: kind=fact query='Urbanic 30 공식몰 신상품 2026년 12월' must=[] site='urbanic30.com' restated='Urbanic 30 공식몰 신상품'
+[6.2] 검색(detail) '얼바닉30 공식몰 신상품' → 근거 4 + 그 밖 8
+        - https://www.urbanic30.com/shop/brand.html?brand_id=1&brand_type=BRAND
+        - https://urbanic30.com/shop/brand.html?brand_id=1&brand_type=BRAND
+        - https://urbanic30.com/m/page.html?id=1
+        - https://www.urbanic30.com/m/product.html?branduid=2214994
+        요약: 얼바닉30 공식몰의 신상품 페이지는 브랜드 상품 목록을 보여주며, 현재 페이지에서 확인되는 상품과 가격은 예를 들어 Doily Crochet Skirt 48만 원, Concho Garrison Belt 39만8천 원, French Sleeve Tee 5만9천 원, V-neck Sleeveless 4만8천 원, Frog Button Shirt (Navy) 29만5천 원입니다. ([urbanic30.com](https://www.urbanic30.com/shop/brand.html?brand_id=1&brand_type=BRAND&utm_source=openai))   같은 공식몰 목록에서 Antibes Halter Dress (Brown)와 Antibes Halter Dress (Lightbeige)는 각각 17만4천 원, Antibes Halter Blouse (Cream)와 (Brown)는 각각 14만2천 원으로 보입니다. ([urbanic30.com](https://www.urbanic30.com/shop/brand.html?brand_id=1&brand_type=BRAND&utm_source=openai))   또 다른 공식몰 상품 목록에는 겨울 아이템
+[6.2] 화면: 확인 끝 · 검색 결과를 모았어요
+-- 돌려준 것: {'verified': 0, 'unverified': 0, 'pages': 0, 'page_url': '', 'from_search': 1, 'opened': 0, 'seconds': 6.2}

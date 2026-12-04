@@ -277,3 +277,151 @@ def test_long_page_keeps_the_part_that_mentions_what_we_look_for():
     text = "메뉴 " * 2000 + "EMIS FUR BALL CAP-LIGHT GRAY 59,000 KRW " + "기타 " * 2000
     shown = lookup.focus(text, "FUR BALL CAP, 퍼 볼캡", limit=3000)
     assert len(shown) < 3700 and "59,000 KRW" in shown
+
+
+# ---------------------------------------------------------------- 목록을 묻는 질문: 새로 나온 것, 진행 중인 행사, 최근 공지
+
+HOME = f"{SHOP}/"
+NEW = f"{SHOP}/list?sort=regdate"
+NOTICE = f"{SHOP}/board/notice"
+PLAN_LIST = {"kind": "live", "query": "Maison Example 공식몰 신상품", "restated": "Maison Example 공식몰에 새로 올라온 상품",
+             "must": [], "section": ["NEW ARRIVALS", "NEW", "신상품"], "site": "shop.example.com"}
+ASKED_LIST = "메종 예시 이번에 새로 나온 거 있어?"
+STALE = "Maison Example 공식몰 신상품 요약: 최근 신제품은 Linen Shirt 예요."      # 검색 요약은 공식몰의 예전 화면을 읽고 썼다
+
+
+def list_pages() -> dict[str, Page]:
+    return {
+        HOME: Page(HOME, "Maison Example", "CAMPAIGNS\n26 Winter\nAlpine Outdoor\nCollection Pieces (2)",
+                   links=[{"text": "NEWS", "url": f"{SHOP}/news"}, {"text": "NEW ARRIVALS", "url": NEW}, {"text": "공지사항", "url": NOTICE},
+                          {"text": "NEW ARRIVALS", "url": "https://en.shop.example.com/new"}, {"text": "NEW", "url": "https://other.example.org/new"}]),
+        NEW: Page(NEW, "All", "Wool Beanie\nKRW 89,000\nVerse Shirt\nKRW 198,000"),
+        NOTICE: Page(NOTICE, "공지사항", "12.03 연말 배송 안내\n11.27 홀리데이 이벤트"),
+    }
+
+
+@pytest.fixture
+def mall():
+    b = ScriptBrowser({ASKED_LIST: [HOME]}, list_pages())
+    b.search_with_summary = lambda q, limit=5, style="detail": (    # 이 사이트의 검색 요약은 예전 화면에서 온 것이다
+        b.searched.append(q), b.styles.append(style),
+        {"summary": STALE, "results": [{"title": "결과", "url": u, "snippet": ""} for u in b.results.get(q, [])], "more": []})[2]
+    browser.set_browser(b)
+    yield b
+    browser.set_browser(browser.FakeBrowser())
+
+
+def test_listing_question_is_answered_from_the_list_page_not_from_the_search_summary(clean, mall):
+    """찾을 이름이 없는 질문(새로 나온 상품)도 공식 사이트를 열어 목록 페이지의 글자로 답한다.
+    목록으로 가는 링크는 모델에게 묻기 전에 미리 열어 두고, 모델은 답이 실린 페이지를 가리키기만 한다."""
+    clean.json_responses = [PLAN_LIST]
+    clean.script = [call("finish", pages=[NEW, HOME], verified=[], unverified=[], page_url=NEW)]
+    steps: list[str] = []
+    res = lookup.run(ASKED_LIST, emit=steps.append)
+    assert [u for u, _ in mall.fetched] == [HOME, NEW]                       # 첫 화면 → 그 안의 NEW ARRIVALS 링크(NEWS, 해외몰, 다른 사이트의 링크는 따라가지 않는다)
+    assert [s for s in steps if s.startswith("페이지 여는 중")] == ["페이지 여는 중 · shop.example.com"] * 2
+    assert len(clean.seen_inputs) == 1                                       # 모델은 한 번만 거친다
+    first = json.loads(clean.seen_inputs[0][0]["content"].split("\n", 1)[1])
+    assert [pg["title"] for pg in first["이미 열어 본 페이지"]] == ["Maison Example", "All"]
+    assert [pg["url"] for pg in res["pages"]] == [NEW, HOME] and res["page_url"] == NEW
+    assert "Wool Beanie\nKRW 89,000" in res["pages"][0]["content"] and "26 Winter" in res["pages"][1]["content"]
+    assert res["from_search"] == []                                         # 예전 화면에서 온 검색 요약은 함께 넘기지 않는다
+    assert "페이지 여는 중 · shop.example.com" in steps and steps[-1].startswith("확인 끝")
+
+
+def test_model_finds_the_list_when_the_menu_goes_by_another_name(clean, mall):
+    """메뉴 이름이 짐작과 다르면(신상품이 NOW 인 사이트) 낱말 대조로는 못 찾는다. 모델이 links 를 보고 찾아 들어간다."""
+    mall.pages[HOME].links = [{"text": "NOW", "url": NEW}, {"text": "공지사항", "url": NOTICE}]
+    clean.json_responses = [PLAN_LIST]
+    clean.script = [call("open", url=NEW), call("finish", pages=[NEW], verified=[], unverified=[], page_url=NEW)]
+    res = lookup.run(ASKED_LIST)
+    assert [u for u, _ in mall.fetched] == [HOME, NEW]
+    assert [pg["url"] for pg in res["pages"]] == [NEW] and "Verse Shirt" in res["pages"][0]["content"]
+
+
+def test_only_pages_that_were_opened_can_be_handed_over(clean, mall):
+    """모델이 열어 보지 않은 주소를 '목록이 실린 페이지'라고 해도 넘기지 않는다. 한 번 되묻고, 그래도 그러면 확인하지 못한 것으로 적는다."""
+    clean.json_responses = [PLAN_LIST]
+    made_up = f"{SHOP}/new-arrivals"
+    report = dict(pages=[made_up], verified=[], unverified=[], page_url=made_up)
+    clean.script = [call("finish", **report), call("finish", **report)]
+    res = lookup.run(ASKED_LIST)
+    assert res["pages"] == [] and res["page_url"] == "" and made_up not in [u for u, _ in mall.fetched]
+    assert "열어 본 적 없는" in clean.seen_inputs[1][-1]["output"]
+    assert any(made_up in u for u in res["unverified"])
+    # 직접 확인한 것이 없을 때만 검색이 알려 준 것을 함께 넘긴다(답을 쓰는 담당이 "페이지로 확인한 것은 아니다"라고 밝힌다)
+    assert res["from_search"] and {s["summary"] for s in res["from_search"]} == {STALE}
+
+
+def test_list_links_are_matched_as_whole_words_on_the_same_site(clean):
+    page = list_pages()[HOME]
+    assert lookup.section_links(page, ["NEW ARRIVALS", "NEW", "신상품"], ASKED_LIST) == [NEW]     # NEWS 는 NEW 가 아니다. 해외몰과 다른 사이트는 뺀다
+    assert lookup.section_links(page, ["NOTICE", "공지"], ASKED_LIST) == [NOTICE]                # 한글은 낱말 경계가 없으니 들어 있으면 된다
+    assert lookup.section_links(page, [], ASKED_LIST) == []
+
+
+def test_named_question_still_takes_the_quick_path(clean, shop):
+    """한 가지를 짚은 질문은 전과 같다: 제목이 맞는 페이지를 찾으면 모델을 거치지 않는다(section 이 비어 있어도, 들어 있어도)."""
+    shop.results[ASKED] = [RIGHT]
+    clean.json_responses = [{**PLAN_LIVE, "section": []}]
+    res = lookup.run(ASKED)
+    assert shop.fetched == [(RIGHT, None)] and clean.seen_inputs == [] and res["page_url"] == RIGHT
+
+
+def test_tool_tells_the_chat_model_how_to_read_a_handed_over_list(clean, mall):
+    """대화 모델이 받는 결과: 목록 페이지에는 '한 가지를 짚은 페이지가 아니라 목록'이라는 표시가 붙고, 함께 온 확인한 사실도 읽으라고 알려 준다."""
+    tid = new_thread()
+    clean.json_responses = [PLAN_LIST]
+    clean.script = [call("finish", pages=[NEW], verified=[{"fact": "이번 시즌은 26 Winter 다", "url": HOME, "quote": "26 Winter"}], unverified=[], page_url=NEW)]
+    out, _ui = gateway.call(gateway.Ctx(thread_id=tid, call_id="c1"), "web_lookup", {"question": ASKED_LIST})
+    assert "목록" in out["pages"][0]["note"] and out["verified"][0]["basis"] == "페이지에서 직접 확인"
+    assert "pages" in out["message"] and "verified" in out["message"] and "from_search" not in out
+
+
+def test_front_page_is_opened_along_with_the_list_when_search_lands_deeper_in_the_site(clean, mall):
+    """검색이 사이트 안쪽 페이지를 알려 줬어도, 목록과 함께 그 사이트의 첫 화면을 열어 둔다(이번 시즌, 진행 중인 행사는 첫 화면에 적혀 있다).
+    첫 화면의 주소는 연 페이지의 링크에 있던 것만 쓴다. 해외몰의 첫 화면은 열지 않는다."""
+    brand = f"{SHOP}/brand?id=1"
+    mall.results[ASKED_LIST] = [brand]
+    mall.pages[brand] = Page(brand, "Brand", "Wool Beanie\nKRW 89,000", links=[{"text": "EN", "url": "https://en.shop.example.com/"}, {"text": "Maison Example", "url": HOME},
+                                                                              {"text": "NEW ARRIVALS", "url": NEW}])
+    clean.json_responses = [PLAN_LIST]
+    clean.script = [call("finish", pages=[NEW, HOME], verified=[], unverified=[], page_url=NEW)]
+    res = lookup.run(ASKED_LIST)
+    assert mall.fetched[0] == (brand, None) and sorted(u for u, _ in mall.fetched[1:]) == sorted([NEW, HOME])
+    assert [pg["url"] for pg in res["pages"]] == [NEW, HOME]
+    assert lookup.front_page(lookup.Trail(emit=print), Page(f"{SHOP}/x", "x", "x", links=[{"text": "about", "url": f"{SHOP}/about"}]), ASKED_LIST) is None   # 링크에 없으면 지어내지 않는다
+
+
+def test_model_can_follow_a_menu_link_that_is_shown_only_by_its_text(clean, mall):
+    """메뉴가 큰 사이트는 링크가 수백 개라 주소까지 보여 주는 것은 앞의 30개뿐이다. 나머지는 글자만 보여 주고, 모델이 그 글자로 따라갈 수 있다.
+    (국립중앙박물관: 링크 274개 가운데 공지 목록으로 가는 '알림'이 80번째 뒤에 있어서, 모델이 길을 보지 못하고 첫 화면만 보고 끝냈다.)"""
+    board = f"{SHOP}/board/27"       # 주소에도 '공지'라는 말이 없다
+    mall.pages[board] = Page(board, "알림", "12.03 연말 배송 안내\n11.27 홀리데이 이벤트")
+    mall.pages[HOME].links = [{"text": f"전시실 {i}", "url": f"{SHOP}/hall/{i}"} for i in range(60)] + [{"text": "알림", "url": board}]
+    clean.json_responses = [{**PLAN_LIST, "section": ["NOTICE", "공지사항"]}]        # 이 사이트는 공지를 '알림'이라고 부른다
+    clean.script = [call("open", url=HOME, link="없는 메뉴"), call("open", url=HOME, link="알림"),
+                    call("finish", pages=[board], verified=[], unverified=[], page_url=board)]
+    res = lookup.run(ASKED_LIST)
+    first = json.loads(clean.seen_inputs[0][0]["content"].split("\n", 1)[1])["이미 열어 본 페이지"][0]
+    assert len(first["links"]) == 30 and board not in " ".join(first["links"])           # 주소는 보이지 않지만
+    assert "알림" in first["그 밖의 링크(글자만. open 의 link 로 따라간다)"].split(" · ")          # 글자는 보인다
+    assert "링크가 없어요" in json.loads(clean.seen_inputs[1][-1]["output"])["message"]     # 페이지에 없는 글자로는 아무것도 열지 않는다
+    assert [u for u, _ in mall.fetched] == [HOME, board]
+    assert [pg["url"] for pg in res["pages"]] == [board] and "연말 배송 안내" in res["pages"][0]["content"]
+
+
+def test_site_that_timed_out_is_not_opened_again(clean, mall):
+    """응답하지 않는 사이트를 거듭 여느라 시간을 쓰지 않는다. 한 번 시간이 초과되면 그 사이트의 다른 페이지는 열지 않고, 모델에게 그렇게 알려 준다."""
+    def fetch(url, max_chars=8000, search=None, timeout_ms=25000):
+        mall.fetched.append((url, search))
+        if url != HOME:
+            raise TimeoutError("Page.goto: Timeout 8000ms exceeded.")
+        return mall.pages[HOME]
+    mall.fetch = fetch
+    clean.json_responses = [PLAN_LIST]
+    clean.script = [call("open", url=NOTICE), call("finish", pages=[HOME], verified=[], unverified=["신상품 목록: 사이트가 응답하지 않았어요"], page_url=HOME)]
+    res = lookup.run(ASKED_LIST)
+    assert [u for u, _ in mall.fetched] == [HOME, NEW]                     # 목록 페이지에서 시간이 초과된 뒤로는 그 사이트의 공지 페이지를 열지 않았다
+    assert "접속 시간이 초과" in json.loads(clean.seen_inputs[1][-1]["output"])["message"]
+    assert [pg["url"] for pg in res["pages"]] == [HOME] and res["unverified"]
