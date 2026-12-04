@@ -206,6 +206,7 @@ class Trail:
     steps: list[str] = field(default_factory=list)
     blocked: list[dict] = field(default_factory=list)     # 로그인·결제 화면이라 사람이 해야 하는 페이지
     down: set[str] = field(default_factory=set)           # 접속 시간이 초과된 사이트. 이번 찾아보기에서는 다시 열지 않는다
+    slow: dict[str, int] = field(default_factory=dict)    # 사이트마다 시간이 초과된 횟수
     lock: threading.Lock = field(default_factory=threading.Lock)
     opening: dict[str, threading.Lock] = field(default_factory=dict)
 
@@ -302,7 +303,12 @@ def _open_now(trail: Trail, url: str, key: str, search: str | None, timeout_ms: 
     except Exception as e:  # noqa: BLE001
         why = str(e).splitlines()[0][:160]
         if isinstance(e, TimeoutError) or re.search(r"timeout|timed.?out", f"{type(e).__name__} {why}", re.I):
-            trail.down.add(host(url))
+            # 미리 열어 둘 때는 짧게만 기다린다(AHEAD_MS). 그 안에 안 열린 페이지 하나로 사이트를 닫으면 조금 더 기다리면 열릴 목록을 못 읽는다.
+            # 시간을 다 주고도 안 열렸거나, 그 사이트에서 두 번째로 시간이 초과됐을 때 닫는다.
+            with trail.lock:
+                trail.slow[host(url)] = trail.slow.get(host(url), 0) + 1
+                if timeout_ms >= OPEN_MS or trail.slow[host(url)] >= 2:
+                    trail.down.add(host(url))
         return f"페이지를 열지 못했어요: {why}"
     trail.pages[key] = page
     trail.pages.setdefault(url_key(page.url), page)
@@ -444,15 +450,18 @@ def site_of(url: str) -> str:
 
 def section_links(page: Page, words: list[str], question: str = "") -> list[str]:
     """그 페이지의 링크 가운데 찾는 목록으로 가는 것: 링크의 글자에 목록의 이름(NEW ARRIVALS, 이벤트, 공지사항)이 낱말로 들어 있다.
-    글자가 그 이름뿐인 링크부터, 그다음은 글자가 짧은 것부터. 같은 사이트 안의 링크만 고른다(해외몰, 다른 판매처, SNS 는 뺀다)."""
+    글자가 그 이름뿐인 링크부터, 그다음은 그 이름이 낱말로 떨어져 있는 것, 글자가 짧은 것 순서다. 같은 사이트 안의 링크만 고른다(해외몰, 다른 판매처, SNS 는 뺀다)."""
     scored = []
     for ln in page.links:
         if site_of(ln["url"]) != site_of(page.url) or other_seller(ln["url"], question):
             continue
         text = ln["text"].lower()
         exact = any(squash(text) == squash(w) for w in words)
-        if exact or (len(text) <= 30 and any(re.search(r"(?<![a-z0-9])" + re.escape(w.lower().strip()) + r"(?![a-z0-9])", text) for w in words if w.strip())):
-            scored.append((not exact, len(text), len(scored), ln["url"]))
+        found = [re.search(r"(?<![a-z0-9])" + re.escape(w.lower().strip()) + r"(?![a-z0-9])", text) for w in words if w.strip()] if len(text) <= 30 else []
+        if exact or any(found):
+            # 한글은 붙여 쓴 말(공지사항) 안에 들어 있어도 받지만, 낱말로 떨어져 있는 쪽을 앞세운다('소식지'는 '소식'이 아니다. 박물관에서 소식지 책장을 열었다)
+            glued = not any(m and not re.search(r"[가-힣]$", text[:m.start()]) and not re.search(r"^[가-힣]", text[m.end():]) for m in found)
+            scored.append((not exact, glued and not exact, len(text), len(scored), ln["url"]))
     return list(dict.fromkeys(u for *_, u in sorted(scored)))
 
 
@@ -460,7 +469,10 @@ def front_page(trail: Trail, page: Page, question: str = "") -> str | None:
     """그 사이트의 첫 화면 주소. 연 페이지의 링크나 검색 결과에 실제로 나온 주소 가운데서만 고른다(주소를 만들어 내지 않는다).
     첫 화면은 그 사이트가 지금 내세우는 것(이번 시즌, 진행 중인 행사)을 싣는 곳이라, 목록을 묻는 질문에서는 목록과 함께 본다."""
     seen = [ln["url"] for ln in page.links] + [r["url"] for s in trail.searches for r in s["results"]] + [u for s in trail.searches for u in s["more"]]
-    fronts = [u for u in seen if site_of(u) == site_of(page.url) and urlparse(u).path in ("", "/") and not urlparse(u).query and not other_seller(u, question)]
+    def bare(u: str) -> str:   # www, m 만 다른 주소는 같은 곳이다. 그 밖의 하위 사이트(work.○○, en.○○)는 다른 곳이다
+        return re.sub(r"^(www|m)\.", "", host(u))
+
+    fronts = [u for u in seen if bare(u) == bare(page.url) and urlparse(u).path in ("", "/") and not urlparse(u).query and not other_seller(u, question)]
     return next(iter(sorted(fronts, key=lambda u: host(u) != host(page.url))), None)
 
 
@@ -482,7 +494,9 @@ def browse(trail: Trail, p: dict, searches: list[Any], deadline: float, question
         tried.update(url_key(u) for u in urls)
         pages = [pg for pg in _open_many(trail, [{"url": u} for u in urls]) if isinstance(pg, Page) and not pg.needs_human]
         if pages and time.time() < deadline:
-            ahead = [u for pg in pages for u in section_links(pg, p["section"], question)][:4] + [front_page(trail, pages[0], question) or ""]
+            links = list(dict.fromkeys(u for pg in pages for u in section_links(pg, p["section"], question)))
+            front = next((u for u in (front_page(trail, pg, question) for pg in pages) if u), "")   # 먼저 열린 후보에 없으면 다른 후보의 링크에서 찾는다
+            ahead = links[:2] + [front] + links[2:4]   # 목록으로 가는 링크가 여럿이어도 첫 화면의 자리는 남긴다
             _open_many(trail, [{"url": u} for u in dict.fromkeys(ahead) if u and url_key(u) not in trail.pages][:3], AHEAD_MS)
         if pages or time.time() > deadline:
             return
@@ -715,7 +729,7 @@ def run(question: str, *, allowed: set[str] | None = None, emit: Callable[[str],
             f.result()
     if not trail.opened:   # 아직 아무것도 열지 못했다. 후보 둘을 열어 두고 시작한다
         _open_many(trail, [{"url": u} for u in _candidates(trail, question, p["site"])[:2]])
-    seen_pages = list({id(pg): pg for pg in trail.opened}.values())[-(3 if p["must"] else 4):]
+    seen_pages = list({id(pg): pg for pg in trail.opened}.values())[-(3 if p["must"] else 5):]   # 목록 질문은 후보 둘과 미리 연 셋까지 모두
     brief = {"알고 싶은 것": question, "다듬은 질의": p["restated"],
              **({"찾는 이름(표기들)": p["must"]} if p["must"] else {"찾는 목록(메뉴에 적혀 있을 만한 이름)": p["section"]}),
              "검색 결과": [_search_view(s) for s in trail.searches],
@@ -751,7 +765,7 @@ def run(question: str, *, allowed: set[str] | None = None, emit: Callable[[str],
                     inp.append({"type": "function_call_output", "call_id": tc.call_id,
                                 "output": " ".join(why) + " 그런 다음 다시 finish 해라." if tc is fin else "finish 와 함께 부른 도구는 실행하지 않았다."})
                 continue
-            unverified += [f"확인하지 못함: {d}" for d in demoted] + [f"확인하지 못함: {u} 는 열어 보지 못한 페이지다" for u in missing]
+            unverified += [f"확인하지 못함: {d}" for d in demoted] + (["확인하지 못함: 목록이 실렸다고 본 페이지 가운데 열어 보지 못한 곳이 있어 넘기지 않았다"] if missing else [])
             return done(verified, unverified, norm_url(str(fin.arguments.get("page_url") or "")), str(fin.arguments.get("injected") or ""), handed)
         opens = [tc for tc in result.tool_calls if tc.name == "open"]
         opened: dict[str, Page | str] = dict(zip([tc.call_id for tc in opens[:2]], _open_many(trail, [tc.arguments for tc in opens[:2]])))
