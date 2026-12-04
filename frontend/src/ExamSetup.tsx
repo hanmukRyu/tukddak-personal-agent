@@ -38,22 +38,30 @@ export function ExamSetupCard({ id, onPick }: { id: number; onPick?: (text: stri
   }
   const types: Json[] = s.types
   const on: number[] = types.filter((t) => t.on).map((t) => t.type_id)
-  const save = async (body: { type_ids?: number[]; difficulties?: string[] }) => {
+  // 누를 때마다 서버의 지금 값을 다시 읽고 거기에 이번에 누른 것만 얹는다. 이 카드가 뜬 뒤에 말로 고쳤거나 다른 카드에서 고친 것을 옛 값으로 덮어쓰지 않는다.
+  const save = async (change: (now: Json) => { type_ids?: number[]; difficulties?: string[] } | string) => {
     setSaving(true); setNote('')
-    try { setS(await send<Json>(`/api/exam-setups/${id}`, 'PATCH', body)) } catch (e) { setNote(detailOf(e, '저장하지 못했어요. 잠시 뒤에 다시 눌러 주세요.')) }
+    try {
+      const now = await get<Json>(`/api/exam-setups/${id}`)
+      const body = change(now)
+      if (typeof body === 'string') { setS(now); setNote(body) } else setS(await send<Json>(`/api/exam-setups/${id}`, 'PATCH', body))
+    } catch (e) {
+      if (String(e).includes('404')) setState('gone')
+      else setNote(detailOf(e, '저장하지 못했어요. 잠시 뒤에 다시 눌러 주세요.'))
+    }
     setSaving(false)
   }
-  const toggleType = (t: Json) => {
-    const next = t.on ? on.filter((i) => i !== t.type_id) : [...on, t.type_id]
-    if (!next.length) return setNote('유형은 하나 이상 켜 두어야 해요.')
-    save({ type_ids: next })
-  }
-  const toggleLevel = (d: string) => {
-    const cur: string[] = s.difficulties
-    const next = LEVELS.filter((x) => (x === d ? !cur.includes(x) : cur.includes(x)))
-    if (!next.length) return setNote('난이도는 하나 이상 켜 두어야 해요.')
-    save({ difficulties: next })
-  }
+  const toggleType = (t: Json) => save((now) => {
+    const cur: number[] = (now.types as Json[]).filter((x) => x.on).map((x) => x.type_id)
+    const next = t.on ? cur.filter((i) => i !== t.type_id) : cur.includes(t.type_id) ? cur : [...cur, t.type_id]
+    return next.length ? { type_ids: next } : '유형은 하나 이상 켜 두어야 해요.'
+  })
+  const toggleLevel = (d: string) => save((now) => {
+    const cur: string[] = now.difficulties
+    const want = !s.difficulties.includes(d)
+    const next = LEVELS.filter((x) => (x === d ? want : cur.includes(x)))
+    return next.length ? { difficulties: next } : '난이도는 하나 이상 켜 두어야 해요.'
+  })
   const forget = async () => {
     setSaving(true)
     try { await send(`/api/exam-setups/${id}`, 'DELETE'); setState('gone') } catch { setNote('지우지 못했어요. 잠시 뒤에 다시 눌러 주세요.') }
@@ -133,7 +141,7 @@ export function SetupFixForm({ a, onClose, onChange }: { a: Json; onClose: () =>
   }
   const cancel = async () => {
     setBusy(true)
-    try { await send(`/api/approvals/${a.id}/reject`) } catch (e) { console.warn(String(e)) }
+    try { await send(`/api/approvals/${a.id}/reject?declined=true`) } catch (e) { console.warn(String(e)) }
     onChange()
   }
   return (

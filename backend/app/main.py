@@ -751,11 +751,14 @@ def approve(aid: int) -> dict:
 
 
 @app.post("/api/approvals/{aid}/reject")
-def reject(aid: int) -> dict:
+def reject(aid: int, declined: bool = False) -> dict:
     ok = gateway.reject_approval(aid)
     if ok:
         row = db.one("select thread_id, preview, tool from approvals where id=:i and user_id=:u", i=aid, u=db.uid())
-        if row["tool"] == "tukddak_exam_setup":      # 이 카드의 왼쪽 버튼은 '고치기'다. 닫고 무엇이 틀렸는지 묻는다
+        if row["tool"] == "tukddak_exam_setup" and declined:      # '이 시험지로는 세팅하지 않을게요': 고치려는 것이 아니다. 무엇이 틀렸는지 묻지 않는다
+            workflows.add_event_message(row["thread_id"], "이 시험지로는 세팅하지 않을게요. 폴더도 기출도 그대로이고, 아무것도 하지 않았어요.",
+                                        {"kind": "approval_changed", "approval_id": aid, "declined": True})
+        elif row["tool"] == "tukddak_exam_setup":      # 이 카드의 왼쪽 버튼은 '고치기'다. 닫고 무엇이 틀렸는지 묻는다
             workflows.add_event_message(row["thread_id"], "확인 카드를 닫았어요. 아직 아무것도 하지 않았어요. 틀린 곳(학교, 학년, 시험)을 말씀해 주시면 고쳐서 다시 보여 드릴게요.",
                                         {"kind": "approval_changed", "approval_id": aid})
         elif row["tool"] == "tukddak_generate":      # 이 카드의 왼쪽 버튼은 '바꾸기'다. 닫고 무엇을 바꿀지 묻는다
@@ -795,9 +798,11 @@ def fix_exam_setup(aid: int, fix: SetupFix) -> dict:
         raise HTTPException(409, "이미 닫힌 카드예요.")
     old, spec = row["args"], gateway.REGISTRY[examsetup.TOOL]
     ctx = gateway.Ctx(thread_id=row["thread_id"], tainted=row["tainted"])
+    same_school = not (fix.school and fix.school.strip() != old.get("school"))
     asked = {"attachment_ids": old.get("attachment_ids"), "grade": fix.grade or old.get("grade"), "semester": fix.semester or old.get("semester"),
-             "exam": fix.exam or old.get("exam"), **({"school": fix.school.strip()} if fix.school and fix.school.strip() != old.get("school") else
-                                                     {"school": old["school"]} if old.get("school_said") else {})}
+             "exam": fix.exam or old.get("exam"), **({"school": fix.school.strip()} if not same_school else {"school": old["school"]} if old.get("school_said") else {}),
+             # 학교 목록에 없어 말씀하신 이름 그대로 잡은 카드(school_id 가 없다)는 학교를 안 고쳤으면 그대로 둔다
+             **({"as_typed": True} if same_school and old.get("school_said") and old.get("school_id") is None else {})}
     try:
         planned = spec.prepare(ctx, asked)
     except gateway.Refused as e:

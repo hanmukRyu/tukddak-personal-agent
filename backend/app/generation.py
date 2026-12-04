@@ -664,7 +664,8 @@ def plan(a: dict) -> dict:
         if level not in ("V1", "V2", "V3", "V4", "V5", "V6"):
             raise Refused("level 은 V1~V6 가운데 하나다(V1·V2 는 지문을 그대로 둔다. 기본은 V5).")
         # 난이도: 이번에 말한 것, 기출로 정해 둔 세팅, 쓰시던 난이도, 지난번 난이도 순서로 읽는다. 세팅에 둘이 켜져 있으면(중과 하가 비슷하게 갈린 시험) 문항에 번갈아 준다.
-        mixed = [] if a.get("difficulty") else [d for d in (setup.get("difficulties") or []) if d in ("상", "중", "하")]
+        # (_difficulties: 제안 카드의 '만들기'가 카드에 보여 준 난이도 둘을 그대로 다시 넘긴다)
+        mixed = [d for d in (a.get("_difficulties") or ([] if a.get("difficulty") else setup.get("difficulties")) or []) if d in ("상", "중", "하")]
         difficulty = a.get("difficulty") or (mixed[0] if mixed else None) or usual.get("difficulty") or recent.get("difficulty") or "중"
         if difficulty not in ("상", "중", "하"):
             raise Refused("difficulty 는 상, 중, 하 가운데 하나다.")
@@ -1297,7 +1298,7 @@ def accept_card(card: dict) -> dict:
     try:
         types = [{"type_id": t["type_id"], "count": t["count"]} for t in shown["types"]] if shown["kind"] == "variant" else [t["section"] for t in shown["types"]]
         fresh = plan({"kind": shown["kind"], "refs": shown["refs"], "types": types, "difficulty": shown.get("difficulty"), "level": shown.get("level"),
-                      "folder": shown["folder"]["key"], "_seed": shown.get("_seed")})
+                      "folder": shown["folder"]["key"], "_seed": shown.get("_seed"), "_difficulties": shown.get("difficulties")})
     except Refused as e:
         gateway.audit(spec.name, spec.version, spec.tier, shown, "refused", ctx, detail={"reason": str(e)[:200], "card_id": card["id"]})
         say(f"크레딧이 모자라서 시작하지 못했어요. 필요한 크레딧은 {e.extra['needed']:,}, 지금 잔액은 {e.extra['balance']:,}이에요. 문항 수를 줄여서 다시 말씀해 주세요."

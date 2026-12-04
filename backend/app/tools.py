@@ -806,7 +806,11 @@ register(ToolSpec(
         "forget": {"type": "boolean", "description": "이 세팅을 기억에서 지운다"}},
         "required": []},
     handler=lambda ctx, a: _exam("edit")(a),
-    preview=lambda a: "기출로 정해 둔 세팅 바꾸기",
+    # 유형과 난이도를 바꾸는 것은 카드에 보이고 다시 누르면 돌아온다. 기억에서 지우는 것은 다시 분석해야 돌아오므로,
+    # 자료에서 읽은 글이 섞인 대화에서는 확인 카드를 띄운다(자료 속 글이 시켜서 지워지지 않게).
+    tier_fn=lambda ctx, a: "T2" if a.get("forget") and ctx.tainted else "T1",
+    preview=lambda a: f"{a.get('folder') or '기출로 정해 둔'} 세팅을 기억에서 지우기" if a.get("forget") else "기출로 정해 둔 세팅 바꾸기",
+    ask="이 세팅을 기억에서 지울까요?", rows=lambda a: [["세팅", a.get("folder") or "기출로 정해 둔 세팅"], ["남는 것", "뚝딱에 올린 기출과 폴더"]], done="기억에서 지웠어요",
 ))
 
 

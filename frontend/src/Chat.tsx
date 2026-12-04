@@ -680,7 +680,7 @@ export function ApprovalCard({ a, onChange }: { a: Json; onChange: () => void })
     setTimeout(() => { onChange(); setSent(false) }, 400)
   }
   // 왼쪽 버튼이 '바꾸기'인 카드(자료 만들기)는 닫은 것을 거절이라고 하지 않는다.
-  const state: [string, string] | undefined = a.status === 'rejected' && a.labels ? ['gray', setup ? '고치려고 닫았어요' : '바꾸려고 닫았어요']
+  const state: [string, string] | undefined = a.status === 'rejected' && a.labels ? ['gray', setup ? '닫았어요' : '바꾸려고 닫았어요']
     : setup && a.status === 'done' ? ['green', '확인했어요'] : APPROVAL_STATE[a.status]
   return (
     <div className={`card approval ${a.status} ${a.tool === 'web_submit' ? 'long' : ''}`}>

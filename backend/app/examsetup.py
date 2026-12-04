@@ -416,6 +416,9 @@ def prepare(ctx: Ctx, a: dict) -> dict:
         exists = any(f["key"] == key for f in generation.folders())
     except (NotConnected, LoginExpired, TukddakError) as e:
         raise Refused(generation.explain(e).replace("차감된 크레딧은 없다. ", "")) from e
+    busy = running_for(key)
+    if busy:
+        raise Refused(busy["message"], ui_summary=busy["shown"], ui_asks=True)
     prior = for_folder(key)
     waiting = [x for x in (db.ukv_get(_pending_key(key)) or []) if isinstance(x, dict)]
     return {"attachment_ids": r["att_ids"], "school": found["school"], "school_id": found["school_id"], "grade": int(grade), "school_said": bool(school_said),
@@ -474,6 +477,22 @@ def _files(ids: list[int]) -> list[dict]:
     return [got[i] for i in ids if i in got]
 
 
+def running_for(folder_key: str) -> dict | None:
+    """이 학교·학년의 기출 분석이 아직 돌고 있는가. 돌고 있으면 새로 시작하지 않는다: 앞의 분석이 기억되기 전에 다음 것을 시작하면
+    두 분석이 서로를 모른 채 끝나고, 나중에 끝난 쪽이 앞의 것을 덮어쓴다(한 부씩 올리면 합쳐서 다시 본다)."""
+    t = db.one("""select id, input->>'phase' as phase, input->>'folder' as folder from tasks where user_id=:u and kind='exam_setup' and status in ('queued','running')
+                  and input->>'folder_key'=:k order by id desc limit 1""", u=db.uid(), k=folder_key)
+    if not t:
+        return None
+    if t["phase"] == "consent":
+        return {"shown": "앞의 기출이 선생님의 답을 기다리고 있어요",
+                "message": f"{t['folder']}의 앞 기출이 일부만 읽혀서 선생님의 답을 기다리고 있다(작업 #{t['id']}). 그것부터 정해야 한다: 빠진 쪽을 다시 보낼지, 읽힌 문항으로 진행할지 한 번 여쭤본다. "
+                           "이번 기출은 그 뒤에 다시 부른다. 아직 아무것도 하지 않았다."}
+    return {"shown": "이 학년의 기출 분석이 아직 돌고 있어요",
+            "message": f"{t['folder']}의 기출 분석이 아직 돌고 있다(작업 #{t['id']}). 한 부씩 한다. 그 분석이 끝나 기억된 뒤에 이 기출을 올리면 합쳐서 다시 본다고 한 문장으로 말하고, "
+                       "끝났다는 알림이 온 뒤에 선생님이 다시 말하면 그때 부른다. 아직 아무것도 하지 않았다."}
+
+
 def start(ctx: Ctx, a: dict) -> dict:
     """폴더를 잡고, 기출을 뚝딱에 올려 문항 추출을 맡긴 뒤, 진행을 지켜볼 작업 카드를 만든다."""
     if a.get("_ask"):
@@ -482,11 +501,16 @@ def start(ctx: Ctx, a: dict) -> dict:
     if len(files) != len(a["attachment_ids"]) or any(f["data"] is None for f in files):
         return {"status": "error", "message": "올린 원본이 남아 있지 않다(선생님이 지웠거나 일주일이 지났다). 아무것도 하지 않았다. 기출을 다시 보내 달라고 한다.",
                 "user_message": "보내 주신 원본이 남아 있지 않아서 시작하지 못했어요. 기출을 한 번 더 보내 주세요."}
+    busy = running_for(a["folder_key"])      # 카드를 띄운 뒤에 다른 카드로 먼저 시작했을 수 있다
+    if busy:
+        return {"status": "error", "message": busy["message"], "user_message": busy["shown"] + ". 그 일이 끝난 뒤에 다시 말씀해 주세요."}
     folder = generation.set_school({"school": a["school"], "school_id": a["school_id"], "grade": a["grade"]})
     if folder.get("status") != "ok":
         return {"status": "error", "message": folder.get("message") or "폴더를 잡지 못했다.",
                 "user_message": "뚝딱에 폴더를 잡지 못해서 시작하지 못했어요. 잠시 뒤에 다시 눌러 주세요."}
-    created = not folder.get("already_existed")
+    created = not a.get("folder_exists")      # 카드에 '새로 만들어요'라고 적은 그대로 말한다
+    moved = int(folder.get("moved_sheets_of") or 0)      # 폴더를 등록하면 폴더 없이 만들어 둔 자료가 그 폴더로 들어간다(학교 폴더 등록과 같다). 옮겼으면 알린다
+    moved_text = f" 폴더 없이 만들어 두신 자료 {moved}개도 이 폴더에 넣었어요." if moved else ""
     input_type, mime, ext = KINDS[files[0]["kind"]]
     extraction_id = str(uuid.uuid4())
     try:
@@ -512,13 +536,16 @@ def start(ctx: Ctx, a: dict) -> dict:
         u=db.uid(), th=ctx.thread_id, ti=title,
         i={"phase": "extracting", "extraction_id": extraction_id, "storage_paths": paths, "school": a["school"], "school_id": a["school_id"], "grade": a["grade"],
            "folder_key": a["folder_key"], "folder": a["folder"], "folder_created": created, "exam_kind": a.get("exam") or "기말", "exam_label": exam_label(a) or "기출",
-           "attachment_ids": a["attachment_ids"], "prior_exams": a.get("prior_exams") or [], "others": a.get("others") or [], "attempt": 0},
+           "attachment_ids": a["attachment_ids"], "file_kind": a.get("kind") or files[0]["kind"], "prior_exams": a.get("prior_exams") or [], "others": a.get("others") or [],
+           "attempt": 0},
         s=db.jsonb([{"at": db.now_kst().strftime("%H:%M:%S"), "text": "뚝딱에 올렸어요"}]))
     return {"status": "ok", "task_id": t["id"], "watch_exam_setup": t["id"], "folder": a["folder"], "folder_created": created,
-            "done_text": (f"{a['folder']} 폴더를 등록하고 기출 분석을 시작했어요" if created else f"{a['folder']} 폴더는 이미 있어서 그대로 쓰고, 기출 분석을 시작했어요"),
+            "done_text": (f"{a['folder']} 폴더를 등록하고 기출 분석을 시작했어요" if created else f"{a['folder']} 폴더는 이미 있어서 그대로 쓰고, 기출 분석을 시작했어요") + moved_text,
+            "moved_sheets_of": moved,
             **({"refresh_usage": True} if created else {}),
             "message": f"{'폴더를 새로 등록했고, ' if created else '폴더는 이미 있어서 그대로 쓰고, '}기출을 뚝딱에 올려 분석을 시작했다. 몇 분 걸린다. 진행 상황은 카드에 보이고, "
-                       "끝나면 결과를 기억해 두고 이 대화에 알린다."}
+                       "끝나면 결과를 기억해 두고 이 대화에 알린다."
+                       + (f" 폴더 없이 만들어 둔 자료 {moved}개도 이 폴더에 넣었다. 그것도 한 문장으로 알린다." if moved else "")}
 
 
 # ---------------------------------------------------------------- 지켜보기 (워크플로가 몇 초마다 부른다)
@@ -617,8 +644,8 @@ def poll(task_id: int) -> dict:
         return _start_profile(task_id, inp)
     pf = tukddak.exam_profile(inp["profile_job_id"])
     if not pf:
-        misses = int(inp.get("missing_reads") or 0) + 1
-        _patch(task_id, missing_reads=misses)
+        misses = int(inp.get("profile_missing_reads") or 0) + 1      # 문항 추출 때 센 것과 따로 센다
+        _patch(task_id, profile_missing_reads=misses)
         return {"done": True, "ok": False, "why": "profile"} if misses >= MISSING_READS else {"done": False}
     if pf["status"] == "succeeded":
         return {"done": True, "ok": True}
@@ -676,6 +703,10 @@ def decide_partial(ctx: Ctx, a: dict) -> dict:
         db.q("""update tasks set status='cancelled', result=:r, updated_at=now(), steps = steps || cast(:s as jsonb) where id=:i and user_id=:u""",
              r="빠진 쪽을 다시 받기로 했어요.", s=db.jsonb([{"at": db.now_kst().strftime("%H:%M:%S"), "text": "빠진 쪽을 다시 받기로 했어요"}]), i=t["id"], u=db.uid())
         where = _numbers(p.get("numbers") or [])
+        if (inp.get("file_kind") or "image") != "image":      # 파일(PDF, 한글)은 뚝딱이 한 부를 파일 하나로만 받는다. 사진을 보태 올릴 수 없다
+            return {"status": "ok", "resend": True, "ui_summary": "기출을 다시 받기로 했어요",
+                    "message": f"이번 분석은 닫았다. 파일로 올린 기출에는 쪽을 보탤 수 없다. 선생님께 {where + '까지 ' if where else '빠진 쪽까지 '}모두 든 파일을 다시 보내 달라고 한 문장으로 말한다"
+                               "(사진으로 보내려면 시험지 전체를 쪽 순서대로). 받으면 tukddak_exam_setup 을 새로 받은 자료의 번호만 넣어 다시 부른다(앞의 파일 번호는 넣지 않는다)."}
         return {"status": "ok", "resend": True, "attachment_ids": inp.get("attachment_ids"), "ui_summary": "빠진 쪽을 다시 받기로 했어요",
                 "message": f"이번 분석은 닫았다. 선생님께 {where + '이 있는 ' if where else '빠진 '}쪽만 다시 찍어 보내 달라고 한 문장으로 말한다. "
                            f"받으면 tukddak_exam_setup 을 attachment_ids 에 앞서 받은 자료({inp.get('attachment_ids')})와 새로 받은 자료의 번호를 쪽 순서대로 모두 넣어 다시 부른다."}
@@ -805,12 +836,18 @@ def edit(a: dict) -> dict:
     rows = all_setups()
     if not rows:
         return {"status": "error", "message": "기출로 정해 둔 세팅이 없다. 지어내지 않는다. 기출을 올리면 정해 둘 수 있다고 알린다."}
-    want = str(a.get("folder") or "").replace(" ", "")
+    def short(s: str) -> str:      # "한빛고등학교 2학년"과 "한빛고 2학년"을 같은 것으로 본다
+        return s.replace(" ", "").replace("등학교", "").replace("학교", "")
+
+    want = short(str(a.get("folder") or ""))
     row = next((r for r in rows if a.get("setup_id") and r["id"] == int(a["setup_id"])), None) or next(
-        (r for r in rows if want and (want in r["folder_key"].replace("_", "") or want in f"{r['school']}{r['grade']}학년")), None)
+        (r for r in rows if want and (want == short(f"{r['school']}{r['grade']}학년") or want == short(r["school"]) + str(r["grade"]))), None)
     if not row:
+        names = [f"{r['school']} {r['grade']}학년" for r in rows]
+        if want or a.get("setup_id"):      # 가리킨 세팅이 없다. 하나뿐이라고 그것을 대신 고치거나 지우지 않는다
+            return {"status": "error", "setups": names, "message": f"'{a.get('folder') or a.get('setup_id')}'의 세팅은 없다. 있는 세팅: {', '.join(names)}. 아무것도 바꾸지 않았다. 있는 그대로 말한다."}
         if len(rows) > 1:
-            return {"status": "choose", "setups": [f"{r['school']} {r['grade']}학년" for r in rows], "message": "세팅이 여럿이다. 어느 학교·학년의 세팅인지 한 번 여쭤본다."}
+            return {"status": "choose", "setups": names, "message": "세팅이 여럿이다. 어느 학교·학년의 세팅인지 한 번 여쭤본다."}
         row = rows[0]
     label = f"{row['school']} {row['grade']}학년"
     if a.get("forget"):
