@@ -178,7 +178,7 @@ def main() -> None:
 
             # ---------------------------------------------------------------- 직접 부탁
             # (자료 만들기 버튼을 첫 화면에 싣는 일은 첫 화면 담당의 몫이라 starter_flow_check.py 가 본다. 이 검사는 그 담당을 꺼 두고 직접 부탁한다)
-            ok("뚝딱에 이어져 있으면 첫인사가 자료 만들기를 소개한다", "변형문제와 워크북 만들기" in page.locator(".welcome-talk").inner_text())
+            ok("뚝딱에 이어져 있으면 첫인사가 자료 만들기를 소개한다", "변형문제와 워크북, 동형모의고사 만들기" in page.locator(".welcome-talk").inner_text())
             say(page, "이번 시험 범위로 변형문제 20문제 만들어 줘")
             pending.wait_for(timeout=30000)
             card = pending.inner_text()

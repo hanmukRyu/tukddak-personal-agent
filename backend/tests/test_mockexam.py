@@ -421,6 +421,24 @@ def test_a_near_exam_gets_one_suggestion_that_only_opens_the_card(tk):  # noqa: 
         assert mockexam.suggestions() == []
 
 
+def test_without_a_saved_range_the_suggestion_asks_for_the_range_first(tk):  # noqa: F811
+    """범위는 뚝딱 웹의 홈에서만 저장된다. 비서만 쓰는 선생님에게도 권하고, 누르면 대화에서 범위부터 여쭌다."""
+    ready(tk)
+    tk.world.user_preferences[:] = [p for p in tk.world.user_preferences if not p["key"].startswith("home_seasons:ranges:")]
+    with db.acting_as(TEACHER):
+        [card] = mockexam.suggestions()
+        assert card["body"].endswith("분석해 둔 기출로 동형모의고사 30문항을 만들어 둘까요? 누르면 시험 범위부터 여쭤볼게요.")
+        assert "refs" not in card["action"]["args"] and card["action"]["button"] == "범위 알려 주기" and dict(card["action"]["rows"])["범위"] == "누르면 여쭤볼게요"
+        workflows._store_cards([card])
+    shown = next(c for c in tk.c.get("/api/cards").json() if c["action"])
+    r = tk.c.post(f"/api/cards/{shown['id']}/accept").json()
+    assert r["generation"]["started"] is False and not r["generation"].get("approval_id")
+    with db.acting_as(TEACHER):
+        [m] = db.q("select content from messages where thread_id=:t", t=r["generation"]["thread_id"])
+    assert m["content"].startswith("뚝딱고등학교 2학년 동형모의고사 30문항을 준비할게요. 기출은 준비돼 있으니 이번 시험 범위만 알려 주세요.")
+    assert not [a for a in tk.c.get("/api/approvals").json() if a["tool"] == "tukddak_mock_exam"] and posts(tk, "prepare_school_exam_mock_task") == []
+
+
 def test_no_suggestion_without_an_analysed_exam_or_when_the_exam_is_far(tk):  # noqa: F811
     with db.acting_as(TEACHER):
         assert mockexam.suggestions() == []      # 기출 분석이 없다
