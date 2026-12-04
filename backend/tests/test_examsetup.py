@@ -447,3 +447,76 @@ def test_a_pdf_longer_than_tukddak_reads_is_not_sent(tk, monkeypatch, pages, ok)
         db.q("update attachments set kind='pdf', reading = reading || cast(:x as jsonb) where id=:i", x=db.jsonb({"pages": pages}), i=att["id"])
         out, ui = gateway.call(gateway.Ctx(thread_id=None, call_id=f"p{pages}"), "tukddak_exam_setup", {"attachment_ids": [att["id"]]})
     assert (ui["type"] == "approval") is ok and (ok or "30쪽까지" in out["message"])
+
+
+# ---------------------------------------------------------------- 코드 리뷰에서 나온 것
+
+def test_a_second_exam_for_the_same_grade_waits_for_the_first(tk):  # noqa: F811
+    """앞의 분석이 기억되기 전에 같은 학교·학년의 다음 기출을 시작하면 나중에 끝난 쪽이 앞의 것을 덮어쓴다. 그래서 한 부씩 한다."""
+    tk.world.exam_sec = 4
+    card = setup_card(tk)
+    assert tk.c.post(f"/api/approvals/{card['id']}/approve").json() == {"ok": True}
+    wait_for(lambda: [x for x in tk.c.get("/api/tasks").json() if x["kind"] == "exam_setup"])
+    events, _ = send(tk, "한 부 더 올릴게", "한빛고등학교_2학년_2026학년도_1학기_중간고사_영어_기출.jpg", thread_id=tk.thread,
+                     script=[call("tukddak_exam_setup"), LLMResult("앞의 분석이 끝나면 이어서 볼게요.")])
+    out = tool(events, "tukddak_exam_setup")
+    assert out["status"] == "asked" and out["summary"] == "이 학년의 기출 분석이 아직 돌고 있어요" and not [e for e in events if e["type"] == "approval"]
+    assert "한 부씩 한다" in told(tk)["message"] and len(tk.world.uploads) == 1
+    wait_for(lambda: events_of(tk, "exam_setup_done"), timeout=40)
+    assert the_setup(tk)["basis"].startswith("기출 1부")
+
+
+def test_resending_a_file_asks_for_the_whole_file_again(tk):  # noqa: F811
+    """파일(PDF, 한글)로 올린 기출에는 쪽을 보탤 수 없다. 앞의 파일과 새 사진을 함께 넣으라고 하면 다음 호출이 거절된다."""
+    tk.world.exam_missing = [15, 16, 17, 18]
+    task = run_setup(tk)
+    with db.acting_as(TEACHER):
+        db.q("update tasks set input = input || cast(:p as jsonb) where id=:i", p=db.jsonb({"file_kind": "pdf"}), i=task["id"])
+        out, _ = gateway.call(gateway.Ctx(thread_id=tk.thread, tainted=True, call_id="resend"), "tukddak_exam_setup_partial", {"decision": "resend"})
+    assert out["status"] == "ok" and "새로 받은 자료의 번호만" in out["message"] and "attachment_ids" not in out
+    assert tk.c.get("/api/exam-setups").json() == []
+
+
+def test_a_card_pressed_later_keeps_both_difficulties(tk):  # noqa: F811
+    """제안 카드의 '만들기'는 카드에 보여 준 값으로 계획을 다시 세운다. 난이도 둘이 하나로 줄지 않는다."""
+    run_setup(tk)
+    p = plan(folder="한빛고등학교 2학년", difficulty="상", _difficulties=["상", "하"])
+    assert p["difficulties"] == ["상", "하"] and p["difficulty_guessed"] == "기출로 정한 세팅"
+    assert "difficulties" not in plan(folder="한빛고등학교 2학년", difficulty="중")      # 선생님이 이번에 말한 난이도는 그대로 하나다
+
+
+def test_fixing_the_card_of_a_school_taken_as_typed(tk):  # noqa: F811
+    """학교 목록에 없어 말씀하신 이름 그대로 잡은 카드에서, 학교를 건드리지 않고 시험만 고쳐도 다시 준비된다."""
+    card = setup_card(tk, script=[call("tukddak_exam_setup", school="새빛국제고등학교", as_typed=True), LLMResult("말씀하신 이름 그대로 잡았어요.")])
+    assert dict(card["rows"])["학교"].startswith("새빛국제고등학교")
+    assert tk.c.post(f"/api/approvals/{card['id']}/fix", json={"exam": "중간"}).status_code == 200
+    [again] = [a for a in tk.c.get("/api/approvals").json() if a["status"] == "pending" and a["tool"] == "tukddak_exam_setup"]
+    assert dict(again["rows"])["학교"].startswith("새빛국제고등학교") and "중간고사" in dict(again["rows"])["시험"]
+
+
+def test_editing_a_setup_that_does_not_exist_touches_nothing(tk):  # noqa: F811
+    run_setup(tk)
+    with db.acting_as(TEACHER):
+        ctx = gateway.Ctx(thread_id=tk.thread, call_id="edit-other")
+        out, _ = gateway.call(ctx, "tukddak_exam_setup_edit", {"folder": "한빛고등학교 1학년", "forget": True})
+        assert out["status"] == "error" and out["setups"] == ["한빛고등학교 2학년"] and len(tk.c.get("/api/exam-setups").json()) == 1
+        out, _ = gateway.call(gateway.Ctx(thread_id=tk.thread, call_id="edit-short"), "tukddak_exam_setup_edit", {"folder": "한빛고 2학년", "difficulties": ["중"]})
+        assert out["status"] == "ok" and out["difficulties"] == ["중"]      # 줄여 부른 이름은 알아듣는다
+
+
+def test_forgetting_by_voice_in_a_chat_with_material_text_needs_a_tap(tk):  # noqa: F811
+    """자료에서 읽은 글이 섞인 대화에서는 말로 지우는 것을 확인 카드로 받는다(자료 속 글이 시켜서 지워지지 않게). 유형과 난이도 고치기는 그대로 한다."""
+    run_setup(tk)
+    with db.acting_as(TEACHER):
+        out, ui = gateway.call(gateway.Ctx(thread_id=tk.thread, tainted=True, call_id="forget"), "tukddak_exam_setup_edit", {"forget": True})
+    assert out["status"] == "approval_required" and ui["approval"]["title"] == "이 세팅을 기억에서 지울까요?" and len(tk.c.get("/api/exam-setups").json()) == 1
+    assert tk.c.post(f"/api/approvals/{ui['approval']['id']}/approve").json() == {"ok": True}
+    wait_for(lambda: tk.c.get("/api/exam-setups").json() == [])
+
+
+def test_declining_the_card_is_not_asked_what_was_wrong(tk):  # noqa: F811
+    card = setup_card(tk)
+    assert tk.c.post(f"/api/approvals/{card['id']}/reject?declined=true").json()["ok"]
+    [closed] = events_of(tk, "approval_changed")
+    assert closed["content"].startswith("이 시험지로는 세팅하지 않을게요") and "틀린 곳" not in closed["content"]
+
