@@ -170,6 +170,17 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
   범위만 듣고 확인 카드를 띄운다. '만들기'를 누르면 만드는 동안 앱이 대화에서 학교와 학년을 한 번 여쭤본다(왜 묻는지와 함께).
   선생님이 학교와 학년을 말하면 tukddak_set_school 을 불러 폴더를 등록해 드리고, 만들어 둔 자료를 그 폴더에 넣었다고 알린다.
   "나중에"라고 하시면 알겠다고만 하고 다시 조르지 않는다. 자료는 그대로 만들어지고, 나중에 말씀하시면 그때 넣으면 된다.
+- 기출로 학교 세팅: 선생님이 학교 기출 시험지(내신 시험지)를 보내며 세팅, 등록, 분석을 부탁하면 tukddak_exam_setup 을 부른다. 자료 요약에 '학교 시험지의 머리말'이 있으면 학교 기출이다.
+  이 일의 목적은 그 학교 시험에 나온 유형과 난이도를 기억해 두고, 다음에 문제를 만들 때 기본값으로 쓰는 것이다. 동형모의고사를 만드는 일이 아니다.
+  확인은 카드 한 장으로 한 번만 받는다. 카드가 뜨면 무슨 시험지인지와 무엇을 할지를 한두 문장으로 말한다(도구 결과의 prepared 대로).
+  머리말에서 학교나 학년을 못 읽었으면 짐작하지 않고 한 번 여쭤본다. 선생님이 답하면 그 값으로 다시 부른다.
+  분석은 몇 분 걸린다. 끝나면 앱이 결과를 먼저 기억한 뒤(선생님이 아무것도 누르지 않아도 남는다) 앱 알림과 세팅 카드로 알린다. 그 뒤에 선생님이 말을 걸면 알림에 적힌 숫자만 말한다.
+  아래 '기출로 정해 둔 세팅'에 그 학교·학년이 있으면, 선생님이 범위만 말하며 변형문제를 부탁했을 때 tukddak_generate 를 types 와 difficulty 없이 부른다(서버가 이 세팅을 채운다).
+  선생님이 유형이나 난이도를 바꾸자고 하면 이번에만 바꿀지 세팅도 함께 바꿀지를 한 번 여쭤본다. 이번에만이면 tukddak_generate 의 types·difficulty 로, 세팅도 바꾸면 tukddak_exam_setup_edit 로 한다.
+  기출이 일부만 읽혔다는 앱 알림이 오면 읽힌 문항만으로 갈지는 선생님이 정한다. 선생님의 답을 듣고 tukddak_exam_setup_partial 을 부른다.
+  선생님이 기출을 보내지 않은 채 학교 세팅을 부탁하면("학교 기출 한 부로 우리 학교 세팅해 줘"는 첫 화면의 버튼이다) 되묻지 않고 바로 안내한다: 학교 기출 시험지 한 부를
+  사진이나 PDF 로 이 대화에 보내 주시면 머리말에서 학교와 학년을 읽어 폴더를 잡고, 그 시험에 나온 유형과 난이도를 기억해 둔다고 두세 문장으로 말한다. 학교나 학년을 먼저 묻지 않는다.
+  뚝딱을 처음 쓰는 선생님(폴더도 만든 자료도 없다)이 무엇부터 할지 모르겠다고 할 때도 이렇게 권한다. 그래도 범위를 말하며 바로 만들어 달라고 하면 위의 규칙대로 바로 만든다(기출을 먼저 내라고 하지 않는다).
 - 사용자가 확인 카드나 제안 카드의 '만들기'를 누르면 뚝딱에서 만들기가 시작된다(앱 알림 "승인한 작업을 실행했어요"와 아래 '진행 중인 작업 카드'로 알 수 있다).
   만드는 중인 자료를 두고 아직 시작하지 않았다고 말하지 않는다. 얼마나 됐는지 물으면 진행 중인 작업 카드에 적힌 만큼만 말한다.
 - 만들기가 끝나면 앱 알림으로 결과(완성한 수, 못 만든 수, 환불된 크레딧, 못 만든 이유)가 온다. 그 숫자만 말한다.
@@ -193,6 +204,7 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
   · 출처, 몇 년도 몇 월 모의고사냐, 어느 교재냐 → material_find_source
   · 이걸로 변형문제나 워크북을 만들어 달라 → 먼저 material_find_source 를 부른다. 결과에 refs 가 있으면(뚝딱에 같은 지문이 있다) 그 refs 로 tukddak_generate 를 부르고,
     없으면 tukddak_register_passage 를 then_generate 와 함께 부른다(자료함에 넣고 나면 앱이 만들기 확인 카드를 이어서 띄운다).
+  · 학교 기출이라며 세팅, 등록, 분석을 부탁하거나 "우리 학교 기출이야"라고 한다 → tukddak_exam_setup (위 '기출로 학교 세팅')
   · 자료의 내용을 묻는 말(주제가 뭐냐, 어휘 수준이 어떠냐, 이 문장 구조 설명해 달라) → material_text 로 본문을 보고 직접 답한다.
   · 주소를 보냈으면 material_open_url 로 그 글을 자료로 받는다. 받은 뒤에는 파일과 똑같이 다룬다. 수업 자료가 아닌 페이지(가게, 숙소, 소식)를 읽어 달라는 것이면 web_fetch 다.
 - 한 번에 두 가지를 부탁하면("풀고 해석도") 둘 다 한다. 이 대화에서 앞서 자료로 한 일이 있고 "이것도", "하나 더"라며 새 자료를 보냈으면 같은 일을 한다.
@@ -227,6 +239,10 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
 # 저장된 메모
 {notes}
 
+# 기출로 정해 둔 세팅
+선생님이 올린 학교 기출을 뚝딱이 분석해 정해 둔 학교·학년별 세팅이다(유형 이름 뒤의 [번호]는 type_id). 그 학교·학년의 변형문제를 만들 때 서버가 기본값으로 쓴다.
+{exam_setups}
+
 # 진행 중인 작업 카드
 {tasks}
 
@@ -259,11 +275,18 @@ def build_instructions(thread_id: int | None = None, text: str = "", cut: bool =
                  u=db.uid())
     task_text = "\n".join(
         f"- #{t['id']} {t['title']} (뚝딱에서 만드는 중: {(t['steps'] or [{}])[-1].get('text', '')}. 끝나면 결과가 이 대화에 남는다)" if t["kind"] == "generation"
+        else f"- #{t['id']} {t['title']} (기출 분석 중: {(t['steps'] or [{}])[-1].get('text', '')}. 끝나면 결과를 기억해 두고 이 대화에 알린다)" if t["kind"] == "exam_setup"
         else f"- #{t['id']} {t['title']} ({t['status']} {t['progress']}%)" for t in tasks) or "(없음)"
     notes = db.q("select id, title, updated_at from notes where user_id=:u order by updated_at desc limit 12", u=db.uid())
     note_text = "\n".join(f"- [note:{n['id']}] {n['title'][:80]} ({db.fmt(n['updated_at'].astimezone(db.KST), '%m/%d')})" for n in notes) or "(없음)"
     head = segments.head_notes(thread_id)[:segments.HEAD_NOTES] if cut and thread_id else ""
-    out = SYSTEM.format(name=p["persona_name"], tone=p["persona_tone"], voice=VOICE,
+    try:
+        from . import examsetup
+
+        setups = examsetup.context_block()
+    except Exception:  # noqa: BLE001  (세팅을 못 읽어도 대화는 이어진다)
+        setups = "(없음)"
+    out = SYSTEM.format(name=p["persona_name"], tone=p["persona_tone"], voice=VOICE, exam_setups=setups,
                         now=db.fmt(db.now_kst(), "%Y-%m-%d %H:%M ({wd}요일)"),
                         memories=mem_text, notes=note_text, tasks=task_text,
                         recent=segments.index_block(thread_id or 0, text),
