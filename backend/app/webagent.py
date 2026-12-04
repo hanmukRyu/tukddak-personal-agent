@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -185,6 +186,9 @@ def _look(sess: websession.WebSession, run: Run, note: str = "", find: str = "")
 
 # ---------------------------------------------------------------- 로그인, 넘기기
 
+BAD_LOGIN = "맡겨 두신 {site} 아이디나 비밀번호가 맞지 않아서 로그인하지 못했어요. 나 > 앱 및 서비스 연결하기에서 다시 맡겨 주세요."
+
+
 def _login(sess: websession.WebSession, run: Run) -> dict | None:
     """로그인 화면에 와 있으면 맡긴 계정으로 로그인한다. 모델에게 묻지 않는다. 계속해도 되면 None, 멈춰야 하면 그 결과를 돌려준다."""
     site = sess.site
@@ -198,6 +202,8 @@ def _login(sess: websession.WebSession, run: Run) -> dict | None:
     row = sitelogins.get(site.key)
     if not row:
         return _failed(f"{site.name} 연결이 끊겨 있어요. 나 > 앱 및 서비스 연결하기에서 다시 연결해 주세요.")
+    if row["status"] == "bad_credentials":      # 사이트가 이미 틀렸다고 한 비밀번호다. 다시 넣으면 그 계정이 잠길 수 있다
+        return _failed(BAD_LOGIN.format(site=site.name))
     run.say(f"{site.name}에 로그인하는 중")
     back_to = next((u for u in reversed(run.visited) if not site.is_login_page(u)), run.start_url)
     result = sess.call(lambda s: s.login(row["sealed"], back_to), timeout=80)
@@ -247,25 +253,36 @@ def _label(run: Run, a: dict, by_text: bool = True) -> str:
     return (e.get("text") or "")[:24] if e else ""
 
 
+def _num(a: dict) -> int | None:
+    """모델이 준 요소 번호. 없거나 숫자가 아니면 None."""
+    try:
+        return int(a.get("n"))
+    except (TypeError, ValueError):
+        return None
+
+
 def _act(sess: websession.WebSession, run: Run, name: str, a: dict) -> tuple[str | None, str]:
     """모델이 고른 한 가지를 브라우저에서 한다. (안 됐으면 그 까닭, read 가 찾을 낱말)"""
+    n = _num(a)
     if name == "goto":
         url = str(a.get("url") or "").strip()
         run.say(f"{_host(url)} 여는 중")
         _audit(run, "web_goto", "ok", {"url": url.split("?")[0][:200]})
         return sess.call(lambda s: s.goto(url)), ""
     if name == "click":
-        n = a.get("n")
-        if n is None and not a.get("text"):
-            return "n 이나 text 가운데 하나를 준다.", ""
+        text = str(a.get("text") or "") or (str(a["n"]) if n is None and a.get("n") else "")      # 번호 자리에 글자를 넣었으면 그 글자로 찾는다
+        if n is None and not text:
+            return "n(가장 최근 화면의 번호)이나 text(화면의 글자) 가운데 하나를 준다.", ""
         run.say(f"'{_label(run, a)}' 누르는 중" if _label(run, a) else "누르는 중")
-        return sess.call(lambda s: s.click(int(n) if n is not None else None, a.get("text"))), ""
+        return sess.call(lambda s: s.click(n, text or None)), ""
+    if name in ("type", "select") and n is None:
+        return "n 에 가장 최근 화면에서 그 칸 앞에 붙은 번호(숫자)를 준다.", ""
     if name == "type":
         run.say(f"'{_label(run, a, False)}' 칸에 입력하는 중" if _label(run, a, False) else "입력하는 중")
-        return sess.call(lambda s: s.type(int(a["n"]), str(a.get("text") or ""), bool(a.get("enter")))), ""
+        return sess.call(lambda s: s.type(n, str(a.get("text") or ""), bool(a.get("enter")))), ""
     if name == "select":
         run.say("고르는 중")
-        return sess.call(lambda s: s.select(int(a["n"]), str(a.get("option") or ""))), ""
+        return sess.call(lambda s: s.select(n, str(a.get("option") or ""))), ""
     if name == "scroll":
         return sess.call(lambda s: s.scroll(a.get("down", True) is not False)), ""
     if name == "back":
@@ -278,14 +295,17 @@ def _act(sess: websession.WebSession, run: Run, name: str, a: dict) -> tuple[str
 
 def _ask_approval(sess: websession.WebSession, run: Run, a: dict) -> dict | str:
     """마지막 단추가 보낼 내용을 화면에서 읽어 승인 카드를 만든다. 카드에 실리는 것은 모델의 요약이 아니라 코드가 화면에서 읽은 것이다."""
-    n = a.get("n")
-    got = sess.call(lambda s: s.prepare_submit(int(n) if n is not None else None, a.get("text")))
+    n = _num(a)
+    got = sess.call(lambda s: s.prepare_submit(n, str(a.get("text") or "") or None))
     if not got:
         return "그 단추가 지금 화면에 없다. 가장 최근 화면의 번호나 글자로 다시 가리킨다."
+    if got.get("too_big"):
+        return ("보낼 내용이 너무 길거나 칸이 너무 많아서 확인 카드에 다 보여 드릴 수 없다. 보이지 않는 내용을 승인받을 수는 없으므로 보내지 않았다. "
+                "내용을 줄일 수 있으면 줄여서 다시 하고, 줄일 수 없으면 done 으로 하지 못했다고 알린다.")
     tier = websession.submit_tier(str(a.get("kind") or "post"), got)
     spec = gateway.REGISTRY["web_submit"]
     args = {"session": sess.id, "mark": sess.submit["mark"], "fingerprint": sess.submit["fingerprint"], "kind": "order" if tier == "T3" else "post",
-            "where": _host(got["url"]), "title": got["title"], "button": got["button"], "fields": got["fields"][:14], "screen": got["screen"], "task": run.task[:300]}
+            "where": _host(got["url"]), "title": got["title"], "button": got["button"], "fields": got["fields"], "screen": got["screen"], "task": run.task[:300]}
     appr = gateway.create_approval(run.ctx(), spec, args, tier)
     gateway.audit(spec.name, spec.version, tier, args, "approval_required", run.ctx(), approval_id=appr["id"])
     sess.waiting = "approval"
@@ -432,11 +452,17 @@ def post_outcome(out: dict, run: Run) -> None:
         add_event_message(run.thread_id, f"웹에서 하던 일을 끝내지 못했다: {out['message']}", {"kind": "web_report", "headline": out["message"], "steps": steps})
 
 
-def resume_async(sess: websession.WebSession, note: str) -> None:
-    """선생님이 직접 하셨거나 승인된 제출을 누른 뒤, 그 화면에서 이어서 하고 결과를 대화에 알린다."""
-    run: Run | None = sess.run
+_resume_guard = threading.Lock()
+
+
+def resume_async(sess: websession.WebSession, note: str) -> bool:
+    """선생님이 직접 하셨거나 승인된 제출을 누른 뒤, 그 화면에서 이어서 하고 결과를 대화에 알린다. 이어 갈 일이 있었으면 True.
+    멈춰 둔 일은 한 번만 꺼낸다(같은 일을 두 스레드가 이어 가면 같은 것을 두 번 누른다)."""
+    with _resume_guard:
+        run: Run | None = sess.run
+        sess.run = None
     if run is None:
-        return
+        return False
     run.emit = None
 
     def work() -> None:
@@ -446,13 +472,14 @@ def resume_async(sess: websession.WebSession, note: str) -> None:
             traceback.print_exc()
 
     db.spawn(work, "webagent-resume")
+    return True
 
 
 def human_done(handoff_id: int) -> dict:
     """선생님이 넘기기 카드에서 '다 했어요'를 눌렀다. 그 브라우저에서 이어서 한다."""
-    h = db.one("update handoffs set status='done' where id=:i and user_id=:u returning live_session, thread_id", i=handoff_id, u=db.uid())
-    if not h or not h["live_session"]:
-        return {"ok": True}
+    h = db.one("update handoffs set status='done' where id=:i and user_id=:u and status='open' returning live_session, thread_id", i=handoff_id, u=db.uid())
+    if not h or not h["live_session"]:      # 이미 끝난 넘기기다(두 번 눌렀다). 다시 이어 가지 않는다
+        return {"ok": True, "resumed": False}
     sess = websession.get(h["live_session"])
     if sess is None:
         from .workflows import add_event_message
@@ -464,8 +491,7 @@ def human_done(handoff_id: int) -> dict:
     if sess.site is not None and sess.call(lambda s: s.signed_in()):
         sitelogins.save_session(sess.site.key, sess.call(lambda s: s.page.context.storage_state()), logged_in_now=True)
     sess.waiting = ""
-    resume_async(sess, "선생님이 이 화면에서 직접 하셨다고 알렸다. 맡은 일을 이어서 한다.")
-    return {"ok": True, "resumed": sess.run is not None}
+    return {"ok": True, "resumed": resume_async(sess, "선생님이 이 화면에서 직접 하셨다고 알렸다. 맡은 일을 이어서 한다.")}
 
 
 # ---------------------------------------------------------------- 설정 화면에서 연결할 때 로그인해 보기
@@ -475,6 +501,9 @@ def connect(site_key: str) -> dict:
     site, row = loginbox.site(site_key), sitelogins.get(site_key)
     if site is None or row is None:
         return {"status": "error", "message": "연결된 계정이 없어요."}
+    if row["status"] == "bad_credentials":      # 사이트가 이미 틀렸다고 한 비밀번호다. 새로 맡기기 전에는 다시 넣지 않는다
+        return {"status": "bad_credentials", "message": f"{site.name}가 아이디나 비밀번호가 맞지 않는다고 했어요. 다시 넣어 주세요."}
+    websession.close_for(db.uid(), site_key, purpose="connect")      # 앞서 로그인해 보려고 띄워 둔 브라우저가 남아 있으면 닫는다(자리를 차지하고 있다)
     try:
         sess = websession.open_session(None, site, None)
     except Exception as e:  # noqa: BLE001
@@ -522,6 +551,15 @@ def connect_done(session_id: str) -> dict:
             return {"status": "gone", "message": "연결이 끊겼어요."}
         return _connect_result(sess, sess.call(lambda s: s.login(row["sealed"], s.site.home), timeout=80))
     return {"status": "needs_human", "live": sess.id, "message": "아직 로그인되지 않았어요. 화면에서 마저 확인해 주세요."}
+
+
+def connect_cancel(session_id: str) -> dict:
+    """선생님이 추가 확인 화면을 닫았다. 연결하려고 띄운 브라우저면 닫는다(로그인 상태는 적지 않는다).
+    대화에서 하던 일의 브라우저는 닫지 않는다. 넘기기 카드에서 다시 열 수 있어야 한다."""
+    sess = websession.get(session_id)
+    if sess is not None and sess.purpose == "connect":
+        sess.close(save=False)
+    return {"ok": True}
 
 
 def open_handoff(handoff_id: int) -> dict:

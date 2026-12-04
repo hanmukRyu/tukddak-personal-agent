@@ -755,7 +755,10 @@ export function HandoffCard({ h, onChange }: { h: Json; onChange: () => void }) 
     setBusy(false)
   }
   const done = async () => {
+    if (busy) return      // 두 번 눌러도 한 번만 보낸다
+    setBusy(true)
     try { await send(`/api/handoffs/${h.id}/done`) } catch (e) { console.warn(String(e)) }
+    setBusy(false)
     setLive(null)
     onChange()
   }
@@ -775,7 +778,7 @@ export function HandoffCard({ h, onChange }: { h: Json; onChange: () => void }) 
       {open && (
         <>
           <div className="card-actions">
-            <button type="button" className="pill white" onClick={done}>다 했어요</button>
+            <button type="button" className="pill white" disabled={busy} onClick={done}>다 했어요</button>
             <button type="button" className="pill black" disabled={busy} onClick={show}>{busy ? '여는 중…' : '화면 열기'}</button>
           </div>
           <small className="muted center">비서가 쓰는 브라우저가 이 앱 안에 떠요. 거기서 직접 하시면 비서가 이어서 해요.</small>

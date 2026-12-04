@@ -322,7 +322,7 @@ function SiteLogin({ item, reload }: { item: Json; reload: () => void }) {
         <LiveView
           live={live} title={`${item.name} 추가 확인`} doneLabel="확인했어요" hint={`${item.name}가 로그인하는 데 추가 확인을 요청했어요. 아래 화면에서 직접 확인해 주세요.`}
           onDone={async () => { try { after(await send(`/api/site-logins/${item.id}/done`, 'POST', { live })) } catch (e) { failed(e); setLive(null) } }}
-          onClose={() => { setLive(null); reload() }}
+          onClose={() => { send(`/api/live/${live}`, 'DELETE').catch(() => {}); setLive(null); reload() }}   // 닫으면 그 브라우저도 닫는다(다시 하려면 '로그인해 보기')
         />
       )}
     </div>

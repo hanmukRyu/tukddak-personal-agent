@@ -195,6 +195,18 @@ def hop() -> Response:
     return RedirectResponse(STATE.get("hop") or "/demo/site/", status_code=302)
 
 
+@router.get("/framed", response_class=HTMLResponse)
+def framed() -> Response:
+    """안쪽 화면(iframe)이 /hop 을 거쳐 다른 곳에 닿는 화면(안쪽 화면이 돌려보내기로 내부 주소에 닿는 경우의 시험용)."""
+    return _page("안쪽 화면이 있는 글", '<p>바깥 화면의 글이에요.</p><iframe src="/demo/site/hop" width="400" height="200"></iframe>')
+
+
+@router.get("/newtab", response_class=HTMLResponse)
+def newtab() -> Response:
+    """새 창으로 열리는 링크가 있는 화면(선생님이 직접 조작하다 새 창이 열리는 경우의 시험용)."""
+    return _page("새 창 링크", '<p><a id="pop" href="/demo/site/board" target="_blank" style="display:inline-block;padding:20px">새 창에서 게시판 열기</a></p>')
+
+
 @router.get("/redirect")
 def redirect(to: str = "") -> Response:
     return RedirectResponse(to or "/demo/site/", status_code=302)

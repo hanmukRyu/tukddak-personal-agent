@@ -203,6 +203,16 @@ def test_wrong_password_is_reported_and_not_retried_forever(base):
     assert webagent.connect("mock")["status"] == "bad_credentials"
     assert db.one("select status from site_logins where site='mock'")["status"] == "bad_credentials"
     assert "wrong-" + CANARY not in everything_stored()
+    # 사이트가 틀렸다고 한 비밀번호는 다시 넣지 않는다(거듭 틀리면 그 계정이 잠긴다). 새로 맡기기 전에는 브라우저도 띄우지 않는다
+    tried = mocksite.STATE["logins"]
+    assert webagent.connect("mock")["status"] == "bad_credentials"
+    out, _ui = gateway.call(gateway.Ctx(thread_id=new_thread(), call_id="c1"), "web_agent", {"task": "주문 내역", "site": "mock"})
+    assert out["status"] == "error" and out["needs_connection"] == "mock" and "다시 맡겨" in out["message"]
+    assert mocksite.STATE["logins"] == tried
+    # 다시 맡기면 된다
+    mocksite.ACCOUNT["pw"] = "wrong-" + CANARY
+    sitelogins.save("mock", "te", seal("mock", mocksite.ACCOUNT["id"], "wrong-" + CANARY))
+    assert webagent.connect("mock")["status"] == "ok"
 
 
 # ---------------------------------------------------------------- 캡차·추가 인증: 선생님이 우리 화면에서 직접 한다
@@ -565,3 +575,137 @@ def test_login_wall_found_by_the_reader_opens_in_the_assistants_browser(base):
     msg = wait_for(lambda: db.one("select * from messages where thread_id=:t and role='event'", t=tid))
     assert "분필 12색 세트" in msg["content"] and "분필 12색 세트" in d.seen[0] and "내 주문 내역 알려 줘" in json.dumps(d.seen_inputs[0], ensure_ascii=False)
     assert CANARY not in everything_stored() and CANARY not in json.dumps(d.seen_inputs, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------- 코드 리뷰에서 나온 것
+
+def test_done_pressed_twice_resumes_the_work_only_once(base):
+    sitelogins.save("mock", "te", seal("mock", mocksite.ACCOUNT["id"], CANARY))
+    mocksite.STATE["challenge"] = True
+    d = drive([lambda _s: (time.sleep(1.5), ("done", {"answer": "주문 내역이에요: 분필 12색 세트 8,900원", "found": True}))[1]])      # 모델이 답하는 데 시간이 걸린다
+    tid = new_thread()
+    out, _run = webagent.start(tid, "주문 내역을 읽어 온다", f"{base}/demo/site/my/orders", "mock")
+    hid = out["card"]["handoff_id"]
+    _solve_as_teacher(websession.get(out["card"]["live"]))
+    first, second = webagent.human_done(hid), webagent.human_done(hid)      # 선생님이 '다 했어요'를 두 번 눌렀다
+    assert first["resumed"] and not second["resumed"]
+    wait_for(lambda: db.one("select 1 x from messages where thread_id=:t and role='event'", t=tid))
+    time.sleep(2)
+    assert db.one("select count(*) c from messages where thread_id=:t and role='event'", t=tid)["c"] == 1 and len(d.seen) == 1
+
+
+def test_screen_reached_by_an_approved_submit_is_a_fresh_screen(base):
+    """승인된 제출로 넘어간 화면은 비서가 아직 손대지 않은 화면이다. 그 화면이 스스로 보내는 요청을 끊으면, 모델이 제출이 막혔다고 여겨 같은 것을 다시 보내려 한다."""
+    assert entrust()["status"] == "ok"
+    drive([
+        lambda s: ("type", {"n": num(s, '입력칸 "제목"'), "text": "안내"}),
+        lambda s: ("request_submit", {"n": num(s, '버튼 "등록"'), "kind": "post"}),
+    ])
+    out, _run = webagent.start(new_thread(), "글을 올린다", f"{base}/demo/site/board/write", "mock")
+    args = db.one("select args from approvals where id=:i", i=out["approval"]["id"])["args"]
+    sess = websession.get(args["session"])
+    assert sess.call(lambda s: s.do_submit(args["mark"], args["fingerprint"]))["status"] == "ok"
+    assert sess.call(lambda s: s.page.url) == f"{base}/demo/site/board"
+    assert sess.call(lambda s: s.page.evaluate("fetch('/demo/site/like', {method: 'POST', body: 'x=1'}).then(() => 'sent', () => 'blocked')")) == "sent"
+    assert not sess.call(lambda s: s.take_blocked())[0]
+
+
+def test_a_full_house_does_not_close_a_browser_that_is_working(base, monkeypatch):
+    monkeypatch.setattr(websession, "MAX_SESSIONS", 1)
+    working = websession.open_session(new_thread())      # 누군가의 일을 하는 중인 브라우저
+    with pytest.raises(websession.Busy):
+        websession.open_session(new_thread())
+    assert working.call(lambda s: s.goto(f"{base}/demo/site/")) is None      # 그대로 살아 있다
+    out, _run = webagent.start(new_thread(), "가격을 본다", f"{base}/demo/site/")
+    assert out["kind"] == "failed" and "더 띄울 수 없어요" in out["message"]
+    working.close()
+    wait_for(lambda: websession.get(working.id) is None)
+    websession.open_session(new_thread()).close()      # 자리가 나면 다시 띄울 수 있다
+
+
+def test_trying_to_log_in_again_or_closing_the_viewer_frees_the_waiting_browser(base):
+    first = entrust(challenge=True)["live"]
+    second = webagent.connect("mock")["live"]      # 추가 확인 화면을 닫고 '로그인해 보기'를 다시 눌렀다
+    assert second != first
+    wait_for(lambda: websession.get(first) is None)      # 앞의 브라우저는 닫혔다(자리를 차지하지 않는다)
+    c = TestClient(main.app)
+    assert c.delete(f"/api/live/{second}").json()["ok"]      # 추가 확인 화면을 닫았다
+    wait_for(lambda: websession.get(second) is None)
+    # 대화에서 하던 일의 브라우저는 화면을 닫아도 그대로 기다린다(넘기기 카드에서 다시 열 수 있어야 한다)
+    drive([lambda s: ("ask_human", {"reason": "직접 봐 주세요."})])
+    out, _run = webagent.start(new_thread(), "본다", f"{base}/demo/site/")
+    live = out["card"]["live"]
+    assert c.delete(f"/api/live/{live}").json()["ok"]
+    time.sleep(0.5)
+    assert websession.get(live) is not None
+
+
+def test_new_window_opened_by_the_teacher_is_brought_into_the_view(base):
+    tid = new_thread()
+    d = drive([lambda s: ("ask_human", {"reason": "직접 봐 주세요."}), say("게시판을 봤어요")])
+    out, _run = webagent.start(tid, "게시판을 본다", f"{base}/demo/site/newtab")
+    sess = websession.get(out["card"]["live"])
+    box = sess.call(lambda s: s.page.locator("#pop").bounding_box())
+    sess.call(lambda s: s.human_input({"type": "click", "x": box["x"] + 10, "y": box["y"] + 10}))      # 새 창으로 열리는 링크를 누르셨다
+    wait_for(lambda: (sess.call(lambda s: s.frame_jpeg()), sess.call(lambda s: s.page.url) == f"{base}/demo/site/board")[1])      # 보여 드리는 창이 그 화면으로 바뀐다
+    assert len(sess.call(lambda s: s.page.context.pages)) == 1 and sess._popup is None
+    webagent.human_done(out["card"]["handoff_id"])
+    wait_for(lambda: db.one("select 1 x from messages where thread_id=:t and role='event'", t=tid))
+    assert "교무회의" in d.seen[1]      # 선생님이 연 그 화면에서 이어 갔다
+
+
+def test_approval_card_shows_everything_that_will_be_sent(base):
+    assert entrust()["status"] == "ok"
+    body = "가" * 4990 + "끝에 숨은 문장"      # 긴 글의 끝도 카드에 보여야 한다
+    drive([
+        lambda s: ("type", {"n": num(s, '입력칸 "내용"'), "text": body}),
+        lambda s: ("request_submit", {"n": num(s, '버튼 "등록"'), "kind": "post"}),
+    ])
+    out, _run = webagent.start(new_thread(), "글을 올린다", f"{base}/demo/site/board/write", "mock")
+    assert dict(out["approval"]["rows"])["내용"] == body
+    # 승인한 뒤에 글의 끝이 달라져도 알아챈다
+    args = db.one("select args from approvals where id=:i", i=out["approval"]["id"])["args"]
+    sess = websession.get(args["session"])
+    sess.call(lambda s: s.page.fill("textarea[name=body]", body[:-1] + "!"))
+    assert "달라졌어요" in sess.call(lambda s: s.do_submit(args["mark"], args["fingerprint"]))["message"]
+    assert len(mocksite.STATE["posts"]) == 1
+
+
+def test_content_too_long_to_show_is_not_sent_for_approval(base):
+    assert entrust()["status"] == "ok"
+    d = drive([
+        lambda s: ("type", {"n": num(s, '입력칸 "내용"'), "text": "가" * (websession.SUBMIT_MAX_VALUE + 1)}),
+        lambda s: ("request_submit", {"n": num(s, '버튼 "등록"'), "kind": "post"}),
+        say("너무 길어서 올리지 못했어요", False),
+    ])
+    out, _run = webagent.start(new_thread(), "글을 올린다", f"{base}/demo/site/board/write", "mock")
+    assert out["kind"] == "done" and "다 보여 드릴 수 없다" in d.seen[2]
+    assert db.one("select count(*) c from approvals")["c"] == 0 and len(mocksite.STATE["posts"]) == 1
+
+
+def test_inner_frame_that_lands_on_an_internal_address_is_not_read(base, monkeypatch):
+    """밖에 연 서버에서: 안쪽 화면(iframe)이 서버의 돌려보내기로 이 컴퓨터나 내부망의 주소에 닿으면 그 글을 읽지 않는다."""
+    inner = base.replace("127.0.0.1", "localhost")
+    mocksite.STATE["hop"] = f"{inner}/demo/site/board"
+    sess = websession.open_session(new_thread())
+    assert sess.call(lambda s: (s.goto(f"{base}/demo/site/framed"), s.page.wait_for_timeout(500), s.observe())[2])["text"].count("교무회의") == 1      # 평소에는 안쪽 화면도 읽는다
+    sess.close()
+    monkeypatch.setattr(type(websession.settings), "public", property(lambda _self: True))
+    sess = websession.open_session(new_thread())
+    sess._hosts = {"127.0.0.1": True, "localhost": False}      # 이 시험에서는 localhost 를 내부 주소로 친다
+    obs = sess.call(lambda s: (s.goto(f"{base}/demo/site/framed"), s.page.wait_for_timeout(500), s.observe())[2])
+    assert "바깥 화면의 글" in obs["text"] and "교무회의" not in obs["text"]
+    assert sess.call(lambda s: s.click(text="11월 교무회의 안내")) is not None      # 그 안쪽 화면의 것을 글자로 골라 누를 수도 없다
+
+
+def test_a_malformed_tool_call_does_not_end_the_whole_task(base):
+    d = drive([
+        lambda s: ("type", {"text": "분필"}),                      # 번호를 빼먹었다
+        lambda s: ("select", {"n": "첫째", "option": "x"}),        # 번호 자리에 글자를 넣었다
+        lambda s: ("request_submit", {"n": "등록", "kind": "post"}),
+        lambda s: ("click", {"n": "게시판"}),                      # 번호 자리에 넣은 글자로 찾아 누른다
+        say("게시판을 봤어요"),
+    ])
+    out, _run = webagent.start(new_thread(), "게시판을 본다", f"{base}/demo/site/")
+    assert out["kind"] == "done" and out["answer"] == "게시판을 봤어요"
+    assert "번호(숫자)" in d.seen[1] and "번호(숫자)" in d.seen[2] and "지금 화면에 없다" in d.seen[3] and "교무회의" in d.seen[4]
