@@ -18,6 +18,7 @@ export function LiveView({ live, title, hint, doneLabel = '다 했어요', onDon
   const [gone, setGone] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [secret, setSecret] = useState(false)      // 브라우저에서 고른 칸이 비밀번호 칸이다. 넣는 글자를 가려서 보여 준다
   const img = useRef<HTMLImageElement>(null)
   const last = useRef('')
   const wheel = useRef(0)
@@ -40,11 +41,11 @@ export function LiveView({ live, title, hint, doneLabel = '다 했어요', onDon
       }
     }
     tick()
-    const t = setInterval(() => { get(`/api/live/${live}`).then((s) => setWhere(s.url ? new URL(s.url).hostname : '')).catch(() => {}) }, 2500)
+    const t = setInterval(() => { get(`/api/live/${live}`).then((s) => { setWhere(s.url ? new URL(s.url).hostname : ''); setSecret(!!s.secret) }).catch(() => {}) }, 2500)
     return () => { stop = true; clearInterval(t); if (last.current) URL.revokeObjectURL(last.current) }
   }, [live])
 
-  const input = (ev: Json) => send(`/api/live/${live}/input`, 'POST', ev).catch(() => {})
+  const input = (ev: Json) => send(`/api/live/${live}/input`, 'POST', ev).then((r: Json) => { if (r.ok) setSecret(!!r.secret) }).catch(() => {})
   const click = (e: MouseEvent<HTMLImageElement>) => {
     const el = img.current
     if (!el || !el.naturalWidth) return
@@ -84,7 +85,7 @@ export function LiveView({ live, title, hint, doneLabel = '다 했어요', onDon
         <div className="live-keys">
           <form className="inline-form" onSubmit={type}>
             {/* 여기에 친 글자는 화면에서 고른 칸으로 들어간다. 이 앱의 대화나 기록에는 남지 않는다. */}
-            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="화면의 칸을 누른 뒤 여기에 쓰세요" autoComplete="off" autoCapitalize="off" aria-label="화면에 넣을 글자" />
+            <input type={secret ? 'password' : 'text'} value={text} onChange={(e) => setText(e.target.value)} placeholder={secret ? '비밀번호 칸이에요. 넣는 글자를 가려요' : '화면의 칸을 누른 뒤 여기에 쓰세요'} autoComplete="off" autoCapitalize="off" aria-label="화면에 넣을 글자" />
             <button type="submit" className="pill white">넣기</button>
           </form>
           <div className="chips">

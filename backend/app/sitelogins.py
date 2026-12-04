@@ -45,7 +45,10 @@ def _fernet() -> Fernet | None:
 
 
 def available() -> bool:
-    return loginbox.available() and _fernet() is not None
+    try:
+        return loginbox.available() and _fernet() is not None
+    except Exception:  # noqa: BLE001  (키가 잘못됐거나 키 파일을 만들 수 없다. 맡기기만 끄고 다른 화면은 그대로 둔다)
+        return False
 
 
 def mask(label: str) -> str:

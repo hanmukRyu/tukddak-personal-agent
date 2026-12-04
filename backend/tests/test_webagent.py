@@ -815,3 +815,64 @@ def test_decided_web_submit_card_in_old_chat_shows_its_real_status(base):
     db.q("delete from messages where thread_id=:t and role='event'", t=tid)      # 결과를 알린 줄은 더 뒤쪽 쪽에 있어 이번에 함께 읽히지 않았다고 친다
     got = segments.timeline()
     assert [a["status"] for a in got["refs"]["approvals"] if a["id"] == aid] == ["rejected"]      # 화면은 대화에 적어 둔 옛 모습이 아니라 지금 상태로 그린다
+
+
+# ---------------------------------------------------------------- 배포한 서버를 직접 써 보며 찾은 것, 세 번째 코드 리뷰에서 고른 것
+
+def test_card_screen_text_leaves_out_field_names_and_button_labels(base):
+    """확인 카드의 '화면에 적힌 내용'에는 주문할 물건·가격·주소 같은 글만 싣는다. 칸 이름과 단추 글자까지 실으면 카드가 길어져 정작 볼 것이 묻힌다."""
+    assert entrust()["status"] == "ok"
+    sess = websession.open_session(new_thread(), site=loginbox.site("mock"), state=sitelogins.load_session("mock"))
+    got = sess.call(lambda s: (s.goto(f"{base}/demo/site/checkout?item=1"), s.prepare_submit(None, "결제하기"))[1])
+    assert "8,900원" in got["screen"] and mocksite.ADDRESS in got["screen"]
+    assert "결제하기" not in got["screen"] and "배송 메모" not in got["screen"]
+    got = sess.call(lambda s: (s.goto(f"{base}/demo/site/board/write"), s.page.fill("[name=title]", "안내"), s.prepare_submit(None, "등록"))[2])
+    assert got["screen"] == "" and dict(got["fields"])["제목"] == "안내"      # 칸 이름과 단추뿐인 화면이면 실을 글이 없다
+    rows = dict(gateway.REGISTRY["web_submit"].rows({"where": "x", "title": "y", "button": "결제", "fields": [], "screen": "9,900원"}))
+    assert rows["화면에 적힌 내용"] == "9,900원"                              # 짧아도 남은 글은 싣는다(금액 한 줄일 수 있다)
+
+
+def test_finding_by_text_twice_does_not_press_the_earlier_match(base):
+    sess = websession.open_session(new_thread())
+    sess.call(lambda s: (s.goto(f"{base}/demo/site/"), s._target(None, "게시판")))      # 글자로 한 번 찾기만 했다(누르지 않았다)
+    assert sess.call(lambda s: (s.click(text="내 주문 내역"), s.page.url)[1]).split("?")[0].endswith(("/my/orders", "/login"))      # 다음에 고른 것을 누른다. 앞서 찾은 '게시판'이 아니다
+
+
+def test_view_is_told_when_the_focused_box_is_a_password_box(base):
+    mocksite.STATE["challenge"] = False
+    drive([lambda s: ("ask_human", {"reason": "직접 로그인해 주세요."})])
+    out, _run = webagent.start(new_thread(), "주문 내역을 본다", f"{base}/demo/site/my/orders")
+    live = out["card"]["live"]
+    sess, c = websession.get(live), TestClient(main.app)
+
+    def tap(sel: str) -> dict:
+        box = sess.call(lambda s: s.page.locator(sel).bounding_box())
+        return c.post(f"/api/live/{live}/input", json={"type": "click", "x": box["x"] + 10, "y": box["y"] + 10}).json()
+
+    assert tap("#pw") == {"ok": True, "secret": True} and c.get(f"/api/live/{live}").json()["secret"]      # 화면은 넣는 글자를 가린다
+    assert tap("#id") == {"ok": True, "secret": False}
+
+
+def test_handoff_remembers_the_request_that_caused_it(base):
+    from app import tools
+
+    mocksite.STATE["challenge"] = False
+    tid = new_thread()
+    db.q("insert into messages (thread_id, role, content, created_at) values (:t,'user','내 주문 내역 알려 줘', now() + interval '1 day')", t=tid)      # 시연용 시계를 하루 앞으로 돌려 둔 대화
+    card = tools._handoff(gateway.Ctx(thread_id=tid), f"{base}/demo/site/my/orders", "로그인이 필요한 페이지예요")
+    db.q("insert into messages (thread_id, role, content, created_at) values (:t,'user','그 주문은 취소해 줘', now() + interval '1 day')", t=tid)
+    d = drive([say("주문은 한 건이에요")])
+    assert webagent.open_handoff(card["handoff_id"])["status"] == "ok"
+    h = db.one("select task, live_session from handoffs where id=:i", i=card["handoff_id"])
+    assert h["task"] == "내 주문 내역 알려 줘" and websession.get(h["live_session"]).run.task == "내 주문 내역 알려 줘"
+    assert not d.seen
+
+
+def test_done_after_the_browser_closed_says_so_instead_of_failing(base):
+    tid = new_thread()
+    drive([lambda s: ("ask_human", {"reason": "직접 봐 주세요."})])
+    out, _run = webagent.start(tid, "본다", f"{base}/demo/site/")
+    websession.get(out["card"]["live"]).close()      # 누르시기 직전에 브라우저가 닫혔다
+    assert webagent.human_done(out["card"]["handoff_id"]) == {"ok": True, "resumed": False}
+    msg = db.one("select meta from messages where thread_id=:t and role='event'", t=tid)
+    assert "브라우저가 닫혀서" in msg["meta"]["headline"]

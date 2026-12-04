@@ -1038,14 +1038,14 @@ def live_input(sid: str, ev: dict[str, Any]) -> dict:
     """선생님이 화면에서 한 조작(누르기, 글자, 키, 내리기)을 그 브라우저에 옮긴다. 무엇을 쳤는지는 기록하지 않는다."""
     s = _live(sid)
     try:
-        s.call(lambda x: x.human_input(ev), timeout=20)
+        secret = s.call(lambda x: x.human_input(ev), timeout=20)
     except PermissionError as e:
         raise HTTPException(409, str(e)) from None
     except websession.Closed:
         raise HTTPException(404, "브라우저가 닫혔어요") from None
     except Exception:  # noqa: BLE001  (조작 하나가 안 먹어도 화면은 계속 본다)
         return {"ok": False}
-    return {"ok": True}
+    return {"ok": True, "secret": bool(secret)}      # secret: 지금 글자가 들어갈 칸이 비밀번호 칸이다(화면이 넣는 글자를 가린다)
 
 
 @app.delete("/api/live/{sid}")

@@ -99,6 +99,7 @@ FIND_JS = r"""([q, n]) => {
   const squash = s => (s || '').replace(/\s+/g, ' ').trim();
   const vis = e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none'; };
   const want = squash(q).toLowerCase(); if (!want) return false;
+  document.querySelectorAll('[data-td="' + n + '"]').forEach(x => x.removeAttribute('data-td'));      // 앞서 글자로 찾으며 붙인 표시를 지운다
   let best = null, bestLen = 1e9;
   for (const e of document.querySelectorAll('a[href], button, input[type=submit], input[type=button], [role=button], [role=link], [role=tab], [role=menuitem], summary, [onclick], label')) {
     if (!vis(e)) continue;
@@ -139,8 +140,13 @@ READ_SUBMIT_JS = r"""([sel, mark, maxValue, maxFields]) => {
   if (fields.length > maxFields) tooBig = true;
   if (mark) e.setAttribute('data-td-submit', mark);
   const all = squash(shown.innerText);
+  // 카드에 실을 글: 칸 이름, 선택지, 단추 글자인 줄은 뺀다(넣은 값은 위의 칸마다 이미 보인다). 남는 것은 주문할 물건, 가격, 주소 같은 화면의 글이다.
+  const names = new Set();
+  for (const x of shown.querySelectorAll('label, legend, option, button, [role=button], input[type=submit], input[type=button], summary'))
+    for (const line of squash(x.innerText || x.value || '').split('\n')) names.add(line);
+  const rest = all.split('\n').filter(line => !names.has(line)).join('\n');
   return { button: one(e.innerText || e.value || e.getAttribute('aria-label') || e.title).slice(0, 60), action: form ? (form.getAttribute('action') || '') : '',
-           method: form ? (form.method || 'get').toLowerCase() : '', in_form: !!form, fields, too_big: tooBig, screen: all.slice(0, 4000), screen_all: all.slice(0, 200000),
+           method: form ? (form.method || 'get').toLowerCase() : '', in_form: !!form, fields, too_big: tooBig, screen: rest.slice(0, 4000), screen_cut: rest.length > 4000, screen_all: all.slice(0, 200000),
            url: location.href.split('#')[0], title: document.title.slice(0, 80) };
 }""".replace("SECRET_RE", SECRET_JS)
 
@@ -665,8 +671,7 @@ class WebSession:
                 got["too_big"] = got["too_big"] or more["too_big"]
             got["too_big"] = got["too_big"] or len(got["fields"]) > SUBMIT_MAX_FIELDS
         text = got.pop("screen_all")
-        got["screen_digest"] = hashlib.sha256(text.encode()).hexdigest()[:24]
-        got["screen_cut"] = len(text) > len(got["screen"])
+        got["screen_digest"] = hashlib.sha256(text.encode()).hexdigest()[:24]      # 달라졌는지는 칸 이름까지 든 글 전체로 견준다
         return got
 
     def prepare_submit(self, n: int | None, text: str | None) -> dict | None:
@@ -746,9 +751,9 @@ class WebSession:
     def live_where(self) -> dict:
         """우리 화면에 보여 줄 지금 주소와 제목. 선생님이 직접 조작하는 동안에만 알려 준다."""
         if self.state != "human":
-            return {"url": "", "title": ""}
+            return {"url": "", "title": "", "secret": False}
         self._come_back()
-        return self.where()
+        return {**self.where(), "secret": self.focus_secret()}
 
     def frame_jpeg(self) -> bytes:
         """우리 화면에 보여 줄 그림. 선생님이 직접 조작하는 동안에만 준다(비서가 일하는 동안의 화면은 내보내지 않는다)."""
@@ -762,8 +767,19 @@ class WebSession:
         self._frame = (time.time(), img)
         return img
 
-    def human_input(self, ev: dict) -> None:
-        """선생님이 우리 화면에서 한 조작을 그대로 옮긴다. 무엇을 눌렀고 무엇을 쳤는지는 어디에도 적지 않는다."""
+    def focus_secret(self) -> bool:
+        """지금 글자가 들어갈 칸이 비밀번호 칸인가. 우리 화면이 넣는 글자를 가려서 보여 주는 데 쓴다."""
+        for f in self.page.frames[:6]:
+            try:
+                if f.evaluate("() => { const e = document.activeElement; return !!e && e.type === 'password'; }"):
+                    return True
+            except Exception:  # noqa: BLE001  (이동 중)
+                continue
+        return False
+
+    def human_input(self, ev: dict) -> bool:
+        """선생님이 우리 화면에서 한 조작을 그대로 옮긴다. 무엇을 눌렀고 무엇을 쳤는지는 어디에도 적지 않는다.
+        조작한 뒤 글자가 들어갈 칸이 비밀번호 칸인지를 돌려준다."""
         if self.state != "human":
             raise PermissionError("지금은 직접 조작할 수 없어요")
         kind = ev.get("type")
@@ -785,6 +801,7 @@ class WebSession:
         self._fold_popup()
         self._come_back()
         self._frame = None
+        return self.focus_secret()
 
 
 # ---------------------------------------------------------------- 열려 있는 브라우저들
@@ -824,7 +841,7 @@ def open_session(thread_id: int | None, site: loginbox.Site | None = None, state
 def get(session_id: str | None) -> WebSession | None:
     """지금 사용자의 브라우저만 돌려준다."""
     s = _sessions.get(session_id or "")
-    return s if s is not None and s.state != "closed" and s.user_id == db.uid() else None
+    return s if s is not None and s.state != "closed" and not s._stop and s.user_id == db.uid() else None
 
 
 def close_for(user_id: str, site_key: str, purpose: str | None = None) -> None:
