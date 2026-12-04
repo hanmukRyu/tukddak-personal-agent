@@ -1,6 +1,6 @@
 /** 로그인하지 않았을 때의 대화 화면. 뚝딱이 먼저 말을 걸고, 대화 속 카드로 뚝딱 계정 로그인을 받는다. */
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { forgetTypedGreetings } from './typed'
+import { forgetTypedGreetings, greetingsFor } from './typed'
 import { EXPIRED, finishRedirect, loadConfig, signInWith, signInWithEmail, signOut, warmUp, type AuthConfig, type AuthUser, type Provider } from './auth'
 import { DEFAULT_NAME, themeVars } from './theme'
 import { josa } from './api'
@@ -28,10 +28,10 @@ export function Gate({ children }: { children: ReactNode }) {
         const c = await loadConfig()
         if (stale()) return
         setCfg(c)
-        if (!c.required || c.user) { setUser(c.user); return setState('in') }
+        if (!c.required || c.user) { greetingsFor(c.user?.email ?? ''); setUser(c.user); return setState('in') }
         const back = await finishRedirect(c)
         if (stale()) return
-        if (back) { forgetTypedGreetings(); setUser(back); return setState('in') }      // 새로 로그인했다. 지난번 인사가 선 자리는 잊는다
+        if (back) { forgetTypedGreetings(); greetingsFor(back.email); setUser(back); return setState('in') }      // 새로 로그인했다. 지난번 인사가 선 자리는 잊는다
         warmUp(c)
         setState('out')
       } catch (e) {
@@ -50,7 +50,7 @@ export function Gate({ children }: { children: ReactNode }) {
   }, [])
 
   if (state === 'loading') return <div className="stage" style={themeVars()}><div className="app" /></div>
-  if (state === 'out') return <Login cfg={cfg} error={error} onDone={(u) => { forgetTypedGreetings(); setUser(u); setError(''); setState('in') }} />
+  if (state === 'out') return <Login cfg={cfg} error={error} onDone={(u) => { forgetTypedGreetings(); greetingsFor(u.email); setUser(u); setError(''); setState('in') }} />
   const logout = () => { signOut().then(() => { forgetTypedGreetings(); setUser(null); setState('out') }) }      // 다음에 들어오는 선생님에게는 인사를 처음부터 쓴다
   return <AuthContext.Provider value={{ user, logout }}>{children}</AuthContext.Provider>
 }

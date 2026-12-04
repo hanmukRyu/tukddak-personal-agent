@@ -26,3 +26,16 @@ export const forgetTypedGreetings = () => {
   at = null
   try { sessionStorage.removeItem(AT) } catch { /* 위와 같다 */ }
 }
+
+// 이 창에 들어온 선생님이 지난번과 다르면 지난 선생님의 인사 자리를 잊는다. 다른 창에서 계정을 바꾼 뒤 이 창을 새로 고치면,
+// 로그인과 로그아웃을 거치지 않고 다른 선생님으로 들어온다. 누구인지는 견줄 수 있는 짧은 값으로만 남긴다(메일 주소를 적지 않는다).
+const WHO = 'welcome.who'
+export const greetingsFor = (who: string) => {
+  let h = 5381
+  for (const ch of who) h = ((h * 33) ^ ch.codePointAt(0)!) >>> 0
+  const mark = h.toString(36)
+  try {
+    if (sessionStorage.getItem(WHO) !== mark) forgetTypedGreetings()
+    sessionStorage.setItem(WHO, mark)
+  } catch { /* 위와 같다 */ }
+}
