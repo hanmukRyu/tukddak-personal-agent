@@ -10,6 +10,7 @@ import { themeVars } from './theme'
 import { Icon } from './ui'
 import { Mascot, type MascotState } from './Mascot'
 import { usePoll } from './hooks'
+import { ChargeHost, chargeToast, useChargeReturn } from './Charge'
 import './App.css'
 
 type Tab = 'chat' | 'explore' | 'inbox' | 'me'
@@ -129,7 +130,8 @@ export default function App() {
     const top = notifications[0]
     // 채팅에서 생긴 일은 채팅을 보고 있으면 그 안의 카드가 이미 보여 주므로 따로 띄우지 않는다.
     const here = tab === 'chat' && top.ref?.thread_id != null
-    if (lastNote.current && top.id > lastNote.current && !here) setToast(top)
+    const charge = String(top.kind).startsWith('charge')      // 결제 결과는 돌아온 화면이 바로 알린다(아래 useChargeReturn)
+    if (lastNote.current && top.id > lastNote.current && !here && !charge) setToast(top)
     lastNote.current = Math.max(lastNote.current, top.id)
   }, [notifications]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -196,6 +198,13 @@ export default function App() {
   /** 채팅으로 간다. thread 를 주면 그 이야기의 마지막 메시지가 보이게 한다. */
   const goChat = (thread?: number) => { setTab('chat'); setJump(thread ?? null); loadMsgs() }
   const go = (t: Tab) => { setTab(t); if (t === 'me') setMePage(null) }
+  // 토스에서 결제를 마치고 돌아왔으면 승인을 맡기고, 결과를 대화(충전 카드)와 위쪽 알림으로 보여 준다.
+  const paying = useChargeReturn((r) => {
+    const note = chargeToast(r)
+    if (note) setToast({ ...note, kind: 'charge' })
+    goChat()
+    reloadApprovals()
+  })
 
   const openToast = () => {
     const n = toast
@@ -242,6 +251,9 @@ export default function App() {
             <span>{toast.body}</span>
           </button>
         )}
+
+        {paying && <div className="charge-wait" role="status"><span className="spin" />결제를 확인하고 있어요…</div>}
+        <ChargeHost />
 
         <main className="view">
           {tab === 'chat' && (

@@ -24,6 +24,7 @@ CONN="${PROJECT_ID}:${REGION}:${INSTANCE}"
 S_LLM="${SERVICE}-llm-api-key"; S_DB="${SERVICE}-database-url"; S_DBOS="${SERVICE}-dbos-url"; S_SESSION="${SERVICE}-session-secret"
 S_TOKEN="${SERVICE}-token-key"   # 선생님의 뚝딱 로그인 토큰과 맡긴 사이트의 로그인 상태를 DB 에 암호화해 둘 때 쓰는 키(Fernet). 바꾸면 모두 다시 로그인해야 한다
 S_SEAL="${SERVICE}-login-seal-key"   # 선생님이 맡긴 사이트 비밀번호(화면에서 암호화한 봉투)를 여는 개인키(RSA-3072). 로그인 부품(backend/app/loginbox)만 읽는다. 바꾸면 모두 다시 맡겨야 한다
+S_TOSS="${SERVICE}-toss-secret-key"   # 토스 테스트 비밀 열쇠(test_…). 테스트 열쇠로 충전 화면을 붙였을 때만 쓴다. 라이브 결제의 승인은 뚝딱이 하므로 비밀 열쇠가 필요 없다
 G() { gcloud --project="$PROJECT_ID" --quiet "$@"; }
 env_of() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- ; }
 
@@ -63,13 +64,20 @@ secrets_only() {
   G secrets describe "$S_TOKEN" >/dev/null 2>&1 || python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end="")' | put_secret "$S_TOKEN"
   # 맡긴 비밀번호를 여는 개인키도 한 번만 만든다. 만든 값은 곧바로 Secret Manager 로 보내고 화면과 파일에 남기지 않는다.
   G secrets describe "$S_SEAL" >/dev/null 2>&1 || openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 2>/dev/null | put_secret "$S_SEAL"
+  # 크레딧 충전을 테스트 열쇠로 붙였으면 그 비밀 열쇠를 올린다(.env 에 있을 때만).
+  if [ -n "$(env_of TOSS_SECRET_KEY)" ]; then printf '%s' "$(env_of TOSS_SECRET_KEY)" | put_secret "$S_TOSS"; fi
 }
 
 deploy() {
-  local tag number url
+  local tag number url toss=""
   tag="$(git rev-parse --short HEAD)$(git diff --quiet || echo -dirty)"
   G secrets describe "$S_TOKEN" >/dev/null 2>&1 || { echo "토큰 보관 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
   G secrets describe "$S_SEAL" >/dev/null 2>&1 || { echo "맡긴 비밀번호를 여는 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
+  # 크레딧 충전(app/credits.py): .env 에 TOSS_CLIENT_KEY 가 없으면 꺼진 채로 올라간다. 테스트 열쇠(test_…)면 비밀 열쇠도 있어야 켜진다.
+  case "$(env_of TOSS_CLIENT_KEY)" in
+    test_*) G secrets describe "$S_TOSS" >/dev/null 2>&1 || { echo "토스 테스트 비밀 열쇠가 없어요. .env 에 TOSS_SECRET_KEY 를 넣고 ops/deploy-gcloud.sh secrets 를 돌려 주세요."; exit 1; }
+            toss=",TOSS_SECRET_KEY=${S_TOSS}:latest" ;;
+  esac
   number="$(G projects describe "$PROJECT_ID" --format='value(projectNumber)')"
   url="https://${SERVICE}-${number}.${REGION}.run.app"
   echo "== 이미지 빌드 (${tag})"
@@ -81,8 +89,8 @@ deploy() {
     --allow-unauthenticated --execution-environment=gen2 --cpu=2 --memory=4Gi --no-cpu-throttling \
     --min-instances=0 --max-instances=1 --concurrency=80 --timeout=3600 \
     --add-cloudsql-instances="$CONN" \
-    --set-secrets="DATABASE_URL=${S_DB}:latest,DBOS_SYSTEM_DATABASE_URL=${S_DBOS}:latest,LLM_API_KEY=${S_LLM}:latest,SESSION_SECRET=${S_SESSION}:latest,TOKEN_ENCRYPTION_KEY=${S_TOKEN}:latest,LOGIN_SEAL_PRIVATE_KEY=${S_SEAL}:latest" \
-    --set-env-vars="^|^REQUIRE_LOGIN=1|PUBLIC_BASE_URL=${url}|BROWSER_MODE=playwright|LLM_BASE_URL=$(env_of LLM_BASE_URL)|LLM_MODEL=$(env_of LLM_MODEL)|LLM_SMALL_MODEL=$(env_of LLM_SMALL_MODEL)|SUPABASE_URL=$(env_of SUPABASE_URL)|SUPABASE_PUBLISHABLE_KEY=$(env_of SUPABASE_PUBLISHABLE_KEY)|LOGIN_ALLOWED_EMAILS=${LOGIN_ALLOWED_EMAILS:-}" \
+    --set-secrets="DATABASE_URL=${S_DB}:latest,DBOS_SYSTEM_DATABASE_URL=${S_DBOS}:latest,LLM_API_KEY=${S_LLM}:latest,SESSION_SECRET=${S_SESSION}:latest,TOKEN_ENCRYPTION_KEY=${S_TOKEN}:latest,LOGIN_SEAL_PRIVATE_KEY=${S_SEAL}:latest${toss}" \
+    --set-env-vars="^|^REQUIRE_LOGIN=1|PUBLIC_BASE_URL=${url}|BROWSER_MODE=playwright|LLM_BASE_URL=$(env_of LLM_BASE_URL)|LLM_MODEL=$(env_of LLM_MODEL)|LLM_SMALL_MODEL=$(env_of LLM_SMALL_MODEL)|SUPABASE_URL=$(env_of SUPABASE_URL)|SUPABASE_PUBLISHABLE_KEY=$(env_of SUPABASE_PUBLISHABLE_KEY)|LOGIN_ALLOWED_EMAILS=${LOGIN_ALLOWED_EMAILS:-}|TOSS_CLIENT_KEY=$(env_of TOSS_CLIENT_KEY)" \
     >/dev/null
   echo "주소: $(G run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
   echo "      ${url}"

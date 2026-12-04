@@ -20,7 +20,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
-from . import agent, auth, calendar as cal, db, gateway, memory, segments, starter, tools, vault  # noqa: F401  (tools: 도구 등록)
+from . import agent, auth, calendar as cal, credits, db, gateway, memory, segments, starter, tools, vault  # noqa: F401  (tools: 도구 등록)
 from . import loginbox, mocksite, sitelogins, webagent, websession, workflows
 from .browser import get_browser
 from .config import settings
@@ -728,6 +728,51 @@ def usage_refresh() -> dict:
     """뚝딱 사용 기록을 지금 다시 정리한다(나 > 기억의 '다시 정리'). 뒤에서 돌고, 끝나면 기억이 고쳐진다."""
     workflows.start_usage("manual", force=True)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- 크레딧 충전 (app/credits.py)
+
+class ChargeOrderIn(BaseModel):
+    pack_id: str
+
+
+class ChargeConfirmIn(BaseModel):
+    payment_key: str
+    order_id: str
+    amount: int
+
+
+class ChargeFailIn(BaseModel):
+    order_id: str | None = None
+    code: str = ""
+    message: str = ""
+
+
+@app.get("/api/credits/shop")
+def credit_shop() -> dict:
+    return credits.shop()
+
+
+@app.post("/api/credits/orders")
+def credit_order(body: ChargeOrderIn) -> dict:
+    try:
+        return credits.create_order(body.pack_id)
+    except credits.OrderError as e:
+        raise HTTPException(e.status, str(e)) from None
+
+
+@app.post("/api/credits/confirm")
+def credit_confirm(body: ChargeConfirmIn) -> dict:
+    """토스가 결제를 마치고 화면을 돌려보낸 뒤 화면이 부른다. 금액은 서버가 적어 둔 주문과 견준다."""
+    try:
+        return credits.confirm(body.order_id, body.payment_key, body.amount)
+    except credits.OrderError as e:
+        raise HTTPException(e.status, str(e)) from None
+
+
+@app.post("/api/credits/fail")
+def credit_fail(body: ChargeFailIn) -> dict:
+    return credits.fail(body.order_id, body.code, body.message)
 
 
 # ---------------------------------------------------------------- 승인

@@ -608,9 +608,16 @@ register(ToolSpec(
 
 
 def _generate_prepare(ctx: Ctx, a: dict) -> dict:
-    from . import generation
+    from . import credits, generation
+    from .gateway import Refused
 
-    return generation.plan({k: a.get(k) for k in ("kind", "refs", "types", "count", "difficulty", "level", "folder")})   # 그 밖의 값(크레딧 등)은 받지 않는다
+    args = {k: a.get(k) for k in ("kind", "refs", "types", "count", "difficulty", "level", "folder")}   # 그 밖의 값(크레딧 등)은 받지 않는다
+    try:
+        return generation.plan(args)
+    except Refused as e:
+        if "needed" in e.extra and credits.enabled():      # 크레딧이 모자라다: 이 앱에서 충전할 수 있으면 충전 카드를 붙이고, 부탁을 적어 둔다
+            raise credits.short(ctx, args, e) from None
+        raise
 
 
 def _generate(ctx: Ctx, a: dict) -> dict:
@@ -650,6 +657,29 @@ register(ToolSpec(
     preview=lambda a: f"뚝딱에서 만들기: {a.get('title') or a.get('kind')}",
     ask="이대로 만들까요?", ask_fn=_gen("ask_of"), rows=_gen("rows_of"), note=_gen("note_of"), brief=_gen("brief_of"),
     done="만들기 시작했어요", labels=("바꾸기", "만들기"),
+))
+
+
+def _credit_shop(ctx: Ctx, a: dict) -> dict:
+    from . import credits
+
+    if not credits.enabled():
+        return {"status": "ok", "available": False, "ui_summary": "이 앱에서는 아직 충전할 수 없어요",
+                "message": "이 앱에서는 아직 크레딧을 충전할 수 없다. 뚝딱 웹(PC)의 크레딧 구매에서 충전하면 된다고 말한다."}
+    bal = credits._balance()
+    credits.remember(ctx.thread_id)
+    return {"status": "ok", "available": True, "balance": bal, "ui_summary": "충전 카드를 띄웠어요", "ui_card": {"kind": "credit_shop", "balance": bal},
+            "message": "답 아래에 충전 카드를 띄웠다. 결제는 사용자가 카드의 버튼으로 직접 한다. 지금 잔액을 말하고 아래 카드에서 충전하면 된다고 한 문장으로 말한다. "
+                       "상품과 가격은 카드가 보여 주니 지어내 말하지 않는다."}
+
+
+register(ToolSpec(
+    name="tukddak_credit_shop", version="v1", tier="T0",
+    description="뚝딱 크레딧을 충전할 수 있는 카드를 띄운다. 사용자가 크레딧을 충전하거나 사고 싶다고 할 때 쓴다(예: '크레딧 충전해 줘', '크레딧 어떻게 사?'). "
+                "결제는 사용자가 카드에서 직접 한다. 이 도구는 돈을 쓰지 않는다. 잔액만 궁금해하면 tukddak_overview 를 쓴다.",
+    parameters={"type": "object", "properties": {}, "required": []},
+    handler=_credit_shop,
+    preview=lambda a: "크레딧 충전 카드",
 ))
 
 

@@ -708,7 +708,7 @@ def plan(a: dict) -> dict:
     if credits > bal["balance"]:
         raise Refused(f"크레딧이 모자라다. 이 자료에는 {credits}크레딧이 필요하고 지금 잔액은 {bal['balance']}크레딧이다({credits - bal['balance']}크레딧 부족). "
                       "아무것도 만들지 않았고 차감된 것도 없다. 사용자에게 이 숫자를 그대로 말하고, 문항 수나 범위를 줄이거나 뚝딱 웹에서 크레딧을 채우면 된다고 한다.",
-                      needed=credits, balance=bal["balance"])
+                      needed=credits, balance=bal["balance"], kind=kind, charges=charges)
     return out
 
 
