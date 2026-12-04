@@ -133,7 +133,7 @@ Homebrew `postgresql@17` 은 keg-only 라서 `initdb` 가 데이터 폴더를 �
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q             # 518개(뚝딱 저장소가 이 컴퓨터에 없으면 11개는 건너뛴다). 가짜 모델, 테스트 DB(agent_test). 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다. 8분쯤 걸린다
+.venv/bin/python -m pytest -q             # 519개(뚝딱 저장소가 이 컴퓨터에 없으면 11개는 건너뛴다). 가짜 모델, 테스트 DB(agent_test). 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다. 8분쯤 걸린다
 .venv/bin/python scripts/login_flow_check.py   # 로그인 흐름 13가지를 실제 브라우저로 확인(뚝딱 Supabase 대신 흉내 서버를 띄운다)
 .venv/bin/python scripts/generation_flow_check.py   # 뚝딱 자료 만들기와 파일 받기 44가지를 실제 브라우저로 확인(흉내 서버 상대. 화면은 docs/demo/generation/)
 .venv/bin/python scripts/export_stage_check.py --compare   # 파일 받기를 실제 뚝딱 stage 에서 확인하고, 뚝딱 웹에서 직접 내보낸 파일과 견준다(테스트 계정은 Doppler 에서)
@@ -780,7 +780,7 @@ stage 테스트 계정으로 실제로 돌린 결과(2026-12-02, 읽기만): 문
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q tests/test_webagent.py     # 52개. 흉내 사이트를 실제 Chromium 으로 조작한다(가짜 모델). 1분 남짓
+.venv/bin/python -m pytest -q tests/test_webagent.py     # 53개. 흉내 사이트를 실제 Chromium 으로 조작한다(가짜 모델). 1분 남짓
 .venv/bin/uvicorn app.main:app --port 8787               # 화면은 frontend 에서 npm run dev (또는 npm run build 뒤 http://localhost:8787)
 ```
 
