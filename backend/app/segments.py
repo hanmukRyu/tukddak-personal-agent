@@ -5,7 +5,7 @@
   화면은 그 선생님의 모든 구간의 메시지를 번호순(쓰인 순서)으로 이어 보여 준다(timeline). 아침 브리핑과 뚝딱 담당의 정리도 구간 하나로 그 안에 선다.
 - 새 메시지가 오면 답하기 전에 어느 구간에 이어지는지 가린다(route). 채팅의 끝부분과 같은 이야기면 그 구간, 지난 이야기를 가리키면("아까 그거") 그 구간,
   관계없는 새 이야기면 새 구간이다. 작은 모델이 가리고, 답하지 못하면 시간으로 정한다(마지막 말에서 30분 안이면 잇고, 아니면 새로 시작한다).
-  앱이 남긴 구간(뚝딱 사용 기록 정리, 아침 브리핑)은 선생님이 거기서 말한 적이 없으면 채팅의 끝일 때만 이을 수 있다.
+  앱이 남긴 구간(뚝딱 사용 기록 정리, 아침 브리핑)은 선생님이 거기서 말하거나 확인 카드를 승인한 적이 없으면 채팅의 끝일 때만 이을 수 있다.
 - 가린 결과는 그 말을 어느 구간에 적을지와, 어느 구간의 대화를 도구 결과까지 그대로 실을지를 정한다. 비서가 무엇을 보는지를 그것 하나에 걸지는 않는다:
   모델 입력에는 고른 구간의 최근 대화(agent.history_window. 메시지 수와 글자 수에 상한이 있다)와 함께, 다른 구간에서 최근에 오간 말도 쓰인 순서대로
   옮겨 적는다(recent, recent_block). 그래서 구간을 틀리게 가려도 비서는 방금 하던 이야기를 보고 있다(2026-12-05 에 바꿨다. 그 전에는 고른 구간만 보였다).
@@ -51,7 +51,7 @@ HEAD_NOTES = 700                                   # 지금 구간의 앞부분 
 # 모델 입력에 옮겨 적는 다른 구간의 최근 대화: 메시지 수, 얼마나 최근 것까지, 한 줄의 글자 수, 모두 합친 글자 수
 RECENT_MESSAGES, RECENT_AGE, RECENT_LINE, RECENT_CHARS = 10, timedelta(hours=6), 500, 3000
 STORY_LINES, STORY_LINE = 12, 1200                 # chat_recall 이 이야기 하나를 번호로 펼칠 때: 끝부분의 메시지 수, 한 줄의 글자 수
-APP_KINDS = ("usage", "briefing")                  # 앱이 먼저 남긴 구간. 선생님이 거기서 말한 적이 없으면 채팅의 끝일 때만 이을 수 있다
+APP_KINDS = ("usage", "briefing")                  # 앱이 먼저 남긴 구간. 선생님이 거기서 말하거나 확인 카드를 승인한 적이 없으면 채팅의 끝일 때만 이을 수 있다
 HIDDEN = "(웹이나 보낸 자료를 읽고 한 답이라 싣지 않았다)"
 AWAY = timedelta(minutes=int(os.getenv("WELCOME_AWAY_MIN", "60")))   # 선생님이 마지막으로 말한 지 이만큼 지났으면 '돌아왔다'로 보고 인사와 제안을 띄운다
 
@@ -86,10 +86,11 @@ def ago(at: datetime, now: datetime | None = None) -> str:
 
 def _all(limit: int = SEARCH_SEGMENTS, keep: int | None = None) -> list[dict]:
     """이 선생님의 구간(메시지가 있는 것만), 최근 순. first 는 그 구간의 첫마디다. private 인 구간은 뺀다.
-    keep 은 예외로 남길 구간이다: 선생님이 하던 이야기(채팅의 끝 구간)는 private 이어도 닫히지(closed) 않았으면 이어 갈 수 있다."""
+    keep 은 예외로 남길 구간이다: 선생님이 하던 이야기(채팅의 끝 구간)는 private 이어도 닫히지(closed) 않았으면 이어 갈 수 있다.
+    spoken 은 선생님이 그 구간에서 무언가를 했는가다: 말을 했거나, 그 구간의 확인 카드를 승인했다(첫인사의 '만들기'를 누른 것도 그 이야기를 시작한 것이다)."""
     return db.q(
         """select t.id, t.kind, t.title, t.summary, t.notes, t.keywords, t.tainted, x.last_id, x.last_at, first.content as first_content, first.meta as first_meta,
-                  first.id is not null as spoken
+                  (first.id is not null or exists(select 1 from approvals a where a.thread_id=t.id and a.status in ('executing', 'done', 'failed'))) as spoken
            from threads t
            join lateral (select max(id) as last_id, max(created_at) as last_at from messages where thread_id=t.id) x on true
            left join lateral (select id, content, meta from messages where thread_id=t.id and role='user' order by id limit 1) first on true
@@ -267,7 +268,7 @@ def _route_input(text: str, files: int, cands: list[dict], cur: dict | None) -> 
     end = f"#{cur['id']} (마지막 말은 {ago(cur['last_at'], now)})" if cur and cur["id"] in ids else "(이을 수 있는 구간이 아니다)"
     # 채팅의 끝이 다른 구간의 앱 알림(만들기 완료 등)이면 선생님이 말하던 구간은 끝 구간과 다르다. 비서가 먼저 건넨 글(브리핑, 사용 기록 정리)이 끝일 때는 알려 주지 않는다(그 글에 답하는 것일 수 있다)
     said = next((m["thread_id"] for m in reversed(tail) if m["role"] == "user"), None)
-    if cur and said and said != cur["id"] and tail[-1]["role"] == "event":
+    if cur and cur["id"] in ids and said and said != cur["id"] and tail[-1]["thread_id"] == cur["id"] and tail[-1]["role"] == "event":      # 끝 구간이 닫혀 후보가 아니면 덧붙이지 않는다
         end += f"\n끝 구간의 마지막 줄은 앱 알림이고, 선생님이 그 전까지 말하던 구간은 #{said} 이다. 새 메시지가 그 알림을 받아 하는 말이면(알린 일을 반기거나, 그 결과물을 달라거나 고쳐 달라는 말) #{cur['id']}, 하던 이야기를 잇는 것이면 #{said} 이다."
     return (f"지금: {db.fmt(db.now_kst(), '%Y-%m-%d %H:%M ({wd}요일)')}\n\n# 구간 목록 (최근 순)\n{listing}\n\n"
             f"# 채팅의 끝부분\n" + "\n".join(f"[#{m['thread_id']}] {_speaker(m, tainted.get(m['thread_id'], True))}" for m in tail)
@@ -311,7 +312,7 @@ def route(text: str, files: int = 0) -> dict:
         return done(None, "given" if cur else "first")
     if not cur:
         return done(None, "first")
-    # 앱이 먼저 남긴 구간(뚝딱 사용 기록 정리, 아침 브리핑)은 선생님이 거기서 말한 적이 없으면 채팅의 끝일 때만 고를 수 있다. 끝에 있으면 선생님이 그 글에 답하는 것일 수 있지만,
+    # 앱이 먼저 남긴 구간(뚝딱 사용 기록 정리, 아침 브리핑)은 선생님이 거기서 말하거나 카드를 승인한 적이 없으면 채팅의 끝일 때만 고를 수 있다. 끝에 있으면 선생님이 그 글에 답하는 것일 수 있지만,
     # 지나간 뒤에는 이어 갈 이야기가 아니다. 사용 기록 정리에는 '변형문제', '유형' 같은 낱말이 많아서, 후보로 두면 그런 낱말이 든 말이 하던 이야기 대신 그리로 끌려갔다
     # (2026-12-05 에 잰 대화에서 사용 기록이 있는 선생님은 9번 가운데 9번). 정리한 내용은 기억('뚝딱 사용 습관')에 따로 있으므로 잃는 것이 없다.
     segs = [s for s in _all(keep=cur["id"]) if s["spoken"] or s["kind"] not in APP_KINDS or s["id"] == cur["id"]]

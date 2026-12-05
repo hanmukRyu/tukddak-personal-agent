@@ -1126,16 +1126,32 @@ register(ToolSpec(
 
 # ---------------------------------------------------------------- 지난 이야기 찾기 (채팅 하나: app/segments.py)
 
+def _story_number(v: Any) -> int | None:
+    """모델이 이야기 번호를 12, "12", "#12", 12.0 가운데 어느 모양으로 주든 받는다."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    if isinstance(v, str) and v.strip().lstrip("#").strip().isdigit():
+        return int(v.strip().lstrip("#").strip())
+    return None
+
+
 def _chat_recall(ctx: Ctx, a: dict) -> dict:
     from . import segments
 
     if a.get("first"):      # 순서로 묻는 말: 맨 처음, 오늘의 처음, 하던 이야기의 처음에 선생님이 한 말
         out = segments.firsts(ctx.thread_id)
         return {**out, "ui_summary": "처음에 하신 말을 찾아봤어요" if out["found"] else "앞서 하신 말을 찾지 못했어요"}
-    if type(a.get("story")) is int:      # 어느 이야기인지 이미 안다: 번호로 펼친다
-        out = segments.story(a["story"], ctx.thread_id)
+    story = _story_number(a.get("story"))
+    if story is not None:      # 어느 이야기인지 이미 안다: 번호로 펼친다
+        out = segments.story(story, ctx.thread_id)
+    elif str(a.get("query") or "").strip():
+        out = segments.recall(str(a["query"]), ctx.thread_id)
     else:
-        out = segments.recall(str(a.get("query") or ""), ctx.thread_id)
+        out = {"status": "ok", "found": [], "message": "story(이야기 번호), query(찾을 낱말), first=true 가운데 하나를 넣어 다시 부른다."}
     return {**out, "ui_summary": "지난 이야기를 찾아봤어요" if out["found"] else "지난 이야기에서 찾지 못했어요"}
 
 
@@ -1153,7 +1169,7 @@ register(ToolSpec(
         "query": {"type": "string", "description": "찾을 이야기의 핵심 낱말"},
         "first": {"type": "boolean", "description": "순서로 묻는 말이면 true"}}, "required": []},
     handler=_chat_recall,
-    preview=lambda a: "처음에 하신 말 찾기" if a.get("first") else "지난 이야기 다시 보기" if type(a.get("story")) is int else f"지난 이야기 찾기: {a.get('query')}",
+    preview=lambda a: "처음에 하신 말 찾기" if a.get("first") else "지난 이야기 다시 보기" if _story_number(a.get("story")) is not None else f"지난 이야기 찾기: {a.get('query')}",
 ))
 
 
