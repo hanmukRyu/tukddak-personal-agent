@@ -6,6 +6,8 @@
 
     .venv/bin/python scripts/credit_short_check.py        # 화면은 frontend/dist 를 쓴다(먼저 npm run build)
     PA_CHECK_PORT=8811 PA_CHECK_STUB_PORT=8812 .venv/bin/python scripts/credit_short_check.py
+    .venv/bin/python scripts/credit_short_check.py --real-model      # 대화 모델만 진짜로 바꿔서 그날의 말 그대로 해 본다(.env 의 모델 키를 쓴다. 뚝딱은 그대로 흉내 서버)
+--real-model 에서는 카드와 숫자(서버가 만든다)는 그대로 검사하고, 모델이 쓴 답은 그대로 출력한다. 사람이 읽고 가린다.
 실제 결제는 하지 않는다. 충전은 토스가 결제를 마치고 돌려보낸 것처럼 이 앱의 승인 주소를 불러서 흉내 낸다(승인은 흉내 서버의 payment-confirm 이 한다).
 화면은 docs/demo/credit-short/ 에 남는다.
 """
@@ -75,6 +77,75 @@ def incident(page: Page, world, charge: bool, tag: str) -> None:
     else:
         ok(f"[{tag}] 이 앱에서 충전할 수 없으면 버튼 없이 뚝딱 웹을 안내한다",
            lack.get_by_role("button").count() == 0 and "충전은 PC 의 뚝딱 웹에서 할 수 있어요." in lack_text and "PC 의 뚝딱 웹에서 크레딧을 채워 주세요." in said, lack_text)
+
+
+def send(page: Page, words: str) -> str:
+    """실제 모델에게 말하고 답이 끝날 때까지 기다린다. 마지막 답을 돌려준다."""
+    page.locator("textarea").fill(words)
+    page.locator("textarea").press("Enter")
+    page.locator(".composer[data-busy='1']").wait_for(timeout=15000)
+    page.locator(".composer[data-busy='0']").wait_for(timeout=240000)
+    page.wait_for_timeout(1200)
+    return last(page)
+
+
+def real_incident(page: Page, world, charge: bool, tag: str) -> None:
+    """그날 선생님이 한 말 그대로, 실제 모델로. 잔액 20."""
+    set_balance(world, 20)
+    n = len(world.starts())
+    pending, lack = page.locator(".card.approval.pending"), page.locator(".card[data-card='credit_short']")
+    said = [send(page, "워크북 필요해"), send(page, "모의고사 26년 9월 30-36번 지문으로 만들어줘")]
+    if pending.count() == 0 and lack.count() == 0:      # 모델이 학년을 되물었을 때
+        said.append(send(page, "고2예요. 유형은 알아서 해 주세요"))
+    for i, text in enumerate(said, 1):
+        print(f"  [{tag}] 답 {i}: {text!r}", flush=True)
+    ok(f"[{tag}] 줄인 확인 카드와 부족 카드가 함께 뜬다", pending.count() == 1 and lack.count() >= 1, said[-1])
+    if pending.count() != 1 or lack.count() < 1:
+        return
+    card, lack_text, answer = pending.inner_text(), lack.last.inner_text(), said[-1]
+    ok(f"[{tag}] 부족 카드: 워크북 21개, 필요 210, 잔액 20, 190 부족", "190크레딧이 모자라요" in lack_text and all(w in lack_text for w in ("워크북 21개", "210", "20")), lack_text)
+    ok(f"[{tag}] 확인 카드: 20크레딧으로 워크북 2개, 줄인 곳이 적혀 있다",
+       "20크레딧으로 줄여서 만들까요?" in card and "워크북 2개" in card and "지문 7개 가운데 1개만" in card and "유형 3가지 가운데 2가지만" in card, card)
+    ok(f"[{tag}] 실제 모델의 답이 서버가 계산한 숫자를 말한다(210, 20, 190, 워크북 2개)", all(w in answer for w in ("210", "190", "2개")), answer)
+    ok(f"[{tag}] 답에 서버가 주지 않은 다른 구성이나 숫자를 지어내지 않았다(사람이 위의 답을 읽고 가린다. 여기서는 '범위를 줄여 볼까요'로 끝나지 않는지만 본다)",
+       "줄여 볼까요" not in answer and "줄여볼까요" not in answer, answer)
+    lines = page.locator(".tool-lines .err").all_inner_texts()
+    ok(f"[{tag}] 빨간 도구 줄이 없고, 화면에 모델에게 주는 안내가 보이지 않는다", lines == [] and leak(page) == [], f"{lines} {leak(page)}")
+    ok(f"[{tag}] 누르기 전에는 아무것도 만들지 않고 크레딧도 그대로다", len(world.starts()) == n and world.balance(NEWBIE) == 20)
+    if charge:
+        ok(f"[{tag}] 부족 카드에 '크레딧 충전' 버튼이 있고 답이 충전을 권한다", lack.last.get_by_role("button", name="크레딧 충전").count() == 1 and "충전" in answer, answer)
+    else:
+        ok(f"[{tag}] 충전 버튼 없이 뚝딱 웹을 안내한다", lack.last.get_by_role("button").count() == 0 and "뚝딱 웹" in lack_text and "뚝딱 웹" in answer, answer)
+
+
+def real_model() -> None:
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    stub, world = serve(g.STUB)
+    world.item_sec = 0.3
+    app = g.start_app(LLM_PROVIDER="openai")
+    try:
+        with sync_playwright() as pw:
+            b = pw.chromium.launch()
+            ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, locale="ko-KR")
+            page = ctx.new_page()
+            g.login(page, "new@example.com", typed=False)
+            real_incident(page, world, charge=False, tag="실제 모델, 충전 꺼짐")
+            shot(page, "real-1-short-offer.png")
+            page.screenshot(path=str(SHOTS / "real-1-short-offer-full.png"), full_page=True)
+            app.terminate()
+            app.wait(timeout=20)
+            app = g.start_app(LLM_PROVIDER="openai", TOSS_CLIENT_KEY="live_gck_stub")
+            ctx.clear_cookies()
+            g.login(page, "new@example.com", typed=False)
+            real_incident(page, world, charge=True, tag="실제 모델, 충전 켜짐")
+            shot(page, "real-2-short-offer-with-charge.png")
+            b.close()
+    finally:
+        app.terminate()
+        stub.shutdown()
+    bad = [r for r in g.results if not r[1]]
+    print(f"\n{len(g.results) - len(bad)}/{len(g.results)} 통과")
+    sys.exit(1 if bad else 0)
 
 
 def main() -> None:
@@ -165,4 +236,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    real_model() if "--real-model" in sys.argv else main()
