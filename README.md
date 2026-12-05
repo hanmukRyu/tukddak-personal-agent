@@ -151,7 +151,7 @@ cd backend
 .venv/bin/python scripts/progress_flow_check.py     # 사용 기록 카드(학교 여럿, 기록이 적을 때, 예전 글)와 승인한 일이 뒤에서 도는 동안의 진행 표시(자료함에 넣기의 누른 직후·실행 중·다른 부탁·새로 고침·끝남·실패, 금방 끝나는 일, 작업 카드로 넘어가는 일, 390·360px) 35가지를 실제 브라우저로 확인(화면은 docs/demo/usage-card/)
 .venv/bin/python scripts/progress_stage_check.py    # 같은 것을 실제 stage 뚝딱과 실제 모델로(이 컴퓨터에서 띄운 앱. --deployed 는 배포된 서버, --generate 는 변형문제 1문항까지). 도는 동안 "다 됐어요?"라고 물어 답도 본다
 .venv/bin/python scripts/starter_flow_check.py      # 첫 화면의 제안(맞춤 제안, 누름과 안 누름의 기록, 기억을 껐을 때, 일정이 없을 때와 생겼을 때, 처음 온 선생님의 첫 버튼, 만들어 온 선생님이 비서를 처음 열었을 때, 돌아온 선생님께 건네는 챙길 일) 25가지를 실제 브라우저로 확인(화면은 docs/demo/starters/)
-.venv/bin/python scripts/first_screen_stage_check.py --out <폴더>   # 배포된 서버(stage)에서, 만들어 온 선생님이 비서를 처음 열었을 때의 첫 화면을 실제 계정으로 확인(읽기만 한다. --press 를 주면 자료 버튼을 눌러 확인 카드까지 본다)
+.venv/bin/python scripts/first_screen_stage_check.py --out <폴더>   # 배포된 서버(stage)에서, 만들어 온 선생님이 비서를 처음 열었을 때의 첫 화면을 실제 계정으로 확인(읽기만 하고, 버튼이 보였다는 기록도 남기지 않는다. --press 를 주면 자료 버튼을 눌러 확인 카드까지 본다)
 .venv/bin/python -m evals.starter_eval --label try  # 첫 화면의 제안 평가: 선생님의 상태 열세 가지에 실제 모델로 제안을 뽑고, 뜬 버튼을 모두 눌러 보고, 채점한다(--real-web 은 웹 조회도 실제로)
 .venv/bin/python -m evals.starter_eval --compare grounded-before grounded-after   # 두 결과를 상태별로 나란히 놓는다
 .venv/bin/python -m evals.context_eval --label try  # 맥락 전환 평가: 이야기가 바뀌고 돌아오는 장면 열네 가지를 실제 모델로 돌려 되묻지 않는지, 다른 이야기를 끌어오지 않는지, 신뢰 표시와 잊기가 맞는지 본다
