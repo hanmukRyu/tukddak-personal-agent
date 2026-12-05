@@ -177,7 +177,7 @@ def main() -> None:
     from app.config import settings
 
     if settings.llm_provider != "openai":
-        sys.exit("실제 모델의 키가 없어요(.env 의 LLM_API_KEY). 이 평가는 실제 모델로만 뜻이 있어요.")
+        sys.exit("실제 모델의 키가 없어요(.env 의 OPENAI_API_KEY). 이 평가는 실제 모델로만 뜻이 있어요.")
     db.init_schema()
     efforts = [None if e == "none" else e for e in args.efforts.split(",") if e] or [segments.ROUTE_EFFORT]
     models = [m for m in args.models.split(",") if m] or [segments.ROUTE_MODEL or settings.llm_small_model]
