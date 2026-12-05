@@ -550,6 +550,7 @@ def test_with_memory_off_the_usage_records_do_not_shape_the_first_screen(account
 
 def test_with_several_saved_ranges_the_button_points_at_this_seasons_range_of_the_folder_used_last(account, monkeypatch):
     monkeypatch.setattr(generation, "folders", lambda: [{"key": "새솔고등학교_1"}, {"key": "한빛고등학교_2"}])      # 최근에 쓴 폴더부터
+    monkeypatch.setattr(generation, "_pref_map", lambda prefix: {})                                               # 미리 시작해 둔 철이 없다
 
     def rng(folder: str, season: str) -> dict:
         return {"key": f"{folder}|{season}", "folder_key": folder, "folder": generation._folder_label(folder), "season": generation._season_label(season)}
@@ -560,7 +561,18 @@ def test_with_several_saved_ranges_the_button_points_at_this_seasons_range_of_th
         assert starter._offered_range([a_now, a_old, b_now]) == b_now                               # 이번 철의 범위 가운데, 최근에 쓴 폴더의 것
         assert starter._offered_range([a_now, a_old]) == a_now
         assert starter._offered_range([a_old, rng("새솔고등학교_1", "2026-s2mid")]) is None          # 이번 철의 범위가 없다. 지난 시험의 범위로 권하지 않는다
-        assert starter._offered_range([b_now, {**b_now, "refs": ["x"]}]) is None                    # 하나로 좁힐 수 없다
+        # 선생님이 그 폴더에서 다음 철을 미리 시작해 두었으면 그 철의 범위다(뚝딱 홈과 시험일 권유가 보는 철과 같다)
+        a_next = rng("한빛고등학교_2", "2026-xnext")
+        monkeypatch.setattr(generation, "_pref_map", lambda prefix: {"한빛고등학교_2": {"key": "2026-xnext", "calendarKey": "2026-s2final"}})
+        assert starter._offered_range([a_now, a_next]) == a_next
+        monkeypatch.setattr(generation, "_pref_map", lambda prefix: {"한빛고등학교_2": {"key": "2026-xnext", "calendarKey": "2026-s2mid"}})
+        assert starter._offered_range([a_now, a_next]) == a_now                                    # 달력의 철이 넘어갔으면 미리 시작한 철은 지난 것이다
+
+        def down() -> list:
+            raise generation.NotConnected()
+
+        monkeypatch.setattr(generation, "folders", down)                                           # 뚝딱을 읽지 못했다. 권하지 않을 뿐, 고르기를 멈추지 않는다
+        assert starter._offered_range([a_now, a_old]) is None
     # 버튼의 글은 맞춤 제안의 글과 같은 모양이다(그 글로 범위와 수량을 읽어 요금을 확인한다)
     assert starter._range_scope(b_now, [a_now, a_old, b_now]) == "새솔고등학교 1학년 시험 범위"
     assert starter._range_scope(a_now, [a_now, a_old, b_now]) == "한빛고등학교 2학년 2026년 2학기 기말고사 시험 범위"
@@ -586,3 +598,18 @@ def test_fewer_questions_than_passages_is_offered_when_the_worst_pick_is_still_a
     assert not offered(mixed, balance=89)
     assert offered(mixed, balance=0, exempt=True)          # 크레딧이 차감되지 않는 계정
     assert offered(mock[:6], balance=0)                    # 지문마다 하나씩이면 고르지 않는다. 비용은 계획이 이미 확인했다
+
+
+def test_the_workbook_is_still_offered_when_the_usual_count_does_not_fit_the_balance(monkeypatch):
+    """변형문제와 워크북의 계획은 따로 확인한다. 늘 만드시던 수로는 잔액이 모자라도 지문 하나짜리 워크북은 권한다."""
+    src = {"refs": ["q:2-2026-9-20", "q:2-2026-9-21"], "base": {}, "variant": "모의고사로 변형문제 20문항 만들어 줘", "workbook": "모의고사 20번으로 워크북 만들어 줘"}
+    monkeypatch.setattr(steward, "_first_source", lambda p, count=5: src)
+
+    def plan(a: dict) -> dict:
+        if a["kind"] == "variant" and a["count"] > 5:
+            raise generation.Refused("크레딧이 모자라다")
+        return {}
+
+    monkeypatch.setattr(generation, "plan", plan)
+    assert steward.first_buttons({}, 20) == [("workbook", src["workbook"])]
+    assert steward.first_buttons({}, 5) == [("variant", src["variant"]), ("workbook", src["workbook"])]
