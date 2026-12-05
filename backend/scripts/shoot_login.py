@@ -25,7 +25,8 @@ def main() -> None:
         calls: list[str] = []
         page.on("request", lambda r: calls.append(f"{r.method} {urlparse(r.url).path}") if "/api/" in r.url else None)
         page.goto(BASE, wait_until="networkidle")
-        page.get_by_text("뚝딱 계정으로 로그인").wait_for()
+        page.get_by_text("뚝딱 계정으로 로그인").wait_for()      # 인사를 다 쓰면 카드가 나온다
+        page.wait_for_timeout(600)      # 카드가 올라오는 움직임이 끝날 때까지
         page.screenshot(path=str(OUT / "1-logged-out.png"))
         print("로그인 전 화면이 부른 API:", sorted(set(calls)))
         print("입력창:", "잠김" if page.locator(".login-composer").count() and not page.locator("textarea").count() else "열림")

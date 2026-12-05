@@ -312,7 +312,7 @@ def test_what_tukddak_does_not_have_is_said_not_invented(tk):
     with db.acting_as(TEACHER):
         assert [c for c in generation.find_material({"name": "없는교재", "lesson": "9"})["candidates"] if c["kind"] in ("부교재", "등록한 외부 지문")] == []
         for bad, word in (({"kind": "variant", "refs": []}, "사진이나 파일로 보내"), ({"kind": "variant", "refs": ["ext:" + "0" * 8 + "-0000-4000-8000-" + "0" * 12 + ":0"]}, "찾지 못했다"),
-                          ({"kind": "mock", "refs": EXT}, "동형모의고사는 아직"), ({"kind": "variant", "refs": EXT, "types": [{"type_id": 9999}]}, "없는 유형"),
+                          ({"kind": "mock", "refs": EXT}, "tukddak_mock_exam 으로 만든다"), ({"kind": "variant", "refs": EXT, "types": [{"type_id": 9999}]}, "없는 유형"),
                           ({"kind": "variant", "refs": EXT, "count": 251}, "250문항까지"), ({"kind": "workbook", "refs": EXT, "types": ["webtoon_ko"]}, "웹툰은 뚝딱 웹")):
             with pytest.raises(gateway.Refused) as e:
                 generation.plan(bad)
@@ -359,7 +359,9 @@ def test_a_suggestion_carries_server_numbers_and_one_tap_starts_it(tk):
     assert out["status"] == "accepted" and out["generation"]["started"] is True
     task = finished(tk)
     assert len(tk.world.starts()) == 1 and len(tk.world.starts()[0]["items"]) == 18 and task["outcome"]["charged"] == 170 and tk.world.balance() == 1070
-    msgs = tk.c.get(f"/api/threads/{out['generation']['thread_id']}/messages").json()
+    read = lambda: tk.c.get(f"/api/threads/{out['generation']['thread_id']}/messages").json()  # noqa: E731
+    wait_for(lambda: any(m["meta"].get("kind") == "generation_done" for m in read()), timeout=10)      # 작업이 끝났다고 적은 바로 뒤에 알림을 남긴다
+    msgs = read()
     assert msgs[0]["content"] == CARD["body"] and msgs[0]["meta"]["tools"][0]["type"] == "approval"
     assert [m["meta"]["kind"] for m in msgs if m["role"] == "event"] == ["approval_done", "generation_done"]
     appr = tk.c.get("/api/approvals").json()[0]

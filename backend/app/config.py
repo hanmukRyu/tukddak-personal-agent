@@ -25,8 +25,9 @@ class Settings:
     llm_memory_model: str      # 기억 추출 모델. 비우면 대화 모델을 쓴다(작은 모델은 지시와 삶의 일을 잘 구분하지 못했다)
     llm_effort: str
     llm_lookup_model: str      # 찾아보기 에이전트의 모델. 비우면 대화 모델(작은 모델은 한글 브랜드를 공식 표기로 잘 못 고쳤다)
-    openai_api_key: str | None   # LLM 게이트웨이 키(LLM_API_KEY). 예전 이름을 그대로 쓴다
-    llm_base_url: str | None
+    openai_api_key: str | None   # OpenAI 키(OPENAI_API_KEY). 게이트웨이를 켜면 게이트웨이 키(LLM_API_KEY)
+    gemini_api_key: str | None   # Gemini 키(GEMINI_API_KEY). Gemini 모델을 직접 부를 때 쓴다
+    llm_base_url: str | None     # 게이트웨이 주소. 비어 있으면 OpenAI 와 Gemini 를 각각 직접 부른다
     judge_models: tuple[str, ...]   # 채점단. 시험 대상과 같은 계열의 채점은 평균에서 뺀다
     google_client_id: str | None
     google_client_secret: str | None
@@ -71,10 +72,22 @@ def tukddak_agent(supabase_url: str) -> str:
     return supabase_url.rstrip("/") + "/api/v1"
 
 
+def model_family(model: str) -> str:
+    """모델 계열(openai, google, anthropic …). 접두어가 없으면 이름으로 가린다."""
+    if "/" in model:
+        return model.split("/", 1)[0]
+    return "google" if model.startswith("gemini") else "openai"
+
+
 def load() -> Settings:
     base_url = os.getenv("LLM_BASE_URL") or None
-    # 게이트웨이를 쓰면 LLM_API_KEY, OpenAI 를 직접 부르면 OPENAI_API_KEY.
-    openai_key = os.getenv("LLM_API_KEY") or (None if base_url else os.getenv("OPENAI_API_KEY")) or None
+    # 직접 부를 때는 뚝딱 에이전트와 같은 이름의 키(OPENAI_API_KEY, GEMINI_API_KEY)를 쓴다. 게이트웨이를 켜면 LLM_API_KEY 하나로 모두 부른다.
+    openai_key = (os.getenv("LLM_API_KEY") if base_url else os.getenv("OPENAI_API_KEY") or os.getenv("LLM_API_KEY")) or None
+    gemini_key = os.getenv("GEMINI_API_KEY") or None
+    judges = tuple(m.strip() for m in os.getenv(
+        "JUDGE_MODELS", "anthropic/claude-sonnet-5-5,google/gemini-3.1-pro-preview,openai/gpt-6.1-sol").split(",") if m.strip())
+    if not base_url:      # 직접 부를 수 있는 계열만 채점한다(Claude 는 게이트웨이를 켜야 부를 수 있다)
+        judges = tuple(j for j in judges if model_family(j) == "openai" or (model_family(j) == "google" and gemini_key))
     provider = os.getenv("LLM_PROVIDER") or ("openai" if openai_key else "fake")
     return Settings(
         database_url=os.getenv("DATABASE_URL", "postgresql+psycopg://agent@localhost:55432/agent"),
@@ -86,9 +99,9 @@ def load() -> Settings:
         llm_effort=os.getenv("LLM_REASONING_EFFORT", "low"),
         llm_lookup_model=os.getenv("LLM_LOOKUP_MODEL") or os.getenv("LLM_MODEL", "gpt-6.1-terra"),
         openai_api_key=openai_key,
+        gemini_api_key=gemini_key,
         llm_base_url=base_url,
-        judge_models=tuple(m.strip() for m in os.getenv(
-            "JUDGE_MODELS", "anthropic/claude-sonnet-5-5,google/gemini-3.1-pro-preview,openai/gpt-6.1-sol").split(",") if m.strip()),
+        judge_models=judges,
         google_client_id=os.getenv("GOOGLE_CLIENT_ID") or None,
         google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET") or None,
         google_calendar_id=os.getenv("GOOGLE_DEMO_CALENDAR_ID") or None,
@@ -114,16 +127,64 @@ def load() -> Settings:
 settings = load()
 
 OPENGATEWAY = "https://apis.opengateway.ai/v1"
+GEMINI_OPENAI = "https://generativelanguage.googleapis.com/v1beta/openai/"   # Gemini 의 OpenAI 호환 주소
 
 
 def wire_model(model: str) -> str:
-    """OpenGateway 는 모델 이름에 제공사 접두어가 필요하다(예: openai/gpt-6.1-terra)."""
-    if (settings.llm_base_url or "").rstrip("/") == OPENGATEWAY and "/" not in model:
-        return f"openai/{model}"
+    """보낼 때 쓰는 모델 이름. OpenGateway 는 제공사 접두어가 필요하고(예: openai/gpt-6.1-terra), 직접 부를 때는 접두어를 뗀다."""
+    if not settings.llm_base_url:
+        return model.split("/", 1)[1] if "/" in model else model
+    if settings.llm_base_url.rstrip("/") == OPENGATEWAY and "/" not in model:
+        return f"{model_family(model)}/{model}"
     return model
 
 
+class _Route:
+    """client.responses.stream(model=…) 이나 client.chat.completions.create(model=…) 을 모델의 계열에 맞는 곳으로 보낸다."""
+
+    def __init__(self, pick, *path: str) -> None:
+        self._pick, self._path = pick, path
+
+    def __getattr__(self, name: str):
+        def call(**kw):
+            target = self._pick(kw["model"])
+            if self._path == ("chat", "completions") and model_family(kw["model"]) == "openai" and "max_tokens" in kw:
+                kw["max_completion_tokens"] = kw.pop("max_tokens")      # OpenAI 의 요즘 모델은 예전 이름을 받지 않는다(2026-12-05 확인)
+            kw["model"] = wire_model(kw["model"])
+            for part in self._path:
+                target = getattr(target, part)
+            return getattr(target, name)(**kw)
+
+        return call
+
+
+class DirectClient:
+    """게이트웨이 없이 OpenAI 와 Gemini 를 각각 직접 부른다(뚝딱 에이전트와 같다). OpenAI SDK 의 클라이언트처럼 쓴다."""
+
+    def __init__(self, **kw) -> None:
+        from types import SimpleNamespace
+
+        self._kw, self._clients = kw, {}
+        self.responses = _Route(self._pick, "responses")
+        self.chat = SimpleNamespace(completions=_Route(self._pick, "chat", "completions"))
+
+    def _pick(self, model: str):
+        from openai import OpenAI
+
+        family = model_family(model)
+        if family not in self._clients:
+            if family == "openai":
+                self._clients[family] = OpenAI(api_key=settings.openai_api_key, **self._kw)
+            elif family == "google" and settings.gemini_api_key:
+                self._clients[family] = OpenAI(api_key=settings.gemini_api_key, base_url=GEMINI_OPENAI, **self._kw)
+            else:
+                raise RuntimeError(f"{model} 은 직접 부를 수 없어요. OpenAI 와 Gemini(GEMINI_API_KEY) 만 직접 부르고, 그 밖의 모델은 게이트웨이(LLM_BASE_URL)를 켜야 해요.")
+        return self._clients[family]
+
+
 def openai_client(**kw):
+    if not settings.llm_base_url:
+        return DirectClient(**kw)
     from openai import OpenAI
 
     return OpenAI(api_key=settings.openai_api_key, base_url=settings.llm_base_url, **kw)

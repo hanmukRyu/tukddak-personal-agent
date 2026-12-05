@@ -216,6 +216,7 @@ def test_delete_scrubs_legacy_transcripts_at_rest_but_keeps_surviving_references
     related = tool_pair("material_text", "legacy", legacy)
     related += tool_pair("material_open_url", "url", url)
     related += tool_pair("material_text", "clipped", '{"materials":[{"text":"잘린 미확인 원문 55')
+    related += tool_pair("material_open_url", "waiting", '{"status":"approval_required","approval_id":7}')      # 확인 카드에서 멈춘 읽기: 지울 글이 없다
     related += tool_pair("calendar_list", "calendar", '{"events":[{"id":"keep-this-event"}]}')
     # ID를 명시해 다른 대화에서 읽은 경우도 있으며, 상관없는 채팅/일정 내역은 남아야 한다.
     message(alternate_thread, "assistant", "원래 답변을 보존한다.", {"items": related, "parts": [{"text": "원래 답변을 보존한다."}]})
@@ -234,6 +235,7 @@ def test_delete_scrubs_legacy_transcripts_at_rest_but_keeps_surviving_references
     replay = outputs(agent.history(alternate_thread))
     assert replay["legacy"]["materials"] == [{"id": live, "name": "수업 자료", "text": "남은 원문 33"}]
     assert replay["url"]["status"] == replay["clipped"]["status"] == "error"
+    assert replay["waiting"] == {"status": "approval_required", "approval_id": 7}      # 다른 자료를 지워도 기다리던 읽기가 오류로 바뀌지 않는다
     assert replay["calendar"]["events"][0]["id"] == "keep-this-event"
     other = db.one("select meta from messages where thread_id=:t", t=their_thread)["meta"]
     assert "다른 계정 기록 66" in other["items"][1]["output"]

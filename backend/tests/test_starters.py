@@ -549,9 +549,22 @@ def test_a_teacher_new_to_tukddak_gets_the_first_material_line(tk, monkeypatch):
     c = tk.login(NEWBIE)                                                                      # 학교도, 만든 자료도 없다
     wait_for(lambda: c.get("/api/usage").json()["state"] == "no_folder", timeout=20)
     got = picked_for(c, NEWBIE)
-    # 무엇으로 만들지 모르는 "모의고사 변형문제 5문항 만들어 줘"는 비서가 되물을 수밖에 없어 싣지 않는다. 일정도 없다.
-    # 남는 것은 둘이다: 학교 기출 한 부로 하는 학교 세팅(누르면 기출을 보내 달라고 안내한다)과 눌러 볼 것 하나. 뚝딱의 한마디는 붙지 않는다(소개하는 말이 먼저다)
-    assert [(i["type"], i["text"], i["source"], i["lead"]) for i in got] == [("setup", "학교 기출 한 부로 우리 학교 세팅해 줘", "intro", ""), ("lookup", SAMPLE, "intro", "")]
+    # 처음 온 선생님의 첫 화면은 자료 만들기가 맨 앞이다. 무엇으로 만들지 모르는 "모의고사 변형문제 5문항 만들어 줘"는 비서가 되물을 수밖에 없어 싣지 않고,
+    # 재료를 분명히 가리키는 글로 놓는다(학년을 모르니 고2 의 가장 최근 모의고사). 그 옆이 학교 기출 한 부로 하는 학교 세팅이다. 뚝딱의 한마디는 붙지 않는다(소개하는 말이 먼저다)
+    assert [(i["type"], i["text"], i["source"], i["lead"]) for i in got] == [
+        ("variant", "2026년 9월 고2 모의고사 20~24번으로 변형문제 5문항 만들어 줘", "intro", ""),
+        ("workbook", "2026년 9월 고2 모의고사 20번으로 워크북 만들어 줘", "intro", ""),
+        ("setup", "학교 기출 한 부로 우리 학교 세팅해 줘", "intro", "")]
+    assert SAMPLE not in [i["text"] for i in got]                                             # 눌러 볼 것(찾아보기)은 자료를 만들 수 없을 때만 그 자리를 채운다
+
+
+def test_a_new_teacher_without_credits_still_has_something_to_try(tk, monkeypatch):
+    monkeypatch.setattr(steward, "ENABLED", True)
+    tk.world.ledger.append({"id": "spent", "user_id": NEWBIE, "amount": -500, "type": "use", "reference_id": None, "description": "다 씀"})
+    c = tk.login(NEWBIE)
+    wait_for(lambda: c.get("/api/usage").json()["state"] == "no_folder", timeout=20)
+    got = picked_for(c, NEWBIE)                                                               # 크레딧이 없어 만들 수 없다. 눌러도 안 되는 자료 버튼은 놓지 않는다
+    assert [(i["type"], i["text"]) for i in got] == [("setup", "학교 기출 한 부로 우리 학교 세팅해 줘"), ("lookup", SAMPLE)]
 
 
 def test_no_material_starters_when_there_are_no_credits_to_make_them(tk):

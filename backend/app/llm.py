@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Protocol
 
-from .config import openai_client, settings, wire_model
+from .config import model_family, openai_client, settings, wire_model
 
 
 @dataclass
@@ -42,7 +42,12 @@ class LLM(Protocol):
 
 
 def _is_openai_model(model: str) -> bool:
-    return "/" not in model or model.startswith("openai/")
+    return model_family(model) == "openai"
+
+
+# Gemini 는 도구를 부를 때 준 서명(extra_content)을 도구 결과와 함께 돌려받지 못하면 요청을 거절한다(400). 서명이 없는 호출
+# (다른 모델이 부른 것)에는 Gemini 가 정해 둔 이 값을 대신 넣는다(2026-12-05 에 직접 불러 확인).
+GEMINI_NO_SIGNATURE = {"google": {"thought_signature": "skip_thought_signature_validator"}}
 
 
 def to_chat_messages(instructions: str, items: list[dict]) -> list[dict]:
@@ -53,6 +58,8 @@ def to_chat_messages(instructions: str, items: list[dict]) -> list[dict]:
         t = it.get("type")
         if t == "function_call":
             call = {"id": it["call_id"], "type": "function", "function": {"name": it["name"], "arguments": it.get("arguments") or "{}"}}
+            if it.get("extra_content"):
+                call["extra_content"] = it["extra_content"]
             if msgs and msgs[-1]["role"] == "assistant" and msgs[-1].get("tool_calls") is not None and not msgs[-1].get("_closed"):
                 msgs[-1]["tool_calls"].append(call)
             elif msgs and msgs[-1]["role"] == "assistant" and "tool_calls" not in msgs[-1]:
@@ -133,6 +140,15 @@ def watched(open_stream: Callable[[], Any], finish: Callable[[Any], Any] | None 
 _stream_client = None
 
 
+class OutputCut(RuntimeError):
+    """모델의 답이 끝나기 전에 끊겼다(게이트웨이의 내용 필터, 출력 길이 상한). reason 은 게이트웨이가 알려 준 까닭이다.
+    같은 입력을 다시 보내도 같은 자리에서 끊기므로, 부른 쪽은 다시 시도하지 말고 다른 길을 찾는다."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"모델의 답이 중간에 끊겼어요({reason})")
+        self.reason = reason
+
+
 def responses_final(gap: float = 90, attempts: int = 3, on_event: Callable[[Any], None] | None = None, **kwargs: Any) -> Any:
     """Responses API 를 스트리밍으로 부르고 끝난 응답을 돌려준다. 멈춘 응답은 끊고 다시 시도한다.
     (기억 정리·제안·브리핑·웹 검색처럼 글자를 흘려보낼 필요는 없지만 몇 분씩 걸려 있으면 안 되는 호출에 쓴다.)"""
@@ -144,9 +160,12 @@ def responses_final(gap: float = 90, attempts: int = 3, on_event: Callable[[Any]
     for attempt in range(attempts):
         events = watched(lambda: _stream_client.responses.stream(**kwargs), lambda s: s.get_final_response(),
                          gap=gap, first=STREAM_FIRST_SEC)
+        cut = ""
         try:
             while True:
                 ev = next(events)
+                if ev.type == "response.incomplete":      # 답이 끊겼다. 이 뒤에 SDK 가 "끝난 응답이 없다"는 오류를 낸다
+                    cut = str(getattr(getattr(ev.response, "incomplete_details", None), "reason", "") or "incomplete")
                 if on_event is not None:
                     on_event(ev)
         except StopIteration as done:
@@ -154,11 +173,16 @@ def responses_final(gap: float = 90, attempts: int = 3, on_event: Callable[[Any]
         except TimeoutError:
             if attempt == attempts - 1:
                 raise
+        except RuntimeError:
+            if cut:
+                raise OutputCut(cut) from None
+            raise
 
 
 class OpenAILLM:
-    """게이트웨이(또는 OpenAI) 어댑터. OpenAI 모델은 Responses API, 그 밖(Claude, Gemini 등)은
-    Chat Completions 로 부른다. 게이트웨이에서 비 OpenAI 모델은 Responses 스트리밍이 깨진다(2026-12-01 확인)."""
+    """실제 모델 어댑터. OpenAI 모델은 Responses API, 그 밖(Gemini, Claude 등)은 Chat Completions 로 부른다.
+    게이트웨이 주소(LLM_BASE_URL)가 없으면 OpenAI 와 Gemini 를 각각 직접 부르고(config.DirectClient), 있으면 모두 게이트웨이로 보낸다.
+    게이트웨이에서 비 OpenAI 모델은 Responses 스트리밍이 깨진다(2026-12-01 확인)."""
 
     is_fake = False
 
@@ -169,7 +193,7 @@ class OpenAILLM:
         from openai import Timeout   # SDK 가 쓰는 HTTP 라이브러리의 것(httpx 의 Timeout 을 넘기면 환경에 따라 거절된다)
 
         self.stream_client = openai_client(timeout=Timeout(180, read=75, connect=15), max_retries=0)
-        via = "OpenGateway" if settings.llm_base_url else "OpenAI"
+        via = "OpenGateway" if settings.llm_base_url else "Gemini" if model_family(settings.llm_model) == "google" else "OpenAI"
         self.name = f"{settings.llm_model} ({via})"
 
     # ---- 대화
@@ -181,6 +205,7 @@ class OpenAILLM:
             yield from self._stream_chat(instructions, input, tools, model)
 
     def _stream_responses(self, instructions: str, input: list[dict], tools: list[dict], model: str) -> Iterator[tuple[str, Any]]:
+        input = [{k: v for k, v in it.items() if k != "extra_content"} for it in input]      # Gemini 의 서명은 OpenAI 가 받지 않는다
         kwargs: dict[str, Any] = dict(model=wire_model(model), instructions=instructions, input=input)
         if tools:
             kwargs["tools"] = tools
@@ -204,8 +229,12 @@ class OpenAILLM:
         yield ("done", LLMResult(resp.output_text or "", calls, raw))
 
     def _stream_chat(self, instructions: str, input: list[dict], tools: list[dict], model: str) -> Iterator[tuple[str, Any]]:
-        kwargs: dict[str, Any] = dict(model=model, messages=to_chat_messages(instructions, input),
-                                      stream=True, max_tokens=4000)
+        messages = to_chat_messages(instructions, input)
+        if model_family(model) == "google" and not settings.llm_base_url:
+            for m in messages:
+                if m.get("tool_calls") and not m["tool_calls"][0].get("extra_content"):
+                    m["tool_calls"][0]["extra_content"] = GEMINI_NO_SIGNATURE
+        kwargs: dict[str, Any] = dict(model=model, messages=messages, stream=True, max_tokens=4000)
         if tools:
             kwargs["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                                  "parameters": t["parameters"]}} for t in tools]
@@ -218,17 +247,21 @@ class OpenAILLM:
                 text += d.content
                 yield ("text", d.content)
             for tc in d.tool_calls or []:
-                e = acc.setdefault(tc.index, {"id": "", "name": "", "args": ""})
+                # Gemini 를 직접 부르면 번호(index) 없이 호출 하나를 한 조각에 통째로 보낸다. id 가 붙은 조각을 새 호출로 본다.
+                key = tc.index if tc.index is not None else (len(acc) if tc.id or not acc else len(acc) - 1)
+                e = acc.setdefault(key, {"id": "", "name": "", "args": "", "extra": None})
                 e["id"] = tc.id or e["id"]
+                e["extra"] = (tc.model_extra or {}).get("extra_content") or e["extra"]
                 if tc.function:
                     e["name"] = tc.function.name or e["name"]
                     e["args"] += tc.function.arguments or ""
-        calls = [ToolCall(e["id"], e["name"], _parse_args(e["args"])) for _, e in sorted(acc.items())]
+        found = [e for _, e in sorted(acc.items())]
+        calls = [ToolCall(e["id"], e["name"], _parse_args(e["args"])) for e in found]
         raw: list[dict] = []
         if text and calls:
             raw.append({"role": "assistant", "content": text})
-        raw += [{"type": "function_call", "call_id": c.call_id, "name": c.name,
-                 "arguments": json.dumps(c.arguments, ensure_ascii=False)} for c in calls]
+        raw += [{"type": "function_call", "call_id": c.call_id, "name": c.name, "arguments": json.dumps(c.arguments, ensure_ascii=False),
+                 **({"extra_content": e["extra"]} if e["extra"] else {})} for c, e in zip(calls, found)]
         yield ("done", LLMResult(text, calls, raw))
 
     # ---- 구조화 출력
@@ -304,7 +337,7 @@ class FakeLLM:
         self.route_responses: list[dict] = []     # 테스트가 채워 넣는다: 새 메시지가 어느 구간에 이어지는지(app/segments.py)의 답. 비면 규칙으로 답한다
         self.seen_route_inputs: list[str] = []
         self.seen_images: list[int] = []          # 그 호출에 함께 넘어온 그림 수
-        self.rules: list[Rule] = [_rule_material, _rule_export, _rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
+        self.rules: list[Rule] = [_rule_exam_setup, _rule_material, _rule_export, _rule_mock_exam, _rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
         self._n = 0
 
     def _next_id(self) -> str:
@@ -332,6 +365,8 @@ class FakeLLM:
         if last.get("type") == "function_call_output":
             out = json.loads(last.get("output") or "{}")
             follow = _chain_school(out)
+            if follow is None:
+                follow = _chain_mock_exam(input, out)
             if follow is None:
                 follow = _chain_material(next((m["content"] for m in reversed(input) if m.get("role") == "user"), ""), out)
             if follow is None:
@@ -420,6 +455,41 @@ def _rule_invite(text: str, _input: list[dict]) -> LLMResult | None:
     return LLMResult("", [ToolCall("", "calendar_invite", {
         "summary": "저녁 약속", "start": "2030-01-03T19:00:00+09:00", "end": "2030-01-03T21:00:00+09:00",
         "attendees": ["friend@example.com"]})])
+
+
+def _rule_exam_setup(text: str, _input: list[dict]) -> LLMResult | None:
+    """(가짜 모델) 시험지를 보내며 기출 세팅을 부탁하면 그 도구를 부른다(머리말은 도구가 읽는다)."""
+    if "[보낸 자료 #" not in text or not re.search(r"기출.*(세팅|분석|등록)", text.split("[보낸 자료 #", 1)[0]):
+        return None
+    return LLMResult("", [ToolCall("", "tukddak_exam_setup", {})])
+
+
+def _rule_mock_exam(text: str, _input: list[dict]) -> LLMResult | None:
+    """(가짜 모델) 동형모의고사를 만들어 달라고 하면 그 도구를 부른다. 문항 수를 말했으면 그대로 넘긴다. 범위는 넘기지 않는다(저장해 둔 범위를 서버가 쓴다)."""
+    words = text.split("[보낸 자료 #", 1)[0]
+    if "[보낸 자료 #" in text or not re.search(r"동형\s*모의고사.*(만들|줘)", words):
+        return None
+    count = re.search(r"(\d+)\s*(?:문항|문제)", words)
+    level = next((lv for lv in ("더 어렵게", "조금 쉽게") if lv in words), None)
+    return LLMResult("", [ToolCall("", "tukddak_mock_exam", {**({"count": int(count.group(1))} if count else {}), **({"difficulty": level} if level else {})})])
+
+
+def _chain_mock_exam(input: list[dict], out: dict) -> LLMResult | None:
+    """(가짜 모델) 동형모의고사 도구의 답을 받았으면 그 답에 맞는 한마디를 한다."""
+    last = input[-1]
+    call = next((m for m in reversed(input) if m.get("type") == "function_call" and m.get("call_id") == last.get("call_id")), None)
+    if not call or call.get("name") != "tukddak_mock_exam":
+        return None
+    if out.get("status") == "approval_required":
+        return LLMResult("기억해 둔 기출과 저장해 두신 범위로 잡아 봤어요. 맞으면 아래 카드에서 ‘만들기’만 눌러 주세요.")
+    if out.get("need") == "exams":
+        return LLMResult("이 학교는 아직 분석해 둔 기출이 없어요. 지난 시험지를 사진이나 PDF 로 올려 주시면 분석한 뒤에 동형모의고사를 이어서 준비할게요.")
+    if out.get("need") == "scope":
+        return LLMResult("기출은 준비돼 있어요. 이번 시험 범위만 알려 주세요.")
+    if out.get("status") == "error":
+        return LLMResult(str(out.get("message") or "지금은 준비하지 못했어요.").split(". ")[0] + ".")
+    quoted = re.search(r'"([^"]+)"', str(out.get("message") or ""))
+    return LLMResult(quoted.group(1) if quoted else "아래에서 골라 주세요.")
 
 
 def _rule_tukddak(text: str, _input: list[dict]) -> LLMResult | None:
