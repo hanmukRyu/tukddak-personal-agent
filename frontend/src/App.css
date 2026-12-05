@@ -387,9 +387,20 @@ a { color: inherit; }
 
 /* ---------------------------------------------------------------- 로그인 (로그인하지 않았을 때의 대화 화면) */
 .login-top { justify-content: center; }
-.login-msgs { justify-content: flex-end; padding-bottom: 8px; }
-.login-msgs .msg { gap: 10px; }
+/* 내용을 아래에 붙여 그린다. 화면이 낮아 넘치면 위에서부터 그리고 밀어서 볼 수 있다(justify-content: flex-end 로 붙이면 위로 넘친 인사에 닿지 못한다). */
+.login-msgs { padding-bottom: 8px; }
+.login-msgs .msg { gap: 10px; margin-top: auto; }
 .login-card { gap: 11px; }
+/* 인사를 한 글자씩 쓰는 자리: 다 쓴 모양(보이지 않는 틀)을 같은 칸에 겹쳐 자리를 먼저 잡고 그 안에서 쓴다. 카드는 다 쓴 뒤에 올라오고, 자리는 처음부터 잡아 둔다. */
+.type-stack { display: grid; width: 100%; }
+.type-stack > div { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.type-ghost { visibility: hidden; }
+.login-card.wait { visibility: hidden; }
+.login-card.in { animation: welcome-in .35s ease-out; }
+.login-card.in .provider { animation: welcome-in .35s ease-out backwards; }
+.login-card.in .provider:nth-child(2) { animation-delay: .08s; }
+.login-card.in .provider:nth-child(3) { animation-delay: .16s; }
+@media (prefers-reduced-motion: reduce) { .login-card.in, .login-card.in .provider { animation: none; } }
 .providers { display: flex; flex-direction: column; gap: 8px; }
 .providers input { height: 48px; border: 1px solid var(--fill-2); background: #fff; border-radius: 16px; padding: 0 15px; outline: none; width: 100%; }
 .providers input:focus { border-color: #111; }
