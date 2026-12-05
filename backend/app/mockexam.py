@@ -544,8 +544,13 @@ def credit_card(a: dict) -> dict:
     """크레딧이 모자랄 때: 잔액으로 되는 문항 수를 계산해 고르는 카드를 붙인다. 아무것도 차감하지 않았다."""
     need, bal, total, can = a["needed"], a["balance"], a["total"], int(a["affordable"])
     head = f"선생님, {total}문항에는 {need:,}크레딧이 필요한데 지금 잔액은 {bal:,}크레딧이에요."
-    options = [{"key": "later", "label": f"크레딧을 채운 뒤 {total}문항 만들기", "sub": "충전은 PC 의 뚝딱에서 해요. 채우신 뒤 말씀해 주세요",
-                "prompt": f"크레딧을 채운 뒤에 {total}문항으로 다시 부탁할게"}]
+    from . import credits
+
+    if credits.enabled():      # 이 앱에서 충전할 수 있다: 누르면 충전 카드가 뜬다(tukddak_credit_shop). 충전한 뒤에는 다시 부탁해야 한다(동형모의고사는 충전 뒤에 이어 띄우지 않는다)
+        options = [{"key": "charge", "label": "크레딧 충전하기", "sub": f"충전하신 뒤 {total}문항으로 다시 말씀해 주세요", "prompt": "크레딧 충전해 줘"}]
+    else:
+        options = [{"key": "later", "label": f"크레딧을 채운 뒤 {total}문항 만들기", "sub": "충전은 PC 의 뚝딱에서 해요. 채우신 뒤 말씀해 주세요",
+                    "prompt": f"크레딧을 채운 뒤에 {total}문항으로 다시 부탁할게"}]
     if can >= 1:
         head += f" {can}문항까지는 만들 수 있어요."
         options.insert(0, {"key": "fewer", "label": f"{can}문항으로 줄여 만들기", "sub": f"{can * RATE:,}크레딧 · 기출 비중대로 {can}문항",

@@ -1537,9 +1537,17 @@ def after_register(thread_id: int | None, res: dict) -> None:
         gateway.audit(spec.name, spec.version, "T3", planned, "approval_required", ctx, approval_id=appr["id"])
     except Exception as e:  # noqa: BLE001
         why = str(e) if isinstance(e, gateway.Refused) else ""
-        short = "크레딧이 모자라서" if "크레딧이 모자라" in why else "지금은"
+        lack = isinstance(e, gateway.Refused) and e.extra.get("ui_card")      # 크레딧이 모자라고 줄여서 만들 수 있는 것도 없다: 얼마나 모자란지와 충전하는 길을 카드로 보인다
+        if lack:      # 거절의 글은 답 아래의 카드를 가리킨다. 여기서는 사실만 적고, 카드는 이 알림에 붙인다
+            add_event_message(thread_id, f"{done} 이어서 {kind} 만들기 확인 카드는 띄우지 못했다(크레딧이 모자라다: 필요 {lack['needed']}, 잔액 {lack['balance']}).\n{note}",
+                              {"kind": "registered", "headline": f"{done} 그런데 크레딧이 모자라서 {kind}는 준비하지 못했어요.", "card": lack})
+            return
         add_event_message(thread_id, f"{done} 이어서 {kind} 만들기 확인 카드는 띄우지 못했다({why or e}).\n{note}",
-                          {"kind": "registered", "headline": f"{done} 그런데 {short} {kind} 만들기를 준비하지 못했어요. '방금 넣은 지문으로 {kind} 만들어 줘'라고 다시 말씀해 주세요."})
+                          {"kind": "registered", "headline": f"{done} 그런데 지금은 {kind} 만들기를 준비하지 못했어요. '방금 넣은 지문으로 {kind} 만들어 줘'라고 다시 말씀해 주세요."})
+        return
+    if planned.get("_fit"):      # 크레딧이 모자라서 서버가 지금 잔액에 맞게 줄였다. 카드 위에 얼마나 모자란지가 함께 보인다
+        add_event_message(thread_id, f"{done} 이어서 {kind}를 만들려는데 크레딧이 모자라서, 줄인 구성의 확인 카드를 띄웠다(선생님이 '만들기'를 눌러야 시작된다).\n{note}",
+                          {"kind": "approval_next", "approval_id": appr["id"], "approval": appr, "headline": f"{done} {planned['_fit']['say']}"})
         return
     add_event_message(thread_id, f"{done} 이어서 {kind} 만들기 확인 카드를 띄웠다(선생님이 '만들기'를 눌러야 시작된다).\n{note}",
                       {"kind": "approval_next", "approval_id": appr["id"], "approval": appr,

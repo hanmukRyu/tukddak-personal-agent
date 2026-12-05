@@ -90,13 +90,16 @@ def shop() -> dict:
 
 # ---------------------------------------------------------------- 충전하러 가기 전에 하던 일
 
-def remember(thread_id: int | None, args: dict | None = None, needed: int = 0) -> None:
+def remember(thread_id: int | None, args: dict | None = None, needed: int = 0) -> str:
     """충전 카드를 띄운 대화 구간과, 크레딧이 모자라 멈춘 부탁(만들기 도구의 인자)을 적어 둔다. 충전이 끝나면 여기서 이어 간다.
-    부탁 없이 불리면(충전 카드만 띄웠다) 같은 구간에서 방금 멈춘 부탁은 그대로 둔다: 부족 카드를 본 선생님이 "충전할게"라고 말해도 충전 뒤에 이어 준다."""
+    부탁 없이 불리면(충전 카드만 띄웠다) 같은 구간에서 방금 멈춘 부탁은 그대로 둔다: 부족 카드를 본 선생님이 "충전할게"라고 말해도 충전 뒤에 이어 준다.
+    돌려주는 것은 이 부탁의 표다. 모자랄 때 함께 띄운 줄인 구성의 확인 카드에 적어 두었다가(generation.short), 충전 뒤에 그 카드를 찾는 데 쓴다."""
     before = _pending()
+    key = secrets.token_hex(6)
     if args is None and before and before.get("args") and before.get("thread_id") == thread_id:
-        args, needed = before["args"], before.get("needed") or 0
-    db.ukv_set("charge:pending", {"thread_id": thread_id, "args": args, "needed": int(needed or 0), "at": time.time()})
+        args, needed, key = before["args"], before.get("needed") or 0, before.get("key") or key
+    db.ukv_set("charge:pending", {"thread_id": thread_id, "args": args, "needed": int(needed or 0), "key": key, "at": time.time()})
+    return key
 
 
 def settled(thread_id: int | None) -> None:
@@ -109,25 +112,6 @@ def settled(thread_id: int | None) -> None:
 def _pending() -> dict | None:
     p = db.ukv_get("charge:pending")
     return p if isinstance(p, dict) and time.time() - float(p.get("at") or 0) < PENDING_KEEP_SEC else None
-
-
-def short(ctx: Ctx, args: dict, refused: Refused) -> Refused:
-    """크레딧이 모자라 거절된 만들기 부탁에 충전 카드를 붙인다. 부탁은 적어 두었다가 충전 뒤에 이어 준다."""
-    from .generation import RATE
-
-    needed, balance = int(refused.extra["needed"]), int(refused.extra["balance"])
-    card: dict[str, Any] = {"kind": "credit_short", "needed": needed, "balance": balance, "short": needed - balance}
-    charges = refused.extra.get("charges") or {}
-    if refused.extra.get("kind") == "variant" and len(charges) == 1:      # 단가가 하나일 때만 '지금 잔액으로 몇 문항'을 말할 수 있다
-        count = balance // RATE[next(iter(charges))]
-        if count >= 1:
-            card["less"] = {"count": count, "text": f"{count}문항만 만들어 줘"}
-    remember(ctx.thread_id, args, needed)
-    return Refused(
-        f"크레딧이 모자라다. 이 자료에는 {needed}크레딧이 필요하고 지금 잔액은 {balance}크레딧이다({needed - balance}크레딧 부족). "
-        "아무것도 만들지 않았고 차감된 것도 없다. 답 아래에 충전 카드를 띄웠다. 사용자에게 이 숫자를 그대로 말하고, "
-        "아래 카드에서 바로 충전하거나 문항 수를 줄일 수 있다고 한 문장으로 말한다. 충전하는 방법을 따로 설명하지 않는다.",
-        **{**refused.extra, "ui_card": card})
 
 
 # ---------------------------------------------------------------- 주문
@@ -331,28 +315,59 @@ def _announce(row: dict) -> bool:
     db.ukv_set("charge:pending", None)
     if not thread_id or not pend or not pend.get("args") or pend.get("thread_id") != thread_id:
         return False
-    return _resume(thread_id, pend["args"])
+    return _resume(thread_id, pend["args"], pend.get("key"))
 
 
-def _resume(thread_id: int, args: dict) -> bool:
-    """크레딧이 모자라 멈췄던 부탁의 계획을 다시 세워 확인 카드를 띄운다. 만들기는 선생님이 카드의 '만들기'를 눌러야 시작된다."""
+def _fit_card(thread_id: int, key: str | None) -> dict | None:
+    """크레딧이 모자랄 때 그 부탁과 함께 띄운, 줄인 구성의 확인 카드(app/generation.py 의 short). 없으면 None."""
+    if not key:
+        return None
+    return db.one("""select id, status, args from approvals where user_id=:u and thread_id=:t and tool='tukddak_generate'
+                     and args->'_fit'->>'pending' = :k order by id desc limit 1""", u=db.uid(), t=thread_id, k=key)
+
+
+def _resume(thread_id: int, args: dict, key: str | None = None) -> bool:
+    """크레딧이 모자라 멈췄던 부탁의 계획을 다시 세워 확인 카드를 띄운다. 만들기는 선생님이 카드의 '만들기'를 눌러야 시작된다.
+    모자랄 때 줄인 구성의 확인 카드를 함께 띄웠다면: 아직 누르지 않은 카드는 닫는다(이제 부탁한 대로 만들 수 있다. 두 장이 함께 살아 있으면 같은 자료를 두 번 만들게 된다).
+    이미 그 카드로 만들었으면 남은 것만 이어 준다. 남은 것을 한 번의 부탁으로 적을 수 없으면(유형까지 줄였던 워크북) 처음 부탁 그대로 띄우고 그렇다고 적는다."""
     from . import gateway
     from .workflows import add_event_message
 
     spec = gateway.REGISTRY["tukddak_generate"]
     th = db.one("select tainted from threads where id=:t", t=thread_id)
     ctx = Ctx(thread_id=thread_id, tainted=bool(th and th["tainted"]))
+    fit, made, rest = _fit_card(thread_id, key), None, False
+    if fit and fit["status"] == "pending":
+        gateway.reject_approval(fit["id"])
+    elif fit and fit["status"] in ("executing", "done"):
+        made = fit["args"]
+        if made["_fit"].get("rest"):
+            args, rest = made["_fit"]["rest"], True
     try:
         planned = spec.prepare(ctx, args) if spec.prepare else args
         appr = gateway.create_approval(ctx, spec, planned, "T3")
         gateway.audit(spec.name, spec.version, "T3", planned, "approval_required", ctx, approval_id=appr["id"])
     except Exception as e:  # noqa: BLE001
         still = isinstance(e, Refused) and "needed" in e.extra
-        why = (f"충전했지만 아까 부탁하신 자료에는 아직 {int(e.extra['needed']) - int(e.extra['balance']):,}크레딧이 모자라요. 문항 수를 줄이거나 더 충전해 주세요."
+        lack = f"{int(e.extra['needed']) - int(e.extra['balance']):,}" if still else ""
+        why = (f"충전했지만 아까 부탁하신 자료에는 아직 {lack}크레딧이 모자라요. 문항 수를 줄이거나 더 충전해 주세요."
                if still else "아까 부탁하신 자료는 다시 준비하지 못했어요. 한 번 더 말씀해 주시면 바로 준비할게요.")
-        add_event_message(thread_id, f"충전 뒤에 아까 부탁한 자료의 확인 카드는 띄우지 못했다({e}).", {"kind": "registered", "headline": why})
+        # 대화에 남기는 글은 다음 답을 쓰는 모델도 읽는다. 거절의 글(화면에 없는 카드를 가리킬 수 있다)을 그대로 옮기지 않고 사실만 적는다.
+        fact = f"아직 {lack}크레딧이 모자라다" if still else type(e).__name__
+        add_event_message(thread_id, f"충전 뒤에 아까 부탁한 자료의 확인 카드는 띄우지 못했다({fact}).",
+                          {"kind": "registered", "headline": why, **({"card": e.extra["ui_card"]} if still and e.extra.get("ui_card") else {})})
         return False
     title = planned.get("title") or "자료"
-    add_event_message(thread_id, f"충전 뒤에 아까 부탁한 자료({title})의 만들기 확인 카드를 다시 띄웠다(선생님이 '만들기'를 눌러야 시작된다).",
-                      {"kind": "approval_next", "approval_id": appr["id"], "approval": appr, "headline": f"아까 부탁하신 {title}, 이어서 만들까요?"})
+    if planned.get("_fit"):      # 충전했는데도 모자라서 서버가 다시 줄였다. 카드 위에 얼마나 모자란지가 함께 보인다
+        head, fact = planned["_fit"]["say"], f"충전했지만 아직 모자라서 줄인 구성({title})의 확인 카드를 띄웠다"
+    elif rest:
+        head, fact = f"먼저 만드신 것을 뺀 나머지예요. {title}, 이어서 만들까요?", f"충전 뒤에 아까 부탁한 자료 가운데 아직 만들지 않은 나머지({title})의 확인 카드를 띄웠다"
+    elif made:
+        unit = "개" if made.get("kind") == "workbook" else "문항"
+        head = f"아까 부탁하신 {title}예요. 먼저 만드신 {made.get('total')}{unit}도 다시 들어 있어요. 이어서 만들까요?"
+        fact = f"충전 뒤에 아까 부탁한 자료({title})의 확인 카드를 다시 띄웠다. 줄여서 먼저 만든 {made.get('total')}{unit}가 다시 들어 있다"
+    else:
+        head, fact = f"아까 부탁하신 {title}, 이어서 만들까요?", f"충전 뒤에 아까 부탁한 자료({title})의 만들기 확인 카드를 다시 띄웠다"
+    add_event_message(thread_id, f"{fact}(선생님이 '만들기'를 눌러야 시작된다).",
+                      {"kind": "approval_next", "approval_id": appr["id"], "approval": appr, "headline": head})
     return True
