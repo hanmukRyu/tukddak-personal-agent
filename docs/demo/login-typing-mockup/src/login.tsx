@@ -1,5 +1,6 @@
 /** 로그인 화면(로그인하지 않았을 때의 대화 화면)과 인사를 한 글자씩 쓰는 움직임.
-    마크업과 클래스 이름은 frontend/src/Login.tsx 를, 쓰는 빠르기는 frontend/src/Chat.tsx 의 useTypedLines 를 그대로 따른다. */
+    마크업과 클래스 이름은 frontend/src/Login.tsx 를, 쓰는 빠르기는 useTypedLines 를 그대로 따른다.
+    구현하기 전에 그린 것이다. 그때 useTypedLines 는 frontend/src/Chat.tsx 에 있었고, 실제 앱에 넣으면서 frontend/src/typed.ts 로 옮겼다. */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { Mascot } from '@app/Mascot'
 import { Icon } from '@app/ui'
