@@ -97,8 +97,19 @@ def main() -> int:
         print(f"  빨간 도구 줄: {lines}", flush=True)
         bad = [x for x in lines if len(x) > 40 or any(w in x for w in MODEL_WORDS)]
         ok("못 한 일의 빨간 도구 줄에 모델에게 주는 안내가 보이지 않는다(짧은 한 줄이거나 '잘 안 됐어요'만)", bad == [], str(bad))
+        if not lines:      # 모델이 만들기 도구를 부르지 않고 스스로 못 찾았다고 답했다. 도구가 거절할 부탁으로 한 번 더 본다: 한 번에 만들 수 있는 수(250)를 넘긴다
+            answer = send(page, "모의고사 26년 9월 고2 18-45번 지문으로 변형문제 300문제 만들어줘")
+            print(f"  답: {answer!r}", flush=True)
+            lines = page.locator(".msg.assistant").last.locator(".tool-lines .err").all_inner_texts()
+            print(f"  빨간 도구 줄: {lines}", flush=True)
+            bad = [x for x in lines if len(x) > 40 or any(w in x for w in MODEL_WORDS)]
+            ok("도구가 거절했을 때의 빨간 줄도 짧은 한 줄이다", bad == [], str(bad))
+            if page.locator(".card.approval.pending").count():      # 모델이 수를 줄여 불렀으면 카드가 뜬다. 만들지 않고 닫는다
+                page.locator(".card.approval.pending").get_by_role("button", name="바꾸기").click()
+                page.locator(".composer[data-busy='0']").wait_for(timeout=120000)
         if not lines:
             print("NOTE 이번에는 빨간 도구 줄이 나오지 않았다(모델이 도구를 실패 없이 썼거나 부르지 않았다). 이 항목은 이 서버에서 보지 못했다.", flush=True)
+        page.wait_for_timeout(800)
         page.screenshot(path=str(out / "stage-2-tool-line.png"))
         ok("화면에 스크립트 오류가 없다", errors == [], str(errors[:3]))
         b.close()
