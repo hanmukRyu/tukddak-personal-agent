@@ -517,15 +517,22 @@ def first_buttons(p: dict | None, count: int = 5) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     try:
         src = _first_source(p or {}, count)
-        if not src:
-            return out
+    except _CANNOT:
+        return out
+    if not src:
+        return out
+    # 둘을 따로 확인한다. 한 번에 20문항씩 만드는 선생님은 잔액이 모자라 변형문제 계획이 서지 않아도 지문 하나짜리 워크북은 만들 수 있다
+    try:
         generation.plan({"kind": "variant", "refs": src["refs"], "count": count, **src["base"]})
         out.append(("variant", src["variant"]))
-        if src["workbook"]:
-            generation.plan({"kind": "workbook", "refs": src["refs"][:1], **src["base"]})
-            out.append(("workbook", src["workbook"]))
     except _CANNOT:
         pass
+    if src["workbook"]:
+        try:
+            generation.plan({"kind": "workbook", "refs": src["refs"][:1], **src["base"]})
+            out.append(("workbook", src["workbook"]))
+        except _CANNOT:
+            pass
     return out
 
 

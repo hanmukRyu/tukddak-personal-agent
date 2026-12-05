@@ -1075,16 +1075,20 @@ def request(reason: str) -> None:
 # ---------------------------------------------------------------- 첫 화면에 내주기
 
 def _offered_range(ranges: list[dict]) -> dict | None:
-    """자료 버튼이 가리킬 저장 범위 하나. 하나뿐이면 그것이다. 여럿이면 지금 시험철의 범위만 보고, 최근에 쓴 폴더부터 그 폴더의 범위가 하나인 것을 고른다.
-    어느 것인지 정할 수 없으면 None 이다(그런 글은 비서가 되물을 수밖에 없다)."""
+    """자료 버튼이 가리킬 저장 범위 하나. 하나뿐이면 그것이다. 여럿이면 최근에 쓴 폴더부터 보고, 그 폴더의 지금 시험철에 저장해 둔 범위를 고른다.
+    지금 시험철은 뚝딱 홈이 그 폴더에 보여 주는 철이다(선생님이 다음 철을 미리 시작해 두었으면 그것. 시험일을 여쭙는 권유와 같은 철을 가리킨다).
+    어느 것인지 정할 수 없으면 None 이다(그런 글은 비서가 되물을 수밖에 없다). 뚝딱을 읽지 못했을 때도 None 이다(고르기 전체를 멈추지 않는다)."""
     if len(ranges) <= 1:
         return ranges[0] if ranges else None
-    season = generation.calendar_season(db.now_kst().date())
-    current = [r for r in ranges if r["key"].partition("|")[2] == season]
-    for f in generation.folders():
-        mine = [r for r in current if r["folder_key"] == f["key"]]
-        if mine:
-            return mine[0] if len(mine) == 1 else None
+    today = db.now_kst().date()
+    try:
+        folders, manual = generation.folders(), generation._pref_map("home_seasons:manualSeasons:")
+    except (generation.NotConnected, generation.LoginExpired, generation.TukddakError):
+        return None
+    by_key = {r["key"]: r for r in ranges}
+    for f in folders:
+        if rng := by_key.get(f"{f['key']}|{generation._season_of(f['key'], today, manual)}"):
+            return rng
     return None
 
 

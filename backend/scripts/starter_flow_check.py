@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import generation_flow_check as g  # noqa: E402
+from app import db, generation  # noqa: E402
 from evals.tukddak_stub import NEWBIE, serve  # noqa: E402
 
 SHOTS = ROOT.parent / "docs" / "demo" / "starters"
@@ -162,20 +163,30 @@ def main() -> None:
             # ---------------------------------------------------------------- 뚝딱에서 자료를 만들어 온 선생님이 비서를 처음 열었다(한마디도 안 했다)
             page = b.new_context(**phone).new_page()
             g.login(page, "veteran@example.com")
+            # 시험일은 2학기 기말고사를 여쭙는 때(12월 20일까지)에만 여쭌다. 그 뒤에 돌리면 자료 버튼 둘만 뜬다.
+            today = db.now_kst().date()
+            asking = generation.calendar_season(today) == "2026-s2final" and generation._asking("2026-s2final", today)
+            want = VETERAN_BUTTONS if asking else VETERAN_BUTTONS[1:]
             ok("만들어 온 선생님의 첫 화면: 시험일을 여쭙는 버튼과, 그 선생님의 학교·범위·늘 만드시던 20문항으로 쓴 자료 버튼이 뜬다. 눌러 볼 견본(TED)은 없다",
-               until(page, lambda: buttons(page) == VETERAN_BUTTONS, timeout=40), str(buttons(page)))
+               until(page, lambda: buttons(page) == want, timeout=40), str(buttons(page)))
             page.locator(".usage-card").wait_for(timeout=30000)
             page.wait_for_timeout(900)
             spot = page.evaluate("""() => {
-              const r = (q) => document.querySelector(q).getBoundingClientRect()
+              const r = (q) => { const el = document.querySelector(q); return el ? el.getBoundingClientRect() : null }
               const card = r('.usage-card'), ask = r('.welcome-ask .bubble'), first = r('.starters button')
-              return { card_above: card.bottom <= ask.top, gap: Math.round(first.top - ask.bottom), asks: document.querySelectorAll('.welcome-ask .bubble').length,
-                       ask: document.querySelector('.welcome-ask .bubble').textContent }
+              const el = document.querySelector('.welcome-ask .bubble')
+              return { card_above: card && ask ? card.bottom <= ask.top : null, gap: ask && first ? Math.round(first.top - ask.bottom) : null,
+                       asks: document.querySelectorAll('.welcome-ask .bubble').length, ask: el ? el.textContent : '' }
             }""")
-            ok("시험일을 여쭙는 한마디는 사용 기록 카드 아래, 버튼 바로 위에 선다", spot["card_above"] and 0 <= spot["gap"] <= 24 and spot["asks"] == 1 and "언제예요?" in spot["ask"], str(spot))
             whole = page.locator(".msgs").inner_text()
-            ok("그 한마디가 소개를 대신하지 않는다(인사는 누구인지와 하는 일을 말하고, 여쭙는 말은 한 번만 나온다)",
-               "안녕하세요, 선생님." in whole and "맡겨 주세요" in whole and whole.count("언제예요?") == 1, whole[:200])
+            if asking:
+                ok("시험일을 여쭙는 한마디는 사용 기록 카드 아래, 버튼 바로 위에 선다",
+                   bool(spot["card_above"]) and spot["gap"] is not None and 0 <= spot["gap"] <= 24 and spot["asks"] == 1 and "언제예요?" in spot["ask"], str(spot))
+                ok("그 한마디가 소개를 대신하지 않는다(인사는 누구인지와 하는 일을 말하고, 여쭙는 말은 한 번만 나온다)",
+                   "안녕하세요, 선생님." in whole and "맡겨 주세요" in whole and whole.count("언제예요?") == 1, whole[:200])
+            else:
+                print("NOTE 오늘은 시험일을 여쭙는 때가 아니다. 여쭙는 한마디의 자리는 보지 못했다", flush=True)
+                ok("여쭐 것이 없으면 버튼 위에 한마디가 없고, 인사는 누구인지와 하는 일을 말한다", spot["asks"] == 0 and "안녕하세요, 선생님." in whole and "맡겨 주세요" in whole, str(spot))
             page.screenshot(path=str(SHOTS / "9-veteran-first-visit.png"))
             page.locator(".chat .msgs").evaluate("(el) => el.scrollTo(0, el.scrollHeight)")      # 사용 기록 카드가 길어, 버튼은 밀어 올려야 보인다
             page.wait_for_timeout(400)
