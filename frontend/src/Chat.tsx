@@ -9,6 +9,7 @@ import { AttachButton, AttachTray, ChoicesCard, SentFiles, useAttachments, WorkC
 import { ExamSetupCard, SetupFixForm } from './ExamSetup'
 import { MockFixForm } from './MockExam'
 import { LiveView } from './Live'
+import { ChargeDone, CreditShopCard, CreditShortCard } from './Charge'
 
 export type Msg = { id?: number; key?: string; thread_id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
 /** 답을 이루는 조각. 말한 순서대로 놓인다: 문단(말풍선) 또는 도구 호출. */
@@ -690,6 +691,8 @@ function ToolCards({ tools, name, data, onChange, onPick }: { tools: Json[]; nam
         if (t.card.kind === 'file') return <FileCard key={i} c={t.card} />
         if (t.card.kind === 'choices') return <ChoicesCard key={i} c={t.card} onPick={onPick} />
         if (t.card.kind === 'work') return <WorkCard key={i} c={t.card} />
+        if (t.card.kind === 'credit_short') return <CreditShortCard key={i} c={t.card} onPick={onPick} />
+        if (t.card.kind === 'credit_shop') return <CreditShopCard key={i} c={t.card} />
         return <DoneCard key={i} t={t} notes={data.notes} onChange={onChange} undoneBefore={!!t.undo && !!data.undone?.includes(`${t.undo.kind}:${t.undo.id}`)} />
       })}
     </div>
@@ -918,6 +921,7 @@ function EventMessage({ m, data, onChange, name, onPick }: { m: Msg; data: ChatD
   }
   if (kind === 'approval_changed') return <div className="msg assistant"><div className="bubble"><p>{m.content}</p></div></div>
   if (kind === 'registered') return <div className="msg assistant"><div className="bubble"><p>{m.meta?.headline}</p></div></div>
+  if (kind === 'charge_done') return <ChargeDone meta={m.meta ?? {}} />
   if (kind === 'web_report') {      // 웹 담당이 멈췄다가(직접 하기, 승인) 이어서 한 일의 결과. 또 멈췄으면 그 카드가 함께 온다
     return (
       <div className="msg assistant">

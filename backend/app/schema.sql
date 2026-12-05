@@ -419,3 +419,23 @@ create table if not exists site_logins (
 -- 넘기기 카드가 가리키는, 비서가 쓰던 브라우저(app/websession.py). 선생님이 우리 화면 안에서 그 브라우저를 직접 조작한다.
 alter table handoffs add column if not exists live_session text;
 alter table handoffs add column if not exists task text;      -- 이 넘기기를 낳은 부탁(선생님이 직접 하신 뒤 이어서 할 일)
+
+-- 이 앱에서 시작한 크레딧 충전(app/credits.py). 주문 번호와 금액은 서버가 정해 여기 적고, 승인할 때 이 줄과 견준다.
+create table if not exists credit_orders (
+  id bigserial primary key,
+  user_id text not null,
+  order_id text not null unique,             -- 토스와 뚝딱에 보내는 주문 번호. 뚝딱 웹과 같은 모양(pack3000-q1_<ms>_<rand>)
+  pack_id text not null,
+  amount integer not null,                   -- 원
+  credits integer not null,
+  test boolean not null default false,       -- 테스트 열쇠로 한 결제. 크레딧이 들어오지 않는다
+  thread_id bigint,                          -- 결과를 남길 대화 구간
+  status text not null default 'pending',    -- pending | confirming | done | failed | uncertain
+  payment_key text,
+  result jsonb,
+  created_at timestamptz not null default now(),
+  claimed_at timestamptz,                    -- 승인을 시작한 때. 승인하다 서버가 죽은 주문을 가려낸다
+  decided_at timestamptz
+);
+alter table credit_orders add column if not exists claimed_at timestamptz;
+create index if not exists credit_orders_user on credit_orders (user_id, id desc);
