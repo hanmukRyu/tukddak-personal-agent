@@ -123,7 +123,8 @@ a { color: inherit; }
 /* 한글은 낱말 중간에서 끊지 않는다. 긴 주소는 overflow-wrap 이 끊어 준다. */
 .bubble, .text, .card-body, .hint, .empty, .welcome p, .mem-list p, .notis span { word-break: keep-all; }
 .bubble { max-width: 88%; border-radius: 22px; padding: 11px 16px; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
-.bubbles { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 100%; }
+/* 폭을 줄 전체로 잡는다. 내용 폭에 맞추면 말풍선의 max-width 88% 가 '자기 글 폭의 88%'가 되어, 한 줄짜리 짧은 말이 두 줄로 접힌다. */
+.bubbles { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; }
 .msg.user .bubble { background: var(--c-bubble); white-space: pre-wrap; transition: background .4s; }
 .msg.assistant .bubble { background: var(--fill); }
 .bubble.soft { font-size: 14.5px; }
@@ -387,9 +388,24 @@ a { color: inherit; }
 
 /* ---------------------------------------------------------------- 로그인 (로그인하지 않았을 때의 대화 화면) */
 .login-top { justify-content: center; }
-.login-msgs { justify-content: flex-end; padding-bottom: 8px; }
-.login-msgs .msg { gap: 10px; }
+/* 내용을 아래에 붙여 그린다. 화면이 낮아 넘치면 위에서부터 그리고 밀어서 볼 수 있다(justify-content: flex-end 로 붙이면 위로 넘친 인사에 닿지 못한다). */
+.login-msgs { padding-bottom: 8px; }
+.login-msgs .msg { gap: 10px; margin-top: auto; }
 .login-card { gap: 11px; }
+/* 인사를 한 글자씩 쓰는 자리: 다 쓴 모양(보이지 않는 틀)을 같은 칸에 겹쳐 자리를 먼저 잡고 그 안에서 쓴다. 카드는 다 쓴 뒤에 올라오고, 자리는 처음부터 잡아 둔다. */
+.type-stack { display: grid; width: 100%; }
+.type-stack > div { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.type-ghost { visibility: hidden; }
+/* 깜빡이는 막대가 자리를 차지하지 않게 한다. 마지막 줄이 꽉 찼을 때 막대만 다음 줄로 넘어가 말풍선이 잡아 둔 자리보다 한 줄 길어지지 않게. */
+.type-live .caret { margin-right: -3px; }
+.login-card.wait { visibility: hidden; }
+/* 올라오는 동안(0.7초)에는 누름을 받지 않는다. 인사를 건너뛰려고 두 번 누른 둘째 누름이 방금 나온 로그인 단추에 떨어지지 않게. */
+.login-card.in { animation: welcome-in .35s ease-out; pointer-events: none; }
+.login-card.in div.providers .provider { animation: welcome-in .35s ease-out backwards; }
+.login-card.in div.providers .provider:nth-child(2) { animation-delay: .08s; }
+.login-card.in div.providers .provider:nth-child(3) { animation-delay: .16s; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@media (prefers-reduced-motion: reduce) { .login-card.in, .login-card.in div.providers .provider { animation: none; } }
 .providers { display: flex; flex-direction: column; gap: 8px; }
 .providers input { height: 48px; border: 1px solid var(--fill-2); background: #fff; border-radius: 16px; padding: 0 15px; outline: none; width: 100%; }
 .providers input:focus { border-color: #111; }

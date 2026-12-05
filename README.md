@@ -105,7 +105,7 @@
 | `Generation.tsx` | 뚝딱에서 만든 자료의 결과 카드(첫 문항, 뚝딱에서 열기)와 문항을 한 장씩 넘겨 보는 화면 |
 | `Live.tsx`, `seal.ts` | 비서가 쓰는 브라우저를 앱 안에서 직접 조작하는 화면(캡차, 추가 인증)과, 계정을 맡길 때 이 브라우저에서 하는 암호화(WebCrypto) |
 | `Inbox.tsx` | 맡긴 일: 확인이 필요한 일 · 하는 중 · 끝난 일, 일정, 메모 |
-| `Login.tsx`, `auth.ts` | 로그인하지 않았을 때의 대화 화면(로그인 카드)과 뚝딱 계정 로그인 처리 |
+| `Login.tsx`, `auth.ts` | 로그인하지 않았을 때의 대화 화면과 뚝딱 계정 로그인 처리. 뚝딱이 인사 두 마디를 채팅의 첫인사처럼 한 글자씩 쓰고(`typed.ts` 의 `useTypedLines` 를 함께 쓴다), 다 쓰면 로그인 카드가 올라온다. 쓰는 도중에 화면이나 키를 누르면 바로 다 보인다. 같은 창에서 이미 봤거나 로그인한 적이 있으면 다시 쓰지 않는다(로그아웃, 소셜 로그인 화면에서 뒤로 오기, 새로 고침) |
 | `Me.tsx` | 나: 캐릭터(이름 · 말투 · 색), 기억, 연결(계정 맡기기와 끊기 포함), 루틴과 알림, 활동 기록, 데모 도구 |
 | `ui.tsx`, `theme.ts`, `hooks.ts` | 아이콘, 카드 부품, 캐릭터 색 여섯 가지와 모양 세 가지 |
 | `Mascot.tsx`, `mascotRig.ts`, `mascotStamp.ts` | 캐릭터. 모양 셋(말랑이, 망치연필, 도장)과 상황별 움직임 여덟 가지. 도장은 three.js 로 그린 3D 이고 고른 사람만 따로 내려받는다 |
@@ -138,7 +138,7 @@ Homebrew `postgresql@17` 은 keg-only 라서 `initdb` 가 데이터 폴더를 �
 ```bash
 cd backend
 .venv/bin/python -m pytest -q             # 614개(뚝딱 저장소를 찾지 못하면 12개는 건너뛴다. worktree 에서는 WHIPUP_REPO 로 위치를 알려 준다). 가짜 모델, 테스트 DB(agent_test). 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다. 8분쯤 걸린다
-.venv/bin/python scripts/login_flow_check.py   # 로그인 흐름 13가지를 실제 브라우저로 확인(뚝딱 Supabase 대신 흉내 서버를 띄운다)
+.venv/bin/python scripts/login_flow_check.py   # 로그인 흐름 30가지를 실제 브라우저로 확인(뚝딱 Supabase 대신 흉내 서버를 띄운다). 로그인 화면의 인사 쓰기(건너뛰기, 다시 쓰지 않기, 낮은 화면)도 여기서 본다
 .venv/bin/python scripts/generation_flow_check.py   # 뚝딱 자료 만들기와 파일 받기 44가지를 실제 브라우저로 확인(흉내 서버 상대. 화면은 docs/demo/generation/)
 .venv/bin/python scripts/export_stage_check.py --compare   # 파일 받기를 실제 뚝딱 stage 에서 확인하고, 뚝딱 웹에서 직접 내보낸 파일과 견준다(테스트 계정은 Doppler 에서)
 .venv/bin/python scripts/material_flow_check.py     # 보낸 자료(올리기, 읽는 중 표시, 고르기 카드, 풀이·해석본·출처, 자료함에 넣기) 42가지를 휴대폰 크기 브라우저로 확인(화면은 docs/demo/materials/)
