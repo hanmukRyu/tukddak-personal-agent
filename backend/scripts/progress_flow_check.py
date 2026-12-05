@@ -352,7 +352,9 @@ def progress(b, world, phone: dict) -> None:
         if both.get_by_role("button", name="넣기").count():
             both.get_by_role("button", name="넣기").click()
             page.wait_for_function("() => (document.querySelector('.doing-tag')?.innerText || '').includes('외 1건')", timeout=10000)
-            ok("두 가지가 함께 돌면 꼬리표에 먼저 시작한 일을 적고 나머지는 수로 센다", (tag(page) or "").startswith("자료 만드는 중 · ") and (tag(page) or "").endswith("% 외 1건"), str(tag(page)))
+            page.wait_for_timeout(600)      # 캐릭터가 자세를 바꾸는 동안을 기다린다
+            ok("두 가지가 함께 돌면 꼬리표에 먼저 시작한 일을 적고 나머지는 수로 세며, 캐릭터는 일하는 자세다",
+               (tag(page) or "").startswith("자료 만드는 중 · ") and (tag(page) or "").endswith("% 외 1건") and mood(page) == "work", f"{tag(page)} / {mood(page)}")
             shot(page, "7b-two-jobs.png")
         g.wait_done(page, 1)
         page.wait_for_function("() => !document.querySelector('.doing-tag')", timeout=40000)

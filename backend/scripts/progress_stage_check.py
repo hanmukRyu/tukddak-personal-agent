@@ -2,6 +2,8 @@
 
     .venv/bin/python scripts/progress_stage_check.py --out <폴더>               # 이 컴퓨터에서 띄운 앱(빈 DB) + stage 뚝딱 + 실제 모델
     .venv/bin/python scripts/progress_stage_check.py --deployed --out <폴더>    # 배포된 서버
+    .venv/bin/python scripts/progress_stage_check.py --deployed --reset --out <폴더>    # 배포된 서버에서 계정을 초기화하고 처음 로그인한 화면부터 본다
+    --reset       테스트 계정의 딱비서 대화와 기억을 모두 지운다(되돌릴 수 없다. 돌릴 때마다 승인을 받는다)
     --generate    더해서 작업 카드로 넘어가는 일까지 본다(변형문제 1문항. stage 크레딧이 나간다)
 
 - 뚝딱 stage 의 테스트 계정으로 한다. 로그인 정보는 Doppler(tukddak/stg_test)에서 읽고 출력하지 않는다. SUPABASE_URL 이 stage 가 아니면 멈춘다.
@@ -88,6 +90,29 @@ def narrow(page: Page, out: Path, name: str, what: str) -> None:
     page.wait_for_timeout(300)
 
 
+def first_login(page: Page, out: Path) -> None:
+    """계정을 초기화하고 다시 로그인한 첫 화면: 기록을 정리하는 동안의 꼬리표와, 정리한 카드가 왔을 때 꼬리표를 바로 거두는지."""
+    page.evaluate("""() => { window.__u = {}; const t0 = performance.now(); setInterval(() => {
+        const tag = document.querySelector('.doing-tag')?.innerText || '', card = !!document.querySelector('.usage-card');
+        if (tag.includes('기록 정리 중') && window.__u.tag === undefined) window.__u.tag = performance.now() - t0;
+        if (card && window.__u.card === undefined) window.__u.card = performance.now() - t0;
+        if (card && !tag && window.__u.gone === undefined) window.__u.gone = performance.now() - t0; }, 100) }""")
+    try:
+        page.wait_for_function("() => (document.querySelector('.doing-tag')?.innerText || '').includes('기록 정리 중')", timeout=40000)
+        page.wait_for_timeout(300)
+        ok("처음 로그인하면 기록을 정리하는 동안 캐릭터가 일하는 자세이고 꼬리표가 붙는다", mood(page) == "work", f"{mood(page)} / {tag(page)}")
+        page.screenshot(path=str(out / "s0-first-login-analyzing.png"))
+    except Exception:  # noqa: BLE001
+        ok("처음 로그인하면 기록을 정리하는 동안 캐릭터가 일하는 자세이고 꼬리표가 붙는다", False, f"{mood(page)} / {tag(page)} / {page.locator('.msgs').inner_text()[-200:]}")
+    try:
+        page.wait_for_function("() => window.__u.gone !== undefined", timeout=150000)
+    except Exception:  # noqa: BLE001
+        pass
+    u = page.evaluate("() => window.__u")
+    late = round((u.get("gone", 1e9) - u.get("card", 0)) / 1000, 1)
+    ok("정리한 카드가 오면 꼬리표를 바로 거둔다(1초 안)", "card" in u and late <= 1.0, f"카드 {round(u.get('card', 0) / 1000, 1)}초 · 꼬리표가 남은 시간 {late}초")
+
+
 def usage(page: Page, out: Path, deployed: bool) -> None:
     if deployed:
         page.wait_for_timeout(4000)
@@ -144,6 +169,7 @@ def main() -> None:
     ap.add_argument("--deployed", action="store_true")
     ap.add_argument("--generate", action="store_true")
     ap.add_argument("--usage-only", action="store_true", help="사용 기록 정리(카드 또는 예전 글)만 본다")
+    ap.add_argument("--reset", action="store_true", help="배포된 서버의 테스트 계정을 초기화하고 처음 로그인한 화면부터 본다(되돌릴 수 없다)")
     ap.add_argument("--out")
     args = ap.parse_args()
     out = Path(args.out or tempfile.mkdtemp(prefix="pa-progress-stage-"))
@@ -180,7 +206,19 @@ def main() -> None:
             login(page, base, email, password)
             status = api(page, "/api/status")
             print(f"  서버: {'배포된 서버' if args.deployed else '이 컴퓨터'} · 모델 {status.get('model') or status.get('llm')}", flush=True)
-            usage(page, out, args.deployed)
+            if args.deployed and args.reset:      # 기록 정리는 로그인할 때 시작된다. 초기화한 뒤 새 브라우저로 다시 로그인한다
+                res = api(page, "/api/demo/reset", "POST")
+                ok("테스트 계정을 초기화했다", not (isinstance(res, dict) and res.get("__status")), str(res)[:80])
+                ctx.close()
+                ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, locale="ko-KR", has_touch=True, is_mobile=True)
+                page = ctx.new_page()
+                login(page, base, email, password)
+                first_login(page, out)
+            usage(page, out, args.deployed and not args.reset)
+            if args.deployed and args.reset:      # 새로 고쳐도 카드가 카드로 남아 있다
+                page.reload(wait_until="networkidle")
+                page.wait_for_timeout(2500)
+                ok("새로 고쳐도 정리한 카드가 그대로 있다", page.locator(".usage-card").count() == 1, str(page.locator(".usage-card").count()))
             if args.usage_only:
                 b.close()
                 sys.exit(report(out))      # 아래 finally 가 정리한 뒤에 끝난다
@@ -292,6 +330,28 @@ def main() -> None:
                     over = page.evaluate(OVERFLOW)
                     ok("390px 에서 옆으로 넘치지 않는다 (작업 카드)", not over, str(over))
                     page.screenshot(path=str(out / "s4a-task-running.png"))
+                    # 만들기가 도는 동안 자료함에 넣기를 더 맡긴다. 꼬리표는 먼저 시작한 만들기를 적고 뒤의 수만 는다(만들기가 먼저 끝나면 보지 못한다)
+                    page.locator("input[data-attach='files']").set_input_files([{"name": "3과 본문.hwpx", "mimeType": "application/octet-stream", "buffer": own}])
+                    page.locator(".attach-chip[data-state='ready'], .attach-chip[data-state='failed']").first.wait_for(timeout=150000)
+                    send(page, f"이거 '{SOURCE_NAME}'라는 이름으로 뚝딱 자료함에 넣어 줘")
+                    more = page.locator(".card.approval").last
+                    if more.get_by_role("button", name="넣기").count() and page.locator(".task-card.running").count():
+                        more.get_by_role("button", name="넣기").click()
+                        try:
+                            page.wait_for_function("() => (document.querySelector('.doing-tag')?.innerText || '').includes('외 1건')", timeout=8000)
+                            page.wait_for_timeout(600)      # 캐릭터가 자세를 바꾸는 동안을 기다린다
+                            ok("두 가지가 함께 돌면 꼬리표에 먼저 시작한 일을 적고 나머지는 수로 세며, 캐릭터는 일하는 자세다",
+                               (tag(page) or "").startswith("자료 만드는 중 · ") and mood(page) == "work", f"{tag(page)} / {mood(page)}")
+                            page.screenshot(path=str(out / "s4c-two-jobs.png"))
+                            page.locator(".tabbar button").nth(2).click()
+                            page.wait_for_timeout(1200)
+                            page.screenshot(path=str(out / "s4d-inbox-doing.png"))
+                            print(f"  맡긴 일 화면: {' / '.join(page.locator('.view').last.inner_text().split(chr(10))[:12])}", flush=True)
+                            page.locator(".tabbar button").nth(0).click()
+                        except Exception:  # noqa: BLE001
+                            print(f"  두 가지가 함께 도는 화면은 보지 못했어요(하나가 먼저 끝났어요): {tag(page)}", flush=True)
+                    else:
+                        print("  넣기를 맡기기 전에 만들기가 끝났어요(두 가지가 함께 도는 화면은 보지 못했어요)", flush=True)
                     page.wait_for_function("() => !document.querySelector('.task-card.running') && !document.querySelector('.doing-tag')", timeout=420000)
                     page.wait_for_timeout(800)
                     s = page.evaluate("() => window.__seen")
