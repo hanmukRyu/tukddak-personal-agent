@@ -515,6 +515,21 @@ def test_if_the_card_cannot_follow_the_analysis_the_next_steps_come_back(tk, mon
     assert [o["key"] for o in note["meta"]["card"]["options"]][:2] == ["variant", "mock"] and not events_of(tk, "approval_next")
 
 
+def test_while_an_earlier_exam_waits_for_the_teachers_answer_it_says_so(tk):  # noqa: F811
+    """앞의 기출이 일부만 읽혀 선생님의 답을 기다리는 중이면 '분석이 돌고 있다'고 하지 않는다(그러면 선생님도 비서도 기다리기만 한다)."""
+    ready(tk)
+    with db.acting_as(TEACHER):
+        db.q("""insert into tasks (user_id, title, kind, input, status, progress, steps)
+                values (:u, '기출 분석', 'exam_setup', cast(:i as jsonb), 'running', 40, cast('[]' as jsonb))""",
+             u=db.uid(), i=db.jsonb({"phase": "consent", "folder_key": FOLDER, "folder": "뚝딱고등학교 2학년"}))
+    ev = tool_event(ask(tk))
+    assert ev["status"] == "asked" and ev["summary"] == "앞의 기출이 선생님의 답을 기다리고 있어요"
+    assert "그것부터 정해야 한다" in told(tk)["message"] and "분석이 아직 돌고 있다" not in told(tk)["message"]
+    assert not [a for a in tk.c.get("/api/approvals").json() if a["status"] == "pending"]
+    with db.acting_as(TEACHER):      # 검사가 넣은 작업이라 스스로 끝나지 않는다. 닫아 둔다
+        db.q("update tasks set status='cancelled' where user_id=:u and kind='exam_setup' and status='running'", u=db.uid())
+
+
 # ---------------------------------------------------------------- 먼저 권하기
 
 def test_a_near_exam_gets_one_suggestion_that_only_opens_the_card(tk):  # noqa: F811
