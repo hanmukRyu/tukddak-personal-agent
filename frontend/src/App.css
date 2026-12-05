@@ -123,7 +123,8 @@ a { color: inherit; }
 /* 한글은 낱말 중간에서 끊지 않는다. 긴 주소는 overflow-wrap 이 끊어 준다. */
 .bubble, .text, .card-body, .hint, .empty, .welcome p, .mem-list p, .notis span { word-break: keep-all; }
 .bubble { max-width: 88%; border-radius: 22px; padding: 11px 16px; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
-.bubbles { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 100%; }
+/* 폭을 줄 전체로 잡는다. 내용 폭에 맞추면 말풍선의 max-width 88% 가 '자기 글 폭의 88%'가 되어, 한 줄짜리 짧은 말이 두 줄로 접힌다. */
+.bubbles { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; }
 .msg.user .bubble { background: var(--c-bubble); white-space: pre-wrap; transition: background .4s; }
 .msg.assistant .bubble { background: var(--fill); }
 .bubble.soft { font-size: 14.5px; }
