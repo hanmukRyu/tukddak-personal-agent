@@ -21,6 +21,13 @@ from . import db, gateway
 
 log = logging.getLogger("uvicorn.error")
 STALE_SEC = 180      # 이보다 오래된 running 표시는 서버가 도중에 멈춘 것으로 본다
+_LOCKS: dict[int, threading.Lock] = {}      # 이야기마다 하나. 한 답에서 뜬 카드 둘을 모두 승인하면 이어 가는 턴이 둘 생긴다
+_LOCKS_GUARD = threading.Lock()
+
+
+def _turn_lock(thread_id: int) -> threading.Lock:
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(thread_id, threading.Lock())
 
 
 def wanted(row: dict, res: dict) -> bool:
@@ -88,10 +95,12 @@ def run(row: dict, res: dict) -> bool:
     _mark(thread_id, approval_id, "running")
     ok = False
     try:
-        for ev in agent.continue_after_approval(thread_id, approval_id, row["tool"], row["args"], result):
-            if ev.get("type") == "error":
-                log.warning("follow-up after approval %s: %s", approval_id, ev.get("message"))
-            ok = ok or ev.get("type") == "done"
+        # 같은 이야기의 이어 가는 턴은 한 번에 하나만 돈다(같은 서버 안에서). 뒤의 턴은 앞의 턴이 남긴 답을 보고 시작한다.
+        with _turn_lock(thread_id):
+            for ev in agent.continue_after_approval(thread_id, approval_id, row["tool"], row["args"], result):
+                if ev.get("type") == "error":
+                    log.warning("follow-up after approval %s: %s", approval_id, ev.get("message"))
+                ok = ok or ev.get("type") == "done"
     finally:
         _mark(thread_id, approval_id, "done" if ok else "failed")
     return ok

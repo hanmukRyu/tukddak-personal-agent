@@ -229,6 +229,36 @@ def test_a_new_message_waits_while_the_assistant_is_still_carrying_on(tk):  # no
         assert not followup.busy(tid)
 
 
+def test_two_approved_reads_in_one_story_carry_on_one_after_the_other(tk, monkeypatch):  # noqa: F811
+    """한 답에서 뜬 읽기 카드 둘을 모두 승인하면 이어 가는 턴이 둘 생긴다. 서로의 답을 못 본 채 함께 돌지 않는다."""
+    import threading
+    import time
+
+    tid = _chat_that_read_the_web(tk)
+    inside, most = 0, 0
+
+    def turn(*a, **k):
+        nonlocal inside, most
+        inside += 1
+        most = max(most, inside)
+        time.sleep(0.3)
+        inside -= 1
+        yield {"type": "done"}
+
+    monkeypatch.setattr(agent, "continue_after_approval", turn)
+
+    def carry_on(approval_id: int) -> None:
+        with db.acting_as(TEACHER):
+            followup.run({"thread_id": tid, "id": approval_id, "tool": "material_open_url", "args": {}}, {"status": "ok"})
+
+    jobs = [threading.Thread(target=carry_on, args=(n,)) for n in (11, 12)]
+    for j in jobs:
+        j.start()
+    for j in jobs:
+        j.join(10)
+    assert most == 1
+
+
 # ---------------------------------------------------------------- 모델에게 주는 글
 
 def test_the_model_is_told_that_a_discussed_text_is_the_material():

@@ -372,6 +372,11 @@ def _material_url_handoff(output: dict) -> bool:
     return bool(output.get("needs_human")) and "material" not in output
 
 
+def _material_url_unread(output: dict) -> bool:
+    """주소의 글을 받지 않고 끝난 결과인가: 로그인 등으로 사람에게 넘겼거나, 확인 카드에서 멈췄다. 이런 결과에는 첨부도 자료의 글도 없다."""
+    return _material_url_handoff(output) or output.get("status") == "approval_required"
+
+
 def forget_material_history(att_id: int) -> None:
     """내 자료를 지울 때 이전 버전이 도구 기록에 복제한 원문도 지운다."""
     user = db.uid()
@@ -405,7 +410,7 @@ def forget_material_history(att_id: int) -> None:
                 items.append(item)
                 continue
             output, ids = _material_output_parts(name, item)
-            if name == "material_open_url" and not ids and _material_url_handoff(output):
+            if name == "material_open_url" and not ids and _material_url_unread(output):      # 지울 글이 없다(확인 카드에서 멈춘 결과를 지우면 다시 실을 때 오류로 보인다)
                 items.append(item)
                 continue
             # 출처를 식별할 수 없는 예전 결과는 지운 자료가 아닐 것이라 가정하지 않는다.
@@ -445,7 +450,7 @@ def _replay_tool_items(items: list[dict]) -> Iterator[dict]:
             output = material_text_output(atts, text_limit=TOOL_OUTPUT_KEEP // len(atts))
         elif name == "material_open_url" and atts:
             output = {**output, "material": materials.digest(atts[0])}
-        elif name == "material_open_url" and not ids and (_material_url_handoff(output) or output.get("status") == "approval_required"):
+        elif name == "material_open_url" and not ids and _material_url_unread(output):
             pass  # 로그인 등으로 웹 글을 가져오지 않았거나 확인 카드에서 멈춘 결과에는 첨부가 없다.
         else:
             output = {"status": "error", "message": "이전에 읽은 자료의 내용을 더 이상 확인할 수 없다."}

@@ -137,7 +137,7 @@ Homebrew `postgresql@17` 은 keg-only 라서 `initdb` 가 데이터 폴더를 �
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q             # 605개(뚝딱 저장소를 찾지 못하면 12개는 건너뛴다. worktree 에서는 WHIPUP_REPO 로 위치를 알려 준다). 가짜 모델, 테스트 DB(agent_test). 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다. 8분쯤 걸린다
+.venv/bin/python -m pytest -q             # 614개(뚝딱 저장소를 찾지 못하면 12개는 건너뛴다. worktree 에서는 WHIPUP_REPO 로 위치를 알려 준다). 가짜 모델, 테스트 DB(agent_test). 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다. 8분쯤 걸린다
 .venv/bin/python scripts/login_flow_check.py   # 로그인 흐름 13가지를 실제 브라우저로 확인(뚝딱 Supabase 대신 흉내 서버를 띄운다)
 .venv/bin/python scripts/generation_flow_check.py   # 뚝딱 자료 만들기와 파일 받기 44가지를 실제 브라우저로 확인(흉내 서버 상대. 화면은 docs/demo/generation/)
 .venv/bin/python scripts/export_stage_check.py --compare   # 파일 받기를 실제 뚝딱 stage 에서 확인하고, 뚝딱 웹에서 직접 내보낸 파일과 견준다(테스트 계정은 Doppler 에서)
@@ -201,7 +201,7 @@ API_PORT=8788 WEB_PORT=5174 .venv/bin/python scripts/run_scenarios.py
   8초 안에 답이 없거나 목록에 없는 번호를 답하면 시간으로 정한다: 선생님이 마지막으로 말한 구간에, 그 말에서 30분 안이면 잇고 아니면 새 구간을 연다
   (채팅의 끝이 다른 구간의 알림이어도 선생님이 하던 이야기를 본다). 어떻게 골랐는지는 선생님의 메시지에 남는다(`meta.route`).
   비서의 방금 답을 바로잡는 말("아니 변형문제를 만들어야지")은 일의 종류가 달라 보여도 하던 이야기를 잇는 것으로 가린다.
-  앱이 먼저 남긴 구간(뚝딱 사용 기록 정리, 아침 브리핑)은 선생님이 거기서 말한 적이 없으면 채팅의 끝일 때만 고를 수 있다(지나간 정리 글이 '변형문제' 같은 낱말 때문에 하던 이야기의 말을 끌어가지 않게).
+  앱이 먼저 남긴 구간(뚝딱 사용 기록 정리, 아침 브리핑)은 선생님이 거기서 말하거나 확인 카드를 승인한 적이 없으면 채팅의 끝일 때만 고를 수 있다(지나간 정리 글이 '변형문제' 같은 낱말 때문에 하던 이야기의 말을 끌어가지 않게).
 - **가린 결과가 정하는 것과 정하지 않는 것(2026-12-05 에 바꿨다).** 가린 결과는 그 말을 어느 구간에 적을지와, 어느 구간의 대화를 도구 결과까지 그대로 실을지를 정한다.
   비서가 무엇을 보고 답하는지를 그것 하나에 걸지는 않는다. 그 전에는 고른 구간의 대화만 보였기 때문에, 담당이 틀리게 가리면 비서는 방금 하던 이야기를 통째로 잃고 낱말로 다시 찾아야 했다.
 - **모델 입력.** 두 가지가 쓰인 순서대로 들어간다.

@@ -322,6 +322,50 @@ def test_a_usage_summary_that_has_passed_is_not_a_story_to_continue(chat):
     assert chat.say("아까 그 워크북 횟수 다시 알려 줘", to=usage2)["thread"] == usage2
 
 
+def test_a_story_the_teacher_started_by_pressing_its_card_can_be_returned_to(chat):
+    """뚝딱의 첫인사에 붙은 '만들기'를 누르기만 한 선생님도 그 이야기를 시작한 것이다. 지나간 뒤에도 '아까 만든 것'으로 돌아갈 수 있어야 한다."""
+    hello = seed("demo", "뚝딱 사용 기록 정리", [("assistant", "처음이니까 가볍게 5문항만 만들어 볼까요?")], kind="usage")
+    db.q("""insert into approvals (user_id, thread_id, tool, tool_version, args, tier, preview, status, expires_at)
+            values ('demo', :t, 'tukddak_generate', 'v1', '{}', 'T2', '변형문제 5문항', 'done', :e)""", t=hello, e=db.now() + timedelta(hours=1))
+    db.q("insert into messages (thread_id, role, content, created_at) values (:t,'event','변형문제 5문항 다 만들었어요.',:n)", t=hello, n=db.now())
+    chat.say("내일 오후 3시에 치과 일정 넣어 줘", to=None)
+    back = chat.say("아까 만든 5문항 난이도 올려 줘", to=hello)
+    assert f"#{hello} " in chat.fake.seen_route_inputs[-1] and back["thread"] == hello
+
+
+def test_the_notice_hint_is_not_given_when_the_end_of_the_chat_was_closed(chat):
+    """채팅의 끝 구간이 잊기로 닫혔으면, 그 앞 이야기의 앱 알림을 '끝 구간의 알림'이라고 담당에게 말하지 않는다(닫힌 번호를 고르라고 하게 된다)."""
+    a = chat.say("3과 본문으로 변형문제 8문항 만들어 줘")["thread"]
+    db.q("insert into messages (thread_id, role, content, created_at) values (:t,'event','변형문제 8문항 다 만들었어요.',:n)", t=a, n=db.now())
+    b = chat.say("나 작년까지 한빛소프트에 다녔어", to=None)["thread"]
+    db.q("update threads set private=true, closed=true where id=:t", t=b)
+    chat.say("고마워, 계속 하자", to=a)
+    asked = chat.fake.seen_route_inputs[-1]
+    assert "끝 구간의 마지막 줄은 앱 알림" not in asked and f"#{b}" not in asked
+    # 닫히지 않은 끝 구간의 알림이면 알려 준다
+    c = chat.say("성수동 조용한 카페 추천해 줘", to=None)["thread"]
+    db.q("insert into messages (thread_id, role, content, created_at) values (:t,'event','PDF 를 다 만들었어요.',:n)", t=a, n=db.now())
+    chat.say("오 다 됐네", to=a)
+    assert f"선생님이 그 전까지 말하던 구간은 #{c} 이다" in chat.fake.seen_route_inputs[-1]
+
+
+def test_a_story_number_is_accepted_in_any_shape_the_model_sends(chat):
+    from app import tools
+
+    assert [tools._story_number(v) for v in (41, "41", "#41", 41.0, " 41 ")] == [41] * 5
+    assert [tools._story_number(v) for v in (None, True, "", "회식", 41.5, [41])] == [None] * 6
+    a = chat.say("회식 장소 조건을 메모해 줘. 성수동, 4명")["thread"]
+    b = chat.say("내일 오후 3시에 치과 일정 넣어 줘", to=None)["thread"]
+    chat.fake.script = [call("chat_recall", story=str(a)), LLMResult("성수동, 4명이었어요.")]
+    out = chat.say("아까 회식 조건 뭐였지?", to=b)
+    found = json.loads(json.loads(out["input"].split("\n")[-1])[-1]["output"])["found"]
+    assert found and found[0]["story"] == a and any("성수동" in line for line in found[0]["said"])
+    chat.fake.script = [call("chat_recall"), LLMResult("무엇을 찾을지 알려 주세요.")]
+    out = chat.say("그거 찾아 줘", to=b)
+    empty = json.loads(json.loads(out["input"].split("\n")[-1])[-1]["output"])
+    assert empty["found"] == [] and "story" in empty["message"]
+
+
 def test_order_questions_are_answered_from_what_the_teacher_said_first(chat):
     """"내가 처음에 뭐라고 부탁했지?"는 낱말로 찾을 수 없다. 이 채팅의 맨 처음, 오늘의 처음, 하던 이야기의 처음에 선생님이 한 말을 그대로 돌려준다."""
     chat.say("회식 장소 조건을 메모해 줘. 성수동, 4명")
