@@ -1,6 +1,7 @@
 /** 동형모의고사: 확인 카드 안에서 유형별 문항 수와 난이도를 고치는 주문서, 결과 카드의 학교 시험지 양식 PDF 단추. */
 import { useEffect, useState } from 'react'
 import { get, send, type Json } from './api'
+import { useHold } from './fresh'
 
 /** 서버가 돌려준 오류에서 선생님께 보일 말만 꺼낸다. */
 function detailOf(e: unknown, fallback: string): string {
@@ -18,6 +19,7 @@ export function MockFixForm({ a, onClose, onChange }: { a: Json; onClose: () => 
   const [level, setLevel] = useState(form.difficulty)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  useHold()      // 고치던 것은 화면에만 있다. 창이 열려 있는 동안에는 화면을 새로 고치지 않는다
   const total = counts.reduce((x, y) => x + y, 0)
   const credits = total * form.rate
   const changed = level !== form.difficulty || counts.some((n, i) => n !== form.types[i].count)

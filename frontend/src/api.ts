@@ -1,9 +1,11 @@
+import { during, hold, sawBuild } from './fresh'
+
 export type Json = any // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/** 세션이 끝났으면(401) 로그인 화면으로 돌아가게 알린다. */
+/** 세션이 끝났으면(401) 로그인 화면으로 돌아가게 알린다. 서버가 내주는 화면이 새것으로 바뀌었는지도 여기서 본다. */
 function seen(r: Response): Response {
   if (r.status === 401) window.dispatchEvent(new Event('pa-auth-expired'))
-  return r
+  return sawBuild(r)
 }
 
 export async function get<T = Json>(path: string): Promise<T> {
@@ -12,14 +14,17 @@ export async function get<T = Json>(path: string): Promise<T> {
   return r.json()
 }
 
-export async function send<T = Json>(path: string, method = 'POST', body?: unknown): Promise<T> {
-  const r = seen(await fetch(path, {
-    method,
-    headers: body ? { 'content-type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  }))
-  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`)
-  return r.json()
+// 읽기(get)가 아닌 요청은 답을 다 받을 때까지 화면을 새로 고치지 않게 잡아 둔다(during). 보내는 도중에 끊기면 일이 반만 된다.
+export function send<T = Json>(path: string, method = 'POST', body?: unknown): Promise<T> {
+  return during(async () => {
+    const r = seen(await fetch(path, {
+      method,
+      headers: body ? { 'content-type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    }))
+    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`)
+    return r.json()
+  })
 }
 
 /** SSE 응답을 읽어 이벤트마다 콜백을 부른다. */
@@ -46,25 +51,29 @@ async function readEvents(r: Response, onEvent: (ev: Json) => void) {
 export type FirstScreen = { view: number | null; picked: number | null; lead?: number | null }
 
 /** /api/chat 의 SSE 를 읽어 이벤트마다 콜백을 부른다. 채팅은 하나라서 어느 대화인지 보내지 않는다(어느 이야기에 이어지는지는 서버가 가린다). */
-export async function streamChat(text: string, onEvent: (ev: Json) => void, attachments: number[] = [], firstScreen?: FirstScreen, threadId?: number) {
-  const r = seen(await fetch('/api/chat', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text, attachments, first_screen: firstScreen, thread_id: threadId }),
-  }))
-  if (!r.ok || !r.body) throw new Error(`${r.status}`)
-  await readEvents(r, onEvent)
+export function streamChat(text: string, onEvent: (ev: Json) => void, attachments: number[] = [], firstScreen?: FirstScreen, threadId?: number) {
+  return during(async () => {
+    const r = seen(await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text, attachments, first_screen: firstScreen, thread_id: threadId }),
+    }))
+    if (!r.ok || !r.body) throw new Error(`${r.status}`)
+    await readEvents(r, onEvent)
+  })
 }
 
 /** 오래 걸리는 일을 시키고 그 진행(SSE)을 읽는다. 시작하지 못했으면 서버가 준 까닭을 담아 던진다. */
-export async function streamPost(path: string, onEvent: (ev: Json) => void, body?: unknown) {
-  const r = seen(await fetch(path, {
-    method: 'POST',
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  }))
-  if (!r.ok || !r.body) throw new Error(`${r.status} ${await r.text()}`)
-  await readEvents(r, onEvent)
+export function streamPost(path: string, onEvent: (ev: Json) => void, body?: unknown) {
+  return during(async () => {
+    const r = seen(await fetch(path, {
+      method: 'POST',
+      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }))
+    if (!r.ok || !r.body) throw new Error(`${r.status} ${await r.text()}`)
+    await readEvents(r, onEvent)
+  })
 }
 
 /** 휴대폰 사진은 몇 MB 씩 된다. 올리기 전에 긴 변을 2200px 로 줄이고 바로 세워 JPEG 로 만든다(글자를 읽기에는 충분하다).
@@ -88,7 +97,8 @@ export async function shrinkImage(file: File, side = 2200): Promise<Blob> {
 
 /** 파일 하나를 올린다. 올라가는 만큼 onProgress(0~1)를 부르고, 서버가 받지 못하는 파일이면 서버가 준 까닭을 담아 던진다. */
 export function uploadFile(body: Blob, name: string, onProgress: (ratio: number) => void): Promise<Json> {
-  return new Promise((ok, fail) => {
+  const done = hold()      // 올리는 동안에는 화면을 새로 고치지 않는다
+  return new Promise<Json>((ok, fail) => {
     const x = new XMLHttpRequest()
     x.open('POST', `/api/attachments?name=${encodeURIComponent(name)}`)
     x.setRequestHeader('content-type', body.type || 'application/octet-stream')
@@ -102,7 +112,7 @@ export function uploadFile(body: Blob, name: string, onProgress: (ratio: number)
     }
     x.onerror = () => fail(new Error('연결이 끊겨 올리지 못했어요. 다시 보내 주세요.'))
     x.send(body)
-  })
+  }).finally(done)
 }
 
 export const stripMem = (t: string) => t.replace(/\[\[mem:[\d,\s]*\]\]/g, '').replace(/\[\[mem:[\d,\s]*$/, '')

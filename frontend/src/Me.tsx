@@ -8,6 +8,7 @@ import { usePoll } from './hooks'
 import { useAuth } from './Login'
 import { LiveView } from './Live'
 import { sealLogin } from './seal'
+import { useHold } from './fresh'
 
 export type MePage = null | 'persona' | 'memory' | 'connections' | 'routines' | 'audit' | 'demo'
 
@@ -104,6 +105,7 @@ function Persona({ settings, defaults, reload, onBack }: { settings: Json; defau
   const look = lookOf(settings.persona_look)
   useEffect(() => { setName(settings.persona_name); setTone(settings.persona_tone) }, [settings.persona_name, settings.persona_tone])
   const dirty = name.trim() !== settings.persona_name || tone.trim() !== settings.persona_tone
+  useHold(dirty)      // 고치고 아직 저장하지 않은 이름과 말투가 있으면 화면을 새로 고치지 않는다(말투는 버튼으로도 고른다)
   const save = async () => {
     await send('/api/settings', 'PUT', { persona_name: name.trim() || settings.persona_name, persona_tone: tone.trim() || settings.persona_tone })
     reload()

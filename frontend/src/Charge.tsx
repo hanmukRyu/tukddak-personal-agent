@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { loadTossPayments } from '@tosspayments/tosspayments-sdk'
 import { get, send, type Json } from './api'
 import { Icon, Rows } from './ui'
+import { hold, useHold } from './fresh'
 
 // 충전 시트는 앱 틀에 하나만 있다(ChargeHost). 카드는 열어 달라고만 한다. 카드 안에 두면 채팅을 다시 읽어 카드가 새로 그려질 때 결제 화면이 닫힌다.
 let openSheet: ((short: number) => void) | null = null
@@ -11,6 +12,7 @@ const openCharge = (short: number) => openSheet?.(short)
 
 export function ChargeHost() {
   const [short, setShort] = useState<number | null>(null)
+  useHold(short != null)      // 충전 시트와 결제 화면이 떠 있는 동안에는 화면을 새로 고치지 않는다(만든 주문과 고른 결제수단이 화면에만 있다)
   useEffect(() => {
     openSheet = setShort
     return () => { openSheet = null }
@@ -207,6 +209,7 @@ export function useChargeReturn(onResult: (r: Json) => void): boolean {
     const pay = q.get('pay')
     if (!pay || handled) return
     handled = true
+    const done = hold()      // 결과를 알릴 때까지 화면을 새로 고치지 않는다. 결제 값은 아래에서 주소에서 지우므로, 승인을 다시 묻는 틈에 새로 고치면 결제가 승인 없이 남는다
     window.history.replaceState(null, '', window.location.pathname)
     const confirm = async (left: number): Promise<Json> => {
       try {
@@ -223,7 +226,7 @@ export function useChargeReturn(onResult: (r: Json) => void): boolean {
           .then((r) => ({ ...r, cancelled: ['PAY_PROCESS_CANCELED', 'USER_CANCEL'].includes(q.get('code') ?? '') }))
     job.then(onResult)
       .catch((e) => onResult({ status: 'error', message: /^4\d\d /.test(String(e?.message)) ? '결제를 승인하지 않았어요. 나간 돈은 없어요.' : '서버에 닿지 못했어요. 충전됐다면 대화에 충전 카드가 남아 있어요.' }))
-      .finally(() => setWorking(false))
+      .finally(() => { setWorking(false); done() })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return working
 }

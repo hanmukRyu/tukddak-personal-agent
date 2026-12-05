@@ -12,6 +12,7 @@ import { Mascot, type MascotState } from './Mascot'
 import { usePoll } from './hooks'
 import { jobTag, runningJobs } from './jobs'
 import { ChargeHost, chargeToast, useChargeReturn } from './Charge'
+import { useHold } from './fresh'
 import './App.css'
 
 type Tab = 'chat' | 'explore' | 'inbox' | 'me'
@@ -64,6 +65,7 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [live, setLive] = useState<Live>(null)
   const [toast, setToast] = useState<Json | null>(null)
+  useHold(!!toast)      // 알림이 떠 있는 동안에는 화면을 새로 고치지 않는다(결제 결과처럼 이 알림으로만 알리는 것이 있다)
   const lastNote = useRef<number>(0)
   const [typing, setTyping] = useState(false)
   const [flash, setFlash] = useState<'done' | 'fail' | null>(null)      // 일이 끝났거나 잘 안 됐을 때 캐릭터가 잠깐 짓는 표정

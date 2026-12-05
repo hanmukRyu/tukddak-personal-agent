@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { get, send, type Json } from './api'
 import { Icon } from './ui'
+import { useHold } from './fresh'
 
 /** 서버가 돌려준 오류에서 선생님께 보일 말만 꺼낸다. */
 function detailOf(e: unknown, fallback: string): string {
@@ -126,6 +127,7 @@ export function SetupFixForm({ a, onClose, onChange }: { a: Json; onClose: () =>
   const [exam, setExam] = useState(exam0)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  useHold()      // 고치던 것은 화면에만 있다. 창이 열려 있는 동안에는 화면을 새로 고치지 않는다
   const changed = school.trim() !== school0 || grade !== grade0 || sem !== sem0 || exam !== exam0
   const submit = async () => {
     setBusy(true); setErr('')
