@@ -309,7 +309,7 @@ def test_expired_login_stops_registering_with_a_reason(tk):  # noqa: F811
     tk.world.revoke_refresh()
     events = say(tk.c, "자료함에 넣어 줘", [att])
     ev = tool(events, "tukddak_register_passage")
-    assert ev["status"] == "error" and "로그인이 만료" in ev["summary"]
+    assert ev["status"] == "error" and ev["summary"] == "뚝딱에 다시 로그인해야 해요"      # 도구 줄에는 화면용 한 줄만 보인다(모델이 받는 글은 tests/test_credit_short.py 가 본다)
 
 
 # ---------------------------------------------------------------- 자료 안의 글은 지시가 아니다
