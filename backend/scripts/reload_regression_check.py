@@ -194,6 +194,50 @@ def payment_return_is_not_interrupted(page: Page, base: str) -> None:
     assert api.loads == 3 and len(api.confirms) == 1, (api.loads, len(api.confirms))      # 승인은 한 번만 물었다
 
 
+def payment_retry_is_not_interrupted(page: Page, base: str) -> None:
+    """승인을 묻다가 서버가 잠깐 못 받아 다시 묻는 틈에도 바꾸지 않는다(결제 값은 이미 주소에서 지웠다)."""
+    api = DeployAPI(page, base)
+    page.goto("about:blank")
+    api.server_build = NEW
+    page.goto(base + "/?pay=ok&paymentKey=pk_1&orderId=order_1&amount=9900")
+    page.wait_for_timeout(2000)
+    assert len(api.confirms) == 1, len(api.confirms)
+    api.confirms[0].fulfill(status=503, body="잠시 뒤에", headers={"x-web-build": NEW})
+    page.wait_for_timeout(WAIT_MS)
+    assert build(page) == OLD and api.loads == 2 and len(api.confirms) == 2, (build(page), api.loads, len(api.confirms))
+    api.page_build = NEW
+    api.confirms[1].fulfill(json={"status": "done", "granted": True, "credits": 100, "amount": 9900}, headers={"x-web-build": NEW})
+    becomes(page, NEW)
+    assert api.loads == 3 and len(api.confirms) == 2, (api.loads, len(api.confirms))
+
+
+def file_chooser_waits(page: Page, base: str) -> None:
+    """카메라나 파일 고르는 창이 떠 있는 동안에는 화면이 가려져도 바꾸지 않는다. 고르지 않고 닫으면 바꾼다."""
+    api = DeployAPI(page, base)
+    page.get_by_role("button", name="사진이나 파일 보내기").click()
+    with page.expect_file_chooser():
+        page.get_by_role("menuitem", name="사진·파일 고르기").click()
+    api.deploy()
+    hide(page)
+    stays(page, OLD)
+    page.locator("input[data-attach=files]").dispatch_event("cancel")
+    becomes(page, NEW)
+    assert api.loads == 2, api.loads
+
+
+def rollback_is_ignored(page: Page, base: str) -> None:
+    """새 화면을 기다리는 사이에 배포를 되돌렸으면 바꾸지 않는다."""
+    api = DeployAPI(page, base)
+    page.mouse.click(640, 300)
+    api.deploy()
+    page.wait_for_timeout(4000)      # 새 화면이 있다는 것을 알았지만, 쓰고 있어서 기다리는 중이다
+    api.server_build = api.page_build = OLD
+    page.wait_for_timeout(4000)
+    hide(page)
+    stays(page, OLD)
+    assert api.loads == 1, api.loads
+
+
 def reloads_only_once_when_it_does_not_help(page: Page, base: str) -> None:
     """새로 고쳐도 예전 화면이 오면(중간의 캐시 등) 되풀이하지 않는다."""
     api = DeployAPI(page, base)
@@ -208,7 +252,8 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=26349)
     args = parser.parse_args()
     cases = (untouched_screen_reloads, stale_page_at_startup_reloads, typed_text_is_kept, active_screen_waits, quiet_screen_reloads,
-             reply_in_progress_waits, staged_file_is_kept, payment_return_is_not_interrupted, reloads_only_once_when_it_does_not_help)
+             reply_in_progress_waits, staged_file_is_kept, file_chooser_waits, payment_return_is_not_interrupted, payment_retry_is_not_interrupted,
+             rollback_is_ignored, reloads_only_once_when_it_does_not_help)
     passed = 0
     with vite(args.port) as base, sync_playwright() as playwright:
         browser = playwright.chromium.launch()

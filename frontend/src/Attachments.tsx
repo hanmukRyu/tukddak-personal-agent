@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { get, send, shrinkImage, uploadFile, type Json } from './api'
 import { Icon } from './ui'
+import { hold } from './fresh'
 
 export type Pending = {
   key: string
@@ -145,11 +146,21 @@ export function AttachButton({ onFiles, disabled }: { onFiles: (files: File[]) =
   const [open, setOpen] = useState(false)
   const camera = useRef<HTMLInputElement>(null)
   const picker = useRef<HTMLInputElement>(null)
+  // 카메라나 파일 고르는 창이 떠 있는 동안에는 화면을 새로 고치지 않는다. 휴대폰에서는 그동안 화면이 가려진 것으로 보여서, 새로 고치면 찍은 사진이 돌아올 곳이 없다
+  const choosing = useRef<(() => void) | null>(null)
+  const chosen = () => { choosing.current?.(); choosing.current = null }
+  const choose = (input: HTMLInputElement | null) => { chosen(); choosing.current = hold(); input?.click() }
+  useEffect(() => {
+    const inputs = [camera.current, picker.current]
+    inputs.forEach((el) => el?.addEventListener('cancel', chosen))      // 고르지 않고 닫았다
+    return () => { inputs.forEach((el) => el?.removeEventListener('cancel', chosen)); chosen() }
+  }, [])
   const take = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? [])
     e.target.value = ''      // 같은 파일을 다시 고를 수 있게
     setOpen(false)
     if (files.length) onFiles(files)
+    chosen()
   }
   return (
     <div className="attach">
@@ -160,8 +171,8 @@ export function AttachButton({ onFiles, disabled }: { onFiles: (files: File[]) =
         <>
           <button type="button" className="attach-shade" aria-label="닫기" onClick={() => setOpen(false)} />
           <div className="attach-menu" role="menu">
-            <button type="button" role="menuitem" onClick={() => camera.current?.click()}><Icon name="camera" size={20} />사진 찍기</button>
-            <button type="button" role="menuitem" onClick={() => picker.current?.click()}><Icon name="clip" size={20} />사진·파일 고르기</button>
+            <button type="button" role="menuitem" onClick={() => choose(camera.current)}><Icon name="camera" size={20} />사진 찍기</button>
+            <button type="button" role="menuitem" onClick={() => choose(picker.current)}><Icon name="clip" size={20} />사진·파일 고르기</button>
             <small>사진, PDF, 한글 파일(HWPX)을 읽어요. 주소는 그대로 붙여 넣으면 돼요.</small>
           </div>
         </>

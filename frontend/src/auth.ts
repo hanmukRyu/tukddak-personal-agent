@@ -59,15 +59,18 @@ export async function finishRedirect(cfg: AuthConfig): Promise<AuthUser | null> 
   // 토스에서 결제를 마치거나 그만두고 돌아온 주소(?pay=…)에도 code 가 붙는다(실패 코드). 그것은 로그인 복귀가 아니다(Charge.tsx 가 다룬다).
   const returned = !url.searchParams.has('pay') && (url.searchParams.has('code') || hash.has('access_token') || failed != null)
   if (!returned) return null
-  try {
-    if (failed) throw new Error('로그인이 끝나지 않았어요. 다시 시도해 주세요.')
-    const sb = await supabase(cfg)
-    const { data, error } = await sb.auth.getSession()   // 주소에 실려 온 코드를 클라이언트가 세션으로 바꿔 둔다
-    if (error || !data.session) throw new Error('로그인이 끝나지 않았어요. 다시 시도해 주세요.')
-    return await exchange(data.session)
-  } finally {
-    window.history.replaceState(null, '', url.origin + url.pathname)   // 코드가 주소창과 기록에 남지 않게
-  }
+  // 로그인을 끝낼 때까지 화면을 새로 고치지 않는다. 클라이언트는 코드를 세션으로 바꾸자마자 주소에서 코드를 지우는데, 그때 새로 고치면 로그인이 반만 된다
+  return during(async () => {
+    try {
+      if (failed) throw new Error('로그인이 끝나지 않았어요. 다시 시도해 주세요.')
+      const sb = await supabase(cfg)
+      const { data, error } = await sb.auth.getSession()   // 주소에 실려 온 코드를 클라이언트가 세션으로 바꿔 둔다
+      if (error || !data.session) throw new Error('로그인이 끝나지 않았어요. 다시 시도해 주세요.')
+      return await exchange(data.session)
+    } finally {
+      window.history.replaceState(null, '', url.origin + url.pathname)   // 코드가 주소창과 기록에 남지 않게
+    }
+  })
 }
 
 /** 카카오·네이버·Google 로 간다. 로그인을 마치면 이 주소로 돌아온다. */
