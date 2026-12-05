@@ -828,10 +828,17 @@ def finish(task_id: int, state: dict) -> None:
             where id=:i and user_id=:u""",
          r=summary, o=db.jsonb({"setup_id": setup["id"]}), s=db.jsonb([{"at": db.now_kst().strftime("%H:%M:%S"), "text": "분석 결과를 기억해 뒀어요"}]), i=task_id, u=db.uid())
     if wished:      # 분석 작업을 닫은 뒤에 잇는다(닫기 전에는 '분석이 아직 돌고 있다'고 보여 확인 카드를 띄우지 못한다)
+        followed = False
         try:
-            mockexam.after_setup(thread_id, setup)
+            followed = mockexam.after_setup(thread_id, setup)
         except Exception:  # noqa: BLE001  (잇지 못해도 분석 결과는 이미 기억했다)
             traceback.print_exc()
+        if not followed:      # 확인 카드를 잇지 못했다. 선생님이 아무 길도 없이 남지 않게, 비워 둔 '이어서 할 일'을 다시 붙이고 모델에게도 알린다
+            add_event_message(
+                thread_id, "부탁받은 동형모의고사의 확인 카드는 이어서 띄우지 못했다(아직 아무것도 만들지 않았고 차감도 없다). 화면에 '이어서 할 일' 카드를 붙였다. "
+                "선생님이 동형모의고사를 다시 말하면 tukddak_mock_exam 을 부른다.",
+                {"kind": "mock_note", "headline": "동형모의고사 확인 카드는 바로 잇지 못했어요. 아래에서 고르시거나 한 번 더 말씀해 주세요.",
+                 "card": {"kind": "choices", "title": "이어서 할 일", "options": _next_options(setup, inp)}})
     db.notify("task_done", "기출 분석이 끝났어요", f"{v['folder']} 세팅으로 기억했어요" + (f" · 난이도 {diff_word}" if diff_word else ""), {"task_id": task_id, "thread_id": thread_id})
 
 

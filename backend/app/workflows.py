@@ -301,10 +301,21 @@ def _gen_poll(task_id: int) -> dict:
     try:
         return generation.poll(task_id)
     except (tukddak.LoginExpired, tukddak.NotConnected):
+        if _is_mock(task_id):      # 문제지로 묶기와 환불을 비서가 맡고 있다. 포기하면 아무도 하지 않는다. 다시 로그인하면 이어서 마무리한다
+            waiting = "뚝딱 로그인이 만료됐어요. 다시 로그인하시면 이어서 마무리해요"
+            steps = (db.one("select steps from tasks where id=:i and user_id=:u", i=task_id, u=db.uid()) or {}).get("steps") or []
+            if (steps[-1].get("text") if steps else None) != waiting:      # 지켜볼 때마다 같은 줄을 쌓지 않는다
+                _task_update(task_id, step=waiting)
+            return {"done": False}
         return {"done": True, "lost": True}
     except Exception:  # noqa: BLE001  (뚝딱이 잠깐 답하지 않아도 계속 지켜본다. 오래 멈추면 poll 이 닫는다)
         traceback.print_exc()
         return {"done": False}
+
+
+def _is_mock(task_id: int) -> bool:
+    row = db.one("select input->>'kind' as kind from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
+    return (row or {}).get("kind") == "mock"
 
 
 @DBOS.step()
@@ -314,7 +325,9 @@ def _gen_finish(task_id: int, state: dict) -> None:
     if state.get("lost"):
         # 로그인이 풀려 더는 볼 수 없다. 뚝딱 쪽 작업은 계속 돈다.
         row = db.one("select thread_id from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
-        text = ("너무 오래 걸려서 더는 지켜보지 못했어요. 만들어진 자료와 크레딧 내역은 뚝딱에서 확인해 주세요." if state.get("why") == "timeout" else
+        text = ("끝까지 지켜보지 못해서 문제지로 묶고 환불하는 일을 마치지 못했어요. PC 에서 뚝딱을 열어 두면 뚝딱이 이어서 마무리해요. 크레딧 내역도 뚝딱에서 확인해 주세요."
+                if _is_mock(task_id) else
+                "너무 오래 걸려서 더는 지켜보지 못했어요. 만들어진 자료와 크레딧 내역은 뚝딱에서 확인해 주세요." if state.get("why") == "timeout" else
                 "뚝딱 로그인이 만료돼 끝까지 지켜보지 못했어요. 자료는 뚝딱에서 계속 만들어지고 있어요. 다시 로그인하신 뒤 뚝딱 자료함에서 확인해 주세요.")
         _task_update(task_id, status="failed", progress=100, step="끝까지 지켜보지 못했어요", result=text)
         add_event_message(row["thread_id"] if row else None, text, {"kind": "generation_lost", "task_id": task_id})

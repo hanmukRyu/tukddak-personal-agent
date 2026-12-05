@@ -155,8 +155,12 @@ def _pick_folder(wanted: str | None) -> dict:
             hit = [f for f in fs if school and school in _norm(f["school"]) and (not g or f["grade"] == (g.group(1) or g.group(2)))]
         if len(hit) == 1:
             return hit[0]
-        if len(hit) > 1:
-            fs = hit
+        if not hit:      # 말한 학교가 뚝딱에 없다. 하나 있는 다른 학교의 것으로 잡지 않는다
+            names = ", ".join(f["label"] for f in fs[:8])
+            raise Refused(f"선생님이 말한 '{wanted}'에 맞는 학교·학년이 뚝딱에 없다(있는 것: {names}). 다른 학교의 것으로 만들지 않는다. 아무것도 만들지 않았고 차감도 없다. "
+                          "그 학교의 기출 시험지를 보내 주시면 등록부터 한다고 말하거나, 있는 것 가운데 어느 것인지 한 번 여쭤본다.",
+                          ui_summary="그 학교는 아직 뚝딱에 없어요", ui_asks=True)
+        fs = hit
     with_setup = {r["folder_key"] for r in examsetup.all_setups()}
     known = [f for f in fs if f["key"] in with_setup]
     if len(known) == 1:
@@ -363,6 +367,15 @@ def prepare(ctx: Ctx, a: dict) -> dict:
         raise Refused(generation.explain(e)) from e
 
 
+def _pending_card(folder_key: str) -> dict | None:
+    """이 학교·학년으로 띄워 둔, 아직 누르지 않은 확인 카드에 적힌 값."""
+    for r in db.q("select args from approvals where user_id=:u and tool=:t and status='pending' and expires_at > now() order by id desc limit 5", u=db.uid(), t=TOOL):
+        args = r["args"] or {}
+        if not args.get("_ask") and (args.get("folder") or {}).get("key") == folder_key and args.get("types"):
+            return args
+    return None
+
+
 def _plan(ctx: Ctx, a: dict) -> dict:
     from . import examsetup
 
@@ -375,6 +388,9 @@ def _plan(ctx: Ctx, a: dict) -> dict:
     busy = examsetup.running_for(folder["key"])
     if busy:      # 기출 분석이 아직 돌고 있다. 끝나면 확인 카드를 이어 띄운다
         _remember_wish(ctx, a, folder["key"])
+        if "답을 기다리고" in busy["shown"]:      # 분석이 도는 것이 아니라 선생님의 답(빠진 쪽을 다시 보낼지, 읽힌 문항으로 갈지)을 기다리고 있다
+            raise Refused(busy["message"].replace("이번 기출은 그 뒤에 다시 부른다.", "그 답을 받아 분석이 끝나면 앱이 동형모의고사 확인 카드를 바로 이어서 띄운다.")
+                          + " 동형모의고사는 아직 만들지 않았고 차감도 없다.", ui_summary=busy["shown"], ui_asks=True)
         raise Refused(f"{folder['label']}의 기출 분석이 아직 돌고 있다. 동형모의고사는 그 분석이 끝난 뒤에 만들 수 있다. 분석이 끝나면 앱이 동형모의고사 확인 카드를 바로 이어서 띄운다고 "
                       "한 문장으로 말한다(선생님이 다시 부탁하지 않아도 된다). 아직 아무것도 만들지 않았고 차감도 없다.",
                       ui_summary="기출 분석이 끝나면 바로 이어서 준비할게요", ui_asks=True)
@@ -403,8 +419,12 @@ def _plan(ctx: Ctx, a: dict) -> dict:
         raise Refused(f"{folder['label']}의 기출 분석에 유형이 하나도 없어 동형모의고사를 만들 수 없다. 다른 기출을 한 부 더 보내 달라고 한다.", ui_summary="기출 분석에 유형이 없어요")
 
     # 시험 범위: 이번에 말한 것, 없으면 그 폴더에 저장해 둔 것
+    # 문항 수를 새로 말하지 않고 한두 줄이나 난이도만 고치는 부름이면, 선생님이 보고 있던 카드(같은 학교의 아직 누르지 않은 확인 카드)에서 시작한다
+    prev = _pending_card(folder["key"]) if not a.get("count") and (a.get("types") or a.get("difficulty")) else None
     refs = generation.clean_refs(a.get("refs"))
-    saved = None
+    saved, kept_scope = None, ""
+    if not refs and prev and prev.get("refs"):      # 범위를 다시 말하지 않았다. 그 카드의 범위 그대로다
+        refs, kept_scope = prev["refs"], prev.get("scope_note") or ""
     if not refs:
         saved = _saved_range(folder["key"])
         if not saved:
@@ -426,15 +446,21 @@ def _plan(ctx: Ctx, a: dict) -> dict:
         raise Refused(f"동형모의고사는 한 번에 1~{MAX_COUNT}문항을 만든다(요청 {count}문항). 선생님께 그렇다고 말하고 문항 수를 다시 정한다.", ui_summary=f"한 번에 {MAX_COUNT}문항까지 만들어요")
     rows = type_rows(profile, count or DEFAULT_COUNT)
     edited = False
+    if prev and count is None:      # 그 카드의 줄에서 시작한다(기출 비중으로 다시 나누면 고치지 않은 줄까지 바뀐다)
+        was = {str(r.get("type_id")): int(r.get("count") or 0) for r in prev["types"]}
+        for r in rows:
+            r["count"] = was.get(str(r["type_id"]), 0)
+        edited = bool(prev.get("types_edited"))
     if a.get("types"):
-        rows, edited = _apply_custom(rows, a["types"])
+        rows, changed = _apply_custom(rows, a["types"])
+        edited = edited or changed
     total = sum(r["count"] for r in rows)
     if total < 1:
         raise Refused("만들 문항이 0개다. 유형별 문항 수를 다시 정한다.")
     if total > MAX_COUNT:
         raise Refused(f"유형별 문항 수의 합이 {total}문항이다. 한 번에 {MAX_COUNT}문항까지 만든다. 선생님께 그렇다고 말하고 줄인다.", ui_summary=f"한 번에 {MAX_COUNT}문항까지 만들어요")
-    level = a.get("difficulty") if a.get("difficulty") in LEVELS else "기출 수준"
-    request = re.sub(r"\s+", " ", str(a.get("request") or "")).strip()[:INSTRUCTIONS_MAX]
+    level = a.get("difficulty") if a.get("difficulty") in LEVELS else (prev or {}).get("difficulty") if (prev or {}).get("difficulty") in LEVELS else "기출 수준"
+    request = re.sub(r"\s+", " ", str(a.get("request") or (prev or {}).get("request") or "")).strip()[:INSTRUCTIONS_MAX]
 
     bal = tukddak.balance()
     credits = 0 if bal["exempt"] else RATE * total
@@ -452,7 +478,7 @@ def _plan(ctx: Ctx, a: dict) -> dict:
     return {"folder": {"key": folder["key"], "label": folder["label"], "project_id": folder["project_id"], "school": folder["school"], "grade": folder["grade"]},
             "school_id": ex["school_id"], "extraction_ids": ex["ids"], "accepted_partial": ex["accepted"], "exam_kind": ex["exam_kind"], "profile_id": pf.get("id"),
             "exams": ex["label"], "exams_note": ex["note"], "refs": [p["ref"] for p in passages], "scope": generation._scope_label(passages),
-            "scope_note": f"저장해 두신 {saved['season'].split('년 ', 1)[-1]} 범위" if saved else "", "passage_count": len(passages),
+            "scope_note": f"저장해 두신 {saved['season'].split('년 ', 1)[-1]} 범위" if saved else kept_scope, "passage_count": len(passages),
             "types": rows, "types_edited": edited, "total": total, "difficulty": level, "request": request, "warnings": warnings,
             "credits": credits, "balance": bal["balance"], "balance_after": bal["balance"] - credits, "exempt": bal["exempt"],
             "title": f"{folder['label']} 동형모의고사 {total}문항", "_asked": asked}
@@ -504,7 +530,7 @@ def brief_of(a: dict) -> str:
             f"{'선생님이 고친 값' if a.get('types_edited') else '기출 비중대로'}, 난이도는 {a['difficulty']}. 답에서는 어느 기출과 어느 범위로 잡았는지를 한 문장으로 말하고, "
             "맞으면 아래 카드의 '만들기'만 누르면 된다고 한다. 카드의 줄과 크레딧을 다시 읊지 않는다. "
             + (f"카드의 '알림' 줄에 적힌 것({' / '.join(a['warnings'])})을 한 문장으로 미리 알린다. " if a.get("warnings") else "")
-            + f"유형별 문항 수와 난이도는 카드의 '바꾸기'로 고칠 수 있고 말로 고쳐도 된다. 말로 고치면 types 에 [{{type_id, count}}] 를 바뀐 줄만 넣어 다시 부른다. 지금 줄: {types}.")
+            + f"유형별 문항 수와 난이도는 카드의 '바꾸기'로 고칠 수 있고 말로 고쳐도 된다. 말로 고치면 types 에 [{{type_id, count}}] 를 바뀐 줄만 넣고 count 는 넣지 않고 다시 부른다(나머지 줄은 이 카드 그대로 남는다). 지금 줄: {types}.")
 
 
 def credit_card(a: dict) -> dict:
@@ -616,10 +642,12 @@ def start(ctx: Ctx, a: dict) -> dict:
                              "뚝딱이 이 요청을 받지 않아서 시작하지 못했어요. " + ("차감된 크레딧은 모두 돌려드렸어요." if refunded else "크레딧이 차감됐을 수 있으니 뚝딱의 크레딧 내역을 확인해 주세요."))
             # 답을 못 받았거나 서버 오류다. 접수됐을 수 있으니 되돌리지 않는다. 지켜보다가 회차 기록이 안 보이면 같은 요청을 다시 보낸다
             log.warning("mock exam dispatch unanswered: %s", e.code)
+        except Exception as e:  # noqa: BLE001  (로그인이 풀리는 것까지. 이미 차감했으니 여기서 끝내지 않는다: 지켜볼 작업을 남겨 다시 보내거나 환불하게 한다)
+            log.warning("mock exam dispatch failed after the charge: %s", type(e).__name__)
         if dispatched:
             try:
                 tukddak.mock_mark_dispatched(got["task_id"])
-            except TukddakError:
+            except Exception:  # noqa: BLE001  (표시를 못 남겨도 접수는 됐다)
                 pass
     except (NotConnected, LoginExpired, TukddakError) as e:
         return {"status": "error", "message": generation.explain(e), "user_message": generation.tell(e)}
@@ -930,22 +958,27 @@ def finish(task_id: int, row: dict, remote: dict | None) -> dict:
         except Exception:  # noqa: BLE001  (까닭을 못 읽으면 숫자만 말한다)
             reasons = []
     refund = f"{refunded:,}크레딧은 돌려드렸어요." if refunded else ""
+    # 돌려받아야 하는데 환불이 기록에 보이지 않는다(원장을 못 읽었거나 환불이 받아들여지지 않았다). 차감이 없었다고도, 돌려드렸다고도 말하지 않는다
+    owed = charged > 0 and made < total and refunded <= 0
+    unsure = " 환불은 아직 확인하지 못했어요. 뚝딱의 크레딧 내역을 확인해 주세요." if owed else ""
     if made == 0:
         status = "cancelled" if cancelled else "failed"
+        money = (f"쓴 {charged:,}크레딧은 모두 돌려드렸어요." if charged and refunded >= charged else refund or
+                 (f"쓴 {charged:,}크레딧의 환불은 아직 확인하지 못했어요. 뚝딱의 크레딧 내역을 확인해 주세요." if owed else "차감된 크레딧은 없어요."))
         if cancelled:
-            headline = "그만뒀어요. 만들어진 문항은 없고, " + (f"쓴 {charged:,}크레딧은 모두 돌려드렸어요." if charged and refunded >= charged else refund or "차감된 크레딧은 없어요.")
+            headline = "그만뒀어요. 만들어진 문항은 없고, " + money
         elif why in ("undispatched", "rejected"):
-            headline = "뚝딱이 이 요청을 받지 않아서 만들지 못했어요. " + (f"쓴 {charged:,}크레딧은 모두 돌려드렸어요." if charged and refunded >= charged else refund or "차감된 크레딧은 없어요.")
+            headline = "뚝딱이 이 요청을 받지 않아서 만들지 못했어요. " + money
         else:
-            headline = ("이번에는 만들지 못했어요. " + (f"쓴 {charged:,}크레딧은 모두 돌려드렸어요." if charged and refunded >= charged else refund or "차감된 크레딧은 없어요.")
+            headline = ("이번에는 만들지 못했어요. " + money
                         + " 뚝딱이 이 범위의 지문으로 문항을 내지 못했어요. 범위를 넓히거나 잠시 뒤에 다시 말씀해 주시면 다시 해 볼게요.")
     elif stopped:
         status = "cancelled"
         head = "오래 걸려서 여기서 닫았어요. " if stalled else "그만뒀어요. "
-        headline = f"{head}그때까지 만든 {made}문항은 뚝딱에 남아 있" + (f"고, {refund}" if refund else "어요.")
+        headline = f"{head}그때까지 만든 {made}문항은 뚝딱에 남아 있" + (f"고, {refund}" if refund else "어요.") + unsure
     elif made < total:
         status = "done"
-        headline = f"동형모의고사 {made}문항 완성했어요. {total - made}문항은 만들지 못했" + (f"고, {refund}" if refund else "어요.")
+        headline = f"동형모의고사 {made}문항 완성했어요. {total - made}문항은 만들지 못했" + (f"고, {refund}" if refund else "어요.") + unsure
     else:
         status = "done"
         headline = f"동형모의고사 {made}문항 다 만들었어요."
