@@ -288,20 +288,22 @@ def start_speech(spec: ToolSpec) -> str | None:
 
 
 def running_approvals() -> list[dict]:
-    """지금 실행 중인 승인(대화 비서의 맥락에 싣는다). 무엇을 하는 중인지와, 오래 걸리는 일이면 얼마나 걸리는지."""
+    """지금 실행 중인 승인(대화 비서의 맥락에 싣는다). 무엇을 하는 중인지와, 오래 걸리는 일이면 얼마나 걸리는지.
+    웹이나 보낸 자료를 읽은 이야기에서 나온 승인은 what 을 비운다: 미리보기에 그 글에서 온 말(단추 이름, 주소, 시킨 일)이 들어 있을 수 있고,
+    이 목록은 그 이야기와 상관없는 새 이야기의 지시문에도 실리기 때문이다. 그때는 도구에 적어 둔 말(doing)만 싣는다."""
     out = []
     for row in db.q("select * from approvals where user_id=:u and status='executing' order by id desc limit 5", u=db.uid()):
         spec = REGISTRY.get(row["tool"])
         if _running_for(row) is None:
             continue
-        out.append({"id": row["id"], "what": row["preview"], "doing": spec.doing if spec and spec.doing else "하는 중",
+        out.append({"id": row["id"], "what": None if row["tainted"] else row["preview"], "doing": spec.doing if spec and spec.doing else "하는 중",
                     "takes": spec.long.takes if spec and spec.long else None})
     return out
 
 
 def approval_view(row: dict) -> dict[str, Any]:
     spec = REGISTRY.get(row["tool"])
-    age = _running_for(row)
+    age, at = _running_for(row), row.get("decided_at")
     rows: list[list[str]] = []
     if spec and spec.rows:
         try:
@@ -325,6 +327,7 @@ def approval_view(row: dict) -> dict[str, Any]:
         # running: 지금 돌고 있다. slow: 진행 줄과 꼬리표를 붙일 만큼 걸리는 일이다(오래 걸린다고 적어 뒀거나, 적지 않았는데 몇 초를 넘겼다).
         "doing": spec.doing if spec else None,
         "long": {"takes": spec.long.takes, "detail": spec.long.detail} if spec and spec.long else None,
+        "started_at": (at if isinstance(at, str) else at.isoformat()) if age is not None else None,      # 돌기 시작한 때. 꼬리표가 먼저 시작한 일을 적는 데 쓴다
         "running": age is not None, "slow": age is not None and bool((spec and spec.long) or age > SLOW_AFTER),
         "note": note,
         "preview": row["preview"], "tainted": row["tainted"], "status": row["status"],

@@ -47,7 +47,7 @@ def test_approval_card_says_what_it_is_doing_and_whether_it_takes_long():
     # 실행 중: 몇 초 만에 끝나는 일은 상태 줄만 바뀐다. 적어 두지 않은 일이 5초를 넘기면 진행 줄과 꼬리표를 붙인다
     db.q("update approvals set status='executing', decided_at=now() where id=:i", i=a["id"])
     view = next(x for x in main.approvals() if x["id"] == a["id"])
-    assert view["running"] and not view["slow"]
+    assert view["running"] and not view["slow"] and view["started_at"]      # started_at: 꼬리표가 먼저 시작한 일을 적는 데 쓴다
     db.q("update approvals set decided_at=now() - interval '8 seconds' where id=:i", i=a["id"])
     assert next(x for x in main.approvals() if x["id"] == a["id"])["slow"]
     # 서버가 멈춰 '실행 중'으로 남은 승인을 영영 하는 중이라고 하지 않는다
@@ -69,8 +69,23 @@ def test_the_assistant_knows_what_is_running_after_an_approval():
     db.q("update approvals set status='executing', decided_at=now() where id=:i", i=out["approval_id"])
     text = agent.build_instructions(tid)[0]
     assert "- 승인받아 하는 중: 초대 보내기" in text and "초대를 보내는 중" in text
+    # 웹이나 보낸 자료를 읽은 이야기에서 나온 승인은 미리보기(그 글에서 온 말이 들어 있을 수 있다)를 싣지 않고 도구에 적어 둔 말만 싣는다
+    db.q("update approvals set tainted=true where id=:i", i=out["approval_id"])
+    text = agent.build_instructions(new_thread())[0]
+    assert "- 승인받아 하는 중: 초대를 보내는 중 (끝나면" in text and "승인받아 하는 중: 초대 보내기" not in text and "저녁" not in text.split("승인받아 하는 중:")[1].split("\n")[0]
     db.q("update approvals set status='done' where id=:i", i=out["approval_id"])
     assert "승인받아 하는 중:" not in agent.build_instructions(tid)[0]      # 끝난 일은 하는 중이라고 하지 않는다
+
+
+def test_a_failed_start_notice_does_not_stop_the_approved_work(monkeypatch):
+    """시작한다는 말을 남기지 못해도 승인한 일은 그대로 한다(말은 승인을 집는 단계 안에서 남기고, 실패는 삼킨다)."""
+    from app import workflows
+
+    def boom(*a, **k):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(workflows, "add_event_message", boom)
+    workflows._say_started({"id": 1, "thread_id": new_thread(), "tool": "tukddak_register_passage", "preview": "뚝딱 자료함에 넣기: 지문"})
 
 
 def test_connections_mark_only_working_services_as_connected():

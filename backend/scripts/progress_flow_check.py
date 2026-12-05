@@ -312,8 +312,16 @@ def progress(b, world, phone: dict) -> None:
                 ok("적어 두지 않은 일도 몇 초를 넘기면 진행 줄과 꼬리표가 붙는다(뚝딱의 말은 없다)", "초대를 보내는 중…" in late and "생각보다 조금 더 걸리고 있어요" in late and tag(page) == "초대를 보내는 중"
                    and [(m.get("meta") or {}).get("kind") for m in messages(page)].count("approval_started") == 2, f"{late} / {tag(page)}")
                 shot(page, "6c-quick-took-longer.png")
+                # 둘째 줄이 가장 긴 일(웹의 마지막 단추 누르기). 걸리는 시간이 줄 끝에 있어서, 좁은 화면에서 잘리지 않고 줄이 바뀌는지 본다
+                conn.execute(text("update approvals set tool='web_submit' where id=:i"), {"i": aid})
+                page.wait_for_function("() => (document.querySelector('.card.approval .doing small.blue')?.innerText || '').includes('누르고 있어요')", timeout=8000)
+                page.set_viewport_size({"width": 360, "height": 780})
+                page.wait_for_timeout(400)
+                whole = page.evaluate("() => { const e = [...document.querySelectorAll('.card.approval .doing small.blue')].pop(); return e.scrollWidth <= e.clientWidth + 1 ? e.innerText : null }")
+                ok("진행 줄의 둘째 줄이 길어도 360px 에서 걸리는 시간이 잘리지 않는다", whole == "화면이 그대로인지 보고 누르고 있어요 · 조금 걸릴 수 있어요" and not page.evaluate(OVERFLOW), str(whole))
+                page.set_viewport_size({"width": 390, "height": 844})
             finally:
-                conn.execute(text("update approvals set status='done' where id=:i"), {"i": aid})
+                conn.execute(text("update approvals set status='done', tool='calendar_invite' where id=:i"), {"i": aid})
         page.wait_for_function("() => !document.querySelector('.doing-tag')", timeout=8000)
         page.wait_for_timeout(3000)
 
@@ -344,7 +352,7 @@ def progress(b, world, phone: dict) -> None:
         if both.get_by_role("button", name="넣기").count():
             both.get_by_role("button", name="넣기").click()
             page.wait_for_function("() => (document.querySelector('.doing-tag')?.innerText || '').includes('외 1건')", timeout=10000)
-            ok("두 가지가 함께 돌면 꼬리표에 하나를 적고 나머지는 수로 센다", "자료함에 넣는 중 외 1건" == tag(page), str(tag(page)))
+            ok("두 가지가 함께 돌면 꼬리표에 먼저 시작한 일을 적고 나머지는 수로 센다", (tag(page) or "").startswith("자료 만드는 중 · ") and (tag(page) or "").endswith("% 외 1건"), str(tag(page)))
             shot(page, "7b-two-jobs.png")
         g.wait_done(page, 1)
         page.wait_for_function("() => !document.querySelector('.doing-tag')", timeout=40000)
