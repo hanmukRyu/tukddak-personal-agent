@@ -21,7 +21,8 @@ export function Explore({ cards, reload, onAsk, onOpenThread }: { cards: Json[];
   const old = cards.filter((c) => c.status !== 'new')
   const [starting, setStarting] = useState<number | null>(null)
   const act = (id: number, a: string) => send(`/api/cards/${id}/${a}`).then(reload)
-  /** 자료 만들기 제안의 '만들기'. 이 버튼이 곧 승인이고, 진행과 결과는 새로 열린 대화에 남는다. */
+  /** 자료 만들기 제안의 '만들기'. 이 버튼이 곧 승인이고, 진행과 결과는 새로 열린 대화에 남는다.
+   *  동형모의고사 제안은 권하기만 한다: 누르면 대화가 열리고 확인 카드가 뜬다(크레딧은 그 카드의 '만들기'로만 나간다). */
   const make = async (id: number) => {
     setStarting(id)
     try {
@@ -65,7 +66,7 @@ export function Explore({ cards, reload, onAsk, onOpenThread }: { cards: Json[];
                       {c.action.note && <small className="muted">{c.action.note}</small>}
                       <div className="card-actions">
                         <button type="button" className="pill white" disabled={starting !== null} onClick={() => act(c.id, 'dismiss')}>괜찮아요</button>
-                        <button type="button" className="pill black" disabled={starting !== null} onClick={() => make(c.id)}>{starting === c.id ? '시작하는 중…' : '만들기'}</button>
+                        <button type="button" className="pill black" disabled={starting !== null} onClick={() => make(c.id)}>{starting === c.id ? (c.action.button ? '여는 중…' : '시작하는 중…') : c.action.button ?? '만들기'}</button>
                       </div>
                     </div>
                   ) : (

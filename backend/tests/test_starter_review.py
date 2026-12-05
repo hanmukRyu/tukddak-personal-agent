@@ -169,7 +169,7 @@ def test_changed_weight_rejudges_cached_text_without_model(on):
     assert len(on.fake.seen_json_inputs) == calls
 
 
-@pytest.mark.parametrize("text", ["영어 말하기 28명 채점할 시간 잡아 줘", "학부모에게 이메일을 발송해 줘", "동형모의고사 만들어 줘",
+@pytest.mark.parametrize("text", ["영어 말하기 28명 채점할 시간 잡아 줘", "학부모에게 이메일을 발송해 줘",
                                   "학교에 전화 좀 걸어 줘", "학부모에게 메일을 써서 보내 줘", "학부모에게 카카오톡 메시지를 보내 줘"])
 def test_candidate_rejects_unsupported_requests_or_uncited_numbers(on, text):
     known_teacher()

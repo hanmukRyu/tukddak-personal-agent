@@ -316,10 +316,21 @@ def _gen_poll(task_id: int) -> dict:
     try:
         return generation.poll(task_id)
     except (tukddak.LoginExpired, tukddak.NotConnected):
+        if _is_mock(task_id):      # 문제지로 묶기와 환불을 비서가 맡고 있다. 포기하면 아무도 하지 않는다. 다시 로그인하면 이어서 마무리한다
+            waiting = "뚝딱 로그인이 만료됐어요. 다시 로그인하시면 이어서 마무리해요"
+            steps = (db.one("select steps from tasks where id=:i and user_id=:u", i=task_id, u=db.uid()) or {}).get("steps") or []
+            if (steps[-1].get("text") if steps else None) != waiting:      # 지켜볼 때마다 같은 줄을 쌓지 않는다
+                _task_update(task_id, step=waiting)
+            return {"done": False}
         return {"done": True, "lost": True}
     except Exception:  # noqa: BLE001  (뚝딱이 잠깐 답하지 않아도 계속 지켜본다. 오래 멈추면 poll 이 닫는다)
         traceback.print_exc()
         return {"done": False}
+
+
+def _is_mock(task_id: int) -> bool:
+    row = db.one("select input->>'kind' as kind from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
+    return (row or {}).get("kind") == "mock"
 
 
 @DBOS.step()
@@ -329,7 +340,9 @@ def _gen_finish(task_id: int, state: dict) -> None:
     if state.get("lost"):
         # 로그인이 풀려 더는 볼 수 없다. 뚝딱 쪽 작업은 계속 돈다.
         row = db.one("select thread_id from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
-        text = ("너무 오래 걸려서 더는 지켜보지 못했어요. 만들어진 자료와 크레딧 내역은 뚝딱에서 확인해 주세요." if state.get("why") == "timeout" else
+        text = ("끝까지 지켜보지 못해서 문제지로 묶고 환불하는 일을 마치지 못했어요. PC 에서 뚝딱을 열어 두면 뚝딱이 이어서 마무리해요. 크레딧 내역도 뚝딱에서 확인해 주세요."
+                if _is_mock(task_id) else
+                "너무 오래 걸려서 더는 지켜보지 못했어요. 만들어진 자료와 크레딧 내역은 뚝딱에서 확인해 주세요." if state.get("why") == "timeout" else
                 "뚝딱 로그인이 만료돼 끝까지 지켜보지 못했어요. 자료는 뚝딱에서 계속 만들어지고 있어요. 다시 로그인하신 뒤 뚝딱 자료함에서 확인해 주세요.")
         _task_update(task_id, status="failed", progress=100, step="끝까지 지켜보지 못했어요", result=text)
         add_event_message(row["thread_id"] if row else None, text, {"kind": "generation_lost", "task_id": task_id})
@@ -727,7 +740,7 @@ CARD_INSTRUCTIONS = """당신은 개인 비서다. 사용자가 묻지 않았지
   이 종류의 카드는 generation 을 채운다: kind(variant 는 변형문제, workbook 은 워크북), range_key(saved_ranges 의 range_key 그대로), count(변형문제의 문항 수. 워크북은 null).
   크레딧과 잔액은 서버가 계산해 카드에 붙이므로 title 과 body 에 크레딧 숫자를 적지 않는다. 문항 수는 잔액과 단가(prices)를 보고 무리 없는 만큼만 권한다.
   body 는 왜 지금인지(며칠 남았는지, 무엇이 아직 없는지)를 말하고 "만들어 둘까요?"로 끝낸다. 예: "2학년 기말고사가 8일 남았어요. 저장해 두신 범위로 만든 변형문제가 아직 없는데, 20문항 만들어 둘까요?"
-  saved_ranges 가 비어 있으면 이 종류는 만들지 않는다. 동형모의고사는 권하지 않는다(아직 여기서 못 만든다).
+  saved_ranges 가 비어 있으면 이 종류는 만들지 않는다. 동형모의고사는 여기서 권하지 않는다(시험이 가까운 학교의 동형모의고사는 앱이 정해진 규칙으로 따로 권한다).
 
 피할 것: "이동 시간을 확인하세요", "준비를 미리 하세요" 같은 누구에게나 할 수 있는 말. 기억이나 일정에 근거가 없는 추측. 같은 일을 두 번.
 
@@ -812,6 +825,18 @@ def _plan_cards(cards: list[dict]) -> list[dict]:
 
 
 @DBOS.step()
+def _mock_cards() -> list[dict]:
+    """동형모의고사를 권하는 카드. 모델이 쓰지 않고 코드가 정한다(app/mockexam.py 의 suggestions): 기출 분석을 기억해 둔 학교의 시험이 가깝고 범위가 저장돼 있을 때."""
+    from . import mockexam
+
+    try:
+        return mockexam.suggestions()
+    except Exception:  # noqa: BLE001  (못 만들어도 다른 제안은 그대로 건넨다)
+        traceback.print_exc()
+        return []
+
+
+@DBOS.step()
 def _enrich_cards(cards: list[dict]) -> list[dict]:
     """찾아볼 것이 있는 카드는 미리 찾아서 내용을 붙인다(먼저 건네는 '선물'이 빈말이 되지 않게)."""
     for c in sorted(cards, key=lambda c: -c["score"])[:2]:
@@ -855,7 +880,7 @@ def proactive_wf(user_id: str) -> int:
         data = _gather_proactive()
         revision = data.get("_starter_revision")
         cards = _enrich_cards(_plan_cards(_make_cards({k: v for k, v in data.items() if k != "_starter_revision"})))
-        n = _store_cards(cards, revision)
+        n = _store_cards(cards + _mock_cards(), revision)
         if n:      # 새 제안이 생겼다. 첫 화면 담당이 그것을 후보로 옮겨 본다
             _starter_request("card")
         return n

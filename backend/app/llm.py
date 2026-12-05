@@ -320,7 +320,7 @@ class FakeLLM:
         self.route_responses: list[dict] = []     # 테스트가 채워 넣는다: 새 메시지가 어느 구간에 이어지는지(app/segments.py)의 답. 비면 규칙으로 답한다
         self.seen_route_inputs: list[str] = []
         self.seen_images: list[int] = []          # 그 호출에 함께 넘어온 그림 수
-        self.rules: list[Rule] = [_rule_material, _rule_export, _rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
+        self.rules: list[Rule] = [_rule_exam_setup, _rule_material, _rule_export, _rule_mock_exam, _rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
         self._n = 0
 
     def _next_id(self) -> str:
@@ -348,6 +348,8 @@ class FakeLLM:
         if last.get("type") == "function_call_output":
             out = json.loads(last.get("output") or "{}")
             follow = _chain_school(out)
+            if follow is None:
+                follow = _chain_mock_exam(input, out)
             if follow is None:
                 follow = _chain_material(next((m["content"] for m in reversed(input) if m.get("role") == "user"), ""), out)
             if follow is None:
@@ -436,6 +438,41 @@ def _rule_invite(text: str, _input: list[dict]) -> LLMResult | None:
     return LLMResult("", [ToolCall("", "calendar_invite", {
         "summary": "저녁 약속", "start": "2030-01-03T19:00:00+09:00", "end": "2030-01-03T21:00:00+09:00",
         "attendees": ["friend@example.com"]})])
+
+
+def _rule_exam_setup(text: str, _input: list[dict]) -> LLMResult | None:
+    """(가짜 모델) 시험지를 보내며 기출 세팅을 부탁하면 그 도구를 부른다(머리말은 도구가 읽는다)."""
+    if "[보낸 자료 #" not in text or not re.search(r"기출.*(세팅|분석|등록)", text.split("[보낸 자료 #", 1)[0]):
+        return None
+    return LLMResult("", [ToolCall("", "tukddak_exam_setup", {})])
+
+
+def _rule_mock_exam(text: str, _input: list[dict]) -> LLMResult | None:
+    """(가짜 모델) 동형모의고사를 만들어 달라고 하면 그 도구를 부른다. 문항 수를 말했으면 그대로 넘긴다. 범위는 넘기지 않는다(저장해 둔 범위를 서버가 쓴다)."""
+    words = text.split("[보낸 자료 #", 1)[0]
+    if "[보낸 자료 #" in text or not re.search(r"동형\s*모의고사.*(만들|줘)", words):
+        return None
+    count = re.search(r"(\d+)\s*(?:문항|문제)", words)
+    level = next((lv for lv in ("더 어렵게", "조금 쉽게") if lv in words), None)
+    return LLMResult("", [ToolCall("", "tukddak_mock_exam", {**({"count": int(count.group(1))} if count else {}), **({"difficulty": level} if level else {})})])
+
+
+def _chain_mock_exam(input: list[dict], out: dict) -> LLMResult | None:
+    """(가짜 모델) 동형모의고사 도구의 답을 받았으면 그 답에 맞는 한마디를 한다."""
+    last = input[-1]
+    call = next((m for m in reversed(input) if m.get("type") == "function_call" and m.get("call_id") == last.get("call_id")), None)
+    if not call or call.get("name") != "tukddak_mock_exam":
+        return None
+    if out.get("status") == "approval_required":
+        return LLMResult("기억해 둔 기출과 저장해 두신 범위로 잡아 봤어요. 맞으면 아래 카드에서 ‘만들기’만 눌러 주세요.")
+    if out.get("need") == "exams":
+        return LLMResult("이 학교는 아직 분석해 둔 기출이 없어요. 지난 시험지를 사진이나 PDF 로 올려 주시면 분석한 뒤에 동형모의고사를 이어서 준비할게요.")
+    if out.get("need") == "scope":
+        return LLMResult("기출은 준비돼 있어요. 이번 시험 범위만 알려 주세요.")
+    if out.get("status") == "error":
+        return LLMResult(str(out.get("message") or "지금은 준비하지 못했어요.").split(". ")[0] + ".")
+    quoted = re.search(r'"([^"]+)"', str(out.get("message") or ""))
+    return LLMResult(quoted.group(1) if quoted else "아래에서 골라 주세요.")
 
 
 def _rule_tukddak(text: str, _input: list[dict]) -> LLMResult | None:

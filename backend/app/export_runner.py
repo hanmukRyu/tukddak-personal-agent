@@ -137,7 +137,7 @@ def _stop(proc: subprocess.Popen, profile_root: str | None = None) -> None:
 
 def run(
     *, url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], None],
-    options: dict[str, Any] | None, web: str, api: str, login_required: bool, timeout: float,
+    options: dict[str, Any] | None, web: str, api: str, login_required: bool, timeout: float, mock: bool = False,
 ) -> dict:
     """Relay progress; wait only until the deadline, then stop the browser process tree."""
     from .export import ExportError
@@ -148,7 +148,7 @@ def run(
     with tempfile.TemporaryDirectory(prefix="pa-render-") as tmp, tempfile.TemporaryFile() as request:
         tmp = str(Path(tmp).resolve())
         request.write(json.dumps({
-            "url": url, "sheet_id": sheet_id, "token": token, "fmt": fmt, "options": options,
+            "url": url, "sheet_id": sheet_id, "token": token, "fmt": fmt, "options": options, "mock": mock,
             "web": web, "api": api, "login_required": login_required, "timeout": timeout,
         }).encode())
         request.seek(0)
