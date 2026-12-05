@@ -50,6 +50,7 @@ export default function App() {
   // 방금 보낸 말은 서버 번호를 받기 전에 먼저 그린다. 번호를 받은 뒤에도 같은 열쇠로 그려야 그 말풍선이 새로 만들어지지 않는다
   // (새로 만들어지면 그사이 열어 둔 보낸 자료 창이 닫힌다).
   const sentKey = useRef<string | null>(null)
+  const sentId = useRef<number | null>(null)      // 방금 보낸 말이 서버에서 받은 번호(답을 받는 동안만)
   const keys = useRef(new Map<number, string>())
   // 메시지 속 카드가 가리키는 확인·작업·넘기기의 지금 상태. 위로 올려 읽은 쪽의 것도 모아 둔다(끝부분만 다시 읽어도 사라지지 않게).
   const refs = useRef({ approvals: new Map<number, Json>(), tasks: new Map<number, Json>(), handoffs: new Map<number, Json>(), undone: new Set<string>() })
@@ -98,22 +99,33 @@ export default function App() {
   }, [approvals, showFlash])
 
   // 채팅의 끝부분을 읽는다. 위로 올려 보느라 더 읽어 둔 앞부분은 그대로 두고, 끝부분만 새것으로 바꾼다.
+  // 답을 받는 동안에도 읽는다(뒤에서 끝난 일의 알림이 그때 온다). 그때는 보낸 말이 받은 번호(sentId)로 자리를 잡는다:
+  // 서버는 그 말을 받은 때에 번호를 주고 한참 뒤에 적는다. 아직 적히지 않았어도 그 번호 자리에 세워야, 그 뒤에 온 알림이 그 말 아래에 선다.
   const loadMsgs = useCallback((sent = false) => {
     get<Timeline>(`/api/chat/messages?limit=${PAGE}`).then((r) => {
       if (sent && sentKey.current) {      // 방금 보낸 말이 번호를 받았다
         const mine = [...r.messages].reverse().find((m) => m.role === 'user')
         if (mine?.id != null && !keys.current.has(mine.id)) keys.current.set(mine.id, sentKey.current)
         sentKey.current = null
+        sentId.current = null
       }
-      const latest = r.messages.map((m) => (m.id != null && keys.current.has(m.id) ? { ...m, key: keys.current.get(m.id) } : m))
+      const mineId = sent ? null : sentId.current
+      // 답을 받는 중이면 이번 답은 아직 화면이 쓰고 있다(live). 서버에 막 적힌 그 답을 함께 그리면 잠깐 두 번 보인다.
+      const latest = r.messages.filter((m) => !(mineId != null && m.role === 'assistant' && m.id! > mineId))
+        .map((m) => (m.id != null && keys.current.has(m.id) ? { ...m, key: keys.current.get(m.id) } : m))
       setMsgs((prev) => {
-        // 방금 보낸 말(아직 번호가 없다)은 답이 끝나 다시 읽을 때까지 남긴다. 보내기 직전에 떠난 읽기가 늦게 돌아와 그 말풍선을 지우지 않게 한다.
+        // 방금 보낸 말은 답이 끝나 다시 읽을 때까지 남긴다. 보내기 직전에 떠난 읽기가 늦게 돌아와 그 말풍선을 지우지 않게 한다.
+        // 그 말이 번호를 받았으면(placed) 서버에 적히기 전에도 그 번호 자리에, 아직 못 받았으면(unsent) 맨 끝에 둔다.
+        const have = new Set(latest.map((m) => m.id))
+        const pending = sent ? null : sentKey.current
+        const placed = prev.filter((m) => pending != null && m.key === pending && m.id != null && !have.has(m.id))
         const unsent = sent ? [] : prev.filter((m) => m.id == null)
-        if (!latest.length) { olderMore.current = null; return unsent }
+        if (!latest.length) { olderMore.current = null; return [...placed, ...unsent] }
         const first = latest[0].id!
-        const older = prev.filter((m) => m.id != null && m.id < first)
+        const older = prev.filter((m) => m.id != null && m.id < first && !placed.includes(m))
         if (!older.length) olderMore.current = null
-        return [...older, ...latest, ...unsent]
+        const tail = placed.length ? [...latest, ...placed].sort((a, b) => a.id! - b.id!) : latest
+        return [...older, ...tail, ...unsent]
       })
       if (!r.messages.length) for (const m of Object.values(refs.current)) m.clear()
       setChat({ loaded: true, more: r.more, tainted: !!r.state?.tainted, refs: keepRefs(r.refs) })
@@ -131,8 +143,8 @@ export default function App() {
 
   useEffect(() => { loadMsgs() }, [loadMsgs])
   useEffect(() => {
-    if (busy) return
-    const t = setInterval(() => loadMsgs(), 3000)
+    // 답을 받는 동안에도 읽는다. 다만 보낸 말이 아직 번호를 받지 못했으면 건너뛴다(그 말이 서버에 적혀 오면 같은 말이 둘로 보인다).
+    const t = setInterval(() => { if (!busy || sentId.current != null) loadMsgs() }, 3000)
     return () => clearInterval(t)
   }, [busy, loadMsgs])
 
@@ -160,13 +172,23 @@ export default function App() {
     if ((!text.trim() && !files.length) || busy) return
     setBusy(true)
     sentKey.current = `sent-${Date.now()}`
+    sentId.current = null
     setMsgs((m) => [...m, { key: sentKey.current!, role: 'user', content: text, meta: files.length ? { attachments: files } : undefined }])
     setLive({ parts: [] })
     let did = 0, asked = false, failed = false      // 이번 답에서 해낸 일(읽기만 한 것은 빼고), 승인을 물은 일, 마지막 도구가 잘 안 됐는지
     try {
       await streamChat(text, (ev) => {
+        if (ev.type === 'thread') {      // 서버가 이 말을 받아 자리(번호)를 잡았다. 그 뒤에 오는 알림은 이 말 아래에 선다
+          if (ev.message_id != null && sentKey.current) {
+            const key = sentKey.current
+            sentId.current = ev.message_id
+            keys.current.set(ev.message_id, key)
+            setMsgs((m) => m.map((x) => (x.key === key ? { ...x, id: ev.message_id } : x)))
+          }
+          return
+        }
         if (ev.type === 'attachments') {      // 서버가 다 읽은 자료(읽은 결과가 칩에 붙는다)
-          setMsgs((m) => m.map((x, i) => (i === m.length - 1 && x.role === 'user' ? { ...x, meta: { ...x.meta, attachments: ev.items } } : x)))
+          setMsgs((m) => m.map((x) => (x.key === sentKey.current ? { ...x, meta: { ...x.meta, attachments: ev.items } } : x)))
           return
         }
         if (ev.type === 'text') {

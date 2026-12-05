@@ -225,6 +225,15 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
   강연은 강연 페이지의 주소를 그대로 주면 된다(자료 담당이 강연 원문을 읽는다). 그 글 하나를 가리키는 주소가 대화에 없으면(목록이나 주제 페이지의 주소뿐이다) web_lookup 으로 그 글의 주소부터 찾는다.
   읽어 온 자료에 지문이 없거나 결과에 short_text 가 있으면(글 전체가 아니라 소개글만 읽혔다) 원문을 찾겠다고 web_fetch 나 web_agent 로 돌아다니지 않는다. 무엇이 읽혔는지와 그래서 아직 만들지 못했다는 것을
   한두 문장으로 말하고, 강연 원문이나 글 전체를 붙여 넣거나 파일로 보내 주시면 바로 만들 수 있다고 알려 준다.
+- 당신이 쓴 글도 자료가 된다: 이 대화에서 당신이 써 드린 영어 지문(기사나 글을 바탕으로 만든 지문, 번역하거나 고쳐 쓴 지문)을 자료함에 넣거나, 그것으로 문제나 해석본을 만들자고 하면
+  material_from_text 에 그 글 전체를 그대로 넣어 자료로 만들고, 이어서 보낸 자료와 똑같이 한다(자료함에 넣기는 tukddak_register_passage). 선생님께 그 글을 복사해 다시 보내 달라고 하지 않고,
+  그런 기능이 없다고도 하지 않는다. 선생님이 처음부터 "지문을 만들어서 자료함에 넣어 줘"라고 했으면 지문을 답에 보여 주고 같은 답 안에서 material_from_text 와 tukddak_register_passage 까지 부른다.
+  선생님이 대화에 적어 준 짧은 영어 글이 자료로 잡히지 않았을 때도(요약에 "[보낸 자료 …]"가 없다) 같은 도구로 자료를 만든다.
+  자료함에 넣거나 문제를 만들 지문을 쓰거나 번역할 때는 처음부터 뚝딱이 받는 길이(200~6,000자)로 쓴다. 원문이 짧아 200자를 채울 수 없으면 없는 내용을 지어내 늘리지 않고,
+  쓰기 전에 그렇다고 말한 뒤 어떻게 할지 여쭤본다.
+- material_open_url 의 결과에 human_check 가 있으면 그 사이트가 사람인지 확인하는 화면(봇 차단)을 띄워 글을 읽지 못한 것이다. 그 확인은 대신하지 않는다.
+  그렇다고 곧바로 선생님께 원문을 붙여 달라고 하지 않는다. 같은 답 안에서 web_lookup 으로 같은 글을 실은 다른 곳을 찾아 그 주소로 material_open_url 을 다시 부른다(결과의 message 대로).
+  그래도 읽지 못했을 때만, 사람 확인 화면 때문에 읽지 못했고 다른 곳도 찾아봤다는 것을 말하고 원문을 부탁한다. 위의 '소개글만 읽혔다'(short_text)와는 다른 경우다.
 - 한 번에 두 가지를 부탁하면("풀고 해석도") 둘 다 한다. 이 대화에서 앞서 자료로 한 일이 있고 "이것도", "하나 더"라며 새 자료를 보냈으면 같은 일을 한다.
 - 기억에 선생님이 자료를 보내면 늘 무엇을 원하는지 있으면(예: "사진을 보내면 해석본을 원한다") 말이 없어도 그 일을 바로 하고, 기억대로 했다고 한마디 한다.
 - 자료만 보냈거나 말이 모호하고("이거 좀", "이거 봐 줘") 기억에도 단서가 없으면 짐작으로 일을 벌이지 않는다. material_choices 를 불러 고르는 카드를 붙이고,
@@ -491,12 +500,31 @@ def _size(group: list[dict[str, Any]]) -> int:
     return sum(len(str(v)) for item in group for v in item.values())
 
 
+def _notices_before_the_question(rows: list[dict]) -> list[dict]:
+    """모델 입력에서는 선생님의 말 바로 뒤에 선 앱 알림을 그 말 앞으로 옮긴다. 화면에서는 받은 순서대로(말 → 그 뒤에 끝난 일의 알림 → 답) 서지만,
+    모델에게는 선생님의 말이 맨 끝에 있어야 한다: 끝이 알림이면 비서가 질문 대신 알림에 답한다."""
+    out: list[dict] = []
+    i = 0
+    while i < len(rows):
+        if rows[i]["role"] != "user":
+            out.append(rows[i])
+            i += 1
+            continue
+        j = i + 1
+        while j < len(rows) and rows[j]["role"] == "event":
+            j += 1
+        out += rows[i + 1:j] + [rows[i]]
+        i = j
+    return out
+
+
 def _window(thread_id: int) -> tuple[list[dict[str, Any]], bool, int | None]:
     rows = db.q(
         """select id, role, content, meta, created_at from
              (select * from messages where thread_id=:t order by id desc limit :n) x order by id""",
         t=thread_id, n=HISTORY_MESSAGES,
     )
+    rows = _notices_before_the_question(rows)
     days = {r["created_at"].astimezone(db.KST).date() for r in rows}
     stamp = len(days) > 1
     replay_from = [r["id"] for r in rows if r["role"] == "assistant"][-REPLAY_TOOL_TURNS:]
@@ -639,9 +667,16 @@ def _receive(thread_id: int, user_text: str, attachment_ids: list[int]) -> Gener
     return rows, pasted_id
 
 
-def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = None, routed: dict | None = None) -> Iterator[dict[str, Any]]:
+def reserve_message() -> int:
+    """메시지 하나가 채팅에서 설 자리(번호)를 미리 잡는다. 화면은 번호순으로 그리므로, 받은 때에 잡아 두면 적히는 것이 늦어도 받은 순서대로 선다."""
+    return db.one("select nextval(pg_get_serial_sequence('messages', 'id')) as id")["id"]
+
+
+def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = None, routed: dict | None = None,
+             received: dict | None = None) -> Iterator[dict[str, Any]]:
     """구간 thread_id 에서 한 턴을 실행하며 화면 이벤트를 낸다: text / tool_start / tool / approval / done / error.
-    routed 는 이 구간을 어떻게 골랐는지다(segments.route 의 how, ms). 선생님의 메시지에 함께 적어 둔다."""
+    routed 는 이 구간을 어떻게 골랐는지다(segments.route 의 how, ms). 선생님의 메시지에 함께 적어 둔다.
+    received 는 서버가 그 말을 받은 때에 잡아 둔 자리다({id, at}. main.chat). 주면 그 번호와 시각으로 적는다."""
     from . import materials, workflows
 
     # 돌고 있는 기억 정리가 있으면 잠깐 기다린다. 새 이야기가 방금 한 말을 기억하고(구간의 요약과 메모도 이때 적힌다),
@@ -657,7 +692,11 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
         meta["pasted_attachment_id"] = pasted_id
     if routed:
         meta["route"] = {k: routed[k] for k in ("how", "ms") if k in routed}
-    db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'user',:c,cast(:m as jsonb),:n)", t=thread_id, c=user_text, m=meta, n=db.now())
+    if received:
+        db.q("insert into messages (id, thread_id, role, content, meta, created_at) values (:i,:t,'user',:c,cast(:m as jsonb),:n)",
+             i=received["id"], t=thread_id, c=user_text, m=meta, n=received["at"])
+    else:
+        db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'user',:c,cast(:m as jsonb),:n)", t=thread_id, c=user_text, m=meta, n=db.now())
     db.q("update threads set updated_at=:n, ended_at=null where id=:t", t=thread_id, n=db.now())
     if sent:      # 보낸 자료의 글이 대화에 들어온다. 웹 내용을 읽은 대화와 같이 다룬다(기억 쓰기와 남에게 닿는 행동은 확인을 거친다)
         gateway.mark_tainted(thread_id)

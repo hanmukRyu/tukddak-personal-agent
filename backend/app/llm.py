@@ -345,6 +345,7 @@ class FakeLLM:
         return f"fake_call_{self._n}"
 
     def stream(self, *, instructions: str, input: list[dict], tools: list[dict], model: str | None = None) -> Iterator[tuple[str, Any]]:
+        time.sleep(float(os.getenv("FAKE_REPLY_SEC", "0")))          # 화면 검증에서 '답을 쓰는 동안'을 길게 볼 수 있게
         if self.script:
             self.seen_inputs.append(list(input))
             self.seen_tools.append([t.get("name") for t in tools])
@@ -409,6 +410,7 @@ class FakeLLM:
                       images: list[bytes] | None = None) -> dict:
         if "segment" in schema.get("properties", {}):      # 구간 가리기는 다른 답의 차례(json_responses)를 쓰지 않는다
             self.seen_route_inputs.append(input)
+            time.sleep(float(os.getenv("FAKE_ROUTE_SEC", "0")))      # 화면 검증에서 '말을 받았지만 아직 적지 못한 동안'을 만들 수 있게(scripts/order_flow_check.py)
             return self.route_responses.pop(0) if self.route_responses else _fake_route(input)
         self.seen_json_inputs.append(input)
         self.seen_images.append(len(images or []))
