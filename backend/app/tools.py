@@ -63,7 +63,7 @@ def _new_address(ctx: Ctx, urls: list[str]) -> bool:
 
 def _remember(ctx: Ctx, a: dict) -> dict:
     if not memory.enabled():
-        return {"status": "error", "message": "사용자가 기억 기능을 꺼 두었어요."}
+        return {"status": "error", "message": "사용자가 기억 기능을 꺼 두었어요.", "ui_summary": "기억 기능이 꺼져 있어요"}
     m = memory.remember(a["content"], a.get("kind", "preference"), "user_said", ctx.thread_id,
                         person=a.get("person"), due=a.get("due"), follow_up_on=a.get("follow_up_on"), event_on=a.get("event_on"))
     return {"status": "ok", "memory_id": m["id"], "ui_summary": f"기억했어요: {m['content']}",
@@ -104,7 +104,7 @@ def _mem_update(ctx: Ctx, a: dict) -> dict:
             done.append("내용 수정")
             mid = new["id"]
     if not done:
-        return {"status": "error", "message": "그 기억을 찾지 못했거나 바꿀 것이 없어요."}
+        return {"status": "error", "message": "그 기억을 찾지 못했거나 바꿀 것이 없어요.", "ui_summary": "그 기억을 찾지 못했어요"}
     return {"status": "ok", "memory_id": mid, "ui_summary": f"기억을 고쳤어요: {', '.join(done)}"}
 
 
@@ -255,7 +255,7 @@ def _update(ctx: Ctx, a: dict) -> dict:
     cal = get_calendar()
     old = cal.get(str(a["event_id"]))
     if not old:
-        return {"status": "error", "message": "그 일정을 찾지 못했어요. calendar_list 로 id 를 확인하세요."}
+        return {"status": "error", "message": "그 일정을 찾지 못했어요. calendar_list 로 id 를 확인하세요.", "ui_summary": "그 일정을 찾지 못했어요"}
     start = parse_dt(a["start"]) if a.get("start") else None
     end = parse_dt(a["end"]) if a.get("end") else None
     if start and not end:  # 시작만 바꾸면 길이를 유지한다
@@ -485,7 +485,7 @@ def _note_save(ctx: Ctx, a: dict) -> dict:
         row = db.one("update notes set title=:t, content=:c, updated_at=:n where id=:i and user_id=:u returning id, title",
                      t=a["title"], c=a["content"], n=db.now(), i=int(a["note_id"]), u=db.uid())
         if not row:
-            return {"status": "error", "message": "그 메모를 찾지 못했어요."}
+            return {"status": "error", "message": "그 메모를 찾지 못했어요.", "ui_summary": "그 메모를 찾지 못했어요"}
         return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모를 고쳤어요 · {row['title']}",
                 "ui_card": {"kind": "note", "title": "메모를 고쳤어요", "note_id": row["id"], "name": row["title"]}}
     row = db.one("insert into notes (user_id, title, content, created_at, updated_at) values (:u,:t,:c,:n,:n) returning id, title",
@@ -510,7 +510,7 @@ register(ToolSpec(
 def _note_get(ctx: Ctx, a: dict) -> dict:
     row = db.one("select id, title, content, updated_at from notes where id=:i and user_id=:u", i=int(a["note_id"]), u=db.uid())
     if not row:
-        return {"status": "error", "message": "그 메모를 찾지 못했어요."}
+        return {"status": "error", "message": "그 메모를 찾지 못했어요.", "ui_summary": "그 메모를 찾지 못했어요"}
     return {"status": "ok", "note": {"id": row["id"], "title": row["title"], "content": row["content"]},
             "ui_summary": f"메모를 꺼냈어요 · {row['title']}",
             "ui_card": {"kind": "note", "title": "메모를 꺼냈어요", "note_id": row["id"], "name": row["title"]}}
@@ -616,9 +616,13 @@ def _generate_prepare(ctx: Ctx, a: dict) -> dict:
     try:
         planned = generation.plan(args)
     except Refused as e:
-        if "needed" in e.extra and credits.enabled():      # 크레딧이 모자라다: 이 앱에서 충전할 수 있으면 충전 카드를 붙이고, 부탁을 적어 둔다
-            raise credits.short(ctx, args, e) from None
-        raise
+        if "needed" not in e.extra:
+            raise
+        # 크레딧이 모자라다. 지금 잔액으로 만들 수 있는 구성이 있으면 그 계획을 돌려준다(줄인 확인 카드가 뜬다). 없으면 충전만 권하는 거절이 난다.
+        # 이 앱에서 충전할 수 있으면 원래 부탁을 적어 두었다가 충전 뒤에 이어 준다.
+        can_charge = credits.enabled()
+        key = credits.remember(ctx.thread_id, args, int(e.extra["needed"])) if can_charge else None
+        return generation.short(e, can_charge, key)
     credits.settled(ctx.thread_id)      # 이 구간에서 계획이 섰다. 크레딧이 모자라 멈춰 둔 부탁은 잊는다
     return planned
 
@@ -646,7 +650,9 @@ register(ToolSpec(
                 "변형문제(kind=variant): types 는 [{type_id, count}] (count 를 빼면 고르게 나눈다). 사용자가 유형을 말하지 않았으면 types 를 비운다(지난번 조합을 쓴다). "
                 "count 는 전체 문항 수. '서술형'처럼 뭉뚱그려 말하면 format 이 서술형인 유형 가운데 지난번에 쓴 것이나 대표적인 것을 고른다. "
                 "워크북(kind=workbook): types 는 section 이름의 배열(예: ['vocab_test','fill_blank']). 지문마다 유형 하나씩 만들어진다. "
-                "결과가 error 이면 아무것도 만들어지지 않았고 차감도 없다. message 에 적힌 원인과 다음에 할 일을 사용자에게 그대로 전한다.",
+                "결과가 error 이면 아무것도 만들어지지 않았고 차감도 없다. message 에 적힌 원인과 다음에 할 일을 사용자에게 그대로 전한다. "
+                "크레딧이 모자라면 서버가 지금 잔액으로 만들 수 있는 구성으로 줄여 확인 카드를 띄운다(무엇을 줄일지와 숫자는 서버가 정한다). "
+                "그때는 prepared 나 message 에 적힌 문장을 그대로 말하고, 줄일 구성이나 크레딧을 직접 계산해 말하지 않는다.",
     parameters={"type": "object", "properties": {
         "kind": {"type": "string", "enum": ["variant", "workbook"]},
         "refs": {"type": "array", "items": {"type": "string"}, "description": "재료의 꼬리표. 찾기 도구가 준 값 그대로"},
@@ -658,7 +664,7 @@ register(ToolSpec(
         "required": ["kind", "refs"]},
     handler=_generate, prepare=_generate_prepare,
     preview=lambda a: f"뚝딱에서 만들기: {a.get('title') or a.get('kind')}",
-    ask="이대로 만들까요?", ask_fn=_gen("ask_of"), rows=_gen("rows_of"), note=_gen("note_of"), brief=_gen("brief_of"),
+    ask="이대로 만들까요?", ask_fn=_gen("ask_of"), rows=_gen("rows_of"), note=_gen("note_of"), brief=_gen("brief_of"), above=_gen("lack_of"),
     done="만들기 시작했어요", doing="만들기를 시작하는 중", labels=("바꾸기", "만들기"),
 ))
 
@@ -731,7 +737,8 @@ def _set_school_prepare(ctx: Ctx, a: dict) -> dict:
 
     r = generation.resolve_school(a)
     if r["status"] != "ok":
-        raise Refused(r["message"], **{k: r[k] for k in ("candidates",) if k in r}, school_lookup=r["status"])
+        shown = {"choose": "비슷한 이름의 학교가 여럿 있어요", "not_found": "학교 목록에서 그 이름을 찾지 못했어요"}.get(r["status"])
+        raise Refused(r["message"], **{k: r[k] for k in ("candidates",) if k in r}, school_lookup=r["status"], **({"ui_summary": shown, "ui_asks": True} if shown else {}))
     return {"school": r["school"], "school_id": r["school_id"], "grade": r["grade"]}
 
 
@@ -1258,13 +1265,13 @@ def _web_agent_prepare(ctx: Ctx, a: dict) -> dict:
         if site is None:
             raise Refused(f"'{site_key}' 는 로그인을 맡길 수 있는 사이트가 아니다(맡길 수 있는 곳: {', '.join(s.key for s in loginbox.sites())}). 로그인 없이 할 일이면 site 를 비우고 start_url 을 준다.")
         if not sitelogins.available():
-            raise Refused("이 서버에는 로그인 맡기기가 아직 준비되지 않았다. 지금은 로그인이 필요한 일은 못 한다고 말한다.")
+            raise Refused("이 서버에는 로그인 맡기기가 아직 준비되지 않았다. 지금은 로그인이 필요한 일은 못 한다고 말한다.", ui_summary="로그인이 필요한 일은 아직 못 해요")
         if not sitelogins.connected(site_key):
             raise Refused(f"선생님이 아직 {site.name} 계정을 연결하지 않았다. 아이디나 비밀번호를 대화로 묻지 않는다. "
-                          f"'나 > 앱 및 서비스 연결하기'에서 {site.name}를 연결해 두면 그 계정으로 해 드릴 수 있다고 안내한다.", needs_connection=site_key)
+                          f"'나 > 앱 및 서비스 연결하기'에서 {site.name}를 연결해 두면 그 계정으로 해 드릴 수 있다고 안내한다.", needs_connection=site_key, ui_summary=f"{site.name} 계정이 아직 연결되지 않았어요")
         if (sitelogins.get(site_key) or {}).get("status") == "bad_credentials":      # 사이트가 이미 틀렸다고 한 비밀번호를 다시 넣지 않는다
             raise Refused(f"맡겨 둔 {site.name} 아이디나 비밀번호가 맞지 않아서 지금은 로그인할 수 없다. 아이디나 비밀번호를 대화로 묻지 않는다. "
-                          f"'나 > 앱 및 서비스 연결하기'에서 {site.name} 계정을 다시 맡겨 주시면 할 수 있다고 안내한다.", needs_connection=site_key)
+                          f"'나 > 앱 및 서비스 연결하기'에서 {site.name} 계정을 다시 맡겨 주시면 할 수 있다고 안내한다.", needs_connection=site_key, ui_summary=f"맡겨 두신 {site.name} 계정으로 로그인하지 못했어요")
         url = url or site.home
         if not site.owns(url):
             raise Refused(f"start_url 이 {site.name}의 주소가 아니다. {site.name} 안의 주소를 주거나 비운다.")

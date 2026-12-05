@@ -147,6 +147,20 @@ def test_without_a_saved_range_it_asks_only_for_the_range(tk):  # noqa: F811
     assert dict(card["rows"])["범위"] == "영어Ⅰ 3과 본문 · 지문 4개" and "말씀하신 범위" in told(tk)["prepared"]
 
 
+def test_short_of_credits_offers_charging_here_when_it_is_on(tk, monkeypatch):  # noqa: F811
+    """이 앱에서 충전할 수 있으면 "충전은 PC 의 뚝딱에서"라고 하지 않는다. 고르면 충전 카드가 뜨는 말("크레딧 충전해 줘")이 나간다."""
+    import dataclasses
+
+    from app import credits
+
+    monkeypatch.setattr(credits, "settings", dataclasses.replace(credits.settings, toss_client_key="live_gck_stub", toss_secret_key=None))
+    ready(tk)
+    tk.world.ledger.append({"id": str(uuid.uuid4()), "user_id": TEACHER, "amount": -1050, "type": "use", "reference_id": None, "description": "시험용"})      # 잔액 190
+    ev = tool_event(ask(tk))
+    assert [(o["label"], o["sub"], o["prompt"]) for o in ev["card"]["options"]][1] == ("크레딧 충전하기", "충전하신 뒤 30문항으로 다시 말씀해 주세요", "크레딧 충전해 줘")
+    assert "PC 의 뚝딱" not in json.dumps(ev["card"], ensure_ascii=False)
+
+
 def test_short_of_credits_shows_what_the_balance_can_make(tk):  # noqa: F811
     ready(tk)
     tk.world.ledger.append({"id": str(uuid.uuid4()), "user_id": TEACHER, "amount": -1050, "type": "use", "reference_id": None, "description": "시험용"})      # 잔액 190

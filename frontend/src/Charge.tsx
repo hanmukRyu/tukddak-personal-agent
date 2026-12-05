@@ -23,18 +23,19 @@ export function ChargeHost() {
 const num = (n: number) => Number(n).toLocaleString()
 const won = (n: number) => `${num(n)}원`
 
-/** 크레딧이 모자라 만들지 못했을 때: 얼마나 모자란지와, 바로 충전하거나 지금 잔액으로 만들 수 있는 만큼만 만드는 길. */
-export function CreditShortCard({ c, onPick }: { c: Json; onPick?: (text: string) => void }) {
-  const rows: [string, string][] = [['필요한 크레딧', num(c.needed)], ['지금 잔액', num(c.balance)]]
-  if (c.less) rows.push(['지금 만들 수 있는 양', `${c.less.count}문항까지`])
+/** 크레딧이 모자랄 때의 안내: 부탁한 자료에 필요한 크레딧과 지금 잔액, 그리고 충전하는 길.
+    줄여서 만들 수 있으면 이 카드 바로 아래에 줄인 구성의 확인 카드가 붙는다(서버가 계산한 것이다. app/generation.py 의 short).
+    이 앱에서 충전할 수 없으면(c.charge 가 false) 단추 없이 뚝딱 웹을 안내한다. */
+export function CreditShortCard({ c }: { c: Json }) {
+  const rows: [string, string][] = [...(c.asked ? [['부탁하신 자료', String(c.asked)] as [string, string]] : []), ['필요한 크레딧', num(c.needed)], ['지금 잔액', num(c.balance)]]
   return (
     <div className="card credit-card" data-card="credit_short">
       <div className="card-title"><span className="q">!</span><b>{num(c.short)}크레딧이 모자라요</b></div>
       <Rows rows={rows} />
-      <div className="card-actions">
-        <button type="button" className="pill black" onClick={() => openCharge(c.short)}>크레딧 충전</button>
-        {c.less && <button type="button" className="pill white" disabled={!onPick} onClick={() => onPick?.(c.less.text)}>{c.less.count}문항만 만들기</button>}
-      </div>
+      {c.none && <small className="muted">지금 잔액으로는 만들 수 있는 자료가 없어요.</small>}
+      {c.charge !== false      /* 이 값이 없는 예전 카드는 충전이 켜져 있을 때만 떴다 */
+        ? <div className="card-actions"><button type="button" className="pill black" onClick={() => openCharge(c.short)}>크레딧 충전</button></div>
+        : <small className="muted">충전은 PC 의 뚝딱 웹에서 할 수 있어요.</small>}
     </div>
   )
 }
