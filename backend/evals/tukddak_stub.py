@@ -94,6 +94,7 @@ class World:
         self.item_sec, self.fail_next, self.down = 0.15, 0, False
         self.lose_reply = False  # True 면 접수는 하고(차감, 작업 생성) 답은 500 으로 준다. 요청이 처리된 뒤 답이 끊긴 상황이다
         self.cancel_down = 0     # 이만큼의 cancel-task 요청에 500 을 준다
+        self.exempt_until: dict[str, str] = {}      # 크레딧이 차감되지 않는 계정(user → 그때까지). 뚝딱의 credit-balance 가 exempt_until 로 알려 준다
         self.payments: list[dict] = []      # 결제 기록(payment-confirm 이 적는다)
         self.pay_error: str | None = None   # 토스가 승인을 거절한 것처럼 이 오류 코드로 답한다(결제도 크레딧도 없다)
         self.pay_lose_reply = False         # True 면 결제를 기록하고 크레딧도 주지만 답은 500 으로 준다
@@ -961,7 +962,7 @@ def make_handler(world: World):
                                      "sync_status": "ok" if grant else "deferred", "partial": not grant}}
 
         def fn_balance(self, user: str, body: dict):
-            return 200, {"success": True, "balance": world.balance(user), "plan_tier": "free", "exempt_until": None}
+            return 200, {"success": True, "balance": world.balance(user), "plan_tier": "free", "exempt_until": world.exempt_until.get(user)}
 
         def fn_query(self, user: str, body: dict):
             rows = getattr(world, body.get("table", ""), None)
