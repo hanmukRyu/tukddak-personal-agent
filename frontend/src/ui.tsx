@@ -89,6 +89,24 @@ export function Rows({ rows }: { rows?: [string, string][] }) {
   )
 }
 
+/** 돌아가는 표시: 뒤에서 일이 돌고 있다. 진행 줄, 승인 카드의 상태 줄, 기록 정리 안내가 함께 쓴다. */
+export const Spin = ({ small = false }: { small?: boolean }) => <span className={small ? 'spin sm' : 'spin'} aria-hidden="true" />
+
+/** 진행 줄: 뒤에서 도는 일 하나를 보인다(무엇을 하는지, 파란 글로 지금 어디쯤인지, 막대). 작업 카드와 승인 카드의 실행 중이 함께 쓴다.
+    percent 를 주면 막대가 그만큼 차고, 주지 않으면(얼마나 됐는지 알 수 없는 일) 채워지지 않고 흐른다. icon 을 주지 않으면 돌아가는 표시가 선다. */
+export function Doing({ head, sub, percent, icon, children }: { head: string; sub: string; percent?: number; icon?: string; children?: ReactNode }) {
+  return (
+    <div className="doing" role="status">
+      <div className="card-title">
+        <span className="box">{icon ? <Icon name={icon} size={18} /> : <Spin />}</span>
+        <div><b>{head}</b><small className="blue">{sub}</small></div>
+      </div>
+      {children}
+      <div className={percent == null ? 'bar flow' : 'bar'}><div style={percent == null ? undefined : { width: `${percent}%` }} /></div>
+    </div>
+  )
+}
+
 /** 뒤로 가기와 제목이 있는 하위 화면 틀. */
 export function SubPage({ title, onBack, right, children, footer }: { title: string; onBack: () => void; right?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (

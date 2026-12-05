@@ -262,6 +262,8 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
 {exam_setups}
 
 # 진행 중인 작업 카드
+지금 뒤에서 돌고 있는 일이다. '승인받아 하는 중'은 선생님이 확인 카드에서 승인해서 앱이 지금 실행하고 있는 일이다. 아직 끝나지 않았으니 끝났다고 말하지 않는다.
+됐는지 물으면 지금 하고 있다고, 끝나면 이 대화에 알림이 남는다고 말한다. 그동안 들어온 다른 부탁은 평소처럼 한다(같은 일을 다시 시작하지 않는다).
 {tasks}
 
 # 이 채팅의 지난 이야기
@@ -308,7 +310,11 @@ def build_instructions(thread_id: int | None = None, text: str = "", cut: bool =
     task_text = "\n".join(
         f"- #{t['id']} {t['title']} (뚝딱에서 만드는 중: {(t['steps'] or [{}])[-1].get('text', '')}. 끝나면 결과가 이 대화에 남는다)" if t["kind"] == "generation"
         else f"- #{t['id']} {t['title']} (기출 분석 중: {(t['steps'] or [{}])[-1].get('text', '')}. 끝나면 결과를 기억해 두고 이 대화에 알린다)" if t["kind"] == "exam_setup"
-        else f"- #{t['id']} {t['title']} ({t['status']} {t['progress']}%)" for t in tasks) or "(없음)"
+        else f"- #{t['id']} {t['title']} ({t['status']} {t['progress']}%)" for t in tasks)
+    # 승인받아 실행 중인 일. 작업 카드가 아니라서 위 목록에 없다. 싣지 않으면 실행 중에 "다 됐어요?"라고 물었을 때 답할 근거가 없다.
+    doing_text = "\n".join(f"- 승인받아 하는 중: {a['what']} ({a['doing']}{'. ' + a['takes'] if a['takes'] else ''}. 끝나면 결과가 이 대화에 남는다)"
+                           for a in gateway.running_approvals())
+    task_text = "\n".join(x for x in (task_text, doing_text) if x) or "(없음)"
     notes = db.q("select id, title, updated_at from notes where user_id=:u order by updated_at desc limit 12", u=db.uid())
     note_text = "\n".join(f"- [note:{n['id']}] {n['title'][:80]} ({db.fmt(n['updated_at'].astimezone(db.KST), '%m/%d')})" for n in notes) or "(없음)"
     head = segments.head_notes(thread_id)[:segments.HEAD_NOTES] if cut and thread_id else ""

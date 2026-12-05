@@ -359,7 +359,9 @@ def test_a_suggestion_carries_server_numbers_and_one_tap_starts_it(tk):
     assert out["status"] == "accepted" and out["generation"]["started"] is True
     task = finished(tk)
     assert len(tk.world.starts()) == 1 and len(tk.world.starts()[0]["items"]) == 18 and task["outcome"]["charged"] == 170 and tk.world.balance() == 1070
-    msgs = tk.c.get(f"/api/threads/{out['generation']['thread_id']}/messages").json()
+    read = lambda: tk.c.get(f"/api/threads/{out['generation']['thread_id']}/messages").json()  # noqa: E731
+    wait_for(lambda: any(m["meta"].get("kind") == "generation_done" for m in read()), timeout=10)      # 작업이 끝났다고 적은 바로 뒤에 알림을 남긴다
+    msgs = read()
     assert msgs[0]["content"] == CARD["body"] and msgs[0]["meta"]["tools"][0]["type"] == "approval"
     assert [m["meta"]["kind"] for m in msgs if m["role"] == "event"] == ["approval_done", "generation_done"]
     appr = tk.c.get("/api/approvals").json()[0]
