@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -26,7 +27,22 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from scripts.export_stage_check import ok, results, secret  # noqa: E402
+results: list[tuple[str, bool, str]] = []
+
+
+def ok(name: str, cond, detail: str = "") -> None:
+    results.append((name, bool(cond), detail))
+    note(("PASS " if cond else "FAIL ") + name + (f" — {detail}" if detail and not cond else ""))
+
+
+def secret(name: str) -> str:
+    """stage 테스트 계정의 로그인 정보. 환경변수에 없으면 Doppler(tukddak/stg_test)에서 읽는다. 값은 출력하지 않는다."""
+    if os.getenv(name):
+        return os.environ[name]
+    r = subprocess.run(["doppler", "secrets", "get", name, "--project", "tukddak", "--config", "stg_test", "--plain"], capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.strip():
+        sys.exit(f"{name} 을(를) 찾지 못했어요. Doppler(tukddak/stg_test)에 로그인돼 있는지 보거나 환경변수로 주세요.")
+    return r.stdout.strip()
 
 DEPLOYED = os.getenv("PA_STAGE_URL", "https://tukddak-personal-agent-1090962180708.asia-northeast3.run.app")
 QUESTION = "지금 미국 쪽 최근 정치 이슈가 어떻게 돼?"
@@ -99,21 +115,21 @@ def approve_reading_if_asked(page: Page, timeout: int = 240) -> bool:
     return True
 
 
-def written_passage(page: Page, base: str, out: Path, news: str) -> bool:
+def written_passage(page: Page, base: str, out: Path, news: str, tag: str = "") -> bool:
     """1·2번. 돌려주는 값: 자료함 확인 카드가 떴는가(3번을 이어서 할 수 있는가)."""
     new_story(page)
     say(page, f"{news} 이 기사 내용으로 짧은 영어 지문 하나 만들어 줘")
     approve_reading_if_asked(page)
     first = last_reply(page)
     note(f"뚝딱:\n{first}")
-    page.screenshot(path=str(out / "1a-passage-written.png"))
+    page.screenshot(path=str(out / f"1a{tag}-passage-written.png"))
     say(page, "너가 직접 등록해줘")
     reply = last_reply(page)
     note(f"뚝딱:\n{reply}")
     card = page.locator(".card.approval", has_text="뚝딱 자료함에 넣을까요?").last
     shown = card.count() == 1 and card.get_by_role("button", name="넣기").count() == 1
     page.wait_for_timeout(500)
-    page.screenshot(path=str(out / "1b-register-card.png"))
+    page.screenshot(path=str(out / f"1b{tag}-register-card.png"))
     ok("1. \"너가 직접 등록해줘\"에 자료함 확인 카드를 띄운다", shown, reply[-300:])
     ok("1. 복사해 보내 달라거나 기능이 없다고 하지 않는다", not any(w in reply for w in ("복사해", "붙여 넣어 주시", "기능은 아직", "넣을 수 없어요")), reply[-300:])
     if shown:
@@ -124,41 +140,57 @@ def written_passage(page: Page, base: str, out: Path, news: str) -> bool:
     return shown
 
 
-def notice_order(page: Page, out: Path) -> None:
-    """3번. 앞에서 띄운 자료함 확인 카드를 누르고 곧바로 다른 것을 묻는다."""
+NOTICES = "() => [...document.querySelectorAll('.line.green')].filter((x) => x.innerText.includes('넣었어요')).length"
+
+
+def notice_order(page: Page, out: Path, delay: float = 0, tag: str = "") -> None:
+    """3번. 앞에서 띄운 자료함 확인 카드를 누르고 다른 것을 묻는다. 넣기가 질문보다 먼저 끝났는지, 질문 뒤에 끝났는지를 가려서 본다."""
+    had = page.evaluate(NOTICES)      # 앞선 실행이 남긴 알림은 세지 않는다
     card = page.locator(".card.approval", has_text="뚝딱 자료함에 넣을까요?").last
     card.get_by_role("button", name="넣기").click()
     page.locator(".msg.assistant .bubble", has_text="다 되면 여기서 알려 드릴게요").last.wait_for(timeout=20000)
     pressed = time.time()
+    while time.time() - pressed < delay and page.evaluate(NOTICES) == had:      # 넣기가 끝날 즈음에 묻는다(그날은 누른 지 39초 뒤에 물었다)
+        page.wait_for_timeout(300)
+    first = page.evaluate(NOTICES) > had      # 묻기 전에 이미 끝나 화면에 알림이 떠 있었다
     say(page, QUESTION, wait=False)
-    seen_while_busy, finished, seen_visible = None, None, False
+    asked = time.time() - pressed
+    seen_while_busy, seen_visible = None, False
     end = time.time() + 300
     while time.time() < end:
         t = page.evaluate(TOPS, QUESTION)
-        if t["done"] is not None and seen_while_busy is None:
+        arrived = page.evaluate(NOTICES) > had
+        if arrived and seen_while_busy is None:
             seen_while_busy = t["busy"] == "1"
             finished = time.time() - pressed
             page.wait_for_timeout(900)      # 맨 아래로 내려가는 움직임이 끝난 뒤에 본다
             t = page.evaluate(TOPS, QUESTION)
             seen_visible = t["visible"]
-            page.screenshot(path=str(out / "3a-notice-arrived.png"))
-            note(f"(넣기를 누른 지 {finished:.0f}초 뒤에 '자료함에 넣었어요'가 화면에 나타났다. 그때 비서는 {'답을 쓰는 중이었다' if seen_while_busy else '답을 마친 뒤였다'}: {t})")
-        if t["done"] is not None and t["busy"] == "0":
+            page.screenshot(path=str(out / f"3a{tag}-notice-arrived.png"))
+            when = "질문하기 전에 이미 떠 있었다" if first else ("그때 비서는 답을 쓰는 중이었다" if seen_while_busy else "그때 비서는 답을 마친 뒤였다")
+            note(f"(넣기를 누른 지 {asked:.0f}초 뒤에 물었다. '자료함에 넣었어요'는 누른 지 {finished:.0f}초쯤에 화면에서 봤다. {when}: {t})")
+        if arrived and t["busy"] == "0":
             break
-        page.wait_for_timeout(1000)
+        page.wait_for_timeout(700)
     page.wait_for_timeout(2500)
     after = page.evaluate(TOPS, QUESTION)
     note(f"뚝딱:\n{last_reply(page)}")
-    page.screenshot(path=str(out / "3b-notice-after-answer.png"))
+    page.screenshot(path=str(out / f"3b{tag}-notice-after-answer.png"))
+
+    def right(t: dict) -> bool:
+        if None in (t["question"], t["done"], t["said"]):
+            return False
+        return t["done"] < t["said"] < t["question"] if first else t["question"] < t["done"] < t["said"]
+
     ok("3. 다 됐다는 알림이 새로 고치지 않아도 화면에 나타난다", after["done"] is not None and after["said"] is not None, str(after))
     ok("3. 알림이 온 때에 올려 보지 않아도 화면 안에 보였다", seen_visible, str(after))
-    ok("3. 그 알림은 넣기를 누른 뒤에 한 질문보다 아래에 선다", None not in (after["question"], after["done"]) and after["question"] < after["done"] < after["said"], str(after))
+    ok("3. 질문보다 먼저 끝난 일의 알림은 질문 위에, 질문 뒤에 끝난 일의 알림은 질문 아래에 선다" + (" (이번에는 먼저 끝났다)" if first else " (이번에는 질문 뒤에 끝났다)"), right(after), str(after))
     page.reload(wait_until="domcontentloaded")
     page.locator(".msg.user", has_text=QUESTION).last.wait_for(timeout=30000)
     page.wait_for_timeout(2500)
     again = page.evaluate(TOPS, QUESTION)
-    page.screenshot(path=str(out / "3c-notice-after-reload.png"))
-    ok("3. 새로 고쳐도 같은 순서다", None not in (again["question"], again["done"]) and again["question"] < again["done"] < again["said"]
+    page.screenshot(path=str(out / f"3c{tag}-notice-after-reload.png"))
+    ok("3. 새로 고쳐도 같은 순서다", right(again)
        and (after["answer"] is None or again["answer"] is None or (after["answer"] < after["done"]) == (again["answer"] < again["done"])), str(again))
 
 
@@ -191,7 +223,9 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--news", required=True, help="영어 지문의 바탕이 될 한국어 기사 주소")
     ap.add_argument("--ap", required=True, help="AP 기사 주소")
-    ap.add_argument("--only", default="", help="12, 3, 4 가운데 볼 것(비우면 전부). 3은 12 뒤에만 된다")
+    ap.add_argument("--delay", type=float, default=0, help="넣기를 누른 뒤 몇 초 있다가 물을지")
+    ap.add_argument("--tag", default="", help="3번 화면 파일 이름에 붙일 말(여러 번 돌릴 때)")
+    ap.add_argument("--only", default="", help="12, 123, 3, 4 가운데 볼 것(비우면 전부). 3 만 주면 앞선 실행이 띄워 둔 확인 카드를 누른다")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -203,15 +237,19 @@ def main() -> int:
         page.on("pageerror", lambda e: errors.append(str(e)))
         login(page, args.base)
         if not args.only or "1" in args.only:
-            if written_passage(page, args.base, out, args.news) and (not args.only or "3" in args.only):
-                notice_order(page, out)
+            if written_passage(page, args.base, out, args.news, args.tag) and (not args.only or "3" in args.only):
+                notice_order(page, out, args.delay, args.tag)
+        elif "3" in args.only:      # 앞선 실행에서 띄워 둔 확인 카드가 아직 눌리지 않고 남아 있을 때
+            page.locator(".card.approval", has_text="뚝딱 자료함에 넣을까요?").last.get_by_role("button", name="넣기").wait_for(timeout=20000)
+            notice_order(page, out, args.delay, args.tag)
         if not args.only or "4" in args.only:
             blocked_article(page, out, args.ap)
         ok("화면에서 오류가 나지 않았다", not errors, str(errors[:3]))
         b.close()
     failed = [n for n, p, _ in results if not p]
     note(f"\n{len(results) - len(failed)}/{len(results)} 통과" + (f" · 실패: {failed}" if failed else ""))
-    (out / "transcript.txt").write_text("\n".join(lines) + "\n")
+    with open(out / "transcript.txt", "a") as f:      # 나눠 돌린 것도 한 파일에 이어 적는다
+        f.write("\n".join(lines) + "\n\n")
     return 1 if failed else 0
 
 

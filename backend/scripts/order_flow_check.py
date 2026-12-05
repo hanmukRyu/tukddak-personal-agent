@@ -7,7 +7,7 @@
 확인하는 것
 - 답을 받는 동안에 알림이 화면에 나타난다(답이 끝날 때까지 기다리지 않는다). 그 자리는 방금 한 질문의 아래다.
 - 답이 끝난 뒤에도, 새로 고친 뒤에도 순서가 같다: 질문 → 다 됐다는 알림 → 답.
-화면은 docs/demo/stage-qa-four/ 에 남는다.
+화면은 docs/demo/stage-qa-four/local/ 에 남는다(stage 에서 본 화면은 그 위 폴더에 있다).
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ import generation_flow_check as g  # noqa: E402
 from evals import tukddak_stub as stub_mod  # noqa: E402
 from progress_flow_check import NEW_A, attach, send  # noqa: E402
 
-SHOTS = ROOT.parent / "docs" / "demo" / "stage-qa-four"
+SHOTS = ROOT.parent / "docs" / "demo" / "stage-qa-four" / "local"
 ok = g.ok
 QUESTION = "지금 미국 쪽 최근 정치 이슈가 어떻게 돼?"
 # 화면에서 위에서부터 몇 번째 줄에 있는가(px). 없으면 null
