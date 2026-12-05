@@ -86,7 +86,7 @@ secrets_only() {
   # 맡긴 비밀번호를 여는 개인키도 한 번만 만든다. 만든 값은 곧바로 Secret Manager 로 보내고 화면과 파일에 남기지 않는다.
   G secrets describe "$S_SEAL" >/dev/null 2>&1 || openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 2>/dev/null | put_secret "$S_SEAL"
   # 크레딧 충전을 테스트 열쇠로 붙였으면 그 비밀 열쇠를 올린다(.env 에 있을 때만).
-  if [ -n "$(env_of TOSS_SECRET_KEY)" ]; then printf '%s' "$(env_of TOSS_SECRET_KEY)" | put_secret "$S_TOSS"; fi
+  if [ -n "$(env_of TOSS_SECRET_KEY || true)" ]; then printf '%s' "$(env_of TOSS_SECRET_KEY)" | put_secret "$S_TOSS"; fi
 }
 
 deploy() {
@@ -95,14 +95,15 @@ deploy() {
   G secrets describe "$S_TOKEN" >/dev/null 2>&1 || { echo "토큰 보관 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
   G secrets describe "$S_SEAL" >/dev/null 2>&1 || { echo "맡긴 비밀번호를 여는 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
   # 크레딧 충전(app/credits.py): .env 에 TOSS_CLIENT_KEY 가 없으면 꺼진 채로 올라간다. 테스트 열쇠(test_…)면 비밀 열쇠도 있어야 켜진다.
-  case "$(env_of TOSS_CLIENT_KEY)" in
+  # (.env 에 그 줄이 아예 없으면 env_of 의 grep 이 실패한다. set -e 아래에서 스크립트가 말없이 멈추지 않게 || true 를 붙인다.)
+  case "$(env_of TOSS_CLIENT_KEY || true)" in
     test_*) G secrets describe "$S_TOSS" >/dev/null 2>&1 || { echo "토스 테스트 비밀 열쇠가 없어요. .env 에 TOSS_SECRET_KEY 를 넣고 ops/deploy-gcloud.sh secrets 를 돌려 주세요."; exit 1; }
             toss=",TOSS_SECRET_KEY=${S_TOSS}:latest" ;;
   esac
   number="$(G projects describe "$PROJECT_ID" --format='value(projectNumber)')"
   url="https://${SERVICE}-${number}.${REGION}.run.app"
   secrets="DATABASE_URL=${S_DB}:latest,DBOS_SYSTEM_DATABASE_URL=${S_DBOS}:latest,OPENAI_API_KEY=${S_OPENAI}:latest,GEMINI_API_KEY=${S_GEMINI}:latest,SESSION_SECRET=${S_SESSION}:latest,TOKEN_ENCRYPTION_KEY=${S_TOKEN}:latest,LOGIN_SEAL_PRIVATE_KEY=${S_SEAL}:latest${toss}"
-  envs="^|^REQUIRE_LOGIN=1|PUBLIC_BASE_URL=${url}|BROWSER_MODE=playwright|LLM_MODEL=$(env_of LLM_MODEL)|LLM_SMALL_MODEL=$(env_of LLM_SMALL_MODEL)|SUPABASE_URL=$(env_of SUPABASE_URL)|SUPABASE_PUBLISHABLE_KEY=$(env_of SUPABASE_PUBLISHABLE_KEY)|LOGIN_ALLOWED_EMAILS=${LOGIN_ALLOWED_EMAILS:-}|TOSS_CLIENT_KEY=$(env_of TOSS_CLIENT_KEY)"
+  envs="^|^REQUIRE_LOGIN=1|PUBLIC_BASE_URL=${url}|BROWSER_MODE=playwright|LLM_MODEL=$(env_of LLM_MODEL)|LLM_SMALL_MODEL=$(env_of LLM_SMALL_MODEL)|SUPABASE_URL=$(env_of SUPABASE_URL)|SUPABASE_PUBLISHABLE_KEY=$(env_of SUPABASE_PUBLISHABLE_KEY)|LOGIN_ALLOWED_EMAILS=${LOGIN_ALLOWED_EMAILS:-}|TOSS_CLIENT_KEY=$(env_of TOSS_CLIENT_KEY || true)"
   # OpenGateway 는 잠시 꺼 둔다. 다시 켜려면 아래 두 줄의 주석을 푼다(주소가 들어가면 앱은 모든 모델을 게이트웨이로 보낸다).
   # secrets="${secrets},LLM_API_KEY=${S_LLM}:latest"
   # envs="${envs}|LLM_BASE_URL=$(env_of LLM_BASE_URL)"

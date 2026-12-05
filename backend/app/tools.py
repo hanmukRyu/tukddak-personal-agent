@@ -614,7 +614,7 @@ def _generate_prepare(ctx: Ctx, a: dict) -> dict:
 
     args = {k: a.get(k) for k in ("kind", "refs", "types", "count", "difficulty", "level", "folder")}   # 그 밖의 값(크레딧 등)은 받지 않는다
     try:
-        return generation.plan(args)
+        planned = generation.plan(args)
     except Refused as e:
         if "needed" not in e.extra:
             raise
@@ -624,6 +624,8 @@ def _generate_prepare(ctx: Ctx, a: dict) -> dict:
         if can_charge:
             credits.remember(ctx.thread_id, args, int(e.extra["needed"]))
         return generation.short(args, e, can_charge)
+    credits.settled(ctx.thread_id)      # 이 구간에서 계획이 섰다. 크레딧이 모자라 멈춰 둔 부탁은 잊는다
+    return planned
 
 
 def _generate(ctx: Ctx, a: dict) -> dict:
