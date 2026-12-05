@@ -190,6 +190,11 @@ def main() -> None:
             page.fill("#login-password", "right-password")
             page.get_by_role("button", name="로그인", exact=True).click()
             home.wait_for()
+            heights = set()      # 대화 화면의 첫인사: 첫 말풍선을 쓰는 동안의 높이. 한 줄짜리 말이 두 줄로 접혔다가 펴지면 안 된다
+            for _ in range(25):
+                heights.add(page.evaluate("() => { const b = document.querySelector('.welcome-talk .bubble'); return b && b.textContent ? Math.round(b.getBoundingClientRect().height) : 0 }"))
+                page.wait_for_timeout(60)
+            ok("대화 화면의 첫인사를 쓰는 동안 말풍선이 두 줄로 접히지 않는다", heights - {0} == {46}, str(sorted(heights)))
             page.locator(".welcome > small").wait_for(timeout=15000)      # 인사를 다 쓸 때까지
             cookie = next((c for c in ctx.cookies() if c["name"] == "pa_session"), None)
             ok("이메일 로그인 뒤 대화 화면이 열린다", "뚝딱이에요" in home.inner_text() and page.locator("textarea").count() == 1)
