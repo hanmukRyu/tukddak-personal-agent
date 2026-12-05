@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Protocol
 
-from .config import openai_client, settings, wire_model
+from .config import model_family, openai_client, settings, wire_model
 
 
 @dataclass
@@ -42,7 +42,12 @@ class LLM(Protocol):
 
 
 def _is_openai_model(model: str) -> bool:
-    return "/" not in model or model.startswith("openai/")
+    return model_family(model) == "openai"
+
+
+# Gemini 는 도구를 부를 때 준 서명(extra_content)을 도구 결과와 함께 돌려받지 못하면 요청을 거절한다(400). 서명이 없는 호출
+# (다른 모델이 부른 것)에는 Gemini 가 정해 둔 이 값을 대신 넣는다(2026-12-05 에 직접 불러 확인).
+GEMINI_NO_SIGNATURE = {"google": {"thought_signature": "skip_thought_signature_validator"}}
 
 
 def to_chat_messages(instructions: str, items: list[dict]) -> list[dict]:
@@ -53,6 +58,8 @@ def to_chat_messages(instructions: str, items: list[dict]) -> list[dict]:
         t = it.get("type")
         if t == "function_call":
             call = {"id": it["call_id"], "type": "function", "function": {"name": it["name"], "arguments": it.get("arguments") or "{}"}}
+            if it.get("extra_content"):
+                call["extra_content"] = it["extra_content"]
             if msgs and msgs[-1]["role"] == "assistant" and msgs[-1].get("tool_calls") is not None and not msgs[-1].get("_closed"):
                 msgs[-1]["tool_calls"].append(call)
             elif msgs and msgs[-1]["role"] == "assistant" and "tool_calls" not in msgs[-1]:
@@ -173,8 +180,9 @@ def responses_final(gap: float = 90, attempts: int = 3, on_event: Callable[[Any]
 
 
 class OpenAILLM:
-    """게이트웨이(또는 OpenAI) 어댑터. OpenAI 모델은 Responses API, 그 밖(Claude, Gemini 등)은
-    Chat Completions 로 부른다. 게이트웨이에서 비 OpenAI 모델은 Responses 스트리밍이 깨진다(2026-12-01 확인)."""
+    """실제 모델 어댑터. OpenAI 모델은 Responses API, 그 밖(Gemini, Claude 등)은 Chat Completions 로 부른다.
+    게이트웨이 주소(LLM_BASE_URL)가 없으면 OpenAI 와 Gemini 를 각각 직접 부르고(config.DirectClient), 있으면 모두 게이트웨이로 보낸다.
+    게이트웨이에서 비 OpenAI 모델은 Responses 스트리밍이 깨진다(2026-12-01 확인)."""
 
     is_fake = False
 
@@ -185,7 +193,7 @@ class OpenAILLM:
         from openai import Timeout   # SDK 가 쓰는 HTTP 라이브러리의 것(httpx 의 Timeout 을 넘기면 환경에 따라 거절된다)
 
         self.stream_client = openai_client(timeout=Timeout(180, read=75, connect=15), max_retries=0)
-        via = "OpenGateway" if settings.llm_base_url else "OpenAI"
+        via = "OpenGateway" if settings.llm_base_url else "Gemini" if model_family(settings.llm_model) == "google" else "OpenAI"
         self.name = f"{settings.llm_model} ({via})"
 
     # ---- 대화
@@ -197,6 +205,7 @@ class OpenAILLM:
             yield from self._stream_chat(instructions, input, tools, model)
 
     def _stream_responses(self, instructions: str, input: list[dict], tools: list[dict], model: str) -> Iterator[tuple[str, Any]]:
+        input = [{k: v for k, v in it.items() if k != "extra_content"} for it in input]      # Gemini 의 서명은 OpenAI 가 받지 않는다
         kwargs: dict[str, Any] = dict(model=wire_model(model), instructions=instructions, input=input)
         if tools:
             kwargs["tools"] = tools
@@ -220,8 +229,12 @@ class OpenAILLM:
         yield ("done", LLMResult(resp.output_text or "", calls, raw))
 
     def _stream_chat(self, instructions: str, input: list[dict], tools: list[dict], model: str) -> Iterator[tuple[str, Any]]:
-        kwargs: dict[str, Any] = dict(model=model, messages=to_chat_messages(instructions, input),
-                                      stream=True, max_tokens=4000)
+        messages = to_chat_messages(instructions, input)
+        if model_family(model) == "google" and not settings.llm_base_url:
+            for m in messages:
+                if m.get("tool_calls") and not m["tool_calls"][0].get("extra_content"):
+                    m["tool_calls"][0]["extra_content"] = GEMINI_NO_SIGNATURE
+        kwargs: dict[str, Any] = dict(model=model, messages=messages, stream=True, max_tokens=4000)
         if tools:
             kwargs["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                                  "parameters": t["parameters"]}} for t in tools]
@@ -234,17 +247,21 @@ class OpenAILLM:
                 text += d.content
                 yield ("text", d.content)
             for tc in d.tool_calls or []:
-                e = acc.setdefault(tc.index, {"id": "", "name": "", "args": ""})
+                # Gemini 를 직접 부르면 번호(index) 없이 호출 하나를 한 조각에 통째로 보낸다. id 가 붙은 조각을 새 호출로 본다.
+                key = tc.index if tc.index is not None else (len(acc) if tc.id or not acc else len(acc) - 1)
+                e = acc.setdefault(key, {"id": "", "name": "", "args": "", "extra": None})
                 e["id"] = tc.id or e["id"]
+                e["extra"] = (tc.model_extra or {}).get("extra_content") or e["extra"]
                 if tc.function:
                     e["name"] = tc.function.name or e["name"]
                     e["args"] += tc.function.arguments or ""
-        calls = [ToolCall(e["id"], e["name"], _parse_args(e["args"])) for _, e in sorted(acc.items())]
+        found = [e for _, e in sorted(acc.items())]
+        calls = [ToolCall(e["id"], e["name"], _parse_args(e["args"])) for e in found]
         raw: list[dict] = []
         if text and calls:
             raw.append({"role": "assistant", "content": text})
-        raw += [{"type": "function_call", "call_id": c.call_id, "name": c.name,
-                 "arguments": json.dumps(c.arguments, ensure_ascii=False)} for c in calls]
+        raw += [{"type": "function_call", "call_id": c.call_id, "name": c.name, "arguments": json.dumps(c.arguments, ensure_ascii=False),
+                 **({"extra_content": e["extra"]} if e["extra"] else {})} for c, e in zip(calls, found)]
         yield ("done", LLMResult(text, calls, raw))
 
     # ---- 구조화 출력
