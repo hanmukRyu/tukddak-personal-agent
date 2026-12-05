@@ -2,10 +2,10 @@
 # 개인 비서(뚝딱)를 Cloud Run 에 올린다. 여러 번 돌려도 되고, 이미 있는 것은 그대로 둔다.
 #   ops/deploy-gcloud.sh             # 이미지 빌드 → 배포
 #   ops/deploy-gcloud.sh setup       # 처음 한 번: DB 사용자·데이터베이스, 서비스 계정, 비밀값을 만들고 이어서 배포
-#   ops/deploy-gcloud.sh secrets     # .env 의 LLM 키가 바뀌었을 때 비밀값만 새로 올린다. 토큰 보관 키와 맡긴 비밀번호를 여는 키가 아직 없으면 이때 만든다
+#   ops/deploy-gcloud.sh secrets     # 모델 키(뚝딱 에이전트의 비밀값)를 이 서비스 계정이 읽게 한다. 토큰 보관 키와 맡긴 비밀번호를 여는 키가 아직 없으면 이때 만든다
 #
 # 어디에: 뚝딱 에이전트와 같은 프로젝트·리전의 새 서비스 하나. 기존 서비스는 건드리지 않는다.
-# 무엇이 필요한가: gcloud 로그인, 이 폴더의 .env (LLM_BASE_URL, LLM_API_KEY, LLM_MODEL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY),
+# 무엇이 필요한가: gcloud 로그인, 이 폴더의 .env (LLM_MODEL, LLM_SMALL_MODEL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY),
 #                  그리고 Cloud SQL 인스턴스(아래 INSTANCE). 인스턴스는 한 번 만들어 두면 된다:
 #   gcloud sql instances create tukddak-personal-agent-db --project=$PROJECT_ID --region=$REGION --database-version=POSTGRES_16 \
 #     --edition=ENTERPRISE --tier=db-f1-micro --storage-type=SSD --storage-size=10GB --backup-start-time=18:00 --deletion-protection
@@ -26,6 +26,20 @@ S_TOKEN="${SERVICE}-token-key"   # 선생님의 뚝딱 로그인 토큰과 맡�
 S_SEAL="${SERVICE}-login-seal-key"   # 선생님이 맡긴 사이트 비밀번호(화면에서 암호화한 봉투)를 여는 개인키(RSA-3072). 로그인 부품(backend/app/loginbox)만 읽는다. 바꾸면 모두 다시 맡겨야 한다
 G() { gcloud --project="$PROJECT_ID" --quiet "$@"; }
 env_of() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- ; }
+
+# 모델 키. 뚝딱 에이전트처럼 OpenAI 와 Gemini 를 직접 부르고, 키도 뚝딱 에이전트의 비밀값을 그대로 읽는다(.env 의 키를 따로 올리지 않는다).
+#   OpenAI: stage 는 tukddak-staging-openai-key, 운영은 exam-agent-openai-key (Doppler tukddak 의 stg·prd OPENAI_API_KEY 와 같은 값)
+#   Gemini: exam-agent-gemini-key (stage 와 운영이 같다)
+# 어느 쪽 키를 쓸지는 .env 의 SUPABASE_URL 로 가린다(운영 Supabase 로 로그인하는 서버면 prod). DEPLOY_ENV=staging|prod 로 바꿀 수 있다.
+if [ -z "${DEPLOY_ENV:-}" ]; then
+  case "$(env_of SUPABASE_URL)" in *wrkrikojpklgpqeytkou*) DEPLOY_ENV=prod ;; *) DEPLOY_ENV=staging ;; esac
+fi
+case "$DEPLOY_ENV" in
+  staging) S_OPENAI="tukddak-staging-openai-key" ;;
+  prod) S_OPENAI="exam-agent-openai-key" ;;
+  *) echo "DEPLOY_ENV 는 staging 또는 prod 여야 해요: ${DEPLOY_ENV}"; exit 1 ;;
+esac
+S_GEMINI="exam-agent-gemini-key"
 
 put_secret() {   # put_secret <이름>  (값은 표준 입력으로)
   G secrets describe "$1" >/dev/null 2>&1 || G secrets create "$1" --replication-policy=automatic >/dev/null
@@ -57,8 +71,15 @@ setup() {
 }
 
 secrets_only() {
-  [ -n "$(env_of LLM_API_KEY)" ] || { echo ".env 에 LLM_API_KEY 가 없어요"; exit 1; }
-  printf '%s' "$(env_of LLM_API_KEY)" | put_secret "$S_LLM"
+  # 모델 키는 뚝딱 에이전트의 비밀값을 읽기만 한다. 이 서비스 계정에 읽기 권한만 준다(이미 있으면 그대로다).
+  local s
+  for s in "$S_OPENAI" "$S_GEMINI"; do
+    G secrets add-iam-policy-binding "$s" --member="serviceAccount:${SA}" --role=roles/secretmanager.secretAccessor >/dev/null
+    echo "  읽기 권한: $s"
+  done
+  # OpenGateway 는 잠시 꺼 둔다. 다시 켜려면 아래 두 줄과 deploy() 의 게이트웨이 두 줄의 주석을 푼다.
+  # [ -n "$(env_of LLM_API_KEY)" ] || { echo ".env 에 LLM_API_KEY 가 없어요"; exit 1; }
+  # printf '%s' "$(env_of LLM_API_KEY)" | put_secret "$S_LLM"
   # 토큰 보관 키는 한 번만 만든다(화면과 파일에 남기지 않는다). 이미 있으면 그대로 둔다.
   G secrets describe "$S_TOKEN" >/dev/null 2>&1 || python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end="")' | put_secret "$S_TOKEN"
   # 맡긴 비밀번호를 여는 개인키도 한 번만 만든다. 만든 값은 곧바로 Secret Manager 로 보내고 화면과 파일에 남기지 않는다.
@@ -66,13 +87,18 @@ secrets_only() {
 }
 
 deploy() {
-  local tag number url
+  local tag number url secrets envs
   tag="$(git rev-parse --short HEAD)$(git diff --quiet || echo -dirty)"
   G secrets describe "$S_TOKEN" >/dev/null 2>&1 || { echo "토큰 보관 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
   G secrets describe "$S_SEAL" >/dev/null 2>&1 || { echo "맡긴 비밀번호를 여는 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
   number="$(G projects describe "$PROJECT_ID" --format='value(projectNumber)')"
   url="https://${SERVICE}-${number}.${REGION}.run.app"
-  echo "== 이미지 빌드 (${tag})"
+  secrets="DATABASE_URL=${S_DB}:latest,DBOS_SYSTEM_DATABASE_URL=${S_DBOS}:latest,OPENAI_API_KEY=${S_OPENAI}:latest,GEMINI_API_KEY=${S_GEMINI}:latest,SESSION_SECRET=${S_SESSION}:latest,TOKEN_ENCRYPTION_KEY=${S_TOKEN}:latest,LOGIN_SEAL_PRIVATE_KEY=${S_SEAL}:latest"
+  envs="^|^REQUIRE_LOGIN=1|PUBLIC_BASE_URL=${url}|BROWSER_MODE=playwright|LLM_MODEL=$(env_of LLM_MODEL)|LLM_SMALL_MODEL=$(env_of LLM_SMALL_MODEL)|SUPABASE_URL=$(env_of SUPABASE_URL)|SUPABASE_PUBLISHABLE_KEY=$(env_of SUPABASE_PUBLISHABLE_KEY)|LOGIN_ALLOWED_EMAILS=${LOGIN_ALLOWED_EMAILS:-}"
+  # OpenGateway 는 잠시 꺼 둔다. 다시 켜려면 아래 두 줄의 주석을 푼다(주소가 들어가면 앱은 모든 모델을 게이트웨이로 보낸다).
+  # secrets="${secrets},LLM_API_KEY=${S_LLM}:latest"
+  # envs="${envs}|LLM_BASE_URL=$(env_of LLM_BASE_URL)"
+  echo "== 이미지 빌드 (${tag}) · 모델 키: ${DEPLOY_ENV} (${S_OPENAI}, ${S_GEMINI})"
   G builds submit --tag "${IMAGE}:${tag}" --timeout=1800 . >/dev/null
   echo "== 배포"
   # --no-cpu-throttling: 답을 보낸 뒤에도 도는 일(기억 정리, 조사 카드, 아침 브리핑)이 멈추지 않게 인스턴스가 떠 있는 동안 CPU 를 준다.
@@ -81,8 +107,8 @@ deploy() {
     --allow-unauthenticated --execution-environment=gen2 --cpu=2 --memory=4Gi --no-cpu-throttling \
     --min-instances=0 --max-instances=1 --concurrency=80 --timeout=3600 \
     --add-cloudsql-instances="$CONN" \
-    --set-secrets="DATABASE_URL=${S_DB}:latest,DBOS_SYSTEM_DATABASE_URL=${S_DBOS}:latest,LLM_API_KEY=${S_LLM}:latest,SESSION_SECRET=${S_SESSION}:latest,TOKEN_ENCRYPTION_KEY=${S_TOKEN}:latest,LOGIN_SEAL_PRIVATE_KEY=${S_SEAL}:latest" \
-    --set-env-vars="^|^REQUIRE_LOGIN=1|PUBLIC_BASE_URL=${url}|BROWSER_MODE=playwright|LLM_BASE_URL=$(env_of LLM_BASE_URL)|LLM_MODEL=$(env_of LLM_MODEL)|LLM_SMALL_MODEL=$(env_of LLM_SMALL_MODEL)|SUPABASE_URL=$(env_of SUPABASE_URL)|SUPABASE_PUBLISHABLE_KEY=$(env_of SUPABASE_PUBLISHABLE_KEY)|LOGIN_ALLOWED_EMAILS=${LOGIN_ALLOWED_EMAILS:-}" \
+    --set-secrets="$secrets" \
+    --set-env-vars="$envs" \
     >/dev/null
   echo "주소: $(G run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
   echo "      ${url}"
