@@ -738,7 +738,8 @@ def test_the_top_suggestion_brings_its_own_greeting_and_a_bad_one_is_dropped(on)
     got = items(on.client)
     assert got[0]["lead"] == "세특 초안 마감이 3일 남았어요. 오늘 조금 나눠 써 둘까요?"       # 근거에 있는 숫자만 쓴 한마디는 그대로 싣는다
     assert got[1]["lead"] == ""                                                               # 인사를 넣거나 근거에 없는 숫자를 쓴 한마디는 뗀다(제안은 남는다)
-    pick_from(on.fake, [cand("deadline", "세특 초안 쓸 시간 이번 주 일정에서 찾아 줘", [t], lead="마감이 9일 남았어요.")])
+    # 근거(할 일의 마감 날짜)에 나올 수 없는 숫자로 본다. 9 로 보던 때에는 마감이 9일인 날(오늘이 6일, 16일, 26일)에만 이 테스트가 떨어졌다
+    pick_from(on.fake, [cand("deadline", "세특 초안 쓸 시간 이번 주 일정에서 찾아 줘", [t], lead="마감이 47일 남았어요.")])
     assert items(on.client)[0]["lead"] == ""
 
 
