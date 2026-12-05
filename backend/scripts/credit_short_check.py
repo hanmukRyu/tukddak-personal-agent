@@ -131,7 +131,6 @@ def real_model() -> None:
             g.login(page, "new@example.com", typed=False)
             real_incident(page, world, charge=False, tag="실제 모델, 충전 꺼짐")
             shot(page, "real-1-short-offer.png")
-            page.screenshot(path=str(SHOTS / "real-1-short-offer-full.png"), full_page=True)
             app.terminate()
             app.wait(timeout=20)
             app = g.start_app(LLM_PROVIDER="openai", TOSS_CLIENT_KEY="live_gck_stub")
