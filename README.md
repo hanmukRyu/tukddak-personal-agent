@@ -7,7 +7,7 @@
 
 | 기능 | 상태 | 설명 |
 |---|---|---|
-| 대화 모델 | **실제** | OpenGateway 로 호출한다. 기본은 `gpt-6.1-terra`(대화·제안·브리핑), `gpt-5.4-mini`(요약·호스팅 웹 검색). `LLM_MODEL` 로 Claude(`anthropic/claude-opus-5-5` 등)나 Gemini 로 바꿀 수 있다. 키가 없으면 규칙 몇 개짜리 가짜 모델로 돈다 |
+| 대화 모델 | **실제** | 뚝딱 에이전트와 같이 OpenAI 와 Gemini 를 각각 직접 호출한다(`OPENAI_API_KEY`, `GEMINI_API_KEY`). 기본은 `gpt-6.1-terra`(대화·제안·브리핑), `gpt-5.4-mini`(요약·호스팅 웹 검색). `LLM_MODEL` 로 Gemini(`gemini-3.1-pro-preview` 등)로 바꿀 수 있다. OpenGateway 는 잠시 꺼 두었고, `LLM_BASE_URL` 을 다시 넣으면 모든 모델(Claude 포함)을 게이트웨이로 보낸다. 키가 없으면 규칙 몇 개짜리 가짜 모델로 돈다 |
 | 웹 조회 | **실제** | 검색 담당 에이전트(`lookup.py`)가 질의를 다듬어 여러 검색어로 찾고, 재고·가격·영업시간처럼 지금 상태를 묻는 질문이면 공식 페이지를 로컬 Playwright(헤드리스 Chromium)로 직접 열어 확인한다. 찾던 페이지가 아니면 그 사이트의 링크나 검색창으로 찾아 들어간다. 확인한 사실, 검색이 알려 준 것, 확인하지 못한 것을 나눠 돌려준다 |
 | 웹에서 직접 하기 | **실제** | 웹 담당 에이전트(`webagent.py`)가 실제 브라우저 화면을 누르고 입력하며 여러 화면을 건너가 일한다. 사이트 안 검색처럼 로그인이 필요 없는 일도 하고, 선생님이 계정을 맡겨 둔 사이트(지금은 네이버)에서는 로그인한 채로 일한다. 글 올리기와 주문은 마지막 단추 앞에서 확인 카드로 멈춘다. 실제 네이버 로그인은 네 번 모두 캡차가 떠서, 선생님이 앱 안에서 직접 풀어야 한다(아래 "웹 담당") |
 | 뚝딱 자료 만들기 | **실제** | 뚝딱 계정으로 로그인한 선생님은 대화에서 변형문제와 워크북을 만든다. 선생님의 뚝딱 로그인으로 뚝딱 웹의 접수 기능을 불러서, 뚝딱에서 직접 만든 것과 똑같이 크레딧이 차감되고 자료함에 남는다. 동형모의고사와 문항 고치기는 아직 없다(아래 "뚝딱 자료 만들기") |
@@ -118,7 +118,7 @@
 준비물: Python 3.12, Node 18+, Postgres 17(Homebrew `postgresql@17` 또는 Docker), OpenAI 키.
 
 ```bash
-cp .env.example .env                 # LLM_API_KEY(OpenGateway 키) 채우기
+cp .env.example .env                 # OPENAI_API_KEY(와 GEMINI_API_KEY) 채우기
 scripts/db.sh init                   # 처음 한 번. 이후엔 scripts/db.sh start  (또는 docker compose up -d)
 
 cd backend
@@ -312,12 +312,13 @@ API_PORT=8788 WEB_PORT=5174 .venv/bin/python scripts/run_scenarios.py
 ```bash
 ops/deploy-gcloud.sh          # 이미지 빌드(Cloud Build) → Cloud Run 배포. 6~7분
 ops/deploy-gcloud.sh setup    # 처음 한 번: DB 사용자·데이터베이스, 서비스 계정, 비밀값을 만들고 이어서 배포
-ops/deploy-gcloud.sh secrets  # .env 의 LLM 키가 바뀌었을 때
+ops/deploy-gcloud.sh secrets  # 모델 키를 이 서비스 계정이 읽게 한다(처음 한 번, 또는 DEPLOY_ENV 를 바꿀 때)
 ```
 
 - 주소: https://tukddak-personal-agent-1090962180708.asia-northeast3.run.app (뚝딱 에이전트와 같은 프로젝트 `gen-lang-client-0669769536`, 서울). 뚝딱 계정 로그인이 켜져 있다.
 - DB 는 Cloud SQL `tukddak-personal-agent-db`(Postgres 16, db-f1-micro). 앱 DB `agent` 와 DBOS 시스템 DB `agent_dbos_sys` 를 쓴다. 인스턴스는 꺼 두지 않는 한 요금이 계속 나간다.
-- 키와 암호(LLM 키, DB 접속 주소, 세션 서명 키, 토큰 보관 키, 맡긴 비밀번호를 여는 키)는 Secret Manager 에 있고, 전용 서비스 계정 `tukddak-personal-agent@…` 만 읽는다.
+- 키와 암호(DB 접속 주소, 세션 서명 키, 토큰 보관 키, 맡긴 비밀번호를 여는 키)는 Secret Manager 에 있고, 전용 서비스 계정 `tukddak-personal-agent@…` 만 읽는다.
+  모델 키는 뚝딱 에이전트의 비밀값을 같이 읽는다: OpenAI 는 stage 가 `tukddak-staging-openai-key`, 운영이 `exam-agent-openai-key`, Gemini 는 `exam-agent-gemini-key`. 어느 쪽인지는 `.env` 의 `SUPABASE_URL` 로 가리고 `DEPLOY_ENV=staging|prod` 로 바꿀 수 있다.
   토큰 보관 키(`…-token-key`)와 맡긴 비밀번호를 여는 키(`…-login-seal-key`)는 `ops/deploy-gcloud.sh secrets` 가 처음 한 번 만든다. 둘 가운데 하나라도 없으면 배포 스크립트가 멈춘다.
   맡긴 비밀번호를 여는 키는 아직 만들지 않았다. 이 브랜치를 배포하기 전에 `ops/deploy-gcloud.sh secrets` 를 한 번 돌려야 한다.
 - 아무도 안 쓰면 인스턴스가 0대로 내려간다(첫 접속이 몇 초 느리다). 떠 있는 동안에는 CPU 를 계속 받아 기억 정리·조사 카드·아침 브리핑이 돈다. 최대 1대.
@@ -474,7 +475,7 @@ cd backend && TUKDDAK_DEV_TOKEN="$(cat /tmp/pa-stage-token.txt)" .venv/bin/uvico
 - 출처는 뚝딱의 지문과 맞춰 본 것만 사실로 말한다. 선생님이 그 출처를 수업 자료에 그대로 적기 때문이다. 자료에 인쇄된 출처 표시는 "자료에는 ~라고 적혀 있어요"로 구분한다.
 - 정답은 공식 정답이 있을 때만 공식 정답이라고 말한다. 그 밖에는 "제가 풀어 본 답"이고, 확신이 낮은 문항은 꼭 확인해 달라고 한다.
 
-**올린 파일의 보관.** 원본과 미리보기 그림은 이 앱의 DB(`attachments` 표)에만 둔다. 다른 저장소나 뚝딱에 올리지 않는다. 모델에게는 읽을 때 한 번 보낸다(OpenGateway 를 거친다).
+**올린 파일의 보관.** 원본과 미리보기 그림은 이 앱의 DB(`attachments` 표)에만 둔다. 다른 저장소나 뚝딱에 올리지 않는다. 모델에게는 읽을 때 한 번 보낸다(OpenAI 로 직접 보낸다).
 올린 선생님만 볼 수 있다(모든 조회가 그 선생님의 것만 본다. 다른 선생님이 번호를 넣어 보내면 없는 것으로 친다).
 원본과 그림은 **7일 뒤 지운다**(`ATTACH_KEEP_DAYS`. 스케줄러가 한 시간마다 본다). 읽어 낸 글과 결과(풀이, 해석본)는 그 대화의 내용으로 남는다.
 선생님이 대화의 자료를 눌러 '자료 지우기'를 하면 원본, 그림, 읽어 낸 글을 바로 지운다. 사진에 학생 이름이나 필기가 있을 수 있어서 이렇게 정했다.

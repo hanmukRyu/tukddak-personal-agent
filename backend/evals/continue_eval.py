@@ -372,7 +372,7 @@ def main() -> None:
     from app.main import init_dbos
 
     if settings.llm_provider != "openai":
-        sys.exit("실제 모델의 키가 없어요(.env 의 LLM_API_KEY). 이 평가는 실제 모델로만 뜻이 있어요.")
+        sys.exit("실제 모델의 키가 없어요(.env 의 OPENAI_API_KEY). 이 평가는 실제 모델로만 뜻이 있어요.")
     db.init_schema()
     init_dbos()
     DBOS.launch()
