@@ -91,8 +91,19 @@ def shop() -> dict:
 # ---------------------------------------------------------------- 충전하러 가기 전에 하던 일
 
 def remember(thread_id: int | None, args: dict | None = None, needed: int = 0) -> None:
-    """충전 카드를 띄운 대화 구간과, 크레딧이 모자라 멈춘 부탁(만들기 도구의 인자)을 적어 둔다. 충전이 끝나면 여기서 이어 간다."""
+    """충전 카드를 띄운 대화 구간과, 크레딧이 모자라 멈춘 부탁(만들기 도구의 인자)을 적어 둔다. 충전이 끝나면 여기서 이어 간다.
+    부탁 없이 불리면(충전 카드만 띄웠다) 같은 구간에서 방금 멈춘 부탁은 그대로 둔다: 부족 카드를 본 선생님이 "충전할게"라고 말해도 충전 뒤에 이어 준다."""
+    before = _pending()
+    if args is None and before and before.get("args") and before.get("thread_id") == thread_id:
+        args, needed = before["args"], before.get("needed") or 0
     db.ukv_set("charge:pending", {"thread_id": thread_id, "args": args, "needed": int(needed or 0), "at": time.time()})
+
+
+def settled(thread_id: int | None) -> None:
+    """이 구간에서 만들기 계획이 섰다(문항 수를 줄였거나 잔액이 채워졌다). 멈춰 둔 부탁은 잊는다: 남겨 두면 나중에 충전했을 때 이미 만든 자료의 확인 카드가 다시 뜬다."""
+    p = _pending()
+    if p and p.get("args") and p.get("thread_id") == thread_id:
+        db.ukv_set("charge:pending", {**p, "args": None, "needed": 0})
 
 
 def _pending() -> dict | None:
@@ -147,10 +158,15 @@ def fail(order_id: str | None, code: str = "", message: str = "") -> dict:
     row = db.one("""update credit_orders set status='failed', decided_at=now(), result=cast(:r as jsonb)
                     where order_id=:o and user_id=:u and status='pending' returning *""",
                  o=order_id or "", u=db.uid(), r={"code": code[:80], "message": message[:300]})
+    if not row:
+        # 닫을 주문이 없다: 없는 주문이거나 이미 결과가 난 주문이다(주소를 다시 열었다, 누가 지어낸 주소를 보냈다). 아무것도 알리지 않고 적혀 있는 결과를 돌려준다.
+        # 승인됐을 수 있는 주문에 "나간 돈은 없어요"라고 남기지 않고, 주소에 실려 온 글을 알림에 싣지 않는다.
+        seen = db.one("select * from credit_orders where order_id=:o and user_id=:u", o=order_id or "", u=db.uid())
+        return _view(seen) if seen else {"order_id": order_id, "status": "unknown"}
     cancelled = code in CANCELLED
     db.notify("charge_failed", "결제를 취소했어요" if cancelled else "결제가 완료되지 않았어요",
               "충전된 것도 나간 돈도 없어요." if cancelled else (message[:120] or "충전된 것도 나간 돈도 없어요. 다시 해 보시겠어요?"), {})
-    return _view(row) if row else {"order_id": order_id, "status": "failed"}
+    return _view(row)
 
 
 # ---------------------------------------------------------------- 승인
@@ -200,7 +216,11 @@ def _settle_live(row: dict, payment_key: str) -> dict:
     billing = d.get("billing") or {}
     ok = billing.get("sync_status") == "ok"
     bal = billing.get("creditBalance")
-    return {"status": "done", "granted": ok, "balance": int(bal) if bal is not None else _balance(), "message": "" if ok else late}
+    if bal is None or (ok and int(bal) < row["credits"]):      # 뚝딱은 잔액을 읽지 못하면 0 을 준다. 방금 충전한 양보다 적은 잔액은 믿지 않고 다시 읽는다
+        bal = _balance()
+    if billing.get("sync_status") == "failed":      # 토스 승인은 됐는데 뚝딱이 결제 기록을 남기지 못했다. 기다려도 들어오지 않으니 바로 문의하게 한다
+        late = "결제는 됐는데 뚝딱에 기록이 남지 않아 크레딧이 들어오지 않았어요. 뚝딱에 문의해 주세요. 주문 번호는 " + row["order_id"] + " 이에요."
+    return {"status": "done", "granted": ok, "balance": int(bal) if bal is not None else None, "message": "" if ok else late}
 
 
 def confirm(order_id: str, payment_key: str, amount: int) -> dict:
@@ -222,26 +242,54 @@ def confirm(order_id: str, payment_key: str, amount: int) -> dict:
             out = {"status": "uncertain", "code": type(e).__name__, "message": UNKNOWN}
     else:
         # 이미 승인했거나 승인하는 중이다(새로 고침, 두 번 누름). 승인하다 서버가 멈춘 주문이면(STUCK_SEC) 한 번만 넘겨받아 결과를 찾아 본다. 다시 승인하지는 않는다.
-        claimed = db.one("""update credit_orders set claimed_at=now() where id=:i and status='confirming'
-                            and claimed_at < now() - make_interval(secs => :s) returning *""", i=row["id"], s=STUCK_SEC)
-        if not claimed:
-            return _view(db.one("select * from credit_orders where id=:i", i=row["id"]))
-        seen = None if claimed["test"] else _recorded(claimed["order_id"])
-        if seen:
-            ok = bool(seen.get("credits_granted"))
-            out = {"status": "done", "granted": ok, "balance": _balance(),
-                   "message": "" if ok else "결제는 됐는데 크레딧이 아직 들어오지 않았어요. 잠시 뒤에도 그대로면 뚝딱에 문의해 주세요. 결제 기록은 뚝딱에 남아 있어요."}
-        else:
-            out = {"status": "uncertain", "code": "STUCK", "message": UNKNOWN}
+        return _view(_recover(row["id"]) or db.one("select * from credit_orders where id=:i", i=row["id"]))
+    return _view(_close(claimed, out))
+
+
+def _recover(order_pk: int) -> dict | None:
+    """승인하다 서버가 멈춰 '확인 중'으로 남은 주문(STUCK_SEC 가 지났다)을 한 번만 넘겨받아, 뚝딱의 결제 기록에서 결과를 찾아 적는다. 다시 승인하지 않는다.
+    넘겨받을 주문이 아니면(아직 승인하는 중이거나 이미 결과가 났다) None."""
+    claimed = db.one("""update credit_orders set claimed_at=now() where id=:i and status='confirming'
+                        and claimed_at < now() - make_interval(secs => :s) returning *""", i=order_pk, s=STUCK_SEC)
+    if not claimed:
+        return None
+    seen = None if claimed["test"] else _recorded(claimed["order_id"])
+    if seen:
+        ok = bool(seen.get("credits_granted"))
+        out = {"status": "done", "granted": ok, "balance": _balance(),
+               "message": "" if ok else "결제는 됐는데 크레딧이 아직 들어오지 않았어요. 잠시 뒤에도 그대로면 뚝딱에 문의해 주세요. 결제 기록은 뚝딱에 남아 있어요."}
+    else:
+        out = {"status": "uncertain", "code": "STUCK", "message": UNKNOWN}
+    return _close(claimed, out)
+
+
+def sweep() -> int:
+    """이 사용자의 주문 가운데 승인하다 멈춘 것을 찾아 결과를 남긴다(스케줄러가 돈다). 화면이 같은 주문으로 다시 묻지 않아도
+    (결제하고 돌아온 화면은 주소의 결제 값을 바로 지운다) 돈이 나갔을 수 있는 주문이 말없이 '확인 중'으로 남지 않게 한다."""
+    n = 0
+    for r in db.q("""select id from credit_orders where user_id=:u and status='confirming'
+                     and claimed_at < now() - make_interval(secs => :s) order by id limit 5""", u=db.uid(), s=STUCK_SEC):
+        try:
+            n += 1 if _recover(r["id"]) else 0
+        except Exception:  # noqa: BLE001  (한 주문의 오류가 다른 일을 막지 않게. 다음 바퀴에 다시 본다)
+            log.exception("charge sweep failed")
+    return n
+
+
+def _close(claimed: dict, out: dict) -> dict:
+    """승인의 결과를 주문에 적고 대화에 남긴다. '확인 중'인 주문만 닫는다: 멈춘 줄 알고 넘겨받은 쪽과 늦게 끝난 쪽이 함께 와도 먼저 온 쪽만 적고 알린다."""
     status = out.pop("status")
-    done = db.one("update credit_orders set status=:s, result=cast(:r as jsonb), decided_at=now() where id=:i returning *", s=status, r=out, i=claimed["id"])
+    done = db.one("""update credit_orders set status=:s, result=cast(:r as jsonb), decided_at=now() where id=:i and status='confirming' returning *""",
+                  s=status, r=out, i=claimed["id"])
+    if not done:
+        return db.one("select * from credit_orders where id=:i", i=claimed["id"])
     try:
         resumed = _announce(done)
         if resumed:
             done = db.one("update credit_orders set result = result || cast(:r as jsonb) where id=:i returning *", r={"resumed": True}, i=done["id"])
     except Exception:  # noqa: BLE001  (결제는 이미 끝났다. 대화에 남기지 못해도 결과는 화면에 돌려준다)
         log.exception("charge announce failed")
-    return _view(done)
+    return done
 
 
 # ---------------------------------------------------------------- 대화에 남기기

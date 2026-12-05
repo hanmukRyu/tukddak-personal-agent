@@ -38,6 +38,12 @@ def paid(tk, pack: str = "pack3000") -> dict:  # noqa: F811
     return {**r.json(), "order": o}
 
 
+def pending(tk) -> dict | None:  # noqa: F811
+    """크레딧이 모자라 멈춰 둔 부탁(app/credits.py 의 remember)."""
+    with db.acting_as(db.one("select user_id from threads where id=:t", t=tk.thread)["user_id"]):
+        return db.ukv_get("charge:pending")
+
+
 def events(tk, kind: str) -> list[dict]:  # noqa: F811
     return [r["meta"] for r in db.q("select meta from messages where meta->>'kind'=:k order by id", k=kind)]
 
@@ -215,6 +221,79 @@ def test_a_cancelled_payment_closes_the_order(live):
     assert [n["title"] for n in live.c.get("/api/notifications").json() if n["kind"] == "charge_failed"] == ["결제를 취소했어요"]
     late = live.c.post("/api/credits/confirm", json={"payment_key": "pay_1", "order_id": o["order_id"], "amount": 30000}).json()
     assert late["status"] == "failed" and pay_calls(live) == [] and live.world.balance() == 1240
+
+
+# ---------------------------------------------------------------- 코드 리뷰에서 나온 것 (2026-12-05)
+
+def test_saying_charge_after_the_shortage_card_still_brings_the_request_back(live):
+    """부족 카드를 본 선생님이 버튼 대신 "충전해 줘"라고 말해도, 충전 뒤에 멈췄던 부탁의 확인 카드가 돌아온다."""
+    short_card(live)
+    live.fake.script = [call("tukddak_credit_shop"), LLMResult("아래에서 충전하실 수 있어요.")]
+    say(live.c, "크레딧 충전해 줘", live.thread)
+    assert pending(live)["args"]["count"] == 100
+    got = paid(live)
+    assert got["resumed"] is True and len(events(live, "approval_next")) == 1
+
+
+def test_a_request_made_smaller_is_not_brought_back_after_charging(live):
+    """모자라서 줄여 만든 뒤에 충전하면, 처음의 큰 부탁을 다시 띄우지 않는다(같은 자료를 또 만들게 된다)."""
+    short_card(live)
+    live.fake.script = [call("tukddak_generate", kind="variant", refs=[f"ext:{credits_ext()}:{i}" for i in range(4)], types=[{"type_id": 12}], count=10), LLMResult("10문항으로 줄였어요.")]
+    assert [e for e in say(live.c, "10문항만 만들어 줘", live.thread) if e["type"] == "approval"]
+    assert pending(live)["args"] is None
+    got = paid(live)
+    assert got["status"] == "done" and got["granted"] is True and "resumed" not in got and events(live, "approval_next") == []
+
+
+def credits_ext() -> str:
+    from evals.tukddak_stub import EXT_SOURCE
+
+    return EXT_SOURCE
+
+
+def test_a_stuck_order_is_settled_in_the_background_without_the_screen_asking_again(live):
+    """승인하다 서버가 멈춘 주문은 화면이 다시 묻지 않아도(주소의 결제 값은 이미 지워졌다) 스케줄러가 결과를 찾아 대화와 알림에 남긴다."""
+    from app import workflows
+
+    short_card(live)
+    o = live.c.post("/api/credits/orders", json={"pack_id": "pack3000"}).json()
+    live.world.payments.append({"id": "p1", "user_id": live.world.ledger[0]["user_id"], "order_id": o["order_id"], "status": "confirmed",
+                                "credits_granted": True, "credits_to_grant": 3000})
+    db.q("update credit_orders set status='confirming', payment_key='pay_1', claimed_at=now() - interval '30 seconds' where order_id=:o", o=o["order_id"])
+    user = db.one("select user_id from credit_orders where order_id=:o", o=o["order_id"])["user_id"]
+    with db.acting_as(user):
+        workflows._tick_user(proactive=False)
+        assert db.one("select status from credit_orders where order_id=:o", o=o["order_id"])["status"] == "confirming"      # 승인하는 중일 수 있는 동안은 건드리지 않는다
+        db.q("update credit_orders set claimed_at=now() - interval '5 minutes' where order_id=:o", o=o["order_id"])
+        workflows._tick_user(proactive=False)
+        workflows._tick_user(proactive=False)      # 한 번만 남긴다
+    assert db.one("select status from credit_orders where order_id=:o", o=o["order_id"])["status"] == "done"
+    assert [m["status"] for m in events(live, "charge_done")] == ["done"] and pay_calls(live) == []
+    assert [n["title"] for n in live.c.get("/api/notifications").json() if n["kind"] == "charge"] == ["크레딧을 충전했어요"]
+
+
+def test_fail_on_an_order_that_is_not_open_says_nothing(live):
+    """이미 결과가 난 주문이나 없는 주문의 실패 주소를 열어도 "나간 돈은 없어요"라고 남기지 않고, 주소에 실린 글을 알림에 싣지 않는다."""
+    got = paid(live)
+    r = live.c.post("/api/credits/fail", json={"order_id": got["order"]["order_id"], "code": "X", "message": "아무 글"}).json()
+    assert r["status"] == "done" and r["granted"] is True
+    assert live.c.post("/api/credits/fail", json={"order_id": "pack3000-q1_1_none", "code": "X", "message": "아무 글"}).json()["status"] == "unknown"
+    assert [n for n in live.c.get("/api/notifications").json() if n["kind"] == "charge_failed"] == []
+    assert db.one("select status from credit_orders where order_id=:o", o=got["order"]["order_id"])["status"] == "done"
+
+
+def test_when_tukddak_kept_no_record_the_teacher_is_told_to_ask_now(live, monkeypatch):
+    """토스 승인은 됐는데 뚝딱이 결제 기록을 남기지 못했다(sync_status=failed): 기록이 남아 있다고 하지 않고 바로 문의하게 한다. 잔액 0 을 그대로 믿지도 않는다."""
+    from app import tukddak
+
+    answers = [{"billing": {"sync_status": "failed", "creditBalance": 0}}, {"billing": {"sync_status": "ok", "creditBalance": 0}}]
+    real = tukddak.fn
+    monkeypatch.setattr(tukddak, "fn", lambda name, body=None, timeout=60.0: answers.pop(0) if name == "payment-confirm" else real(name, body, timeout))
+    got = paid(live)
+    assert got["status"] == "done" and got["granted"] is False and "기록이 남지 않아" in got["message"] and got["order"]["order_id"] in got["message"]
+    assert "결제 기록은 뚝딱에 남아 있어요" not in got["message"]
+    got = paid(live)
+    assert got["granted"] is True and got["balance"] == 1240      # 뚝딱이 잔액을 읽지 못해 0 을 줬다. 다시 읽은 값을 쓴다
 
 
 # ---------------------------------------------------------------- 테스트 열쇠

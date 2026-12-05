@@ -51,7 +51,8 @@ export async function finishRedirect(cfg: AuthConfig): Promise<AuthUser | null> 
   const url = new URL(window.location.href)
   const hash = new URLSearchParams(url.hash.replace(/^#/, ''))
   const failed = url.searchParams.get('error_description') ?? hash.get('error_description')
-  const returned = url.searchParams.has('code') || hash.has('access_token') || failed != null
+  // 토스에서 결제를 마치거나 그만두고 돌아온 주소(?pay=…)에도 code 가 붙는다(실패 코드). 그것은 로그인 복귀가 아니다(Charge.tsx 가 다룬다).
+  const returned = !url.searchParams.has('pay') && (url.searchParams.has('code') || hash.has('access_token') || failed != null)
   if (!returned) return null
   try {
     if (failed) throw new Error('로그인이 끝나지 않았어요. 다시 시도해 주세요.')

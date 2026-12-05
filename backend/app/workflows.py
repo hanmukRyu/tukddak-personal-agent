@@ -956,6 +956,9 @@ def scheduler_tick() -> None:
 
 def _tick_user(proactive: bool = True) -> None:
     gateway.expire_approvals()
+    from . import credits
+
+    credits.sweep()      # 승인하다 멈춘 충전 주문의 결과를 찾아 남긴다
     now_kst = db.now_kst()
     today = now_kst.date()
     for r in db.q("select * from routines where user_id=:u and enabled", u=db.uid()):
