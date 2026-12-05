@@ -413,6 +413,103 @@ def test_reasons_are_read_the_way_stage_leaves_them():
     assert mockexam.reasons_of({"generation_diagnostics": {"failures": [{"type_id": "grammar", "messages": ["slot_deadline"]}]}}, {"grammar": "어법"}) == []      # 예전 모양: 유형별 수가 없다
 
 
+# ---------------------------------------------------------------- 코드 리뷰에서 나온 것
+
+def test_a_login_lost_right_after_the_charge_still_leaves_a_task_that_finishes(tk, monkeypatch):  # noqa: F811
+    """차감한 뒤에 생성 서버로 보내다가 로그인이 풀려도, 지켜볼 작업은 남아서 다시 보내고 끝까지 간다(차감만 되고 아무도 모르는 일이 없다)."""
+    from app import tukddak
+
+    ready(tk)
+    real, calls = tukddak.mock_dispatch, []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise tukddak.LoginExpired()
+        return real(*a, **k)
+
+    monkeypatch.setattr(tukddak, "mock_dispatch", flaky)
+    monkeypatch.setattr(mockexam, "REDISPATCH_SEC", 0.3)
+    card = ask(tk, count=3)
+    tk.c.post(f"/api/approvals/{card['id']}/approve")
+    task = made(tk)
+    assert task["status"] == "done" and task["outcome"]["made"] == 3 and task["outcome"]["charged"] == 60 and len(calls) == 2
+    assert len(posts(tk, "prepare_school_exam_mock_task")) == 1 and not events_of(tk, "approval_failed")
+
+
+def test_a_login_that_expires_midway_does_not_abandon_the_round(tk, monkeypatch):  # noqa: F811
+    """만드는 동안 로그인이 풀려도 포기하지 않는다. 다시 통하면 이어서 문제지로 묶고 닫는다."""
+    from app import tukddak
+
+    ready(tk)
+    real, left = tukddak.mock_row, {"n": 0}
+
+    def flaky(*a, **k):
+        if left["n"] > 0:
+            left["n"] -= 1
+            raise tukddak.LoginExpired()
+        return real(*a, **k)
+
+    monkeypatch.setattr(tukddak, "mock_row", flaky)
+    card = ask(tk, count=3)
+    tk.c.post(f"/api/approvals/{card['id']}/approve")
+    left["n"] = 3
+    task = made(tk)
+    assert task["status"] == "done" and task["outcome"]["made"] == 3 and mock_task(tk)["status"] == "done"
+    assert [s["text"] for s in task["steps"]].count("뚝딱 로그인이 만료됐어요. 다시 로그인하시면 이어서 마무리해요") == 1 and not events_of(tk, "generation_lost")
+
+
+def test_when_the_refund_cannot_be_seen_it_does_not_say_nothing_was_charged(tk, monkeypatch):  # noqa: F811
+    from app import tukddak
+
+    ready(tk)
+    tk.world.mock_deliver = 0
+
+    def down(_charge):
+        raise tukddak.TukddakError("UNREACHABLE", "원장을 읽지 못했어요", 503)
+
+    monkeypatch.setattr(tukddak, "mock_ledger", down)
+    card = ask(tk, count=3)
+    tk.c.post(f"/api/approvals/{card['id']}/approve")
+    o = made(tk)["outcome"]
+    assert "차감된 크레딧은 없어요" not in o["headline"] and "쓴 60크레딧의 환불은 아직 확인하지 못했어요. 뚝딱의 크레딧 내역을 확인해 주세요." in o["headline"]
+
+
+def test_a_spoken_change_to_one_line_keeps_the_rest_of_the_card(tk):  # noqa: F811
+    """말로 한 줄만 고치면, 보고 있던 카드의 나머지 줄과 범위는 그대로다(30문항 기준으로 다시 나누지 않는다)."""
+    ready(tk)
+    first = ask(tk, count=20)
+    rows = first["form"]["types"]
+    one = next(r for r in rows if r["count"] >= 2)
+    second = ask(tk, "그 유형만 한 문항 줄여 줘", types=[{"type_id": one["type_id"], "count": one["count"] - 1}])
+    after = {r["type_id"]: r["count"] for r in second["form"]["types"]}
+    assert sum(after.values()) == 19 and second["title"] == "380크레딧으로 만들까요?" and after[one["type_id"]] == one["count"] - 1
+    assert all(after[r["type_id"]] == r["count"] for r in rows if r["type_id"] != one["type_id"])
+    third = ask(tk, "더 어렵게 해 줘", difficulty="더 어렵게")      # 난이도만 바꿔도 줄은 그대로다
+    assert {r["type_id"]: r["count"] for r in third["form"]["types"]} == after and dict(third["rows"])["난이도"] == "더 어렵게"
+
+
+def test_a_school_that_is_not_in_tukddak_is_not_swapped_for_the_only_one(tk):  # noqa: F811
+    ready(tk)
+    out = ask(tk, folder="새별고 1학년")
+    ev = tool_event(out)      # 확인 카드가 떴다면 여기서 걸린다
+    assert ev["status"] == "asked" and ev["summary"] == "그 학교는 아직 뚝딱에 없어요" and "다른 학교의 것으로 만들지 않는다" in told(tk)["message"]
+
+
+def test_if_the_card_cannot_follow_the_analysis_the_next_steps_come_back(tk, monkeypatch):  # noqa: F811
+    from app.gateway import Refused
+
+    ask(tk)      # 기출이 없어 부탁을 미뤄 둔다
+
+    def broken(*_a, **_k):
+        raise Refused("그 범위의 지문을 찾지 못했다")
+
+    monkeypatch.setattr(mockexam, "_card", broken)
+    assert run_setup(tk, DDUK)["status"] == "done"
+    [note] = wait_for(lambda: [e for e in events_of(tk, "mock_note") if "바로 잇지 못했어요" in e["meta"]["headline"]], timeout=10)
+    assert [o["key"] for o in note["meta"]["card"]["options"]][:2] == ["variant", "mock"] and not events_of(tk, "approval_next")
+
+
 # ---------------------------------------------------------------- 먼저 권하기
 
 def test_a_near_exam_gets_one_suggestion_that_only_opens_the_card(tk):  # noqa: F811
@@ -490,12 +587,14 @@ def test_the_paper_comes_out_as_pdf_and_hwpx_though_it_has_no_cover_setting(tk, 
     task = made(tk)
     monkeypatch.setattr(export, "settings", dataclasses.replace(export.settings, tukddak_web_url=auth.cfg.supabase_url))
     sheet = next(s for s in tk.world.worksheet_sheets if s["id"] == task["outcome"]["sheet_id"])
-    sheet["material_settings"] = {"view": {"showAnswerSheet": True, "showExplanationSheet": True, "coverEnabled": False, "coverTemplate": "basic", "coverPhotoPath": ""}}
+    # 물려받은 설정에 표지와 표지 사진이 켜져 있어도(문제지에는 표지 칸이 없다) 표지를 기다리다 실패하지 않는다
+    sheet["material_settings"] = {"view": {"showAnswerSheet": True, "showExplanationSheet": True, "coverEnabled": True, "coverTemplate": "photo",
+                                           "coverPhotoPath": "covers/12345678-1234-1234-abcd-000000000001.png"}}
     with db.acting_as(TEACHER):
         t = export.check(task["id"], "hwpx")      # 워크북과 달리 한글 파일도 된다
         token = export._token()
     assert t["kind"] == "mock"
     url = f"{auth.cfg.supabase_url}/worksheet?project={t['project_id']}&sheet={t['sheet_id']}"
-    pdf = export._run_browser(url, t["sheet_id"], token, "pdf", lambda _: None)
+    pdf = export._run_browser(url, t["sheet_id"], token, "pdf", lambda _: None, mock=True)
     assert pdf["data"].startswith(b"%PDF") and pdf["pages"] >= 1
-    assert export.check_hwpx(export._run_browser(url, t["sheet_id"], token, "hwpx", lambda _: None)["data"])["paragraphs"] > 0
+    assert export.check_hwpx(export._run_browser(url, t["sheet_id"], token, "hwpx", lambda _: None, mock=True)["data"])["paragraphs"] > 0

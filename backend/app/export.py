@@ -703,7 +703,7 @@ def _confirm_saved_design(page: Any, readiness: _MaterialReadiness, deadline: fl
         raise ExportError("WEB", SETTINGS_REFUSED)
 
 
-def _ready_settings(page: Any, readiness: _MaterialReadiness, fmt: str, deadline: float) -> dict:
+def _ready_settings(page: Any, readiness: _MaterialReadiness, fmt: str, deadline: float, mock: bool = False) -> dict:
     while time.monotonic() < deadline:
         _check_settings_read(page, readiness)
         view = readiness.view(fmt)
@@ -721,9 +721,11 @@ def _ready_settings(page: Any, readiness: _MaterialReadiness, fmt: str, deadline
             now = _states(page, expected)
             # 동형모의고사 문제지에는 표지 칸이 없다(뚝딱 웹 FirstMaterialDesignPanel 이 sheet.type 이 mock 이면 '표지 · 목차 · 간지'를 숨긴다).
             # 정답지와 해설지 스위치가 저장된 값대로 떠 있는데 표지 스위치만 없으면, 패널이 덜 뜬 것이 아니라 그 칸이 없는 자료다. 표지는 견주지 않는다.
+            # 동형모의고사에만 그렇게 한다. 다른 자료에서 표지 칸이 안 보이면 예전처럼 기다린다.
             rest = {k: v for k, v in expected.items() if k not in ("cover", "cover_design")}
-            if "cover" in expected and now.get("cover") is None and rest and all(now.get(k) == v for k, v in rest.items()):
+            if mock and "cover" in expected and now.get("cover") is None and rest and all(now.get(k) == v for k, v in rest.items()):
                 expected, now = rest, {k: now[k] for k in rest}
+                view = {**view, "coverEnabled": False, "coverPhotoPath": None}      # 표지가 없는 자료다. 물려받은 표지 사진도 기다리지 않는다
             if now == expected:
                 if readiness.saved is not None:
                     _confirm_saved_design(page, readiness, deadline)
@@ -795,7 +797,8 @@ def check_hwpx(data: bytes) -> dict:
         raise ExportError("WEB", "뚝딱이 내준 한글 파일이 온전하지 않아요. 잠시 뒤에 다시 받아 주세요.") from e
 
 
-def _run_browser(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], None], options: dict[str, Any] | None = None) -> dict:
+def _run_browser(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], None], options: dict[str, Any] | None = None,
+                 mock: bool = False) -> dict:
     """뚝딱 웹의 자료 화면을 열어 (부탁이 있으면 설정 스위치를 맞추고) 내보내기를 누르고 파일을 받아 온다. {data, name, pages}."""
     options = options or {}
     from playwright.sync_api import Error as PWError
@@ -834,7 +837,7 @@ def _run_browser(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[
                     if time.monotonic() > deadline - TOTAL_SEC / 2:
                         raise ExportError("WEB", "뚝딱의 자료 화면이 열리지 않았어요. 잠시 뒤에 다시 받아 주세요.")
                 step("문항 불러오는 중")
-                resolved = _ready_settings(page, readiness, fmt, deadline)
+                resolved = _ready_settings(page, readiness, fmt, deadline, mock)
                 hwpx_content = _expected_hwpx_content(page, options) if fmt == "hwpx" else {}
                 if options:
                     step("설정 바꾸는 중")
@@ -878,10 +881,10 @@ def _run_browser(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[
 
 
 
-def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], None], options: dict[str, Any] | None = None) -> dict:
+def _run(url: str, sheet_id: str, token: str, fmt: str, step: Callable[[str], None], options: dict[str, Any] | None = None, mock: bool = False) -> dict:
     from .export_runner import run
 
-    return run(url=url, sheet_id=sheet_id, token=token, fmt=fmt, step=step, options=options,
+    return run(url=url, sheet_id=sheet_id, token=token, fmt=fmt, step=step, options=options, mock=mock,
                web=settings.tukddak_web_url, api=auth.cfg.supabase_url, login_required=auth.cfg.required, timeout=TOTAL_SEC)
 
 # ---------------------------------------------------------------- 어느 자료를, 누가
@@ -993,7 +996,7 @@ def make(task_id: int, fmt: str, step: Callable[[str], None] = lambda s: None, o
         started = time.monotonic()
         try:
             url = f"{settings.tukddak_web_url}{SHEET_PATH}?project={quote(t['project_id'])}&sheet={quote(t['sheet_id'])}"
-            got = _run(url, t["sheet_id"], _token(), fmt, step, options)
+            got = _run(url, t["sheet_id"], _token(), fmt, step, options, **({"mock": True} if t["kind"] == "mock" else {}))
         finally:
             _gate.release()
         meta = {"name": got["name"] or filename(t["title"], fmt), "pages": got["pages"], "bytes": len(got["data"]),

@@ -586,14 +586,21 @@ def mock_mark_dispatched(task_id: str) -> None:
     rpc(MOCK_DISPATCHED_RPC, p_task_id=task_id)
 
 
+def _accepted(out: Any, code: str) -> dict:
+    """환불이 딸린 함수의 답. success 가 참이 아니면 받아들여지지 않은 것이다(뚝딱 웹도 그렇게 본다)."""
+    if not isinstance(out, dict) or out.get("success") is not True:
+        raise TukddakError(str((out or {}).get("error") or code) if isinstance(out, dict) else code, "뚝딱이 환불을 받아 주지 않았어요", 400)
+    return out
+
+
 def mock_reject(task_id: str) -> dict:
     """생성 서버가 받아 주지 않았다. 차감한 크레딧을 모두 돌려주고 작업을 닫는다."""
-    return rpc(MOCK_REJECT_RPC, p_task_id=task_id) or {}
+    return _accepted(rpc(MOCK_REJECT_RPC, p_task_id=task_id), "REJECT_FAILED")
 
 
 def mock_cancel_empty(task_id: str) -> dict:
     """한 문항도 받기 전에 그만둔다: 전액 환불하고 작업을 닫는다. 이미 닫히는 중이면 {cancelled: False, status}."""
-    return rpc(MOCK_CANCEL_RPC, p_task_id=task_id) or {}
+    return _accepted(rpc(MOCK_CANCEL_RPC, p_task_id=task_id), "CANCEL_FAILED")
 
 
 def mock_row(mock_exam_id: str, with_result: bool = False) -> dict | None:

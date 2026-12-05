@@ -34,7 +34,12 @@ export function MockFixForm({ a, onClose, onChange }: { a: Json; onClose: () => 
   }
   const cancel = async () => {
     setBusy(true)
-    try { await send(`/api/approvals/${a.id}/reject?declined=true`) } catch (e) { console.warn(String(e)) }
+    try {
+      await send(`/api/approvals/${a.id}/reject?declined=true`)
+    } catch (e) {      // 닫지 못했다. 칸을 잠근 채 두지 않고 다시 누를 수 있게 한다
+      setErr(detailOf(e, '카드를 닫지 못했어요. 한 번 더 눌러 주세요.'))
+      setBusy(false)
+    }
     onChange()
   }
   return (
