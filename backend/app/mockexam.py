@@ -367,20 +367,24 @@ def prepare(ctx: Ctx, a: dict) -> dict:
         raise Refused(generation.explain(e)) from e
 
 
-def _pending_card(folder_key: str) -> dict | None:
-    """이 학교·학년으로 띄워 둔, 아직 누르지 않은 확인 카드에 적힌 값."""
-    for r in db.q("select args from approvals where user_id=:u and tool=:t and status='pending' and expires_at > now() order by id desc limit 5", u=db.uid(), t=TOOL):
+def _pending_card(thread_id: int | None, folder_key: str | None = None) -> dict | None:
+    """이 대화에 띄워 둔, 아직 누르지 않은 동형모의고사 확인 카드(가장 최근 것). folder_key 를 주면 그 학교·학년의 것만. 돌려주는 값은 카드에 적힌 값에 _id 를 더한 것."""
+    for r in db.q("""select id, args from approvals where user_id=:u and tool=:t and status='pending' and expires_at > now()
+                     and (cast(:th as bigint) is null or thread_id = :th) order by id desc limit 5""", u=db.uid(), t=TOOL, th=thread_id):
         args = r["args"] or {}
-        if not args.get("_ask") and (args.get("folder") or {}).get("key") == folder_key and args.get("types"):
-            return args
+        if not args.get("_ask") and args.get("types") and (folder_key is None or (args.get("folder") or {}).get("key") == folder_key):
+            return {**args, "_id": r["id"]}
     return None
 
 
 def _plan(ctx: Ctx, a: dict) -> dict:
     from . import examsetup
 
+    said = str(a.get("folder") or "").strip() or None
+    if not said:      # 학교를 다시 말하지 않았다. 이 대화에 띄워 둔 확인 카드가 있으면 그 학교의 이야기다(다른 학교로 넘어가지 않는다)
+        said = ((_pending_card(ctx.thread_id) or {}).get("folder") or {}).get("key")
     try:
-        folder = _pick_folder(str(a.get("folder") or "").strip() or None)
+        folder = _pick_folder(said)
     except Refused as e:
         if e.extra.get("need") == "exams":
             _remember_wish(ctx, a, None)
@@ -420,7 +424,8 @@ def _plan(ctx: Ctx, a: dict) -> dict:
 
     # 시험 범위: 이번에 말한 것, 없으면 그 폴더에 저장해 둔 것
     # 문항 수를 새로 말하지 않고 한두 줄이나 난이도만 고치는 부름이면, 선생님이 보고 있던 카드(같은 학교의 아직 누르지 않은 확인 카드)에서 시작한다
-    prev = _pending_card(folder["key"]) if not a.get("count") and (a.get("types") or a.get("difficulty")) else None
+    shown = _pending_card(ctx.thread_id, folder["key"])
+    prev = shown if shown and not a.get("count") and (a.get("types") or a.get("difficulty")) else None
     refs = generation.clean_refs(a.get("refs"))
     saved, kept_scope = None, ""
     if not refs and prev and prev.get("refs"):      # 범위를 다시 말하지 않았다. 그 카드의 범위 그대로다
@@ -469,6 +474,8 @@ def _plan(ctx: Ctx, a: dict) -> dict:
         return {"_ask": "credits", "needed": credits, "balance": bal["balance"], "total": total, "affordable": min(bal["balance"] // RATE, MAX_COUNT),
                 "folder": {"key": folder["key"], "label": folder["label"]}}
 
+    if shown and not a.get("_refit"):      # 같은 학교의 새 카드가 앞의 카드를 대신한다. 두 장이 함께 살아 있으면 둘 다 눌러 두 번 차감될 수 있다(주문서의 '바꾸기'는 부른 쪽이 닫는다)
+        gateway.reject_approval(shown["_id"])
     thin = sum(1 for r in rows if r["thin"] and r["count"] > 0)
     warnings = []
     if (ex.get("setup") or {}).get("weak") or thin * 2 > sum(1 for r in rows if r["count"] > 0):
@@ -1037,6 +1044,7 @@ def refit(approval: dict, types: list[dict] | None, difficulty: str | None) -> d
     asked = {**(old.get("_asked") or {}), "types": types if types is not None else [{"type_id": r["type_id"], "count": r["count"]} for r in old["types"]],
              "difficulty": difficulty or old.get("difficulty")}
     asked.pop("count", None)      # 합계는 고친 줄들의 합이다
+    asked["_refit"] = True
     ctx = Ctx(thread_id=approval["thread_id"], tainted=approval["tainted"])
     planned = prepare(ctx, asked)
     if planned.get("_ask"):

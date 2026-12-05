@@ -475,9 +475,11 @@ def test_when_the_refund_cannot_be_seen_it_does_not_say_nothing_was_charged(tk, 
     assert "차감된 크레딧은 없어요" not in o["headline"] and "쓴 60크레딧의 환불은 아직 확인하지 못했어요. 뚝딱의 크레딧 내역을 확인해 주세요." in o["headline"]
 
 
-def test_a_spoken_change_to_one_line_keeps_the_rest_of_the_card(tk):  # noqa: F811
+def test_a_spoken_change_to_one_line_keeps_the_rest_of_the_card(tk, monkeypatch):  # noqa: F811
     """말로 한 줄만 고치면, 보고 있던 카드의 나머지 줄과 범위는 그대로다(30문항 기준으로 다시 나누지 않는다)."""
     ready(tk)
+    picked, real = [], mockexam._pick_folder
+    monkeypatch.setattr(mockexam, "_pick_folder", lambda wanted: (picked.append(wanted), real(wanted))[1])
     first = ask(tk, count=20)
     rows = first["form"]["types"]
     one = next(r for r in rows if r["count"] >= 2)
@@ -487,6 +489,9 @@ def test_a_spoken_change_to_one_line_keeps_the_rest_of_the_card(tk):  # noqa: F8
     assert all(after[r["type_id"]] == r["count"] for r in rows if r["type_id"] != one["type_id"])
     third = ask(tk, "더 어렵게 해 줘", difficulty="더 어렵게")      # 난이도만 바꿔도 줄은 그대로다
     assert {r["type_id"]: r["count"] for r in third["form"]["types"]} == after and dict(third["rows"])["난이도"] == "더 어렵게"
+    # 학교를 다시 말하지 않아도 보고 있던 카드의 학교다(stage 에서는 분석을 기억해 둔 다른 학교로 넘어갔다). 앞의 카드는 닫혀 한 장만 남는다
+    assert picked == [None, FOLDER, FOLDER]
+    assert [a["id"] for a in tk.c.get("/api/approvals").json() if a["status"] == "pending"] == [third["id"]]
 
 
 def test_a_school_that_is_not_in_tukddak_is_not_swapped_for_the_only_one(tk):  # noqa: F811
