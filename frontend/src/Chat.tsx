@@ -10,6 +10,7 @@ import { ExamSetupCard, SetupFixForm } from './ExamSetup'
 import { MockFixForm } from './MockExam'
 import { LiveView } from './Live'
 import { ChargeDone, CreditShopCard, CreditShortCard } from './Charge'
+import { useHold } from './fresh'
 
 export type Msg = { id?: number; key?: string; thread_id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
 /** 답을 이루는 조각. 말한 순서대로 놓인다: 문단(말풍선) 또는 도구 호출. */
@@ -141,6 +142,7 @@ export function Chat({ name, now, tainted, tukddak, note, hello, msgs, live, bus
   // 선택지는 “이 자료”를 보내므로, 서버가 가리키는 최신 첨부보다 오래된 카드는 실행하지 않는다.
   const latestAttachment = msgs.reduce((last, m, i) => m.role === 'user' && m.meta?.attachments?.length ? i : last, -1)
   const files = useAttachments()
+  useHold(files.items.length > 0)      // 붙여 두고 아직 보내지 않은 파일이 있으면 화면을 새로 고치지 않는다
   const typed = useRef(false)
   typed.current = !!input.trim()
   const starters = useStarters(true, typed)

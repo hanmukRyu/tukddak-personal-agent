@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { loadTossPayments } from '@tosspayments/tosspayments-sdk'
 import { get, send, type Json } from './api'
 import { Icon, Rows } from './ui'
+import { useHold } from './fresh'
 
 // 충전 시트는 앱 틀에 하나만 있다(ChargeHost). 카드는 열어 달라고만 한다. 카드 안에 두면 채팅을 다시 읽어 카드가 새로 그려질 때 결제 화면이 닫힌다.
 let openSheet: ((short: number) => void) | null = null
@@ -11,6 +12,7 @@ const openCharge = (short: number) => openSheet?.(short)
 
 export function ChargeHost() {
   const [short, setShort] = useState<number | null>(null)
+  useHold(short != null)      // 충전 시트와 결제 화면이 떠 있는 동안에는 화면을 새로 고치지 않는다(만든 주문과 고른 결제수단이 화면에만 있다)
   useEffect(() => {
     openSheet = setShort
     return () => { openSheet = null }
