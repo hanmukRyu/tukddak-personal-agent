@@ -33,8 +33,44 @@ def test_approval_result_is_recorded_with_kind_and_done_text():
     workflows.approve(out["approval_id"])
     msg = wait_for(lambda: db.one("select meta from messages where thread_id=:t and role='event'", t=tid))
     assert msg["meta"]["kind"] == "approval_done" and msg["meta"]["done_text"] == "초대를 보냈어요"
+    # 몇 초 만에 끝나는 일에는 뚝딱이 따로 말을 남기지 않는다(결과 줄이 곧 온다)
+    assert [m["meta"]["kind"] for m in db.q("select meta from messages where thread_id=:t and role='event' order by id", t=tid)] == ["approval_done"]
     note = db.one("select ref from notifications where kind='approval_done'")
     assert note["ref"]["thread_id"] == tid
+
+
+def test_approval_card_says_what_it_is_doing_and_whether_it_takes_long():
+    ctx = gateway.Ctx(thread_id=new_thread(), call_id="c1")
+    _, ui = gateway.call(ctx, "calendar_invite", INVITE)
+    a = ui["approval"]
+    assert a["doing"] == "초대를 보내는 중" and a["long"] is None and not a["running"] and not a["slow"]
+    # 실행 중: 몇 초 만에 끝나는 일은 상태 줄만 바뀐다. 적어 두지 않은 일이 5초를 넘기면 진행 줄과 꼬리표를 붙인다
+    db.q("update approvals set status='executing', decided_at=now() where id=:i", i=a["id"])
+    view = next(x for x in main.approvals() if x["id"] == a["id"])
+    assert view["running"] and not view["slow"]
+    db.q("update approvals set decided_at=now() - interval '8 seconds' where id=:i", i=a["id"])
+    assert next(x for x in main.approvals() if x["id"] == a["id"])["slow"]
+    # 서버가 멈춰 '실행 중'으로 남은 승인을 영영 하는 중이라고 하지 않는다
+    db.q("update approvals set decided_at=now() - interval '20 minutes' where id=:i", i=a["id"])
+    stuck = next(x for x in main.approvals() if x["id"] == a["id"])
+    assert stuck["status"] == "executing" and not stuck["running"] and not stuck["slow"]
+    # 오래 걸린다고 적어 둔 일은 승인하자마자 진행 줄이 선다
+    spec = gateway.REGISTRY["tukddak_register_passage"]
+    assert spec.long and gateway.start_speech(spec) == "네, 자료함에 넣을게요. 1분쯤 걸려요. 그동안 다른 것을 부탁하셔도 돼요. 다 되면 여기서 알려 드릴게요."
+    assert gateway.start_speech(gateway.REGISTRY["calendar_invite"]) is None
+    for name in ("web_fetch", "material_open_url", "web_agent", "web_submit"):
+        assert gateway.REGISTRY[name].long and gateway.REGISTRY[name].doing, name
+
+
+def test_the_assistant_knows_what_is_running_after_an_approval():
+    tid = new_thread()
+    out, _ = gateway.call(gateway.Ctx(thread_id=tid, call_id="c1"), "calendar_invite", INVITE)
+    assert "승인받아 하는 중:" not in agent.build_instructions(tid)[0]      # 아직 승인하지 않았다
+    db.q("update approvals set status='executing', decided_at=now() where id=:i", i=out["approval_id"])
+    text = agent.build_instructions(tid)[0]
+    assert "- 승인받아 하는 중: 초대 보내기" in text and "초대를 보내는 중" in text
+    db.q("update approvals set status='done' where id=:i", i=out["approval_id"])
+    assert "승인받아 하는 중:" not in agent.build_instructions(tid)[0]      # 끝난 일은 하는 중이라고 하지 않는다
 
 
 def test_connections_mark_only_working_services_as_connected():

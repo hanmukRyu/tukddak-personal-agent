@@ -1,6 +1,6 @@
 /** 앱 틀: 위쪽 캐릭터와 이름표, 아래 탭 네 개(대화 · 둘러보기 · 맡긴 일 · 나), 알림.
     선생님마다 채팅은 하나다. 새 대화를 여는 길도 대화 목록도 없고, 들어오면 그 채팅이 이어진다(이야기가 바뀌는 것은 서버가 가린다). */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { fmtDay, get, streamChat, type FirstScreen, type Json } from './api'
 import { Chat, type Hello, type Live, type Msg } from './Chat'
 import { Explore } from './Explore'
@@ -10,6 +10,7 @@ import { themeVars } from './theme'
 import { Icon } from './ui'
 import { Mascot, type MascotState } from './Mascot'
 import { usePoll } from './hooks'
+import { jobTag, runningJobs } from './jobs'
 import './App.css'
 
 type Tab = 'chat' | 'explore' | 'inbox' | 'me'
@@ -67,6 +68,7 @@ export default function App() {
   const [flash, setFlash] = useState<'done' | 'fail' | null>(null)      // 일이 끝났거나 잘 안 됐을 때 캐릭터가 잠깐 짓는 표정
   const flashTimer = useRef(0)
   const taskStatus = useRef<Record<number, string>>({})
+  const approvalStatus = useRef<Record<number, string>>({})
 
   const showFlash = useCallback((f: 'done' | 'fail') => {
     setFlash(f)
@@ -75,7 +77,7 @@ export default function App() {
   }, [])
   useEffect(() => () => clearTimeout(flashTimer.current), [])
   // 맡긴 일이 끝나는 순간(진행 중이던 일이 다 됐거나 실패로 바뀔 때)에 표정을 짓는다. 그만둔 일에는 짓지 않는다.
-  useEffect(() => {
+  useLayoutEffect(() => {
     for (const t of tasks) {
       const was = taskStatus.current[t.id]
       if (['queued', 'running'].includes(was) && t.status === 'done') showFlash('done')
@@ -83,6 +85,17 @@ export default function App() {
       taskStatus.current[t.id] = t.status
     }
   }, [tasks, showFlash])
+  // 승인한 일이 끝나는 순간에도 표정을 짓는다. 작업 카드로 넘어간 일(자료 만들기, 기출 분석, 조사)은 이제 막 맡긴 것이라 '다 됐어요'로 치지 않는다(끝나면 위에서 짓는다).
+  // 화면을 그리기 전에 정한다: 일하는 자세에서 곧바로 끝난 표정으로 넘어가고, 그 사이에 쉬는 자세가 한 번 끼지 않게.
+  useLayoutEffect(() => {
+    for (const a of approvals) {
+      const was = approvalStatus.current[a.id]
+      const handed = a.result?.watch_generation ?? a.result?.watch_exam_setup ?? a.result?.task_id
+      if (['pending', 'executing'].includes(was) && a.status === 'done' && !handed) showFlash('done')
+      else if (['pending', 'executing'].includes(was) && a.status === 'failed') showFlash('fail')
+      approvalStatus.current[a.id] = a.status
+    }
+  }, [approvals, showFlash])
 
   // 채팅의 끝부분을 읽는다. 위로 올려 보느라 더 읽어 둔 앞부분은 그대로 두고, 끝부분만 새것으로 바꾼다.
   const loadMsgs = useCallback((sent = false) => {
@@ -217,15 +230,19 @@ export default function App() {
     : !usageNote && (!status || status.usage?.running) ? 'wait' : null
   const color: string | undefined = settings?.persona_color
   const waiting = approvals.filter((a) => a.status === 'pending').length + handoffs.filter((h) => h.status === 'open').length
-  const running = tasks.filter((t) => ['queued', 'running'].includes(t.status)).length
+  // 뒤에서 도는 일(승인받아 실행 중인 일, 작업 카드, 기록 정리). 캐릭터의 자세, 이름표 아래 꼬리표, 맡긴 일 탭의 점이 이것 하나를 본다.
+  const jobs = runningJobs(approvals, tasks, !!status?.usage?.running)
+  const tag = jobTag(jobs)
+  const running = jobs.filter((j) => j.key !== 'usage').length      // 맡긴 일 화면의 '하는 중'에 보이는 것
   const newCards = cards.filter((c) => c.status === 'new').length
   const badge: Record<Tab, number> = { chat: 0, explore: newCards, inbox: waiting, me: 0 }
   const sub = tab === 'me' && mePage !== null
   const look: string | undefined = settings?.persona_look
   // 캐릭터가 지금 하고 있는 일. 답하는 동안에는 그 단계를, 쉬는 동안에는 기다리는 승인, 방금 끝난 일, 돌고 있는 일, 선생님의 입력 순으로 본다.
+  // 답하는 동안에도 뒤에서 도는 일은 꼬리표가 계속 가리킨다.
   const lastPart = live?.parts[live.parts.length - 1]
   const mood: MascotState = busy ? (live?.working ? 'work' : lastPart && 'text' in lastPart ? 'speak' : 'think')
-    : flash === 'fail' ? 'fail' : waiting > 0 ? 'ask' : flash ?? (running > 0 ? 'work' : typing ? 'listen' : 'idle')
+    : flash === 'fail' ? 'fail' : waiting > 0 ? 'ask' : flash ?? (jobs.length > 0 ? 'work' : typing ? 'listen' : 'idle')
 
   return (
     <div className="stage" style={themeVars(color)}>
@@ -236,6 +253,7 @@ export default function App() {
             <button type="button" className="who" onClick={() => { setTab('me'); setMePage('persona') }} aria-label={`${name} 캐릭터 설정`}>
               <span className="face"><Mascot look={look} color={color} size={46} state={mood} /></span>
               <span className="name-tag">{name}</span>
+              {tag && <span className="doing-tag" role="status"><i />{tag}</span>}
             </button>
             <span className="round-gap" />
             {settings?.time_offset_minutes ? <span className="clock-chip">데모 시계 {status ? `${fmtDay(status.now_kst)}` : ''}</span> : null}
