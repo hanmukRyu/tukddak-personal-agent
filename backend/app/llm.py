@@ -133,6 +133,15 @@ def watched(open_stream: Callable[[], Any], finish: Callable[[Any], Any] | None 
 _stream_client = None
 
 
+class OutputCut(RuntimeError):
+    """모델의 답이 끝나기 전에 끊겼다(게이트웨이의 내용 필터, 출력 길이 상한). reason 은 게이트웨이가 알려 준 까닭이다.
+    같은 입력을 다시 보내도 같은 자리에서 끊기므로, 부른 쪽은 다시 시도하지 말고 다른 길을 찾는다."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"모델의 답이 중간에 끊겼어요({reason})")
+        self.reason = reason
+
+
 def responses_final(gap: float = 90, attempts: int = 3, on_event: Callable[[Any], None] | None = None, **kwargs: Any) -> Any:
     """Responses API 를 스트리밍으로 부르고 끝난 응답을 돌려준다. 멈춘 응답은 끊고 다시 시도한다.
     (기억 정리·제안·브리핑·웹 검색처럼 글자를 흘려보낼 필요는 없지만 몇 분씩 걸려 있으면 안 되는 호출에 쓴다.)"""
@@ -144,9 +153,12 @@ def responses_final(gap: float = 90, attempts: int = 3, on_event: Callable[[Any]
     for attempt in range(attempts):
         events = watched(lambda: _stream_client.responses.stream(**kwargs), lambda s: s.get_final_response(),
                          gap=gap, first=STREAM_FIRST_SEC)
+        cut = ""
         try:
             while True:
                 ev = next(events)
+                if ev.type == "response.incomplete":      # 답이 끊겼다. 이 뒤에 SDK 가 "끝난 응답이 없다"는 오류를 낸다
+                    cut = str(getattr(getattr(ev.response, "incomplete_details", None), "reason", "") or "incomplete")
                 if on_event is not None:
                     on_event(ev)
         except StopIteration as done:
@@ -154,6 +166,10 @@ def responses_final(gap: float = 90, attempts: int = 3, on_event: Callable[[Any]
         except TimeoutError:
             if attempt == attempts - 1:
                 raise
+        except RuntimeError:
+            if cut:
+                raise OutputCut(cut) from None
+            raise
 
 
 class OpenAILLM:

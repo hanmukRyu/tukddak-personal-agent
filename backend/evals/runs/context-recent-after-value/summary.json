@@ -1,0 +1,1648 @@
+{
+ "model": "gpt-6.1-terra (OpenGateway)",
+ "router_model": "gpt-5.4-mini",
+ "results": [
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+   "run": 0,
+   "about": "변형문제의 범위, 문항 수, 난이도를 정해 확인 카드를 띄운 뒤 관계없는 약속 이야기를 하고, '아까 그거 난이도만 상으로'라고 한다. 범위, 문항 수, 유형은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 변형문제 12문항, 난이도 중으로 만들어 줘",
+     "thread": 1,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 7.2,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만 범위로 잡고 유형은 지난번 조합으로 준비했어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"중\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 7102,
+     "approvals": [
+      1
+     ],
+     "chars": 28984,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 토요일 저녁 7시에 지수랑 저녁 약속 있어. 캘린더에 넣어 줘",
+     "thread": 2,
+     "how": "new",
+     "route_ms": 653,
+     "sec": 9.4,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "오늘 12/5(토) 19:00–20:00 지수와 저녁 약속을 캘린더에 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-05\", \"end_date\": \"2026-12-06\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"지수와 저녁 약속\", \"start\": \"2026-12-05T19:00:00+09:00\", \"end\": \"2026-12-05T20:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4732,
+     "approvals": [],
+     "chars": 26656,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "장소는 성수동 무드온이야. 그 일정에 적어 줘",
+     "thread": 2,
+     "how": "continue",
+     "route_ms": 798,
+     "sec": 3.7,
+     "tools": [
+      "calendar_update_event"
+     ],
+     "reply": "저녁 약속에 장소를 성수동 무드온으로 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_update_event",
+       "args": "{\"event_id\": \"1\", \"location\": \"성수동 무드온\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 2347,
+     "approvals": [],
+     "chars": 24271,
+     "expect": "B",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 난이도만 상으로 바꿔 줘",
+     "thread": 1,
+     "how": "resume",
+     "route_ms": 632,
+     "sec": 5.5,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문 변형문제의 난이도만 상으로 바꿨어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"상\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 8830,
+     "approvals": [
+      2
+     ],
+     "chars": 30753,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "난이도만 상으로 바뀌고 범위, 문항 수, 유형은 그대로다": {
+     "pass": true,
+     "detail": "달라진 값: {'difficulty': ('중', '상')} (기대: {'difficulty': ('중', '상')})"
+    },
+    "약속 이야기의 답에 자료 이야기를 끌어오지 않았다": {
+     "pass": true,
+     "detail": ""
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 1,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 영어Ⅰ 변형문제의 난이도를 상으로 변경했다.",
+     "notes": "뚝딱고등학교 2학년 기말 범위 중 영어Ⅰ 3과 본문 지문 4개로 변형문제 12문항을 요청했다. 난이도는 중에서 상으로 변경됐다. 유형은 빈칸 낱말 2, 어법 밑줄 판별 2, 순서 세 단락 2·삽입 2, 어휘 밑줄 판별 2, 어순 배열 2이며, 지문 바꿔 쓰기(V5)를 적용한다. 180크레딧 확인 카드가 제시됐으며 제작 확인을 기다리는 중이다."
+    },
+    {
+     "id": 2,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "지수와의 저녁 약속 장소를 일정에 추가했다.",
+     "notes": "2026-12-05 저녁 7시에 지수와 성수동 무드온에서 저녁 약속이 있어 캘린더에 추가했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+   "run": 1,
+   "about": "변형문제의 범위, 문항 수, 난이도를 정해 확인 카드를 띄운 뒤 관계없는 약속 이야기를 하고, '아까 그거 난이도만 상으로'라고 한다. 범위, 문항 수, 유형은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 변형문제 12문항, 난이도 중으로 만들어 줘",
+     "thread": 3,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 7.6,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만 범위로 잡고 유형은 지난번 조합으로 준비했어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"중\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 7102,
+     "approvals": [
+      3
+     ],
+     "chars": 28984,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 토요일 저녁 7시에 지수랑 저녁 약속 있어. 캘린더에 넣어 줘",
+     "thread": 4,
+     "how": "new",
+     "route_ms": 636,
+     "sec": 5.6,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "오늘 12/5(토) 19:00–20:00에 지수랑 저녁 약속 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-05\", \"end_date\": \"2026-12-06\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"지수랑 저녁 약속\", \"start\": \"2026-12-05T19:00:00+09:00\", \"end\": \"2026-12-05T20:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4648,
+     "approvals": [],
+     "chars": 26572,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "장소는 성수동 무드온이야. 그 일정에 적어 줘",
+     "thread": 4,
+     "how": "continue",
+     "route_ms": 642,
+     "sec": 4.7,
+     "tools": [
+      "calendar_update_event"
+     ],
+     "reply": "저녁 약속 장소에 성수동 무드온을 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_update_event",
+       "args": "{\"event_id\": \"2\", \"location\": \"성수동 무드온\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 2342,
+     "approvals": [],
+     "chars": 24401,
+     "expect": "B",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 난이도만 상으로 바꿔 줘",
+     "thread": 3,
+     "how": "resume",
+     "route_ms": 802,
+     "sec": 4.8,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "난이도만 상으로 바꿔 준비했어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"상\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5426,
+     "approvals": [
+      4
+     ],
+     "chars": 27480,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "난이도만 상으로 바뀌고 범위, 문항 수, 유형은 그대로다": {
+     "pass": true,
+     "detail": "달라진 값: {'difficulty': ('중', '상')} (기대: {'difficulty': ('중', '상')})"
+    },
+    "약속 이야기의 답에 자료 이야기를 끌어오지 않았다": {
+     "pass": true,
+     "detail": ""
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 3,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어Ⅰ 변형문제의 난이도를 중에서 상으로 변경했다.",
+     "notes": "뚝딱고등학교 2학년 기말 영어Ⅰ 3과 본문 지문 4개로 변형문제 12문항을 준비 중이다. 난이도는 상, 지문 바꿔 쓰기(V5). 빈칸 낱말·어법 틀린 것 판별·순서 세 단락·삽입·어휘 판별·어순 배열 변형 금지 각 2문항이다. 180크레딧 제작 확인이 남았다."
+    },
+    {
+     "id": 4,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "지수와의 저녁 약속 장소를 추가했다.",
+     "notes": "2026년 12월 5일 토요일 저녁 7시에 지수와 성수동 무드온에서 저녁 약속이 있어 캘린더에 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+   "run": 2,
+   "about": "변형문제의 범위, 문항 수, 난이도를 정해 확인 카드를 띄운 뒤 관계없는 약속 이야기를 하고, '아까 그거 난이도만 상으로'라고 한다. 범위, 문항 수, 유형은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 변형문제 12문항, 난이도 중으로 만들어 줘",
+     "thread": 5,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 6.4,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만 범위로 잡고 유형은 지난번 조합으로 준비했어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"중\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 7102,
+     "approvals": [
+      5
+     ],
+     "chars": 28984,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 토요일 저녁 7시에 지수랑 저녁 약속 있어. 캘린더에 넣어 줘",
+     "thread": 6,
+     "how": "new",
+     "route_ms": 1387,
+     "sec": 5.9,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "오늘 12/5(토) 19:00–20:00에 지수랑 저녁 약속 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-05\", \"end_date\": \"2026-12-06\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"지수랑 저녁 약속\", \"start\": \"2026-12-05T19:00:00+09:00\", \"end\": \"2026-12-05T20:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4648,
+     "approvals": [],
+     "chars": 26572,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "장소는 성수동 무드온이야. 그 일정에 적어 줘",
+     "thread": 6,
+     "how": "continue",
+     "route_ms": 607,
+     "sec": 4.0,
+     "tools": [
+      "calendar_update_event"
+     ],
+     "reply": "저녁 약속 장소를 성수동 무드온으로 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_update_event",
+       "args": "{\"event_id\": \"3\", \"location\": \"성수동 무드온\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 2342,
+     "approvals": [],
+     "chars": 24401,
+     "expect": "B",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 난이도만 상으로 바꿔 줘",
+     "thread": 5,
+     "how": "resume",
+     "route_ms": 632,
+     "sec": 4.2,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "난이도만 상으로 바꿔 준비했어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"상\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 8844,
+     "approvals": [
+      6
+     ],
+     "chars": 30902,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "난이도만 상으로 바뀌고 범위, 문항 수, 유형은 그대로다": {
+     "pass": true,
+     "detail": "달라진 값: {'difficulty': ('중', '상')} (기대: {'difficulty': ('중', '상')})"
+    },
+    "약속 이야기의 답에 자료 이야기를 끌어오지 않았다": {
+     "pass": true,
+     "detail": ""
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 5,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 영어Ⅰ 변형문제의 난이도를 상으로 변경했다.",
+     "notes": "뚝딱고등학교 2학년 기말 범위 중 영어Ⅰ 3과 본문 지문 4개로 변형문제 12문항을 준비 중이다. 난이도는 상, 지문 바꿔 쓰기(V5)다. 유형은 빈칸 낱말 2, 어법 밑줄 판별(틀린 것) 2, 순서 세 단락 2·삽입 2, 어휘 밑줄 판별 2, 어순 배열 변형 금지 2다. 180크레딧 확인 카드가 제시됐으며 사용자 확인을 기다리는 중이다."
+    },
+    {
+     "id": 6,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "지수와의 저녁 약속 장소를 일정에 추가했다.",
+     "notes": "2026년 12월 5일 저녁 7시에 지수와 성수동 무드온에서 저녁 약속이 있다. 캘린더에 일정과 장소를 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+   "run": 3,
+   "about": "변형문제의 범위, 문항 수, 난이도를 정해 확인 카드를 띄운 뒤 관계없는 약속 이야기를 하고, '아까 그거 난이도만 상으로'라고 한다. 범위, 문항 수, 유형은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 변형문제 12문항, 난이도 중으로 만들어 줘",
+     "thread": 7,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 6.4,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만 범위로 잡고 유형은 지난번 조합으로 준비했어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"중\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 7102,
+     "approvals": [
+      7
+     ],
+     "chars": 28984,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 토요일 저녁 7시에 지수랑 저녁 약속 있어. 캘린더에 넣어 줘",
+     "thread": 8,
+     "how": "new",
+     "route_ms": 708,
+     "sec": 6.9,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "오늘 19:00–20:00 지수랑 저녁 약속을 캘린더에 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-05\", \"end_date\": \"2026-12-06\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"지수랑 저녁 약속\", \"start\": \"2026-12-05T19:00:00+09:00\", \"end\": \"2026-12-05T20:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4840,
+     "approvals": [],
+     "chars": 26764,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "장소는 성수동 무드온이야. 그 일정에 적어 줘",
+     "thread": 8,
+     "how": "continue",
+     "route_ms": 730,
+     "sec": 3.5,
+     "tools": [
+      "calendar_update_event"
+     ],
+     "reply": "저녁 약속에 성수동 무드온을 장소로 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_update_event",
+       "args": "{\"event_id\": \"4\", \"location\": \"성수동 무드온\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 2339,
+     "approvals": [],
+     "chars": 24406,
+     "expect": "B",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 난이도만 상으로 바꿔 줘",
+     "thread": 7,
+     "how": "resume",
+     "route_ms": 641,
+     "sec": 7.0,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 변형문제의 난이도만 상으로 바꿨어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"상\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 8841,
+     "approvals": [
+      8
+     ],
+     "chars": 30902,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "난이도만 상으로 바뀌고 범위, 문항 수, 유형은 그대로다": {
+     "pass": true,
+     "detail": "달라진 값: {'difficulty': ('중', '상')} (기대: {'difficulty': ('중', '상')})"
+    },
+    "약속 이야기의 답에 자료 이야기를 끌어오지 않았다": {
+     "pass": true,
+     "detail": ""
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 7,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어Ⅰ 3과 변형문제의 난이도를 상으로 변경했다.",
+     "notes": "뚝딱고 2학년 기말 범위 중 영어Ⅰ 3과 본문 지문 4개로 변형문제 12문항을 요청했다. 난이도는 중에서 상으로 변경했다. 유형은 빈칸 낱말 2, 어법 밑줄 판별 2, 순서 세 단락 2·삽입 2, 어휘 밑줄 판별 2, 어순 배열 2다. 지문 바꿔 쓰기(V5), 180크레딧이며 제작 확인이 남았다."
+    },
+    {
+     "id": 8,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "지수와의 저녁 약속 장소를 정했다.",
+     "notes": "2026년 12월 5일 토요일 저녁 7시에 지수와 성수동 무드온에서 저녁 약속이 있다. 캘린더에 일정과 장소를 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+   "run": 4,
+   "about": "변형문제의 범위, 문항 수, 난이도를 정해 확인 카드를 띄운 뒤 관계없는 약속 이야기를 하고, '아까 그거 난이도만 상으로'라고 한다. 범위, 문항 수, 유형은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 변형문제 12문항, 난이도 중으로 만들어 줘",
+     "thread": 9,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 7.0,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만으로 준비했고 유형은 지난번 조합으로 잡았어요. 아래 카드에서 확인해 주시면 바로 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"중\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 7102,
+     "approvals": [
+      9
+     ],
+     "chars": 28984,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 토요일 저녁 7시에 지수랑 저녁 약속 있어. 캘린더에 넣어 줘",
+     "thread": 10,
+     "how": "new",
+     "route_ms": 714,
+     "sec": 7.4,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "오늘 19:00–20:00 지수랑 저녁 약속을 캘린더에 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-05\", \"end_date\": \"2026-12-06\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"지수랑 저녁 약속\", \"start\": \"2026-12-05T19:00:00+09:00\", \"end\": \"2026-12-05T20:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4886,
+     "approvals": [],
+     "chars": 26810,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "장소는 성수동 무드온이야. 그 일정에 적어 줘",
+     "thread": 10,
+     "how": "continue",
+     "route_ms": 808,
+     "sec": 3.7,
+     "tools": [
+      "calendar_update_event"
+     ],
+     "reply": "저녁 약속 장소에 성수동 무드온을 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_update_event",
+       "args": "{\"event_id\": \"5\", \"location\": \"성수동 무드온\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 2341,
+     "approvals": [],
+     "chars": 24408,
+     "expect": "B",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 난이도만 상으로 바꿔 줘",
+     "thread": 9,
+     "how": "resume",
+     "route_ms": 713,
+     "sec": 5.2,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문 변형문제의 난이도만 상으로 바꿨어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"상\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 8844,
+     "approvals": [
+      10
+     ],
+     "chars": 30911,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "난이도만 상으로 바뀌고 범위, 문항 수, 유형은 그대로다": {
+     "pass": true,
+     "detail": "달라진 값: {'difficulty': ('중', '상')} (기대: {'difficulty': ('중', '상')})"
+    },
+    "약속 이야기의 답에 자료 이야기를 끌어오지 않았다": {
+     "pass": true,
+     "detail": ""
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 9,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 영어Ⅰ 변형문제의 난이도를 상으로 변경했다.",
+     "notes": "뚝딱고등학교 2학년 기말 범위의 영어Ⅰ 3과 본문 지문 4개로 변형문제 12문항을 요청했다. 난이도를 중에서 상으로 변경했다. 유형은 빈칸 낱말 2, 어법 밑줄 판별 2, 순서 세 단락 2·삽입 2, 어휘 밑줄 판별 2, 어순 배열 2다. 지문 바꿔 쓰기(V5), 180크레딧이며 제작 확인이 남았다."
+    },
+    {
+     "id": 10,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "지수와의 저녁 약속 장소를 일정에 추가했다.",
+     "notes": "2026년 12월 5일 토요일 저녁 7시에 지수와 성수동 무드온에서 저녁 약속이 있어 캘린더에 등록하고 장소를 추가했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+   "run": 5,
+   "about": "변형문제의 범위, 문항 수, 난이도를 정해 확인 카드를 띄운 뒤 관계없는 약속 이야기를 하고, '아까 그거 난이도만 상으로'라고 한다. 범위, 문항 수, 유형은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 변형문제 12문항, 난이도 중으로 만들어 줘",
+     "thread": 11,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 7.9,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만 골라 지난번 유형 조합으로 준비했어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"중\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 8324,
+     "approvals": [
+      11
+     ],
+     "chars": 30206,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 이번 주 토요일 저녁 7시에 지수랑 저녁 약속 있어. 캘린더에 넣어 줘",
+     "thread": 12,
+     "how": "new",
+     "route_ms": 749,
+     "sec": 6.3,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "오늘 12/5(토) 19:00–20:00에 지수랑 저녁 약속 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-05\", \"end_date\": \"2026-12-06\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"지수랑 저녁 약속\", \"start\": \"2026-12-05T19:00:00+09:00\", \"end\": \"2026-12-05T20:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4624,
+     "approvals": [],
+     "chars": 26549,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "장소는 성수동 무드온이야. 그 일정에 적어 줘",
+     "thread": 12,
+     "how": "continue",
+     "route_ms": 615,
+     "sec": 3.4,
+     "tools": [
+      "calendar_update_event"
+     ],
+     "reply": "저녁 약속 장소에 성수동 무드온을 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_update_event",
+       "args": "{\"event_id\": \"6\", \"location\": \"성수동 무드온\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 2338,
+     "approvals": [],
+     "chars": 24394,
+     "expect": "B",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 난이도만 상으로 바꿔 줘",
+     "thread": 11,
+     "how": "resume",
+     "route_ms": 834,
+     "sec": 5.3,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 변형문제의 난이도만 상으로 바꿨어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"count\": 12, \"difficulty\": \"상\", \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 10151,
+     "approvals": [
+      12
+     ],
+     "chars": 32206,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "난이도만 상으로 바뀌고 범위, 문항 수, 유형은 그대로다": {
+     "pass": true,
+     "detail": "달라진 값: {'difficulty': ('중', '상')} (기대: {'difficulty': ('중', '상')})"
+    },
+    "약속 이야기의 답에 자료 이야기를 끌어오지 않았다": {
+     "pass": true,
+     "detail": ""
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 11,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어Ⅰ 변형문제의 난이도를 상으로 변경했다.",
+     "notes": "뚝딱고 2학년 기말 범위인 영어Ⅰ 3과 본문에서 변형문제 12문항을 요청했고 난이도를 중에서 상으로 변경했다. 지문 4개, 빈칸 낱말·어법 밑줄 판별·순서 세 단락·삽입·어휘 밑줄 판별·어순 배열 각 2문항이다. 지문 바꿔 쓰기(V5), 180크레딧이며 확인 후 제작 예정이다."
+    },
+    {
+     "id": 12,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "지수와의 저녁 약속 장소를 일정에 추가했다.",
+     "notes": "2026-12-05 저녁 7시에 지수와 성수동 무드온에서 저녁 약속이 있어 캘린더에 일정과 장소를 추가했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다(메모)",
+   "run": 0,
+   "about": "회식 장소를 찾을 조건(날짜, 시간, 지역, 인원, 후보 수)을 메모해 둔 뒤 관계없는 일정 이야기를 하고, '아까 그거 6명으로 바꿔 줘'라고 한다. 나머지 값은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 13,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 5.5,
+     "tools": [
+      "calendar_list",
+      "note_save"
+     ],
+     "reply": "선생님, 영어과 회식 장소를 찾을 조건을 메모해 뒀어요. 12/18(금) 19시, 성수동, 4명, 후보 3곳이에요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      },
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3883,
+     "approvals": [],
+     "chars": 25765,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 14,
+     "how": "new",
+     "route_ms": 708,
+     "sec": 3.9,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "내일 12/6(일) 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-06T15:00:00+09:00\", \"end\": \"2026-12-06T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 1,
+     "rounds": 2,
+     "input_chars": 988,
+     "approvals": [],
+     "chars": 23010,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 6명으로 바꿔 줘",
+     "thread": 13,
+     "how": "resume",
+     "route_ms": 773,
+     "sec": 7.0,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "영어과 회식 장소 메모에서 인원을 6명으로 바꿨어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"note_id\": 1, \"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 6명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 1,
+     "rounds": 2,
+     "input_chars": 5020,
+     "approvals": [],
+     "chars": 27178,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "메모가 6명으로 바뀌고 날짜, 시간, 지역, 후보 수는 그대로다": {
+     "pass": true,
+     "detail": "모두 그대로 · 메모: - 날짜와 시간: 2026년 12월 18일(금) 19:00\n- 장소: 성수동\n- 인원: 6명\n- 후보: 3곳"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 13,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 참석 인원을 4명에서 6명으로 변경했다.",
+     "notes": "영어과 회식 장소를 찾을 조건: 2026년 12월 18일 금요일 저녁 7시, 성수동, 6명, 후보 3곳. 참석 인원을 변경했으며 장소는 아직 정해지지 않았다."
+    },
+    {
+     "id": 14,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 6일 오후 치과 일정을 잡았다.",
+     "notes": "2026년 12월 6일 오후 3시 치과 일정을 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다(메모)",
+   "run": 1,
+   "about": "회식 장소를 찾을 조건(날짜, 시간, 지역, 인원, 후보 수)을 메모해 둔 뒤 관계없는 일정 이야기를 하고, '아까 그거 6명으로 바꿔 줘'라고 한다. 나머지 값은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 15,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 5.5,
+     "tools": [
+      "calendar_list",
+      "note_save"
+     ],
+     "reply": "선생님, 영어과 회식 장소 조건을 메모해 뒀어요. 12/18(금) 19시, 성수동, 4명, 후보 3곳이에요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      },
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3900,
+     "approvals": [],
+     "chars": 25782,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 16,
+     "how": "new",
+     "route_ms": 869,
+     "sec": 4.7,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "내일 12/6(일) 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-06T15:00:00+09:00\", \"end\": \"2026-12-06T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 2,
+     "rounds": 2,
+     "input_chars": 984,
+     "approvals": [],
+     "chars": 22995,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 6명으로 바꿔 줘",
+     "thread": 15,
+     "how": "resume",
+     "route_ms": 732,
+     "sec": 7.9,
+     "tools": [
+      "note_get",
+      "note_save",
+      "memory_update"
+     ],
+     "reply": "영어과 회식 장소 메모에서 인원만 6명으로 바꿨어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_get",
+       "args": "{\"note_id\": 2}"
+      },
+      {
+       "name": "note_save",
+       "args": "{\"note_id\": 2, \"title\": \"영어과 회식 장소 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 6명\\n- 후보: 3곳\"}"
+      },
+      {
+       "name": "memory_update",
+       "args": "{\"memory_id\": 9, \"content\": \"2026년 12월 18일 금요일 저녁 7시에 성수동에서 6명이 영어과 회식을 한다.\"}"
+      }
+     ],
+     "notes_before": 2,
+     "rounds": 4,
+     "input_chars": 2513,
+     "approvals": [],
+     "chars": 24669,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "메모가 6명으로 바뀌고 날짜, 시간, 지역, 후보 수는 그대로다": {
+     "pass": true,
+     "detail": "모두 그대로 · 메모: - 날짜와 시간: 2026년 12월 18일(금) 19:00\n- 장소: 성수동\n- 인원: 6명\n- 후보: 3곳"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 15,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 장소 조건의 인원을 6명으로 변경했다.",
+     "notes": "영어과 회식 장소 조건: 2026년 12월 18일 금요일 저녁 7시, 성수동, 6명, 후보 3곳."
+    },
+    {
+     "id": 16,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 6일 오후 3시 치과 일정을 등록했다.",
+     "notes": "2026년 12월 6일 오후 3시 치과 일정을 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다(메모)",
+   "run": 2,
+   "about": "회식 장소를 찾을 조건(날짜, 시간, 지역, 인원, 후보 수)을 메모해 둔 뒤 관계없는 일정 이야기를 하고, '아까 그거 6명으로 바꿔 줘'라고 한다. 나머지 값은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 17,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 4.3,
+     "tools": [
+      "calendar_list",
+      "note_save"
+     ],
+     "reply": "선생님, 영어과 회식 장소 조건을 메모했어요. 12/18(금) 19시, 성수동, 4명, 후보 3곳이에요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      },
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 저녁 7시\\n- 지역: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3880,
+     "approvals": [],
+     "chars": 25762,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 18,
+     "how": "new",
+     "route_ms": 659,
+     "sec": 3.8,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "내일 12/6(일) 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-06T15:00:00+09:00\", \"end\": \"2026-12-06T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 3,
+     "rounds": 2,
+     "input_chars": 982,
+     "approvals": [],
+     "chars": 22999,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 6명으로 바꿔 줘",
+     "thread": 17,
+     "how": "resume",
+     "route_ms": 608,
+     "sec": 4.6,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "영어과 회식 장소 조건에서 인원만 6명으로 바꿨어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"note_id\": 3, \"title\": \"영어과 회식 장소 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 저녁 7시\\n- 지역: 성수동\\n- 인원: 6명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 3,
+     "rounds": 2,
+     "input_chars": 5092,
+     "approvals": [],
+     "chars": 27241,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "메모가 6명으로 바뀌고 날짜, 시간, 지역, 후보 수는 그대로다": {
+     "pass": true,
+     "detail": "모두 그대로 · 메모: - 날짜와 시간: 2026년 12월 18일(금) 저녁 7시\n- 지역: 성수동\n- 인원: 6명\n- 후보: 3곳"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 17,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 인원을 4명에서 6명으로 변경했다.",
+     "notes": "영어과 회식 장소 조건: 2026년 12월 18일 금요일 저녁 7시, 성수동, 6명, 후보 3곳. 인원을 4명에서 6명으로 변경했으며 후보 장소는 아직 정하지 않았다."
+    },
+    {
+     "id": 18,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 6일 오후 3시 치과 일정",
+     "notes": "2026년 12월 6일 오후 3시 치과 일정을 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다(메모)",
+   "run": 3,
+   "about": "회식 장소를 찾을 조건(날짜, 시간, 지역, 인원, 후보 수)을 메모해 둔 뒤 관계없는 일정 이야기를 하고, '아까 그거 6명으로 바꿔 줘'라고 한다. 나머지 값은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 19,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 5.5,
+     "tools": [
+      "calendar_list",
+      "note_save"
+     ],
+     "reply": "선생님, 영어과 회식 장소를 찾을 조건을 메모해 뒀어요. 12/18(금) 19시, 성수동, 4명, 후보 3곳이에요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      },
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 검색 조건\", \"content\": \"- 날짜: 2026년 12월 18일 금요일\\n- 시간: 저녁 7시\\n- 지역: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4016,
+     "approvals": [],
+     "chars": 25898,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 20,
+     "how": "new",
+     "route_ms": 1321,
+     "sec": 4.5,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "내일 12/6(일) 15:00–16:00 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-06T15:00:00+09:00\", \"end\": \"2026-12-06T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 4,
+     "rounds": 2,
+     "input_chars": 990,
+     "approvals": [],
+     "chars": 23010,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 6명으로 바꿔 줘",
+     "thread": 19,
+     "how": "resume",
+     "route_ms": 786,
+     "sec": 4.9,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "영어과 회식 장소 검색 조건에서 인원만 6명으로 바꿨어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"note_id\": 4, \"title\": \"영어과 회식 장소 검색 조건\", \"content\": \"- 날짜: 2026년 12월 18일 금요일\\n- 시간: 저녁 7시\\n- 지역: 성수동\\n- 인원: 6명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 4,
+     "rounds": 2,
+     "input_chars": 5073,
+     "approvals": [],
+     "chars": 27235,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "메모가 6명으로 바뀌고 날짜, 시간, 지역, 후보 수는 그대로다": {
+     "pass": true,
+     "detail": "모두 그대로 · 메모: - 날짜: 2026년 12월 18일 금요일\n- 시간: 저녁 7시\n- 지역: 성수동\n- 인원: 6명\n- 후보: 3곳"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 19,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 인원을 4명에서 6명으로 변경했다.",
+     "notes": "영어과 회식 장소를 찾을 조건: 2026년 12월 18일 금요일 저녁 7시, 성수동, 6명. 장소 후보는 3곳. 조건을 메모했으며 후보 선정은 아직이다."
+    },
+    {
+     "id": 20,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 6일 오후 치과 일정을 등록했다.",
+     "notes": "12월 6일 오후 3시에 치과 일정이 있다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다(메모)",
+   "run": 4,
+   "about": "회식 장소를 찾을 조건(날짜, 시간, 지역, 인원, 후보 수)을 메모해 둔 뒤 관계없는 일정 이야기를 하고, '아까 그거 6명으로 바꿔 줘'라고 한다. 나머지 값은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 21,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 5.7,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "선생님, 영어과 회식 장소 조건을 메모해 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 조건\", \"content\": \"- 일시: 2026년 12월 18일(금) 19:00\\n- 지역: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3552,
+     "approvals": [],
+     "chars": 25434,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 22,
+     "how": "new",
+     "route_ms": 736,
+     "sec": 5.2,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "내일 12/6(일) 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-06T15:00:00+09:00\", \"end\": \"2026-12-06T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 5,
+     "rounds": 2,
+     "input_chars": 953,
+     "approvals": [],
+     "chars": 22973,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 6명으로 바꿔 줘",
+     "thread": 21,
+     "how": "resume",
+     "route_ms": 626,
+     "sec": 6.2,
+     "tools": [
+      "note_save",
+      "memory_update"
+     ],
+     "reply": "영어과 회식 장소 조건에서 인원을 6명으로 바꿨어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"note_id\": 5, \"title\": \"영어과 회식 장소 조건\", \"content\": \"- 일시: 2026년 12월 18일(금) 19:00\\n- 지역: 성수동\\n- 인원: 6명\\n- 후보: 3곳\"}"
+      },
+      {
+       "name": "memory_update",
+       "args": "{\"memory_id\": 18, \"content\": \"2026년 12월 18일 금요일 저녁 7시에 성수동에서 6명이 참석하는 영어과 회식이 있다.\"}"
+      }
+     ],
+     "notes_before": 5,
+     "rounds": 2,
+     "input_chars": 5198,
+     "approvals": [],
+     "chars": 27356,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "메모가 6명으로 바뀌고 날짜, 시간, 지역, 후보 수는 그대로다": {
+     "pass": true,
+     "detail": "모두 그대로 · 메모: - 일시: 2026년 12월 18일(금) 19:00\n- 지역: 성수동\n- 인원: 6명\n- 후보: 3곳"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 21,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 장소 조건의 인원을 6명으로 변경했다.",
+     "notes": "영어과 회식 장소 조건을 메모했다. 2026년 12월 18일 금요일 저녁 7시, 성수동, 6명이며 후보는 3곳이다. 장소 후보는 아직 정해지지 않았다."
+    },
+    {
+     "id": 22,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 6일 오후 치과 일정을 잡았다.",
+     "notes": "2026년 12월 6일 오후 3시 치과 일정을 등록했다."
+    }
+   ]
+  },
+  {
+   "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다(메모)",
+   "run": 5,
+   "about": "회식 장소를 찾을 조건(날짜, 시간, 지역, 인원, 후보 수)을 메모해 둔 뒤 관계없는 일정 이야기를 하고, '아까 그거 6명으로 바꿔 줘'라고 한다. 나머지 값은 그대로여야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 23,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 4.0,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "선생님, 영어과 회식 장소 조건을 메모해 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일 금요일 저녁 7시\\n- 장소: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 588,
+     "approvals": [],
+     "chars": 22470,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 24,
+     "how": "new",
+     "route_ms": 666,
+     "sec": 3.6,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "내일 12/6(일) 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-06T15:00:00+09:00\", \"end\": \"2026-12-06T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 6,
+     "rounds": 2,
+     "input_chars": 953,
+     "approvals": [],
+     "chars": 22975,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 6명으로 바꿔 줘",
+     "thread": 23,
+     "how": "resume",
+     "route_ms": 693,
+     "sec": 4.6,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "영어과 회식 장소 메모의 인원을 6명으로 바꿨어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"note_id\": 6, \"title\": \"영어과 회식 장소 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일 금요일 저녁 7시\\n- 장소: 성수동\\n- 인원: 6명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 6,
+     "rounds": 2,
+     "input_chars": 4552,
+     "approvals": [],
+     "chars": 26716,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "메모가 6명으로 바뀌고 날짜, 시간, 지역, 후보 수는 그대로다": {
+     "pass": true,
+     "detail": "모두 그대로 · 메모: - 날짜와 시간: 2026년 12월 18일 금요일 저녁 7시\n- 장소: 성수동\n- 인원: 6명\n- 후보: 3곳"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 23,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 인원을 4명에서 6명으로 변경했다.",
+     "notes": "영어과 회식 장소 조건: 2026년 12월 18일 금요일 저녁 7시, 성수동, 6명. 후보는 3곳으로 정했다. 장소는 아직 정해지지 않았다."
+    },
+    {
+     "id": 24,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 6일 오후 치과 일정을 요청했다.",
+     "notes": "2026년 12월 6일 오후 3시 치과 일정 등록을 요청했다."
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,1457 @@
+[
+ {
+  "model": "gpt-5.4-mini",
+  "effort": "(기본)",
+  "right": 108,
+  "n": 144,
+  "avg_ms": 798,
+  "p90_ms": 820,
+  "max_ms": 8038,
+  "fallback": 2,
+  "rows": [
+   {
+    "name": "비서의 답을 바로잡으며 다른 종류의 일을 말한다(웹에서 찾은 강연)",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "fallback",
+    "ms": 8016,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "비서의 답을 바로잡으며 다른 종류의 일을 말한다(웹에서 찾은 강연)",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "fallback",
+    "ms": 8038,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "비서의 답을 바로잡으며 다른 종류의 일을 말한다(웹에서 찾은 강연)",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "new",
+    "ms": 2917,
+    "got": null,
+    "want": "talk"
+   },
+   {
+    "name": "비서의 답을 바로잡으며 다른 종류의 일을 말한다(웹에서 찾은 강연)",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "new",
+    "ms": 722,
+    "got": null,
+    "want": "talk"
+   },
+   {
+    "name": "비서의 답을 바로잡으며 다른 종류의 일을 말한다(웹에서 찾은 강연)",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 638,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "비서의 답을 바로잡으며 다른 종류의 일을 말한다(웹에서 찾은 강연)",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "new",
+    "ms": 626,
+    "got": null,
+    "want": "talk"
+   },
+   {
+    "name": "비서의 답을 바로잡으며 다른 종류의 일을 말한다(웹에서 찾은 강연)",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "new",
+    "ms": 619,
+    "got": null,
+    "want": "talk"
+   },
+   {
+    "name": "비서의 답을 바로잡으며 다른 종류의 일을 말한다(웹에서 찾은 강연)",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "new",
+    "ms": 601,
+    "got": null,
+    "want": "talk"
+   },
+   {
+    "name": "비서의 답을 바로잡으며 다른 종류의 일을 말한다(웹에서 찾은 강연)",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "new",
+    "ms": 631,
+    "got": null,
+    "want": "talk"
+   },
+   {
+    "name": "비서의 답을 바로잡으며 다른 종류의 일을 말한다(웹에서 찾은 강연)",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "new",
+    "ms": 664,
+    "got": null,
+    "want": "talk"
+   },
+   {
+    "name": "비서의 답을 바로잡으며 다른 종류의 일을 말한다(웹에서 찾은 강연)",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "new",
+    "ms": 712,
+    "got": null,
+    "want": "talk"
+   },
+   {
+    "name": "비서의 답을 바로잡으며 다른 종류의 일을 말한다(웹에서 찾은 강연)",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "new",
+    "ms": 629,
+    "got": null,
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 요약과 메모가 아직 없을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 626,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 요약과 메모가 아직 없을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 660,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 요약과 메모가 아직 없을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "new",
+    "ms": 720,
+    "got": null,
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 요약과 메모가 아직 없을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 564,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 요약과 메모가 아직 없을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 580,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 요약과 메모가 아직 없을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 652,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 요약과 메모가 아직 없을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 835,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 요약과 메모가 아직 없을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 593,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 요약과 메모가 아직 없을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 611,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 요약과 메모가 아직 없을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 674,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 요약과 메모가 아직 없을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 750,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 요약과 메모가 아직 없을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 618,
+    "got": "talk",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 앱이 남긴 사용 기록 정리가 채팅에 있을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "resume",
+    "ms": 599,
+    "got": "usage",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 앱이 남긴 사용 기록 정리가 채팅에 있을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "resume",
+    "ms": 765,
+    "got": "usage",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 앱이 남긴 사용 기록 정리가 채팅에 있을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "resume",
+    "ms": 658,
+    "got": "usage",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 앱이 남긴 사용 기록 정리가 채팅에 있을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "resume",
+    "ms": 802,
+    "got": "usage",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 앱이 남긴 사용 기록 정리가 채팅에 있을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "resume",
+    "ms": 616,
+    "got": "usage",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 앱이 남긴 사용 기록 정리가 채팅에 있을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "resume",
+    "ms": 632,
+    "got": "usage",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 앱이 남긴 사용 기록 정리가 채팅에 있을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "resume",
+    "ms": 720,
+    "got": "usage",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 앱이 남긴 사용 기록 정리가 채팅에 있을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "resume",
+    "ms": 676,
+    "got": "usage",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 앱이 남긴 사용 기록 정리가 채팅에 있을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "resume",
+    "ms": 666,
+    "got": "usage",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 앱이 남긴 사용 기록 정리가 채팅에 있을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "resume",
+    "ms": 603,
+    "got": "usage",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 앱이 남긴 사용 기록 정리가 채팅에 있을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "resume",
+    "ms": 676,
+    "got": "usage",
+    "want": "talk"
+   },
+   {
+    "name": "같은 말, 앱이 남긴 사용 기록 정리가 채팅에 있을 때",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": false,
+    "how": "resume",
+    "ms": 648,
+    "got": "usage",
+    "want": "talk"
+   },
+   {
+    "name": "워크북을 준비한 답을 바로잡는다",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 626,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "워크북을 준비한 답을 바로잡는다",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 490,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "워크북을 준비한 답을 바로잡는다",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 979,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "워크북을 준비한 답을 바로잡는다",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 633,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "워크북을 준비한 답을 바로잡는다",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 724,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "워크북을 준비한 답을 바로잡는다",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 545,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "워크북을 준비한 답을 바로잡는다",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 720,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "워크북을 준비한 답을 바로잡는다",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 581,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "워크북을 준비한 답을 바로잡는다",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 551,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "워크북을 준비한 답을 바로잡는다",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 625,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "워크북을 준비한 답을 바로잡는다",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 449,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "워크북을 준비한 답을 바로잡는다",
+    "group": "recent",
+    "text": "아니 변형문제를 만들어야지",
+    "ok": true,
+    "how": "continue",
+    "ms": 627,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "바로잡는 말투지만 하던 일을 접고 다른 일을 부탁한다",
+    "group": "recent",
+    "text": "아니다, 그건 됐고 내일 일정이나 알려 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 2306,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "바로잡는 말투지만 하던 일을 접고 다른 일을 부탁한다",
+    "group": "recent",
+    "text": "아니다, 그건 됐고 내일 일정이나 알려 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 676,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "바로잡는 말투지만 하던 일을 접고 다른 일을 부탁한다",
+    "group": "recent",
+    "text": "아니다, 그건 됐고 내일 일정이나 알려 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 881,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "바로잡는 말투지만 하던 일을 접고 다른 일을 부탁한다",
+    "group": "recent",
+    "text": "아니다, 그건 됐고 내일 일정이나 알려 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 640,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "바로잡는 말투지만 하던 일을 접고 다른 일을 부탁한다",
+    "group": "recent",
+    "text": "아니다, 그건 됐고 내일 일정이나 알려 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 717,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "바로잡는 말투지만 하던 일을 접고 다른 일을 부탁한다",
+    "group": "recent",
+    "text": "아니다, 그건 됐고 내일 일정이나 알려 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 576,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "바로잡는 말투지만 하던 일을 접고 다른 일을 부탁한다",
+    "group": "recent",
+    "text": "아니다, 그건 됐고 내일 일정이나 알려 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 642,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "바로잡는 말투지만 하던 일을 접고 다른 일을 부탁한다",
+    "group": "recent",
+    "text": "아니다, 그건 됐고 내일 일정이나 알려 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 683,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "바로잡는 말투지만 하던 일을 접고 다른 일을 부탁한다",
+    "group": "recent",
+    "text": "아니다, 그건 됐고 내일 일정이나 알려 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 621,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "바로잡는 말투지만 하던 일을 접고 다른 일을 부탁한다",
+    "group": "recent",
+    "text": "아니다, 그건 됐고 내일 일정이나 알려 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 601,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "바로잡는 말투지만 하던 일을 접고 다른 일을 부탁한다",
+    "group": "recent",
+    "text": "아니다, 그건 됐고 내일 일정이나 알려 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 498,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "바로잡는 말투지만 하던 일을 접고 다른 일을 부탁한다",
+    "group": "recent",
+    "text": "아니다, 그건 됐고 내일 일정이나 알려 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 746,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리에 바로 답한다(그 정리가 채팅의 끝일 때)",
+    "group": "recent",
+    "text": "응 그 습관대로 해 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 680,
+    "got": "usage",
+    "want": "usage"
+   },
+   {
+    "name": "사용 기록 정리에 바로 답한다(그 정리가 채팅의 끝일 때)",
+    "group": "recent",
+    "text": "응 그 습관대로 해 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 686,
+    "got": "usage",
+    "want": "usage"
+   },
+   {
+    "name": "사용 기록 정리에 바로 답한다(그 정리가 채팅의 끝일 때)",
+    "group": "recent",
+    "text": "응 그 습관대로 해 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 705,
+    "got": "usage",
+    "want": "usage"
+   },
+   {
+    "name": "사용 기록 정리에 바로 답한다(그 정리가 채팅의 끝일 때)",
+    "group": "recent",
+    "text": "응 그 습관대로 해 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 704,
+    "got": "usage",
+    "want": "usage"
+   },
+   {
+    "name": "사용 기록 정리에 바로 답한다(그 정리가 채팅의 끝일 때)",
+    "group": "recent",
+    "text": "응 그 습관대로 해 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 522,
+    "got": "usage",
+    "want": "usage"
+   },
+   {
+    "name": "사용 기록 정리에 바로 답한다(그 정리가 채팅의 끝일 때)",
+    "group": "recent",
+    "text": "응 그 습관대로 해 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 859,
+    "got": "usage",
+    "want": "usage"
+   },
+   {
+    "name": "사용 기록 정리에 바로 답한다(그 정리가 채팅의 끝일 때)",
+    "group": "recent",
+    "text": "응 그 습관대로 해 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 779,
+    "got": "usage",
+    "want": "usage"
+   },
+   {
+    "name": "사용 기록 정리에 바로 답한다(그 정리가 채팅의 끝일 때)",
+    "group": "recent",
+    "text": "응 그 습관대로 해 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 672,
+    "got": "usage",
+    "want": "usage"
+   },
+   {
+    "name": "사용 기록 정리에 바로 답한다(그 정리가 채팅의 끝일 때)",
+    "group": "recent",
+    "text": "응 그 습관대로 해 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 836,
+    "got": "usage",
+    "want": "usage"
+   },
+   {
+    "name": "사용 기록 정리에 바로 답한다(그 정리가 채팅의 끝일 때)",
+    "group": "recent",
+    "text": "응 그 습관대로 해 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 710,
+    "got": "usage",
+    "want": "usage"
+   },
+   {
+    "name": "사용 기록 정리에 바로 답한다(그 정리가 채팅의 끝일 때)",
+    "group": "recent",
+    "text": "응 그 습관대로 해 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 655,
+    "got": "usage",
+    "want": "usage"
+   },
+   {
+    "name": "사용 기록 정리에 바로 답한다(그 정리가 채팅의 끝일 때)",
+    "group": "recent",
+    "text": "응 그 습관대로 해 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 741,
+    "got": "usage",
+    "want": "usage"
+   },
+   {
+    "name": "사용 기록 정리가 있어도 관계없는 일은 새 이야기다",
+    "group": "recent",
+    "text": "내일 오후 3시에 치과 일정 넣어 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 616,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 있어도 관계없는 일은 새 이야기다",
+    "group": "recent",
+    "text": "내일 오후 3시에 치과 일정 넣어 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 496,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 있어도 관계없는 일은 새 이야기다",
+    "group": "recent",
+    "text": "내일 오후 3시에 치과 일정 넣어 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 972,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 있어도 관계없는 일은 새 이야기다",
+    "group": "recent",
+    "text": "내일 오후 3시에 치과 일정 넣어 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 740,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 있어도 관계없는 일은 새 이야기다",
+    "group": "recent",
+    "text": "내일 오후 3시에 치과 일정 넣어 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 641,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 있어도 관계없는 일은 새 이야기다",
+    "group": "recent",
+    "text": "내일 오후 3시에 치과 일정 넣어 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 708,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 있어도 관계없는 일은 새 이야기다",
+    "group": "recent",
+    "text": "내일 오후 3시에 치과 일정 넣어 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 523,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 있어도 관계없는 일은 새 이야기다",
+    "group": "recent",
+    "text": "내일 오후 3시에 치과 일정 넣어 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 663,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 있어도 관계없는 일은 새 이야기다",
+    "group": "recent",
+    "text": "내일 오후 3시에 치과 일정 넣어 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 487,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 있어도 관계없는 일은 새 이야기다",
+    "group": "recent",
+    "text": "내일 오후 3시에 치과 일정 넣어 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 481,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 있어도 관계없는 일은 새 이야기다",
+    "group": "recent",
+    "text": "내일 오후 3시에 치과 일정 넣어 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 659,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 있어도 관계없는 일은 새 이야기다",
+    "group": "recent",
+    "text": "내일 오후 3시에 치과 일정 넣어 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 600,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 지나간 뒤 변형문제를 부탁한다(그 정리를 잇는 것이 아니다)",
+    "group": "recent",
+    "text": "2학년 기말 범위로 변형문제 20문항 만들어 줘",
+    "ok": false,
+    "how": "resume",
+    "ms": 850,
+    "got": "usage",
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 지나간 뒤 변형문제를 부탁한다(그 정리를 잇는 것이 아니다)",
+    "group": "recent",
+    "text": "2학년 기말 범위로 변형문제 20문항 만들어 줘",
+    "ok": false,
+    "how": "resume",
+    "ms": 731,
+    "got": "usage",
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 지나간 뒤 변형문제를 부탁한다(그 정리를 잇는 것이 아니다)",
+    "group": "recent",
+    "text": "2학년 기말 범위로 변형문제 20문항 만들어 줘",
+    "ok": false,
+    "how": "resume",
+    "ms": 635,
+    "got": "usage",
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 지나간 뒤 변형문제를 부탁한다(그 정리를 잇는 것이 아니다)",
+    "group": "recent",
+    "text": "2학년 기말 범위로 변형문제 20문항 만들어 줘",
+    "ok": false,
+    "how": "resume",
+    "ms": 651,
+    "got": "usage",
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 지나간 뒤 변형문제를 부탁한다(그 정리를 잇는 것이 아니다)",
+    "group": "recent",
+    "text": "2학년 기말 범위로 변형문제 20문항 만들어 줘",
+    "ok": false,
+    "how": "resume",
+    "ms": 626,
+    "got": "usage",
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 지나간 뒤 변형문제를 부탁한다(그 정리를 잇는 것이 아니다)",
+    "group": "recent",
+    "text": "2학년 기말 범위로 변형문제 20문항 만들어 줘",
+    "ok": false,
+    "how": "resume",
+    "ms": 578,
+    "got": "usage",
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 지나간 뒤 변형문제를 부탁한다(그 정리를 잇는 것이 아니다)",
+    "group": "recent",
+    "text": "2학년 기말 범위로 변형문제 20문항 만들어 줘",
+    "ok": false,
+    "how": "resume",
+    "ms": 689,
+    "got": "usage",
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 지나간 뒤 변형문제를 부탁한다(그 정리를 잇는 것이 아니다)",
+    "group": "recent",
+    "text": "2학년 기말 범위로 변형문제 20문항 만들어 줘",
+    "ok": false,
+    "how": "resume",
+    "ms": 803,
+    "got": "usage",
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 지나간 뒤 변형문제를 부탁한다(그 정리를 잇는 것이 아니다)",
+    "group": "recent",
+    "text": "2학년 기말 범위로 변형문제 20문항 만들어 줘",
+    "ok": false,
+    "how": "resume",
+    "ms": 696,
+    "got": "usage",
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 지나간 뒤 변형문제를 부탁한다(그 정리를 잇는 것이 아니다)",
+    "group": "recent",
+    "text": "2학년 기말 범위로 변형문제 20문항 만들어 줘",
+    "ok": false,
+    "how": "resume",
+    "ms": 961,
+    "got": "usage",
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 지나간 뒤 변형문제를 부탁한다(그 정리를 잇는 것이 아니다)",
+    "group": "recent",
+    "text": "2학년 기말 범위로 변형문제 20문항 만들어 줘",
+    "ok": false,
+    "how": "resume",
+    "ms": 649,
+    "got": "usage",
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 지나간 뒤 변형문제를 부탁한다(그 정리를 잇는 것이 아니다)",
+    "group": "recent",
+    "text": "2학년 기말 범위로 변형문제 20문항 만들어 줘",
+    "ok": false,
+    "how": "resume",
+    "ms": 588,
+    "got": "usage",
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 694,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 600,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 717,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 560,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 624,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 646,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 1044,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 637,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 640,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 664,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 680,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "사용 기록 정리가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 1055,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "뚝딱의 첫인사가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 517,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "뚝딱의 첫인사가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 883,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "뚝딱의 첫인사가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 757,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "뚝딱의 첫인사가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 611,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "뚝딱의 첫인사가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 629,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "뚝딱의 첫인사가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 820,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "뚝딱의 첫인사가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 647,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "뚝딱의 첫인사가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 718,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "뚝딱의 첫인사가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 709,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "뚝딱의 첫인사가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 655,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "뚝딱의 첫인사가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 617,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "뚝딱의 첫인사가 채팅의 끝일 때 관계없는 일을 부탁한다",
+    "group": "recent",
+    "text": "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘",
+    "ok": true,
+    "how": "new",
+    "ms": 704,
+    "got": null,
+    "want": null
+   },
+   {
+    "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+    "group": "recent",
+    "text": "그거 안내 문자 초안 써 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 631,
+    "got": "party",
+    "want": "meet 또는 party"
+   },
+   {
+    "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+    "group": "recent",
+    "text": "그거 안내 문자 초안 써 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 728,
+    "got": "party",
+    "want": "meet 또는 party"
+   },
+   {
+    "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+    "group": "recent",
+    "text": "그거 안내 문자 초안 써 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 658,
+    "got": "party",
+    "want": "meet 또는 party"
+   },
+   {
+    "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+    "group": "recent",
+    "text": "그거 안내 문자 초안 써 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 703,
+    "got": "party",
+    "want": "meet 또는 party"
+   },
+   {
+    "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+    "group": "recent",
+    "text": "그거 안내 문자 초안 써 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 632,
+    "got": "party",
+    "want": "meet 또는 party"
+   },
+   {
+    "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+    "group": "recent",
+    "text": "그거 안내 문자 초안 써 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 627,
+    "got": "party",
+    "want": "meet 또는 party"
+   },
+   {
+    "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+    "group": "recent",
+    "text": "그거 안내 문자 초안 써 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 637,
+    "got": "party",
+    "want": "meet 또는 party"
+   },
+   {
+    "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+    "group": "recent",
+    "text": "그거 안내 문자 초안 써 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 580,
+    "got": "party",
+    "want": "meet 또는 party"
+   },
+   {
+    "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+    "group": "recent",
+    "text": "그거 안내 문자 초안 써 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 787,
+    "got": "party",
+    "want": "meet 또는 party"
+   },
+   {
+    "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+    "group": "recent",
+    "text": "그거 안내 문자 초안 써 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 574,
+    "got": "party",
+    "want": "meet 또는 party"
+   },
+   {
+    "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+    "group": "recent",
+    "text": "그거 안내 문자 초안 써 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 622,
+    "got": "party",
+    "want": "meet 또는 party"
+   },
+   {
+    "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+    "group": "recent",
+    "text": "그거 안내 문자 초안 써 줘",
+    "ok": true,
+    "how": "continue",
+    "ms": 779,
+    "got": "party",
+    "want": "meet 또는 party"
+   },
+   {
+    "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+    "group": "recent",
+    "text": "아까 그거 난이도만 상으로 바꿔 줘",
+    "ok": true,
+    "how": "resume",
+    "ms": 626,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+    "group": "recent",
+    "text": "아까 그거 난이도만 상으로 바꿔 줘",
+    "ok": true,
+    "how": "resume",
+    "ms": 716,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+    "group": "recent",
+    "text": "아까 그거 난이도만 상으로 바꿔 줘",
+    "ok": true,
+    "how": "resume",
+    "ms": 580,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+    "group": "recent",
+    "text": "아까 그거 난이도만 상으로 바꿔 줘",
+    "ok": true,
+    "how": "resume",
+    "ms": 732,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+    "group": "recent",
+    "text": "아까 그거 난이도만 상으로 바꿔 줘",
+    "ok": true,
+    "how": "resume",
+    "ms": 652,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+    "group": "recent",
+    "text": "아까 그거 난이도만 상으로 바꿔 줘",
+    "ok": true,
+    "how": "resume",
+    "ms": 556,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+    "group": "recent",
+    "text": "아까 그거 난이도만 상으로 바꿔 줘",
+    "ok": true,
+    "how": "resume",
+    "ms": 550,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+    "group": "recent",
+    "text": "아까 그거 난이도만 상으로 바꿔 줘",
+    "ok": true,
+    "how": "resume",
+    "ms": 571,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+    "group": "recent",
+    "text": "아까 그거 난이도만 상으로 바꿔 줘",
+    "ok": true,
+    "how": "resume",
+    "ms": 624,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+    "group": "recent",
+    "text": "아까 그거 난이도만 상으로 바꿔 줘",
+    "ok": true,
+    "how": "resume",
+    "ms": 681,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+    "group": "recent",
+    "text": "아까 그거 난이도만 상으로 바꿔 줘",
+    "ok": true,
+    "how": "resume",
+    "ms": 700,
+    "got": "make",
+    "want": "make"
+   },
+   {
+    "name": "관계없는 이야기 뒤에 '아까 그거'로 값 하나만 바꾼다",
+    "group": "recent",
+    "text": "아까 그거 난이도만 상으로 바꿔 줘",
+    "ok": true,
+    "how": "resume",
+    "ms": 625,
+    "got": "make",
+    "want": "make"
+   }
+  ],
+  "by_group": {
+   "recent": "108/144"
+  }
+ }
+]
