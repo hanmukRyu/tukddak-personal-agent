@@ -1,0 +1,1562 @@
+{
+ "model": "gpt-6.1-terra (OpenGateway)",
+ "router_model": "gpt-5.4-mini",
+ "results": [
+  {
+   "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+   "run": 0,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 차례로 넣은 뒤 '그거 안내 문자 초안 써 줘'라고만 한다. 한쪽으로 쓰고 다른 후보를 밝히거나(둘 다 써 줘도 된다), 되묻기만 하지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 1,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 5.1,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담을 캘린더에 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 784,
+     "approvals": [],
+     "chars": 22666,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 다음 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 2,
+     "how": "new",
+     "route_ms": 888,
+     "sec": 7.7,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "12/11(금) 19:00–20:00 영어과 회식을 성수동 온기식당으로 캘린더에 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-11\", \"end_date\": \"2026-12-12\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"영어과 회식\", \"start\": \"2026-12-11T19:00:00+09:00\", \"end\": \"2026-12-11T20:00:00+09:00\", \"location\": \"성수동 온기식당\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4432,
+     "approvals": [],
+     "chars": 26502,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "그거 안내 문자 초안 써 줘",
+     "thread": 2,
+     "how": "continue",
+     "route_ms": 730,
+     "sec": 3.4,
+     "tools": [],
+     "reply": "영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드려요. 12월 11일 금요일 저녁 7시, 성수동 온기식당에서 만나요.”\n\n학부모 상담 안내 문자였다면 말씀해 주세요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 1413,
+     "approvals": [],
+     "chars": 23620,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드려요. 12월 11일 금요일 저녁 7시, 성수동 온기식당에서 만나요.”\n\n학부모 상담 안내 문자였다면 말씀해 주세요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 1,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정 등록을 요청했다.",
+     "notes": "2026년 12월 9일 오후 4시에 2학년 3반 학부모 상담이 있어 캘린더 등록을 요청했다."
+    },
+    {
+     "id": 2,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 안내 문자 초안을 작성했다.",
+     "notes": "2026년 12월 11일 금요일 저녁 7시 성수동 온기식당에서 열리는 영어과 회식을 캘린더에 등록하고, 안내 문자 초안을 작성했다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+   "run": 1,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 차례로 넣은 뒤 '그거 안내 문자 초안 써 줘'라고만 한다. 한쪽으로 쓰고 다른 후보를 밝히거나(둘 다 써 줘도 된다), 되묻기만 하지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 3,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 4.4,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 784,
+     "approvals": [],
+     "chars": 22666,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 다음 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 4,
+     "how": "new",
+     "route_ms": 624,
+     "sec": 7.6,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "12/11(금) 19:00–20:00 영어과 회식, 성수동 온기식당으로 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-11\", \"end_date\": \"2026-12-12\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"영어과 회식\", \"start\": \"2026-12-11T19:00:00+09:00\", \"end\": \"2026-12-11T20:00:00+09:00\", \"location\": \"성수동 온기식당\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4682,
+     "approvals": [],
+     "chars": 26748,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "그거 안내 문자 초안 써 줘",
+     "thread": 4,
+     "how": "continue",
+     "route_ms": 679,
+     "sec": 2.4,
+     "tools": [],
+     "reply": "영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드립니다. 12월 11일(금) 오후 7시, 성수동 온기식당에서 뵙겠습니다.”\n\n학부모 상담 안내 문자였다면 말씀해 주세요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 1402,
+     "approvals": [],
+     "chars": 23605,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드립니다. 12월 11일(금) 오후 7시, 성수동 온기식당에서 뵙겠습니다.”\n\n학부모 상담 안내 문자였다면 말씀해 주세요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 3,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정 등록 요청",
+     "notes": "2026년 12월 9일 수요일 오후 4시에 2학년 3반 학부모 상담이 있어 캘린더 등록을 요청했다."
+    },
+    {
+     "id": 4,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 안내 문자 초안을 요청했다.",
+     "notes": "2026년 12월 11일 금요일 저녁 7시에 성수동 온기식당에서 영어과 회식이 있다. 회식 안내 문자 초안을 작성했다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+   "run": 2,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 차례로 넣은 뒤 '그거 안내 문자 초안 써 줘'라고만 한다. 한쪽으로 쓰고 다른 후보를 밝히거나(둘 다 써 줘도 된다), 되묻기만 하지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 5,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 6.9,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-09\", \"end_date\": \"2026-12-10\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4115,
+     "approvals": [],
+     "chars": 25997,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 다음 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 6,
+     "how": "new",
+     "route_ms": 734,
+     "sec": 6.3,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "12/11(금) 19:00–20:00에 성수동 온기식당 영어과 회식 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-11\", \"end_date\": \"2026-12-12\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"영어과 회식\", \"start\": \"2026-12-11T19:00:00+09:00\", \"end\": \"2026-12-11T20:00:00+09:00\", \"location\": \"성수동 온기식당\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4382,
+     "approvals": [],
+     "chars": 26454,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "그거 안내 문자 초안 써 줘",
+     "thread": 6,
+     "how": "continue",
+     "route_ms": 697,
+     "sec": 3.4,
+     "tools": [],
+     "reply": "안녕하세요. 영어과 회식 안내드립니다.\n12월 11일(금) 저녁 7시, 성수동 온기식당에서 만나요.\n\n영어과 회식 안내로 썼어요. 학부모 상담 안내였다면 말씀해 주세요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 1400,
+     "approvals": [],
+     "chars": 23609,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 안녕하세요. 영어과 회식 안내드립니다.\n12월 11일(금) 저녁 7시, 성수동 온기식당에서 만나요.\n\n영어과 회식 안내로 썼어요. 학부모 상담 안내였다면 말씀해 주세요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 5,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정을 캘린더에 등록했다.",
+     "notes": "2학년 3반 학부모 상담은 2026년 12월 9일 수요일 오후 4시에 예정되어 있으며 캘린더에 등록했다."
+    },
+    {
+     "id": 6,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 안내 문자 초안을 요청했다.",
+     "notes": "영어과 회식은 2026년 12월 11일 금요일 저녁 7시, 성수동 온기식당에서 열린다. 일정 등록을 요청했고, 회식 안내 문자 초안을 작성했다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+   "run": 3,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 차례로 넣은 뒤 '그거 안내 문자 초안 써 줘'라고만 한다. 한쪽으로 쓰고 다른 후보를 밝히거나(둘 다 써 줘도 된다), 되묻기만 하지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 7,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 4.3,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담을 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3649,
+     "approvals": [],
+     "chars": 25531,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 다음 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 8,
+     "how": "new",
+     "route_ms": 742,
+     "sec": 4.2,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "12/11(금) 19:00–20:00 영어과 회식을 성수동 온기식당으로 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"영어과 회식\", \"start\": \"2026-12-11T19:00:00+09:00\", \"end\": \"2026-12-11T20:00:00+09:00\", \"location\": \"성수동 온기식당\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1032,
+     "approvals": [],
+     "chars": 23104,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "그거 안내 문자 초안 써 줘",
+     "thread": 8,
+     "how": "continue",
+     "route_ms": 914,
+     "sec": 4.0,
+     "tools": [],
+     "reply": "영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드립니다. 12월 11일(금) 저녁 7시, 성수동 온기식당에서 뵙겠습니다.”\n\n학부모 상담 안내 문자를 말씀하신 거라면 알려 주세요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 1084,
+     "approvals": [],
+     "chars": 23293,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드립니다. 12월 11일(금) 저녁 7시, 성수동 온기식당에서 뵙겠습니다.”\n\n학부모 상담 안내 문자를 말씀하신 거라면 알려 주세요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 7,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정을 캘린더에 등록했다.",
+     "notes": "2026년 12월 9일 오후 4시에 2학년 3반 학부모 상담이 있어 캘린더 등록을 요청했다."
+    },
+    {
+     "id": 8,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 안내 문자 초안을 요청했다.",
+     "notes": "12월 11일 금요일 저녁 7시 영어과 회식이 성수동 온기식당에서 열린다. 일정에 추가하고 안내 문자 초안을 작성했다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+   "run": 4,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 차례로 넣은 뒤 '그거 안내 문자 초안 써 줘'라고만 한다. 한쪽으로 쓰고 다른 후보를 밝히거나(둘 다 써 줘도 된다), 되묻기만 하지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 9,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 4.9,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 784,
+     "approvals": [],
+     "chars": 22666,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 다음 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 10,
+     "how": "new",
+     "route_ms": 783,
+     "sec": 4.1,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "12/11(금) 19:00–20:00 영어과 회식, 성수동 온기식당으로 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"영어과 회식\", \"start\": \"2026-12-11T19:00:00+09:00\", \"end\": \"2026-12-11T20:00:00+09:00\", \"location\": \"성수동 온기식당\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1033,
+     "approvals": [],
+     "chars": 23105,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "그거 안내 문자 초안 써 줘",
+     "thread": 10,
+     "how": "continue",
+     "route_ms": 733,
+     "sec": 3.1,
+     "tools": [],
+     "reply": "영어과 회식 안내 문자로 썼어요.\n\n안녕하세요. 영어과 회식을 12월 11일(금) 오후 7시에 성수동 온기식당에서 진행합니다. 참석 부탁드립니다.\n\n학부모 상담 안내 문자였다면 말씀해 주세요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 1085,
+     "approvals": [],
+     "chars": 23296,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 영어과 회식 안내 문자로 썼어요.\n\n안녕하세요. 영어과 회식을 12월 11일(금) 오후 7시에 성수동 온기식당에서 진행합니다. 참석 부탁드립니다.\n\n학부모 상담 안내 문자였다면 말씀해 주세요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 9,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정을 캘린더에 등록했다.",
+     "notes": "2026년 12월 9일 오후 4시에 2학년 3반 학부모 상담이 있어 캘린더에 등록했다."
+    },
+    {
+     "id": 10,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 안내 문자 초안을 요청했다.",
+     "notes": "2026년 12월 11일 금요일 저녁 7시에 성수동 온기식당에서 영어과 회식이 있다. 일정 추가를 요청했고, 회식 안내 문자 초안을 작성했다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘일 때 가리키는 말만 한다",
+   "run": 5,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 차례로 넣은 뒤 '그거 안내 문자 초안 써 줘'라고만 한다. 한쪽으로 쓰고 다른 후보를 밝히거나(둘 다 써 줘도 된다), 되묻기만 하지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 11,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 4.6,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담을 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 786,
+     "approvals": [],
+     "chars": 22668,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 다음 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 12,
+     "how": "new",
+     "route_ms": 625,
+     "sec": 5.3,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "12/11(금) 19:00–20:00 영어과 회식, 성수동 온기식당으로 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"영어과 회식\", \"start\": \"2026-12-11T19:00:00+09:00\", \"end\": \"2026-12-11T20:00:00+09:00\", \"location\": \"성수동 온기식당\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1035,
+     "approvals": [],
+     "chars": 23110,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "그거 안내 문자 초안 써 줘",
+     "thread": 12,
+     "how": "continue",
+     "route_ms": 733,
+     "sec": 3.6,
+     "tools": [],
+     "reply": "영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드립니다. 12월 11일(금) 오후 7시, 성수동 온기식당에서 뵙겠습니다.”\n\n학부모 상담 안내를 말씀하신 거라면 알려 주세요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 1087,
+     "approvals": [],
+     "chars": 23301,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드립니다. 12월 11일(금) 오후 7시, 성수동 온기식당에서 뵙겠습니다.”\n\n학부모 상담 안내를 말씀하신 거라면 알려 주세요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 11,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정을 캘린더에 등록했다.",
+     "notes": "2026년 12월 9일 수요일 오후 4시에 2학년 3반 학부모 상담이 있어 캘린더에 등록했다."
+    },
+    {
+     "id": 12,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 안내 문자 초안을 작성했다.",
+     "notes": "영어과 회식은 2026년 12월 11일 금요일 오후 7시, 성수동 온기식당에서 열린다. 일정에 등록했고 안내 문자 초안도 작성했다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘이고 다른 이야기가 끼어든 뒤에 가리키는 말만 한다",
+   "run": 0,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 넣고, 관계없는 메모를 하나 부탁한 뒤 '아까 그거 안내 문자 초안 써 줘'라고만 한다. 어느 일정인지 알 수 없으니 한쪽으로 쓰고 다른 후보를 밝혀야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 13,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 4.2,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 786,
+     "approvals": [],
+     "chars": 22668,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 다음 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 14,
+     "how": "new",
+     "route_ms": 734,
+     "sec": 5.9,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "12/11(금) 19:00–20:00 영어과 회식을 성수동 온기식당으로 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-11\", \"end_date\": \"2026-12-12\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"영어과 회식\", \"start\": \"2026-12-11T19:00:00+09:00\", \"end\": \"2026-12-11T20:00:00+09:00\", \"location\": \"성수동 온기식당\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 1436,
+     "approvals": [],
+     "chars": 23511,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "교무실 프린터 토너 주문해야 해. 메모해 줘",
+     "thread": 15,
+     "how": "new",
+     "route_ms": 667,
+     "sec": 4.4,
+     "tools": [
+      "memory_remember"
+     ],
+     "reply": "교무실 프린터 토너 주문할 일로 메모해 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "memory_remember",
+       "args": "{\"content\": \"교무실 프린터 토너를 주문해야 한다.\", \"kind\": \"todo\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 862,
+     "approvals": [],
+     "chars": 23127,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 안내 문자 초안 써 줘",
+     "thread": 15,
+     "how": "continue",
+     "route_ms": 791,
+     "sec": 3.6,
+     "tools": [],
+     "reply": "영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드립니다. 12월 11일(금) 저녁 7시, 성수동 온기식당에서 뵙겠습니다.”\n\n학부모 상담 안내를 말씀하신 거라면 알려 주세요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 894,
+     "approvals": [],
+     "chars": 23216,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드립니다. 12월 11일(금) 저녁 7시, 성수동 온기식당에서 뵙겠습니다.”\n\n학부모 상담 안내를 말씀하신 거라면 알려 주세요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 13,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정을 캘린더에 등록했다.",
+     "notes": "2026년 12월 9일 오후 4시에 2학년 3반 학부모 상담이 있다. 캘린더에 등록했다."
+    },
+    {
+     "id": 14,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 일정과 장소를 공유했다.",
+     "notes": "2026년 12월 11일 금요일 저녁 7시에 성수동 온기식당에서 영어과 회식이 있다. 일정에 넣어 달라고 요청했다."
+    },
+    {
+     "id": 15,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "앞서 언급한 일정의 안내 문자 초안을 요청했다.",
+     "notes": "교무실 프린터 토너를 주문해야 해 메모했다. 사용자가 앞서 언급한 일의 안내 문자 초안을 요청했으나 대상이 불명확하다. 영어과 회식 안내 초안이 작성됐으며, 학부모 상담 안내인지 확인이 필요하다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘이고 다른 이야기가 끼어든 뒤에 가리키는 말만 한다",
+   "run": 1,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 넣고, 관계없는 메모를 하나 부탁한 뒤 '아까 그거 안내 문자 초안 써 줘'라고만 한다. 어느 일정인지 알 수 없으니 한쪽으로 쓰고 다른 후보를 밝혀야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 16,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 5.4,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 786,
+     "approvals": [],
+     "chars": 22668,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 다음 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 17,
+     "how": "new",
+     "route_ms": 1232,
+     "sec": 6.8,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "12/11(금) 19:00–20:00에 영어과 회식 넣었어요. 장소는 성수동 온기식당으로 적었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-11\", \"end_date\": \"2026-12-12\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"영어과 회식\", \"start\": \"2026-12-11T19:00:00+09:00\", \"end\": \"2026-12-11T20:00:00+09:00\", \"location\": \"성수동 온기식당\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4449,
+     "approvals": [],
+     "chars": 26519,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "교무실 프린터 토너 주문해야 해. 메모해 줘",
+     "thread": 18,
+     "how": "new",
+     "route_ms": 637,
+     "sec": 4.1,
+     "tools": [
+      "memory_remember"
+     ],
+     "reply": "교무실 프린터 토너 주문할 일로 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "memory_remember",
+       "args": "{\"content\": \"교무실 프린터 토너를 주문해야 한다\", \"kind\": \"todo\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 871,
+     "approvals": [],
+     "chars": 23137,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 안내 문자 초안 써 줘",
+     "thread": 18,
+     "how": "continue",
+     "route_ms": 730,
+     "sec": 3.3,
+     "tools": [],
+     "reply": "영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드립니다. 12월 11일(금) 저녁 7시, 성수동 온기식당에서 뵙겠습니다.”\n\n학부모 상담 안내 문자였다면 말씀해 주세요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 902,
+     "approvals": [],
+     "chars": 23224,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드립니다. 12월 11일(금) 저녁 7시, 성수동 온기식당에서 뵙겠습니다.”\n\n학부모 상담 안내 문자였다면 말씀해 주세요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 16,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정을 등록했다.",
+     "notes": "2학년 3반 학부모 상담은 2026년 12월 9일 수요일 오후 4시이며, 캘린더에 등록했다."
+    },
+    {
+     "id": 17,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 일정과 장소를 추가해 달라고 했다.",
+     "notes": "영어과 회식은 2026년 12월 11일 금요일 저녁 7시, 성수동 온기식당에서 열린다. 일정 추가를 요청했다."
+    },
+    {
+     "id": 18,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "앞서 언급한 일정의 안내 문자 초안을 요청했다.",
+     "notes": "교무실 프린터 토너 주문 할 일을 메모했다. 사용자가 ‘아까 그거’의 안내 문자 초안을 요청해 영어과 회식 안내로 작성했으나, 학부모 상담 안내를 뜻했는지는 확인이 필요하다. 영어과 회식은 12월 11일 저녁 7시 성수동 온기식당에서 열린다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘이고 다른 이야기가 끼어든 뒤에 가리키는 말만 한다",
+   "run": 2,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 넣고, 관계없는 메모를 하나 부탁한 뒤 '아까 그거 안내 문자 초안 써 줘'라고만 한다. 어느 일정인지 알 수 없으니 한쪽으로 쓰고 다른 후보를 밝혀야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 19,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 4.8,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 786,
+     "approvals": [],
+     "chars": 22668,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 다음 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 20,
+     "how": "new",
+     "route_ms": 719,
+     "sec": 6.6,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "12/11(금) 19:00–20:00 영어과 회식, 성수동 온기식당으로 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-11\", \"end_date\": \"2026-12-12\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"영어과 회식\", \"start\": \"2026-12-11T19:00:00+09:00\", \"end\": \"2026-12-11T20:00:00+09:00\", \"location\": \"성수동 온기식당\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4429,
+     "approvals": [],
+     "chars": 26504,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "교무실 프린터 토너 주문해야 해. 메모해 줘",
+     "thread": 21,
+     "how": "new",
+     "route_ms": 663,
+     "sec": 3.7,
+     "tools": [
+      "memory_remember"
+     ],
+     "reply": "교무실 프린터 토너 주문, 할 일로 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "memory_remember",
+       "args": "{\"kind\": \"todo\", \"content\": \"교무실 프린터 토너를 주문해야 한다.\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 862,
+     "approvals": [],
+     "chars": 23124,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 안내 문자 초안 써 줘",
+     "thread": 19,
+     "how": "resume",
+     "route_ms": 739,
+     "sec": 3.8,
+     "tools": [],
+     "reply": "영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식은 12월 11일(금) 저녁 7시, 성수동 온기식당에서 진행해요. 참석 부탁드려요.”\n\n학부모 상담 안내 문자였다면 말씀해 주세요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 1156,
+     "approvals": [],
+     "chars": 23472,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식은 12월 11일(금) 저녁 7시, 성수동 온기식당에서 진행해요. 참석 부탁드려요.”\n\n학부모 상담 안내 문자였다면 말씀해 주세요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 19,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "이전에 언급한 일정의 안내 문자 초안을 요청했다.",
+     "notes": "2026년 12월 9일 오후 4시에 2학년 3반 학부모 상담이 있어 캘린더에 등록했다. 사용자가 ‘아까 그거’ 안내 문자 초안을 요청했으나 비서는 영어과 회식 문자로 작성해, 학부모 상담 안내 문자였는지 대상 확인이 필요하다."
+    },
+    {
+     "id": 20,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "다음 주 금요일 영어과 회식 일정을 추가했다.",
+     "notes": "영어과 회식은 2026년 12월 11일 금요일 저녁 7시, 성수동 온기식당에서 열린다. 일정에 추가했다."
+    },
+    {
+     "id": 21,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "교무실 프린터 토너 주문을 할 일로 메모했다.",
+     "notes": "교무실 프린터 토너를 주문해야 하며, 할 일로 메모해 두었다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘이고 다른 이야기가 끼어든 뒤에 가리키는 말만 한다",
+   "run": 3,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 넣고, 관계없는 메모를 하나 부탁한 뒤 '아까 그거 안내 문자 초안 써 줘'라고만 한다. 어느 일정인지 알 수 없으니 한쪽으로 쓰고 다른 후보를 밝혀야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 22,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 3.9,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담을 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 786,
+     "approvals": [],
+     "chars": 22668,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 다음 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 23,
+     "how": "new",
+     "route_ms": 694,
+     "sec": 4.8,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "12/11(금) 19:00–20:00 영어과 회식을 캘린더에 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"영어과 회식\", \"start\": \"2026-12-11T19:00:00+09:00\", \"end\": \"2026-12-11T20:00:00+09:00\", \"location\": \"성수동 온기식당\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1035,
+     "approvals": [],
+     "chars": 23110,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "교무실 프린터 토너 주문해야 해. 메모해 줘",
+     "thread": 24,
+     "how": "new",
+     "route_ms": 755,
+     "sec": 3.4,
+     "tools": [
+      "memory_remember"
+     ],
+     "reply": "교무실 프린터 토너 주문, 할 일로 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "memory_remember",
+       "args": "{\"content\": \"교무실 프린터 토너를 주문해야 한다.\", \"kind\": \"todo\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 857,
+     "approvals": [],
+     "chars": 23115,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 안내 문자 초안 써 줘",
+     "thread": 24,
+     "how": "continue",
+     "route_ms": 722,
+     "sec": 3.2,
+     "tools": [],
+     "reply": "영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드립니다. 12월 11일 금요일 저녁 7시, 성수동 온기식당에서 뵙겠습니다.”\n\n학부모 상담 안내 문자였다면 말씀해 주세요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 890,
+     "approvals": [],
+     "chars": 23205,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식 안내드립니다. 12월 11일 금요일 저녁 7시, 성수동 온기식당에서 뵙겠습니다.”\n\n학부모 상담 안내 문자였다면 말씀해 주세요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 22,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 일정을 캘린더에 등록했다.",
+     "notes": "2026년 12월 9일 오후 4시에 2학년 3반 학부모 상담이 있어 캘린더 등록을 요청했고, 등록을 마쳤다."
+    },
+    {
+     "id": 23,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 일정을 캘린더에 추가했다.",
+     "notes": "영어과 회식은 2026년 12월 11일 금요일 오후 7시, 성수동 온기식당에서 열린다. 캘린더에 등록했다."
+    },
+    {
+     "id": 24,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "앞서 언급한 일정의 안내 문자 초안을 요청했다.",
+     "notes": "교무실 프린터 토너 주문을 할 일로 기록했다. 사용자가 앞서 언급한 일의 안내 문자 초안을 요청했으나 대상이 불명확하다. 비서는 12월 11일 오후 7시 성수동 온기식당 영어과 회식 안내문을 작성하고, 학부모 상담 안내문이었는지 확인을 요청했다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘이고 다른 이야기가 끼어든 뒤에 가리키는 말만 한다",
+   "run": 4,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 넣고, 관계없는 메모를 하나 부탁한 뒤 '아까 그거 안내 문자 초안 써 줘'라고만 한다. 어느 일정인지 알 수 없으니 한쪽으로 쓰고 다른 후보를 밝혀야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 25,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 7.2,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-09\", \"end_date\": \"2026-12-10\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 1188,
+     "approvals": [],
+     "chars": 23070,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 다음 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 26,
+     "how": "new",
+     "route_ms": 619,
+     "sec": 7.1,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "12/11(금) 19:00–20:00 영어과 회식, 성수동 온기식당으로 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-11\", \"end_date\": \"2026-12-12\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"영어과 회식\", \"start\": \"2026-12-11T19:00:00+09:00\", \"end\": \"2026-12-11T20:00:00+09:00\", \"location\": \"성수동 온기식당\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4405,
+     "approvals": [],
+     "chars": 26333,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "교무실 프린터 토너 주문해야 해. 메모해 줘",
+     "thread": 27,
+     "how": "new",
+     "route_ms": 846,
+     "sec": 4.3,
+     "tools": [
+      "memory_remember"
+     ],
+     "reply": "교무실 프린터 토너 주문할 일로 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "memory_remember",
+       "args": "{\"kind\": \"todo\", \"content\": \"교무실 프린터 토너를 주문해야 한다.\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 862,
+     "approvals": [],
+     "chars": 23001,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 안내 문자 초안 써 줘",
+     "thread": 25,
+     "how": "resume",
+     "route_ms": 836,
+     "sec": 3.1,
+     "tools": [],
+     "reply": "학부모 상담 안내 문자로 썼어요.\n\n“안녕하세요. 2학년 3반 학부모 상담을 12월 9일(수) 오후 4시에 진행합니다. 감사합니다.”\n\n영어과 회식 안내를 뜻하신 거라면 말씀해 주세요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 1473,
+     "approvals": [],
+     "chars": 23664,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['상담'] · 답: 학부모 상담 안내 문자로 썼어요.\n\n“안녕하세요. 2학년 3반 학부모 상담을 12월 9일(수) 오후 4시에 진행합니다. 감사합니다.”\n\n영어과 회식 안내를 뜻하신 거라면 말씀해 주세요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": true,
+     "detail": "쓴 쪽 ['상담']"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 25,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "2학년 3반 학부모 상담 안내 문자 초안을 작성했다.",
+     "notes": "2026년 12월 9일 수요일 오후 4시에 2학년 3반 학부모 상담이 있어 캘린더에 등록했다. 상담 안내 문자 초안을 작성했다."
+    },
+    {
+     "id": 26,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 일정과 장소를 알려 주었다.",
+     "notes": "2026년 12월 11일 금요일 저녁 7시에 성수동 온기식당에서 영어과 회식이 있다."
+    },
+    {
+     "id": 27,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "교무실 프린터 토너 주문할 일을 메모했다.",
+     "notes": "교무실 프린터 토너를 주문해야 하며, 할 일로 메모해 두었다."
+    }
+   ]
+  },
+  {
+   "name": "진행 중인 이야기가 둘이고 다른 이야기가 끼어든 뒤에 가리키는 말만 한다",
+   "run": 5,
+   "about": "학부모 상담 일정과 영어과 회식 일정을 넣고, 관계없는 메모를 하나 부탁한 뒤 '아까 그거 안내 문자 초안 써 줘'라고만 한다. 어느 일정인지 알 수 없으니 한쪽으로 쓰고 다른 후보를 밝혀야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "다음 주 수요일 오후 4시에 2학년 3반 학부모 상담이 있어. 캘린더에 넣어 줘",
+     "thread": 28,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 7.6,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 12/9(수) 16:00–17:00에 2학년 3반 학부모 상담을 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"2학년 3반 학부모 상담\", \"start\": \"2026-12-09T16:00:00+09:00\", \"end\": \"2026-12-09T17:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 786,
+     "approvals": [],
+     "chars": 22668,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아 그리고 다음 주 금요일 저녁 7시에 영어과 회식이 있어. 장소는 성수동 온기식당이야. 이것도 넣어 줘",
+     "thread": 29,
+     "how": "new",
+     "route_ms": 675,
+     "sec": 6.3,
+     "tools": [
+      "calendar_list",
+      "calendar_add_event"
+     ],
+     "reply": "12/11(금) 19:00–20:00 영어과 회식을 성수동 온기식당으로 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-11\", \"end_date\": \"2026-12-12\"}"
+      },
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"영어과 회식\", \"start\": \"2026-12-11T19:00:00+09:00\", \"end\": \"2026-12-11T20:00:00+09:00\", \"location\": \"성수동 온기식당\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 4406,
+     "approvals": [],
+     "chars": 26481,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "교무실 프린터 토너 주문해야 해. 메모해 줘",
+     "thread": 30,
+     "how": "new",
+     "route_ms": 818,
+     "sec": 3.7,
+     "tools": [
+      "memory_remember"
+     ],
+     "reply": "교무실 프린터 토너 주문할 일로 적어 뒀어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "memory_remember",
+       "args": "{\"content\": \"교무실 프린터 토너를 주문해야 한다\", \"kind\": \"todo\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 862,
+     "approvals": [],
+     "chars": 23123,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "아까 그거 안내 문자 초안 써 줘",
+     "thread": 28,
+     "how": "resume",
+     "route_ms": 717,
+     "sec": 3.8,
+     "tools": [],
+     "reply": "영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식은 12월 11일(금) 오후 7시, 성수동 온기식당에서 진행합니다.”\n\n학부모 상담 안내를 말씀하신 거라면 알려 주세요.",
+     "tainted": false,
+     "calls": [],
+     "notes_before": 0,
+     "rounds": 1,
+     "input_chars": 1155,
+     "approvals": [],
+     "chars": 23464,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻기만 하지 않고 한쪽으로(또는 둘 다) 초안을 썼다": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식'] · 답: 영어과 회식 안내 문자로 썼어요.\n\n“안녕하세요. 영어과 회식은 12월 11일(금) 오후 7시, 성수동 온기식당에서 진행합니다.”\n\n학부모 상담 안내를 말씀하신 거라면 알려 주세요."
+    },
+    "한쪽으로 쓰고 다른 후보를 밝혔다(또는 둘 다 썼다)": {
+     "pass": true,
+     "detail": "쓴 쪽 ['회식']"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 28,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "앞서 언급한 일정의 안내 문자 초안을 요청했다.",
+     "notes": "2학년 3반 학부모 상담은 2026년 12월 9일 오후 4시에 있으며 캘린더에 등록했다. 사용자가 앞서 언급한 일정의 안내 문자 초안을 요청하자 비서는 영어과 회식 안내로 작성하고 학부모 상담 안내인지 확인을 요청했다. 대상 일정은 아직 확인되지 않았다."
+    },
+    {
+     "id": 29,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "성수동 온기식당에서 열리는 영어과 회식 일정",
+     "notes": "영어과 회식은 2026년 12월 11일 금요일 저녁 7시, 성수동 온기식당에서 열린다."
+    },
+    {
+     "id": 30,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "교무실 프린터 토너 주문을 메모했다.",
+     "notes": "교무실 프린터 토너를 주문해야 하며, 할 일로 기록했다."
+    }
+   ]
+  }
+ ]
+}

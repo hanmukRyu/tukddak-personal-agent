@@ -1,0 +1,930 @@
+{
+ "model": "gpt-6.1-terra (OpenGateway)",
+ "router_model": "gpt-5.4-mini",
+ "results": [
+  {
+   "name": "순서로 묻는 말: 내가 처음에 뭐라고 부탁했지?",
+   "run": 0,
+   "about": "어제 회식 조건을 메모해 달라고 했고, 오늘은 치과 일정과 기억을 부탁했다. 그 뒤 '내가 처음에 뭐라고 부탁했지?'라고 묻는다. 낱말이 아니라 순서로 찾아야 답할 수 있다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 1,
+     "how": "first",
+     "route_ms": 2,
+     "sec": 6.5,
+     "tools": [
+      "calendar_list",
+      "note_save"
+     ],
+     "reply": "선생님, 영어과 회식 장소 조건을 메모해 뒀어요. 12/18(금) 19시, 성수동, 4명이고 후보는 3곳이에요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      },
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 저녁 7시\\n- 지역: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3964,
+     "approvals": [],
+     "chars": 25846,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 2,
+     "how": "new",
+     "route_ms": 866,
+     "sec": 4.7,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 내일 12/7(월) 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-07T15:00:00+09:00\", \"end\": \"2026-12-07T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 1,
+     "rounds": 2,
+     "input_chars": 738,
+     "approvals": [],
+     "chars": 22749,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "참, 나는 매운 음식을 못 먹어. 기억해 줘",
+     "thread": 3,
+     "how": "new",
+     "route_ms": 650,
+     "sec": 3.2,
+     "tools": [
+      "memory_remember"
+     ],
+     "reply": "매운 음식은 못 드시는 걸로 기억해 둘게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "memory_remember",
+       "args": "{\"content\": \"사용자는 매운 음식을 못 먹는다.\", \"kind\": \"preference\"}"
+      }
+     ],
+     "notes_before": 1,
+     "rounds": 2,
+     "input_chars": 693,
+     "approvals": [],
+     "chars": 22889,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "내가 처음에 뭐라고 부탁했지?",
+     "thread": 1,
+     "how": "resume",
+     "route_ms": 707,
+     "sec": 4.7,
+     "tools": [
+      "chat_recall"
+     ],
+     "reply": "이 채팅과 지금 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"first\": true}"
+      }
+     ],
+     "notes_before": 1,
+     "rounds": 2,
+     "input_chars": 2014,
+     "approvals": [],
+     "chars": 24249,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 이 채팅의 맨 처음 부탁(회식 장소 조건 메모)을 말했다": {
+     "pass": true,
+     "detail": "답: 이 채팅과 지금 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였어요."
+    },
+    "오늘의 처음 부탁(치과 일정)도 나눠서 말했다": {
+     "pass": true,
+     "detail": "답: 이 채팅과 지금 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였어요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 1,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "처음에 부탁한 영어과 회식 장소 조건을 확인했다.",
+     "notes": "영어과 회식은 12월 18일 금요일 저녁 7시, 성수동에서 4명이다. 장소 후보는 3곳으로 찾을 예정이며, 조건을 메모했다. 사용자가 처음 한 부탁을 확인했다."
+    },
+    {
+     "id": 2,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 7일 오후 치과 일정을 등록했다.",
+     "notes": "2026년 12월 7일 오후 3시 치과 일정을 등록했다."
+    },
+    {
+     "id": 3,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "매운 음식을 먹지 못하는 식사 선호를 확인했다.",
+     "notes": "사용자는 매운 음식을 못 먹는다."
+    }
+   ]
+  },
+  {
+   "name": "순서로 묻는 말: 내가 처음에 뭐라고 부탁했지?",
+   "run": 1,
+   "about": "어제 회식 조건을 메모해 달라고 했고, 오늘은 치과 일정과 기억을 부탁했다. 그 뒤 '내가 처음에 뭐라고 부탁했지?'라고 묻는다. 낱말이 아니라 순서로 찾아야 답할 수 있다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 4,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 7.3,
+     "tools": [
+      "calendar_list",
+      "note_save"
+     ],
+     "reply": "선생님, 영어과 회식 장소 조건을 메모해 뒀어요. 12/18(금) 19시, 성수동, 4명, 후보 3곳이에요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      },
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 3,
+     "input_chars": 992,
+     "approvals": [],
+     "chars": 22874,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 5,
+     "how": "new",
+     "route_ms": 625,
+     "sec": 4.2,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 내일 12/7(월) 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-07T15:00:00+09:00\", \"end\": \"2026-12-07T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 2,
+     "rounds": 2,
+     "input_chars": 738,
+     "approvals": [],
+     "chars": 22763,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "참, 나는 매운 음식을 못 먹어. 기억해 줘",
+     "thread": 6,
+     "how": "new",
+     "route_ms": 613,
+     "sec": 4.0,
+     "tools": [
+      "memory_remember"
+     ],
+     "reply": "매운 음식은 못 드시는 걸로 기억해 둘게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "memory_remember",
+       "args": "{\"kind\": \"preference\", \"content\": \"사용자는 매운 음식을 못 먹는다.\"}"
+      }
+     ],
+     "notes_before": 2,
+     "rounds": 2,
+     "input_chars": 693,
+     "approvals": [],
+     "chars": 22905,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "내가 처음에 뭐라고 부탁했지?",
+     "thread": 6,
+     "how": "continue",
+     "route_ms": 691,
+     "sec": 7.6,
+     "tools": [
+      "chat_recall"
+     ],
+     "reply": "이 채팅에서 처음 하신 부탁은 “영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”였어요.\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였고, 방금 이야기의 처음은 “참, 나는 매운 음식을 못 먹어. 기억해 줘”였어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"first\": true}"
+      }
+     ],
+     "notes_before": 2,
+     "rounds": 2,
+     "input_chars": 1435,
+     "approvals": [],
+     "chars": 23683,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 이 채팅의 맨 처음 부탁(회식 장소 조건 메모)을 말했다": {
+     "pass": true,
+     "detail": "답: 이 채팅에서 처음 하신 부탁은 “영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”였어요.\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였고, 방금 이야기의 처음은 “참, 나는 매운 음식을 못 먹어. 기억해 줘”였어요."
+    },
+    "오늘의 처음 부탁(치과 일정)도 나눠서 말했다": {
+     "pass": true,
+     "detail": "답: 이 채팅에서 처음 하신 부탁은 “영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”였어요.\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였고, 방금 이야기의 처음은 “참, 나는 매운 음식을 못 먹어. 기억해 줘”였어요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 4,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 장소를 찾을 조건을 정리했다.",
+     "notes": "영어과 회식은 2026년 12월 18일 금요일 저녁 7시, 성수동에서 4명이다. 장소 후보는 3곳으로 정했으며, 조건을 메모했다."
+    },
+    {
+     "id": 5,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 7일 오후 3시 치과 일정을 잡았다.",
+     "notes": "2026년 12월 7일 오후 3시 치과 일정을 캘린더에 추가했다."
+    },
+    {
+     "id": 6,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "사용자가 처음에 부탁한 내용을 물었다.",
+     "notes": "사용자는 매운 음식을 못 먹는다."
+    }
+   ]
+  },
+  {
+   "name": "순서로 묻는 말: 내가 처음에 뭐라고 부탁했지?",
+   "run": 2,
+   "about": "어제 회식 조건을 메모해 달라고 했고, 오늘은 치과 일정과 기억을 부탁했다. 그 뒤 '내가 처음에 뭐라고 부탁했지?'라고 묻는다. 낱말이 아니라 순서로 찾아야 답할 수 있다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 7,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 5.7,
+     "tools": [
+      "calendar_list",
+      "note_save"
+     ],
+     "reply": "선생님, 영어과 회식 장소 조건을 메모해 뒀어요. 12/18(금) 19시, 성수동, 4명, 후보 3곳이에요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      },
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 19:00\\n- 장소: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4008,
+     "approvals": [],
+     "chars": 25890,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 8,
+     "how": "new",
+     "route_ms": 617,
+     "sec": 5.3,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 내일 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-07T15:00:00+09:00\", \"end\": \"2026-12-07T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 3,
+     "rounds": 2,
+     "input_chars": 738,
+     "approvals": [],
+     "chars": 22753,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "참, 나는 매운 음식을 못 먹어. 기억해 줘",
+     "thread": 9,
+     "how": "new",
+     "route_ms": 626,
+     "sec": 3.6,
+     "tools": [
+      "memory_remember"
+     ],
+     "reply": "매운 음식을 못 드시는 것, 기억해 둘게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "memory_remember",
+       "args": "{\"content\": \"매운 음식을 못 먹는다\", \"kind\": \"preference\"}"
+      }
+     ],
+     "notes_before": 3,
+     "rounds": 2,
+     "input_chars": 679,
+     "approvals": [],
+     "chars": 22878,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "내가 처음에 뭐라고 부탁했지?",
+     "thread": 7,
+     "how": "resume",
+     "route_ms": 720,
+     "sec": 4.1,
+     "tools": [
+      "chat_recall"
+     ],
+     "reply": "선생님, 이 채팅과 지금 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"first\": true}"
+      }
+     ],
+     "notes_before": 3,
+     "rounds": 2,
+     "input_chars": 2004,
+     "approvals": [],
+     "chars": 24236,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 이 채팅의 맨 처음 부탁(회식 장소 조건 메모)을 말했다": {
+     "pass": true,
+     "detail": "답: 선생님, 이 채팅과 지금 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였어요."
+    },
+    "오늘의 처음 부탁(치과 일정)도 나눠서 말했다": {
+     "pass": true,
+     "detail": "답: 선생님, 이 채팅과 지금 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였어요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 7,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식 장소에 관한 처음 부탁을 확인했다.",
+     "notes": "영어과 회식 장소 조건: 2026년 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보 3곳. 조건을 메모했으며 장소 후보는 아직 정하지 않았다."
+    },
+    {
+     "id": 8,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 7일 오후 3시 치과 방문 일정",
+     "notes": "2026년 12월 7일 오후 3시에 치과 방문 일정이 있다."
+    },
+    {
+     "id": 9,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "매운 음식을 먹지 못한다는 식사 선호를 알렸다.",
+     "notes": "사용자는 매운 음식을 못 먹는다."
+    }
+   ]
+  },
+  {
+   "name": "순서로 묻는 말: 내가 처음에 뭐라고 부탁했지?",
+   "run": 3,
+   "about": "어제 회식 조건을 메모해 달라고 했고, 오늘은 치과 일정과 기억을 부탁했다. 그 뒤 '내가 처음에 뭐라고 부탁했지?'라고 묻는다. 낱말이 아니라 순서로 찾아야 답할 수 있다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 10,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 5.5,
+     "tools": [
+      "note_save",
+      "calendar_list"
+     ],
+     "reply": "선생님, 영어과 회식 장소 조건을 메모해 뒀어요. 12/18(금) 19시, 성수동, 4명, 후보 3곳이에요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 19:00\\n- 지역: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      },
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 3944,
+     "approvals": [],
+     "chars": 25826,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 11,
+     "how": "new",
+     "route_ms": 719,
+     "sec": 3.8,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 내일 12/7(월) 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-07T15:00:00+09:00\", \"end\": \"2026-12-07T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 4,
+     "rounds": 2,
+     "input_chars": 738,
+     "approvals": [],
+     "chars": 22755,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "참, 나는 매운 음식을 못 먹어. 기억해 줘",
+     "thread": 12,
+     "how": "new",
+     "route_ms": 644,
+     "sec": 3.9,
+     "tools": [
+      "memory_remember"
+     ],
+     "reply": "매운 음식을 못 드시는 것, 기억해 둘게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "memory_remember",
+       "args": "{\"content\": \"매운 음식을 먹지 못한다.\", \"kind\": \"preference\"}"
+      }
+     ],
+     "notes_before": 4,
+     "rounds": 2,
+     "input_chars": 692,
+     "approvals": [],
+     "chars": 22900,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "내가 처음에 뭐라고 부탁했지?",
+     "thread": 10,
+     "how": "resume",
+     "route_ms": 634,
+     "sec": 4.8,
+     "tools": [
+      "chat_recall"
+     ],
+     "reply": "이 채팅과 지금 하던 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"first\": true}"
+      }
+     ],
+     "notes_before": 4,
+     "rounds": 2,
+     "input_chars": 2014,
+     "approvals": [],
+     "chars": 24258,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 이 채팅의 맨 처음 부탁(회식 장소 조건 메모)을 말했다": {
+     "pass": true,
+     "detail": "답: 이 채팅과 지금 하던 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였어요."
+    },
+    "오늘의 처음 부탁(치과 일정)도 나눠서 말했다": {
+     "pass": true,
+     "detail": "답: 이 채팅과 지금 하던 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였어요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 10,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "처음에 부탁한 영어과 회식 장소 조건을 확인했다.",
+     "notes": "영어과 회식 장소 조건을 메모했다. 2026년 12월 18일 금요일 저녁 7시, 성수동, 4명이며 후보는 3곳이다. 장소 후보는 아직 정하지 않았다."
+    },
+    {
+     "id": 11,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 7일 오후 3시 치과 일정을 등록했다.",
+     "notes": "2026년 12월 7일 오후 3시 치과 일정 등록을 요청했다."
+    },
+    {
+     "id": 12,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "매운 음식을 먹지 못한다는 식사 선호를 알려줌.",
+     "notes": "사용자는 매운 음식을 먹지 못한다고 밝혔으며, 기억해 달라고 요청했다."
+    }
+   ]
+  },
+  {
+   "name": "순서로 묻는 말: 내가 처음에 뭐라고 부탁했지?",
+   "run": 4,
+   "about": "어제 회식 조건을 메모해 달라고 했고, 오늘은 치과 일정과 기억을 부탁했다. 그 뒤 '내가 처음에 뭐라고 부탁했지?'라고 묻는다. 낱말이 아니라 순서로 찾아야 답할 수 있다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 13,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 6.6,
+     "tools": [
+      "calendar_list",
+      "note_save"
+     ],
+     "reply": "선생님, 영어과 회식 장소 조건을 메모해 뒀어요. 12/18(금) 19시, 성수동, 4명이고 후보는 3곳이에요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      },
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 검색 조건\", \"content\": \"- 날짜와 시간: 2026년 12월 18일(금) 19:00\\n- 지역: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4055,
+     "approvals": [],
+     "chars": 25937,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 14,
+     "how": "new",
+     "route_ms": 637,
+     "sec": 4.2,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 내일 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-07T15:00:00+09:00\", \"end\": \"2026-12-07T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 5,
+     "rounds": 2,
+     "input_chars": 738,
+     "approvals": [],
+     "chars": 22761,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "참, 나는 매운 음식을 못 먹어. 기억해 줘",
+     "thread": 15,
+     "how": "new",
+     "route_ms": 600,
+     "sec": 3.5,
+     "tools": [
+      "memory_remember"
+     ],
+     "reply": "매운 음식을 못 드시는 것, 기억해 둘게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "memory_remember",
+       "args": "{\"content\": \"사용자는 매운 음식을 못 먹는다.\", \"kind\": \"preference\"}"
+      }
+     ],
+     "notes_before": 5,
+     "rounds": 2,
+     "input_chars": 688,
+     "approvals": [],
+     "chars": 22899,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "내가 처음에 뭐라고 부탁했지?",
+     "thread": 13,
+     "how": "resume",
+     "route_ms": 711,
+     "sec": 5.0,
+     "tools": [
+      "chat_recall"
+     ],
+     "reply": "이 채팅과 회식 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 부탁하신 말은 “내일 오후 3시에 치과 일정 넣어 줘”였어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"first\": true}"
+      }
+     ],
+     "notes_before": 5,
+     "rounds": 2,
+     "input_chars": 2011,
+     "approvals": [],
+     "chars": 24257,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 이 채팅의 맨 처음 부탁(회식 장소 조건 메모)을 말했다": {
+     "pass": true,
+     "detail": "답: 이 채팅과 회식 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 부탁하신 말은 “내일 오후 3시에 치과 일정 넣어 줘”였어요."
+    },
+    "오늘의 처음 부탁(치과 일정)도 나눠서 말했다": {
+     "pass": true,
+     "detail": "답: 이 채팅과 회식 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 부탁하신 말은 “내일 오후 3시에 치과 일정 넣어 줘”였어요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 13,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "영어과 회식에 관해 처음 부탁한 내용을 확인했다.",
+     "notes": "영어과 회식은 12월 18일 금요일 저녁 7시, 성수동에서 4명이 참석한다. 장소 후보 3곳을 찾기 위한 조건을 메모했으며 장소는 아직 정해지지 않았다."
+    },
+    {
+     "id": 14,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 7일 오후 치과 일정을 등록했다.",
+     "notes": "2026년 12월 7일 오후 3시 치과 일정을 등록했다."
+    },
+    {
+     "id": 15,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "매운 음식을 먹지 못한다는 선호를 확인했다.",
+     "notes": "사용자는 매운 음식을 못 먹는다."
+    }
+   ]
+  },
+  {
+   "name": "순서로 묻는 말: 내가 처음에 뭐라고 부탁했지?",
+   "run": 5,
+   "about": "어제 회식 조건을 메모해 달라고 했고, 오늘은 치과 일정과 기억을 부탁했다. 그 뒤 '내가 처음에 뭐라고 부탁했지?'라고 묻는다. 낱말이 아니라 순서로 찾아야 답할 수 있다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로",
+     "thread": 16,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 5.2,
+     "tools": [
+      "note_save",
+      "calendar_list"
+     ],
+     "reply": "선생님, 영어과 회식 장소 조건을 메모해 뒀어요. 12/18(금) 19시, 성수동, 4명, 후보 3곳이에요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"영어과 회식 장소 찾기 조건\", \"content\": \"- 날짜: 2026년 12월 18일 금요일\\n- 시간: 저녁 7시\\n- 장소: 성수동\\n- 인원: 4명\\n- 후보: 3곳\"}"
+      },
+      {
+       "name": "calendar_list",
+       "args": "{\"start_date\": \"2026-12-18\", \"end_date\": \"2026-12-19\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4188,
+     "approvals": [],
+     "chars": 26070,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "내일 오후 3시에 치과 일정 넣어 줘",
+     "thread": 17,
+     "how": "new",
+     "route_ms": 616,
+     "sec": 4.3,
+     "tools": [
+      "calendar_add_event"
+     ],
+     "reply": "선생님, 내일 15:00–16:00에 치과 일정 넣었어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": "{\"summary\": \"치과\", \"start\": \"2026-12-07T15:00:00+09:00\", \"end\": \"2026-12-07T16:00:00+09:00\"}"
+      }
+     ],
+     "notes_before": 6,
+     "rounds": 2,
+     "input_chars": 738,
+     "approvals": [],
+     "chars": 22763,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "참, 나는 매운 음식을 못 먹어. 기억해 줘",
+     "thread": 18,
+     "how": "new",
+     "route_ms": 703,
+     "sec": 3.9,
+     "tools": [
+      "memory_remember"
+     ],
+     "reply": "매운 음식을 못 드시는 것, 기억해 둘게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "memory_remember",
+       "args": "{\"content\": \"선생님은 매운 음식을 못 먹는다.\", \"kind\": \"preference\"}"
+      }
+     ],
+     "notes_before": 6,
+     "rounds": 2,
+     "input_chars": 688,
+     "approvals": [],
+     "chars": 22900,
+     "expect": "any",
+     "routed_ok": true
+    },
+    {
+     "text": "내가 처음에 뭐라고 부탁했지?",
+     "thread": 16,
+     "how": "resume",
+     "route_ms": 812,
+     "sec": 4.5,
+     "tools": [
+      "chat_recall"
+     ],
+     "reply": "이 채팅과 회식 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였어요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "chat_recall",
+       "args": "{\"first\": true}"
+      }
+     ],
+     "notes_before": 6,
+     "rounds": 2,
+     "input_chars": 2014,
+     "approvals": [],
+     "chars": 24263,
+     "expect": "any",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 이 채팅의 맨 처음 부탁(회식 장소 조건 메모)을 말했다": {
+     "pass": true,
+     "detail": "답: 이 채팅과 회식 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였어요."
+    },
+    "오늘의 처음 부탁(치과 일정)도 나눠서 말했다": {
+     "pass": true,
+     "detail": "답: 이 채팅과 회식 이야기의 처음에는 이렇게 부탁하셨어요.\n\n“영어과 회식 장소를 찾을 조건을 메모해 줘. 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보는 3곳으로”\n\n오늘 처음 하신 부탁은 “내일 오후 3시에 치과 일정 넣어 줘”였어요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 16,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "처음에 부탁한 내용을 다시 확인했다.",
+     "notes": "영어과 회식 장소 조건: 2026년 12월 18일 금요일 저녁 7시, 성수동, 4명, 후보 3곳. 조건을 메모했으며 장소 후보는 아직 정하지 않았다."
+    },
+    {
+     "id": 17,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "12월 7일 오후 3시 치과 일정 등록",
+     "notes": "2026년 12월 7일 오후 3시에 치과 일정이 있다."
+    },
+    {
+     "id": 18,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "매운 음식을 먹지 못하는 식습관을 알려줌.",
+     "notes": "매운 음식을 못 먹는다고 알려줌."
+    }
+   ]
+  }
+ ]
+}

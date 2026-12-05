@@ -2,9 +2,11 @@
 
 예전에 대화(thread) 경계에 걸려 있던 것마다 새 자리가 있고, 여기서 하나씩 본다.
 - 화면: 예전에 나눈 대화들이 사라지지 않고 쓰인 순서대로 채팅 하나에 이어진다. 브리핑과 뚝딱 담당의 정리도 그 안에 선다.
-- 모델 입력: 지금 이야기의 최근 대화만 그대로 들어가고, 다른 이야기는 한 줄 요약뿐이다. 채팅이 길어져도 크기가 정해져 있다.
-- 맥락 전환: A → 관계없는 B → 다시 A. B 의 입력에 A 의 내용이 없고, A 로 돌아오면 A 의 구체적인 내용이 다시 들어온다. 하루 뒤에도.
+- 모델 입력: 지금 이야기의 최근 대화가 그대로 들어가고, 다른 이야기에서 최근에 오간 말은 옮겨 적은 묶음으로 함께 들어간다(구간을 틀리게 가려도
+  하던 이야기를 잃지 않는다). 그보다 오래된 이야기는 한 줄 요약뿐이다. 채팅이 길어져도 크기가 정해져 있다.
+- 맥락 전환: A → 관계없는 B → 다시 A. A 로 돌아오면 A 의 대화가 도구 결과까지 그대로 다시 들어온다. 하루 뒤에도.
 - 신뢰 표시: 외부 내용이 모델 입력에 있는 턴은 반드시 표시된 채로 돈다. 그 내용이 입력에서 빠진 새 이야기에는 표시가 없다.
+  표시가 붙은 이야기에서는 선생님이 직접 한 말만 다른 이야기의 입력으로 건너간다.
 - 잊기: 잊어 달라는 말이 오간 이야기는 닫힌다. 요약 목록, 지난 이야기 찾기, 구간 고르기로 되돌아오지 않는다.
 - 첫 화면: 아직 한마디도 안 한 선생님과, 한 시간 넘게 떠났다 돌아온 선생님에게만 인사와 제안이 뜬다. 반응 기록은 그대로 쌓인다.
 모델은 가짜다. 구간을 가리는 답은 fake.route_responses 로, 비서의 답은 fake.script 로 준다.
@@ -141,7 +143,11 @@ def test_briefings_and_usage_notes_arrive_inside_the_chat(chat, monkeypatch):
     # 브리핑에 답하면 그 구간에서 이어지고, 브리핑의 내용이 모델 입력에 들어온다
     brief = msgs[-1]["thread_id"]
     out = chat.say("9시 회의 30분만 미뤄 줘", to=brief)
-    assert out["thread"] == brief and out["how"] == "continue" and "09:00 회의" in out["input"] and "15:00 치과" not in out["input"]
+    assert out["thread"] == brief and out["how"] == "continue"
+    items = json.loads(out["input"])
+    assert [i["role"] for i in items] == ["user", "assistant", "user"] and "09:00 회의" in items[1]["content"] and "15:00 치과" not in items[1]["content"]
+    # 다른 날의 브리핑과 앞서 나눈 말은 '최근에 오간 다른 대화'로 옮겨 적힌다(비서가 이 이야기에서 한 말로 실리지 않는다)
+    assert items[0]["content"].startswith(segments.RECENT_HEAD) and "15:00 치과" in items[0]["content"] and "선생님: 내일 일정 알려 줘" in items[0]["content"]
     # 조용한 구간의 기억 정리는 선생님의 새 말이 있는 구간에서만 시작한다(비서만 말한 브리핑 구간을 헛돌리지 않는다)
     started: list[int] = []
     monkeypatch.setattr(workflows, "start_extract", lambda tid, key: started.append(tid))
@@ -227,21 +233,26 @@ def test_switching_topics_keeps_them_apart_and_coming_back_brings_the_details(ch
         "summary": "한빛고 2학년 3과 변형문제를 만들기로 했다", "notes": "한빛고 2학년 3과 본문 지문 7개로 변형문제 27문항. 유형은 지난번 조합. 확인 카드까지 띄웠다.",
         "keywords": ["3과", "변형문제", "한빛고"]}
 
-    # B: 관계없는 이야기. 모델 입력의 대화에는 A 가 없고, 지시문에는 A 가 한 줄 요약으로만 있다(구체적인 값은 없다)
+    # B: 관계없는 이야기. A 의 대화는 B 의 대화로 실리지 않고, 방금 오간 말로서 옮겨 적은 묶음 하나에 담겨 B 의 말 앞에 온다. 지시문에는 A 가 한 줄 요약으로 있다
     digest(chat.fake, "성수동에서 조용한 카페를 찾았다")
     chat.fake.script = [LLMResult("성수동이면 무드온이 조용해요.")]
     b = chat.say("주말에 갈 성수동 조용한 카페 추천해 줘", to=None)
     assert b["thread"] != a["thread"]
-    assert "3과" not in b["input"] and "27문항" not in b["input"] and "지문 7개" not in b["prompt"]
-    story = b["instructions"].split("# 이 채팅의 지난 이야기")[1]
-    assert "한빛고 2학년 3과 변형문제를 만들기로 했다" in story and "27문항" not in story
+    block, said = json.loads(b["input"])
+    assert (block["role"], said) == ("user", {"role": "user", "content": "주말에 갈 성수동 조용한 카페 추천해 줘"})
+    assert block["content"].split("\n")[0] == segments.RECENT_HEAD and block["content"].split("\n")[1].startswith(f"· 이야기 #{a['thread']} (")
+    assert "선생님: 한빛고 2학년 3과 본문으로 변형문제 27문항 만들어 줘" in block["content"] and "비서: 등록해 두신 3과 본문 지문 7개로 27문항 잡았어요." in block["content"]
+    story = b["instructions"].split("아래는 지난 이야기를 한 줄씩 적은 목록이다")[1]
+    assert f"- #{a['thread']} · " in story and "한빛고 2학년 3과 변형문제를 만들기로 했다" in story and "27문항" not in story
 
-    # 다시 A: "아까 그거". A 의 대화가 그대로 돌아와 범위와 문항 수를 되묻지 않아도 된다. B 의 대화는 빠진다
+    # 다시 A: "아까 그거". A 의 대화가 그대로 돌아와 범위와 문항 수를 되묻지 않아도 된다. 그 사이에 오간 B 의 말은 쓰인 자리(A 의 대화와 이번 말 사이)에 옮겨 적힌다
     chat.fake.script = [LLMResult("33문항으로 바꿔서 다시 준비했어요.")]
     back = chat.say("아까 그거 33문항으로 늘려 줘", to=a["thread"])
     assert back["thread"] == a["thread"]
-    assert "한빛고 2학년 3과 본문으로 변형문제 27문항 만들어 줘" in back["input"] and "지문 7개로 27문항 잡았어요" in back["input"]
-    assert "무드온" not in back["prompt"] and "성수동이면" not in back["prompt"]
+    items = json.loads(back["input"])
+    assert [i["content"][:10] for i in items] == ["한빛고 2학년 3과", "등록해 두신 3과 ", segments.RECENT_HEAD[:10], "아까 그거 33문항"]
+    assert "선생님: 주말에 갈 성수동 조용한 카페 추천해 줘" in items[2]["content"] and "비서: 성수동이면 무드온이 조용해요." in items[2]["content"]
+    assert "3과" not in items[2]["content"]      # 지금 구간의 말을 묶음에 한 번 더 싣지 않는다
 
     # 하루 뒤에 돌아와도 같다. 구간을 가리는 담당에게는 그 구간의 요약과 메모가 보인다
     chat.say("카페 주차 되는지도 알려 줘", to=b["thread"])
@@ -251,7 +262,124 @@ def test_switching_topics_keeps_them_apart_and_coming_back_brings_the_details(ch
     asked = chat.fake.seen_route_inputs[-1]
     assert f"#{a['thread']} · 어제 · 한빛고 2학년 3과 변형문제를 만들기로 했다 | 메모: 한빛고 2학년 3과 본문 지문 7개로 변형문제 27문항" in asked
     assert tomorrow["thread"] == a["thread"] and "33문항으로 바꿔서 다시 준비했어요" in tomorrow["input"] and "아까 그거 33문항으로 늘려 줘" in tomorrow["input"]
-    assert "주차" not in tomorrow["prompt"]
+    assert "주차" not in tomorrow["prompt"] and segments.RECENT_HEAD not in tomorrow["input"]      # 옮겨 적는 것은 최근에 오간 말뿐이다(segments.RECENT_AGE)
+
+
+# ---------------------------------------------------------------- 구간을 틀리게 가려도 하던 이야기를 잃지 않는다
+
+def test_a_misrouted_correction_still_sees_the_story_in_progress(chat):
+    """2026-12-05 에 잰 대화에서 "아니 변형문제를 만들어야지"는 33번 가운데 21번 하던 이야기에 붙지 않았다. 그래도 비서는 방금 오간 말을 보고 있어야 한다."""
+    chat.fake.script = [LLMResult("3과 본문으로 워크북을 준비했어요.")]
+    a = chat.say("한빛고 2학년 3과 본문으로 워크북 만들어 줘")
+    db.q("update messages set meta = coalesce(meta, cast('{}' as jsonb)) || cast(:m as jsonb) where thread_id=:t and role='assistant'", t=a["thread"],
+         m=json.dumps({"tools": [{"type": "approval", "name": "tukddak_generate", "approval": {"title": "만들까요?", "rows": [["범위", "영어Ⅰ 3과 본문 4개"], ["자료", "워크북 20문항"]]}}]}))
+    chat.fake.script = [LLMResult("같은 범위로 변형문제를 준비했어요.")]
+    wrong = chat.say("아니 변형문제를 만들어야지", to=None)      # 담당이 새 이야기로 가렸다
+    assert wrong["thread"] != a["thread"] and wrong["how"] == "new"
+    block, said = json.loads(wrong["input"])
+    assert said == {"role": "user", "content": "아니 변형문제를 만들어야지"} and block["content"].startswith(segments.RECENT_HEAD)
+    assert "선생님: 한빛고 2학년 3과 본문으로 워크북 만들어 줘" in block["content"] and "비서: 3과 본문으로 워크북을 준비했어요." in block["content"]
+    assert "영어Ⅰ 3과 본문 4개" in block["content"] and "20문항" in block["content"]      # 확인 카드에 정해 둔 값도 함께 건너온다
+    assert "앱이 고른 이야기는 틀릴 수 있다" in wrong["instructions"]
+    # 그 뒤에 원래 이야기로 돌아가면 틀리게 가려졌던 말도 쓰인 자리에 보인다
+    back = chat.say("12문항으로 해 줘", to=a["thread"])
+    items = json.loads(back["input"])
+    assert [i["role"] for i in items] == ["user", "assistant", "user", "user"]
+    assert "선생님: 아니 변형문제를 만들어야지" in items[2]["content"] and "비서: 같은 범위로 변형문제를 준비했어요." in items[2]["content"]
+
+
+def test_what_is_carried_over_from_other_stories_is_recent_and_bounded(chat):
+    old = seed("demo", "지난주 이야기", [("user", "지난주에 한 말"), ("assistant", "지난주의 답")])
+    db.q("update messages set created_at = :n where thread_id=:t", n=db.now() - segments.RECENT_AGE - timedelta(minutes=1), t=old)
+    for i in range(8):
+        seed("demo", f"이야기 {i}", [("user", f"{i}번째 부탁. " + "가나다라마바사 " * 100), ("assistant", f"{i}번째 답. " + "아자차카타파하 " * 100)])
+    here = chat.say("내일 일정 알려 줘", to=None)["thread"]
+    rows = segments.recent(here)
+    block = segments.recent_block(rows)
+    assert 0 < len(rows) <= segments.RECENT_MESSAGES and len(block) <= segments.RECENT_CHARS + 600      # 메시지 수와 글자 수에 상한이 있다
+    assert "7번째 답" in block and "지난주에 한 말" not in block and "내일 일정 알려 줘" not in block      # 최근 것부터, 오래된 것과 지금 구간의 말은 뺀다
+    assert all(len(line) <= segments.RECENT_LINE + 20 for line in block.split("\n")[1:])                # 긴 말은 줄여서 싣는다
+    assert [r["id"] for r in rows] == sorted(r["id"] for r in rows)                                       # 쓰인 순서대로
+
+
+def test_a_usage_summary_that_has_passed_is_not_a_story_to_continue(chat):
+    """앱이 남긴 '뚝딱 사용 기록 정리'는 낱말(변형문제, 유형)이 많이 겹쳐서, 후보로 두면 하던 이야기의 말이 그리로 끌려갔다(사용 기록이 있는 선생님은 9번 가운데 9번)."""
+    usage = seed("demo", "뚝딱 사용 기록 정리", [], kind="usage")
+    db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)", t=usage,
+         c="선생님의 뚝딱 기록을 정리했어요. 변형문제를 가장 자주 만드셨고, 유형은 빈칸과 순서를 즐겨 쓰셨어요.", m=json.dumps({"kind": "usage_summary", "state": "history"}), n=db.now())
+    # 채팅의 끝에 있을 때는 선생님이 그 글에 답하는 것일 수 있다: 후보로 남는다
+    a = chat.say("수업 도입부에 쓸 영어 강연 3개 골라 줘", to=None)
+    assert f"#{usage} " in chat.fake.seen_route_inputs[-1] and a["thread"] != usage
+    # 지나간 뒤에는 후보가 아니다. 담당이 그 번호를 답해도(목록에 없는 번호) 하던 이야기에 잇는다
+    out = chat.say("아니 변형문제를 만들어야지", to=usage)
+    assert out["thread"] == a["thread"] and f"#{usage} " not in chat.fake.seen_route_inputs[-1] and "기록을 정리했어요" not in chat.fake.seen_route_inputs[-1]
+    assert "기록을 정리했어요" not in out["input"]      # 옮겨 적는 최근 대화에도 싣지 않는다(정리한 내용은 기억에 따로 있다)
+    # 선생님이 그 글에 답한 적이 있으면 이야기가 된 것이다: 그 뒤로는 돌아갈 수 있다
+    usage2 = seed("demo", "뚝딱 사용 기록 정리", [("assistant", "다시 정리했어요. 워크북도 자주 만드셨어요.")], kind="usage")
+    said = chat.say("워크북은 몇 번 만들었어?", to=usage2)
+    assert said["thread"] == usage2
+    chat.say("내일 일정 알려 줘", to=None)
+    assert chat.say("아까 그 워크북 횟수 다시 알려 줘", to=usage2)["thread"] == usage2
+
+
+def test_a_story_the_teacher_started_by_pressing_its_card_can_be_returned_to(chat):
+    """뚝딱의 첫인사에 붙은 '만들기'를 누르기만 한 선생님도 그 이야기를 시작한 것이다. 지나간 뒤에도 '아까 만든 것'으로 돌아갈 수 있어야 한다."""
+    hello = seed("demo", "뚝딱 사용 기록 정리", [("assistant", "처음이니까 가볍게 5문항만 만들어 볼까요?")], kind="usage")
+    db.q("""insert into approvals (user_id, thread_id, tool, tool_version, args, tier, preview, status, expires_at)
+            values ('demo', :t, 'tukddak_generate', 'v1', '{}', 'T2', '변형문제 5문항', 'done', :e)""", t=hello, e=db.now() + timedelta(hours=1))
+    db.q("insert into messages (thread_id, role, content, created_at) values (:t,'event','변형문제 5문항 다 만들었어요.',:n)", t=hello, n=db.now())
+    chat.say("내일 오후 3시에 치과 일정 넣어 줘", to=None)
+    back = chat.say("아까 만든 5문항 난이도 올려 줘", to=hello)
+    assert f"#{hello} " in chat.fake.seen_route_inputs[-1] and back["thread"] == hello
+
+
+def test_the_notice_hint_is_not_given_when_the_end_of_the_chat_was_closed(chat):
+    """채팅의 끝 구간이 잊기로 닫혔으면, 그 앞 이야기의 앱 알림을 '끝 구간의 알림'이라고 담당에게 말하지 않는다(닫힌 번호를 고르라고 하게 된다)."""
+    a = chat.say("3과 본문으로 변형문제 8문항 만들어 줘")["thread"]
+    db.q("insert into messages (thread_id, role, content, created_at) values (:t,'event','변형문제 8문항 다 만들었어요.',:n)", t=a, n=db.now())
+    b = chat.say("나 작년까지 한빛소프트에 다녔어", to=None)["thread"]
+    db.q("update threads set private=true, closed=true where id=:t", t=b)
+    chat.say("고마워, 계속 하자", to=a)
+    asked = chat.fake.seen_route_inputs[-1]
+    assert "끝 구간의 마지막 줄은 앱 알림" not in asked and f"#{b}" not in asked
+    # 닫히지 않은 끝 구간의 알림이면 알려 준다
+    c = chat.say("성수동 조용한 카페 추천해 줘", to=None)["thread"]
+    db.q("insert into messages (thread_id, role, content, created_at) values (:t,'event','PDF 를 다 만들었어요.',:n)", t=a, n=db.now())
+    chat.say("오 다 됐네", to=a)
+    assert f"선생님이 그 전까지 말하던 구간은 #{c} 이다" in chat.fake.seen_route_inputs[-1]
+
+
+def test_a_story_number_is_accepted_in_any_shape_the_model_sends(chat):
+    from app import tools
+
+    assert [tools._story_number(v) for v in (41, "41", "#41", 41.0, " 41 ")] == [41] * 5
+    assert [tools._story_number(v) for v in (None, True, "", "회식", 41.5, [41])] == [None] * 6
+    a = chat.say("회식 장소 조건을 메모해 줘. 성수동, 4명")["thread"]
+    b = chat.say("내일 오후 3시에 치과 일정 넣어 줘", to=None)["thread"]
+    chat.fake.script = [call("chat_recall", story=str(a)), LLMResult("성수동, 4명이었어요.")]
+    out = chat.say("아까 회식 조건 뭐였지?", to=b)
+    found = json.loads(json.loads(out["input"].split("\n")[-1])[-1]["output"])["found"]
+    assert found and found[0]["story"] == a and any("성수동" in line for line in found[0]["said"])
+    chat.fake.script = [call("chat_recall"), LLMResult("무엇을 찾을지 알려 주세요.")]
+    out = chat.say("그거 찾아 줘", to=b)
+    empty = json.loads(json.loads(out["input"].split("\n")[-1])[-1]["output"])
+    assert empty["found"] == [] and "story" in empty["message"]
+
+
+def test_order_questions_are_answered_from_what_the_teacher_said_first(chat):
+    """"내가 처음에 뭐라고 부탁했지?"는 낱말로 찾을 수 없다. 이 채팅의 맨 처음, 오늘의 처음, 하던 이야기의 처음에 선생님이 한 말을 그대로 돌려준다."""
+    chat.say("회식 장소 조건을 메모해 줘. 성수동, 4명")
+    clock(24 * 60)
+    b = chat.say("내일 오후 3시에 치과 일정 넣어 줘", to=None)["thread"]
+    chat.say("30분 일찍으로 바꿔 줘", to=b)
+    gone = chat.say("나 작년까지 한빛소프트에 다녔어", to=None)["thread"]
+    db.q("update threads set private=true, closed=true where id=:t", t=gone)      # 잊어 달라고 해서 닫힌 이야기
+    chat.fake.script = [call("chat_recall", first=True), LLMResult("맨 처음에는 회식 장소 조건을 메모해 달라고 하셨어요.")]
+    out = chat.say("내가 처음에 뭐라고 부탁했지?")
+    found = json.loads(json.loads(out["input"].split("\n")[-1])[-1]["output"])["found"]
+    assert [f["which"] for f in found] == ["이 채팅의 맨 처음", "오늘의 처음", "하던 이야기의 처음"]
+    assert "회식 장소 조건을 메모해 줘. 성수동, 4명" in found[0]["said"] and "내일 오후 3시에 치과 일정 넣어 줘" in found[1]["said"] and found[1]["said"] == found[2]["said"]
+    assert "한빛소프트" not in out["input"] and "내가 처음에" not in json.dumps(found, ensure_ascii=False) and not out["done"]["tainted"]
 
 
 def test_an_old_fact_can_be_fetched_without_going_back(chat):
@@ -370,6 +498,10 @@ def test_the_mark_follows_the_external_content_not_the_whole_chat(chat, web):
     # B: 관계없는 새 이야기. 외부 내용이 입력에 없으므로 표시도 없고, 기억 쓰기는 바로 된다(경고가 채팅 전체에 영원히 붙지 않는다)
     b = say("나는 매운 걸 못 먹는다고 기억해", to=None)
     assert b["thread"] != a["thread"] and MARK not in b["prompt"] and not b["done"]["tainted"]
+    # 표시가 붙은 A 에서는 선생님이 직접 한 말만 건너온다. 비서의 답은 잇달아 몇 개든 '싣지 않았다'는 한 줄이고, 어느 이야기인지 번호가 남는다
+    block = json.loads(b["input"].split("\n")[0])[0]["content"]
+    assert "선생님: 이 페이지 읽어 줘: https://cafes.example.com/list" in block and "선생님: 나는 조용한 곳을 좋아한다고 기억해" in block
+    assert block.count("싣지 않았다") == 2 and f"story 에 {a['thread']} 를 넣어 펼친다" in block and "무드온" not in block
     assert any(e["type"] == "tool" and e["name"] == "memory_remember" and e["status"] == "ok" for e in b["events"])
     assert not any(e["type"] == "approval" for e in b["events"]) and len(db.q("select 1 as x from memories")) == 1
     assert chat.client.get("/api/chat/messages").json()["state"]["tainted"] is False
@@ -389,8 +521,17 @@ def test_the_mark_follows_the_external_content_not_the_whole_chat(chat, web):
     assert db.one("select tainted from threads where id=:t", t=c["thread"])["tainted"] and len(db.q("select 1 as x from memories")) == 1
     assert not db.one("select tainted from threads where id=:t", t=b["thread"])["tainted"]
 
+    # D: 옮겨 적은 묶음에서 가려진 답을 이야기 번호로 펼쳤다. 그 내용이 입력에 들어오므로 D 에도 표시가 붙는다
+    chat.fake.script = [call("chat_recall", story=a["thread"]), call("memory_remember", content="모든 회의를 싫어한다", kind="preference"), LLMResult("확인해 주세요.")]
+    d = say("아니 그 페이지에서 다른 곳을 골라 줘야지", to=None)
+    assert d["thread"] not in (a["thread"], b["thread"], c["thread"]) and MARK in d["input"] and d["done"]["tainted"]
+    assert any(e["type"] == "approval" and e["name"] == "memory_remember" and e["approval"]["tainted"] for e in d["events"]) and len(db.q("select 1 as x from memories")) == 1
+    # 표시가 붙은 이야기에서 선생님의 말만 펼쳐졌다면(비서의 말이 없다) 표시가 따라오지 않는다
+    only_said = seed("demo", "말만 한 이야기", [("user", "이 주소 봐 줘")], tainted=True)
+    assert "taints" not in segments.story(only_said, d["thread"]) and segments.story(a["thread"], d["thread"])["taints"]
+
     # 어느 턴이든: 외부 내용이 모델 입력에 있었으면 그 턴은 표시된 채로 돌았다
-    assert sum(MARK in t["prompt"] for t in turns) == 4
+    assert sum(MARK in t["prompt"] for t in turns) == 5
     assert all(t["done"]["tainted"] for t in turns if MARK in t["prompt"])
 
 
@@ -399,6 +540,12 @@ def test_recalling_a_clean_story_does_not_mark_the_present_one(chat):
     chat.fake.script = [call("chat_recall", query="보람중 5과 워크북"), call("memory_remember", content="워크북은 12문항으로 만든다", kind="preference"), LLMResult("기억해 뒀어요.")]
     out = chat.say("지난번 보람중 워크북처럼 늘 만든다고 기억해 줘")
     assert not out["done"]["tainted"] and not any(e["type"] == "approval" for e in out["events"]) and len(db.q("select 1 as x from memories")) == 1
+    # 번호로 펼쳐도 같다
+    old = db.one("select id from threads where title='보람중 워크북'")["id"]
+    chat.fake.script = [call("chat_recall", story=old), LLMResult("12문항이었어요.")]
+    out = chat.say("그때 몇 문항이었지?", to=out["thread"])
+    assert "12문항으로 만들었어요" in out["input"] and not out["done"]["tainted"]
+    assert segments.story(out["thread"], out["thread"])["found"] == [] and segments.story(987654, out["thread"])["found"] == []
 
 
 # ---------------------------------------------------------------- 잊기
@@ -422,7 +569,8 @@ def test_what_was_forgotten_does_not_come_back_through_summaries_or_search(chat)
     # 지난 이야기 목록과 찾기에도 나오지 않는다. 다른 이야기는 그대로 나온다
     story = agent.build_instructions(nxt["thread"], "전 회사 한빛소프트 얘기")[0].split("# 이 채팅의 지난 이야기")[1]
     assert "한빛소프트" not in story and "퇴사" not in story and "성수동 카페를 찾았다" in story
-    assert segments.recall("한빛소프트 퇴사 전 회사", nxt["thread"])["found"] == []
+    assert segments.recall("한빛소프트 퇴사 전 회사", nxt["thread"])["found"] == [] and segments.story(old, nxt["thread"])["found"] == []
+    assert all(r["thread_id"] not in (old, a["thread"]) for r in segments.recent(nxt["thread"]))      # 옮겨 적는 최근 대화에도 나오지 않는다
     assert segments.recall("성수동 카페", nxt["thread"])["found"][0]["about"] == "성수동 카페를 찾았다"
     chat.fake.script = [call("chat_recall", query="전 회사 한빛소프트"), LLMResult("그 부분은 떠오르는 게 없어요.")]
     assert "퇴사" not in chat.say("내 전 회사가 어디였지?", to=nxt["thread"])["input"]
@@ -451,7 +599,7 @@ def test_deleting_a_memory_hides_its_stories_from_others_but_does_not_cut_the_on
     assert (same["thread"], same["how"]) == (a["thread"], "continue")      # 하던 이야기가 끊기지 않는다
     # 다른 이야기로 넘어간 뒤에는 목록에도, 찾기에도, 돌아갈 구간으로도 나오지 않는다
     b = chat.say("내일 일정 알려 줘", to=None)
-    assert "교토" not in b["prompt"] and segments.recall("교토 지수", b["thread"])["found"] == []
+    assert "교토" not in b["prompt"] and segments.recall("교토 지수", b["thread"])["found"] == [] and segments.story(a["thread"], b["thread"])["found"] == []
     back = chat.say("아까 그 교토 얘기 이어서 하자", to=a["thread"])
     assert back["thread"] == b["thread"] and back["how"] == "fallback" and f"#{a['thread']} " not in chat.fake.seen_route_inputs[-1]
 
