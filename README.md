@@ -108,6 +108,7 @@
 | `Login.tsx`, `auth.ts` | 로그인하지 않았을 때의 대화 화면과 뚝딱 계정 로그인 처리. 뚝딱이 인사 두 마디를 채팅의 첫인사처럼 한 글자씩 쓰고(`typed.ts` 의 `useTypedLines` 를 함께 쓴다), 다 쓰면 로그인 카드가 올라온다. 쓰는 도중에 화면이나 키를 누르면 바로 다 보인다. 같은 창에서 이미 봤거나 로그인한 적이 있으면 다시 쓰지 않는다(로그아웃, 소셜 로그인 화면에서 뒤로 오기, 새로 고침) |
 | `Me.tsx` | 나: 캐릭터(이름 · 말투 · 색), 기억, 연결(계정 맡기기와 끊기 포함), 루틴과 알림, 활동 기록, 데모 도구 |
 | `ui.tsx`, `theme.ts`, `hooks.ts` | 아이콘, 카드 부품, 캐릭터 색 여섯 가지와 모양 세 가지 |
+| `fresh.ts` | 열어 둔 화면을 새로 배포된 화면으로 바꾼다. 서버가 API 응답마다 알리는 빌드 번호가 화면의 것과 다르면 새로 고친다. 잃을 것이 있거나(답을 받는 중, 쓰다 만 글, 붙여 둔 파일, 열어 둔 고치기 창) 선생님이 화면을 쓰고 있는 동안에는 기다린다 |
 | `Mascot.tsx`, `mascotRig.ts`, `mascotStamp.ts` | 캐릭터. 모양 셋(말랑이, 망치연필, 도장)과 상황별 움직임 여덟 가지. 도장은 three.js 로 그린 3D 이고 고른 사람만 따로 내려받는다 |
 
 기본 이름은 "뚝딱"이고, 말투는 뚝딱 조교의 목소리를 따른다(담백한 해요체, 호칭은 "선생님"). 규칙은 `backend/app/voice.py` 한 곳에 있고 대화, 아침 브리핑, 제안 카드의 지시문이 함께 쓴다. 정본은 뚝딱 채팅의 `tukddak_agent/app/agents/chat/persona/tukddak_voice.md` 이며, 옮겨 적은 기준 날짜와 다르게 둔 곳은 `voice.py` 머리말에 적어 두었다. 답의 순서와 도구 쓰는 법은 `backend/app/agent.py` 의 `SYSTEM`(말하는 방식)에서 정한다. 사용자가 나 > 캐릭터에서 이름이나 말투를 바꾸면 그쪽이 우선한다.
@@ -152,6 +153,7 @@ cd backend
 .venv/bin/python scripts/progress_stage_check.py    # 같은 것을 실제 stage 뚝딱과 실제 모델로(이 컴퓨터에서 띄운 앱. --deployed 는 배포된 서버, --generate 는 변형문제 1문항까지). 도는 동안 "다 됐어요?"라고 물어 답도 본다
 .venv/bin/python scripts/starter_flow_check.py      # 첫 화면의 제안(맞춤 제안, 누름과 안 누름의 기록, 기억을 껐을 때, 일정이 없을 때와 생겼을 때, 처음 온 선생님의 첫 버튼, 만들어 온 선생님이 비서를 처음 열었을 때, 돌아온 선생님께 건네는 챙길 일) 25가지를 실제 브라우저로 확인(화면은 docs/demo/starters/)
 .venv/bin/python scripts/first_screen_stage_check.py --out <폴더>   # 배포된 서버(stage)에서, 만들어 온 선생님이 비서를 처음 열었을 때의 첫 화면을 실제 계정으로 확인(읽기만 하고, 버튼이 보였다는 기록도 남기지 않는다. --press 를 주면 자료 버튼을 눌러 확인 카드까지 본다)
+.venv/bin/python scripts/reload_regression_check.py  # 새로 배포된 화면으로 스스로 바뀌는지 8가지를 로컬 Chromium과 모의 API로 확인(열어 두기만 한 화면, 예전 화면이 뜬 직후, 쓰다 만 글, 쓰고 있는 화면, 30초 동안 만지지 않은 화면, 답을 받는 중, 붙여 둔 파일, 되풀이하지 않기)
 .venv/bin/python -m evals.starter_eval --label try  # 첫 화면의 제안 평가: 선생님의 상태 열세 가지에 실제 모델로 제안을 뽑고, 뜬 버튼을 모두 눌러 보고, 채점한다(--real-web 은 웹 조회도 실제로)
 .venv/bin/python -m evals.starter_eval --compare grounded-before grounded-after   # 두 결과를 상태별로 나란히 놓는다
 .venv/bin/python -m evals.context_eval --label try  # 맥락 전환 평가: 이야기가 바뀌고 돌아오는 장면 열네 가지를 실제 모델로 돌려 되묻지 않는지, 다른 이야기를 끌어오지 않는지, 신뢰 표시와 잊기가 맞는지 본다
@@ -325,6 +327,11 @@ ops/deploy-gcloud.sh secrets  # 모델 키를 이 서비스 계정이 읽게 한
   토큰 보관 키(`…-token-key`)와 맡긴 비밀번호를 여는 키(`…-login-seal-key`)는 `ops/deploy-gcloud.sh secrets` 가 처음 한 번 만든다. 둘 가운데 하나라도 없으면 배포 스크립트가 멈춘다.
   맡긴 비밀번호를 여는 키는 아직 만들지 않았다. 이 브랜치를 배포하기 전에 `ops/deploy-gcloud.sh secrets` 를 한 번 돌려야 한다.
 - 아무도 안 쓰면 인스턴스가 0대로 내려간다(첫 접속이 몇 초 느리다). 떠 있는 동안에는 CPU 를 계속 받아 기억 정리·조사 카드·아침 브리핑이 돈다. 최대 1대.
+- 배포하면 서버는 곧바로 새것이 되고, 선생님이 열어 둔 화면은 스스로 새로 고쳐 새 화면이 된다. 빌드할 때 `index.html` 에 화면의 번호를 적고(`frontend/vite.config.ts`),
+  서버가 그 번호를 API 응답마다 `x-web-build` 로 알린다(`backend/app/webbuild.py`). 화면은 자기 번호와 다르면 새로 고친다(`frontend/src/fresh.ts`).
+  화면이 가려져 있거나, 연 뒤로 만진 적이 없거나, 마지막으로 만진 지 30초가 지났을 때만 한다. 답을 받는 중이거나 쓰다 만 글, 붙여 둔 파일, 열어 둔 고치기 창이 있으면 기다린다.
+  번호는 화면이 달라졌을 때만 바뀐다(서버만 고친 배포에서는 새로 고치지 않는다). 이 기능이 들어가기 전의 화면을 열어 둔 사람은 한 번은 직접 새로 고쳐야 한다.
+  `index.html` 은 브라우저가 올 때마다 서버에 새것인지 묻고(`no-cache`), 이름에 해시가 든 `assets/` 는 오래 두고 쓴다.
 - 컨테이너는 `backend/requirements.lock`(시험을 통과한 환경 그대로의 버전)으로 깐다. 패키지를 바꾸면 `uv pip freeze --python .venv/bin/python > requirements.lock` 으로 다시 만든다.
 - 소셜 로그인이 이 주소로 돌아오려면 뚝딱 Supabase 의 Redirect URLs 에 위 주소가 들어 있어야 한다. 들어올 계정을 좁히려면 `LOGIN_ALLOWED_EMAILS="@tukddak.com" ops/deploy-gcloud.sh`.
 
