@@ -76,6 +76,7 @@ class ToolSpec:
     brief: Callable[[dict[str, Any]], str] | None = None       # 확인 카드를 띄운 뒤 모델에게 알려 줄 것(서버가 무엇을 채웠는지)
     note_fn: Callable[[dict[str, Any]], str | None] | None = None   # 인자에 따라 달라지는 한마디(예: 문항 수에 따라 걸리는 시간)
     form: Callable[[dict[str, Any]], dict | None] | None = None     # 확인 카드 안에서 값을 고치는 칸에 쓸 것(예: 동형모의고사의 유형별 문항 수)
+    above: Callable[[dict[str, Any]], dict | None] | None = None    # 확인 카드 위에 붙는 안내 카드(예: 크레딧이 모자라 줄인 구성일 때의 부족 안내와 충전)
     # 모델에게 내놓지 않는 도구. 앱의 코드만 확인 카드를 만들 수 있고(인자를 모델이 짓지 못한다), 실행은 여느 도구처럼 승인 버튼으로만 한다.
     internal: bool = False
     # 읽는 도구(그 결과를 봐야 다음 일을 할 수 있다). 확인 카드로 승인받아 실행됐으면 그 결과로 대화를 이어 간다(app/followup.py).
@@ -164,43 +165,47 @@ def mark_tainted(thread_id: int | None) -> None:
         db.q("update threads set tainted=true where id=:i and user_id=:u", i=thread_id, u=db.uid())
 
 
+def _failed(name: str, out: dict[str, Any], shown: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """도구가 하지 못했을 때의 (모델에게 줄 결과, 화면 이벤트).
+    out["message"] 는 모델에게 주는 안내다(원인, 다음에 할 일, 도구와 인자의 이름, 오류 글). 화면의 도구 줄에는 싣지 않는다.
+    화면에는 도구가 선생님께 보일 말로 따로 적어 준 한 줄(shown: ui_summary 나 user_message)만 나간다. 없으면 '잘 안 됐어요'만 보이고, 까닭은 답이 말한다."""
+    return out, {"type": "tool", "name": name, "status": "error", "summary": (shown or "").strip()}
+
+
 def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """모델이 부른 도구를 실행한다. (모델에게 줄 결과, 화면 이벤트) 를 돌려준다."""
     spec = REGISTRY.get(name)
     if spec is None or spec.internal:
-        out = {"status": "error", "message": f"'{name}' 라는 도구는 없어요. 도구 목록에 있는 이름만 쓰세요."}
-        return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
+        return _failed(name, {"status": "error", "message": f"'{name}' 라는 도구는 없어요. 도구 목록에 있는 이름만 쓰세요."})
     missing = [k for k in spec.parameters.get("required", []) if k not in args]
     if missing:
-        out = {"status": "error", "message": f"필수 인자가 빠졌어요: {', '.join(missing)}. 다시 호출하세요."}
         audit(spec.name, spec.version, spec.tier, args, "invalid_args", ctx)
-        return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
+        return _failed(name, {"status": "error", "message": f"필수 인자가 빠졌어요: {', '.join(missing)}. 다시 호출하세요."})
 
     if spec.prepare is not None:
         try:
             args = spec.prepare(ctx, args)
         except Refused as e:
             audit(spec.name, spec.version, spec.tier, args, "refused", ctx, detail={"reason": str(e)[:200]})
-            # 거절의 글은 모델에게 주는 안내다. 화면에 보일 한 줄을 따로 줬으면(ui_summary) 그것을 보인다.
+            # 거절의 글은 모델에게 주는 안내라서 화면에 보이지 않는다. 화면에는 따로 준 한 줄(ui_summary)만 보인다(_failed).
             # 못 한 것이 아니라 선생님께 여쭤볼 것이 남은 경우(ui_asks)는 실패로 그리지 않는다.
             # 거절과 함께 선생님이 바로 누를 수 있는 것(예: 크레딧 충전)이 있으면 카드로 싣는다(ui_card). 화면에만 쓰는 값은 모델에게 가지 않는다.
             extra = {k: v for k, v in e.extra.items() if k not in ("ui_summary", "ui_asks", "ui_card")}
-            out = {"status": "error", "message": str(e), **extra}
             shown = e.extra.get("ui_summary")
-            ev = {"type": "tool", "name": name, "status": "asked" if shown and e.extra.get("ui_asks") else "error", "summary": shown or str(e)}
+            out, ev = _failed(name, {"status": "error", "message": str(e), **extra}, shown)
+            if shown and e.extra.get("ui_asks"):
+                ev["status"] = "asked"
             if e.extra.get("ui_card"):
                 ev["card"] = e.extra["ui_card"]
             return out, ev
         except Exception as e:  # noqa: BLE001
             audit(spec.name, spec.version, spec.tier, args, "error", ctx, detail={"error": str(e)[:200]})
             traceback.print_exc()
-            out = {"status": "error", "message": f"요청을 확인하지 못했어요: {e}"}
-            return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
+            return _failed(name, {"status": "error", "message": f"요청을 확인하지 못했어요: {e}"})
     try:
         tier = effective_tier(spec, ctx.tainted, ctx, args)
     except Exception as e:  # noqa: BLE001
-        out = {"status": "error", "message": f"요청을 확인하지 못했어요: {e}"}
-        return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
+        return _failed(name, {"status": "error", "message": f"요청을 확인하지 못했어요: {e}"})
     if tier in ("T2", "T3"):
         appr = create_approval(ctx, spec, args, tier)
         audit(spec.name, spec.version, tier, args, "approval_required", ctx, approval_id=appr["id"])
@@ -229,8 +234,7 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
     except Exception as e:  # noqa: BLE001
         audit(spec.name, spec.version, tier, args, "error", ctx, detail={"error": str(e)})
         traceback.print_exc()
-        out = {"status": "error", "message": f"도구 실행 중 오류: {e}"}
-        return out, {"type": "tool", "name": name, "status": "error", "summary": out["message"]}
+        return _failed(name, {"status": "error", "message": f"도구 실행 중 오류: {e}"})
 
     # 결과에 신뢰할 수 없는 외부 내용이 실렸다: 늘 그런 도구(웹 읽기)이거나, 이번 결과가 그렇다고 알렸다(지난 구간에서 웹을 읽고 한 말을 찾아온 경우)
     if spec.untrusted_output or res.pop("taints", False):
@@ -239,7 +243,7 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
     if res.get("status") == "error":      # 도구가 스스로 못 했다고 답했다(예: 뚝딱 로그인 만료). 화면에도 한 것처럼 보이지 않게 한다
         audit(spec.name, spec.version, tier, args, "error", ctx, detail={"error": str(res.get("message") or "")[:200]})
         out = {k: v for k, v in res.items() if k not in ("ui_summary", "ui_card", "ui_steps")}
-        return out, {"type": "tool", "name": name, "status": "error", "summary": res.get("ui_summary") or res.get("message") or "하지 못했어요"}
+        return _failed(name, out, res.get("ui_summary") or res.get("user_message"))
     audit(spec.name, spec.version, tier, args, "ok", ctx, detail={"url": args["url"]} if "url" in args else None)
     ui = {"type": "tool", "name": name, "status": "ok", "tier": tier,
           "summary": res.get("ui_summary") or spec.preview(args), "undo": res.get("undo"), "card": res.get("ui_card")}
@@ -314,17 +318,19 @@ def approval_view(row: dict) -> dict[str, Any]:
             rows = [[k, str(v)] for k, v in spec.rows(row["args"]) if v]
         except Exception:  # noqa: BLE001
             rows = []
-    note, form = (spec.note() if spec and spec.note else None), None
+    note, form, above = (spec.note() if spec and spec.note else None), None, None
     try:
         if spec and spec.note_fn:
             note = spec.note_fn(row["args"])
         if spec and spec.form and row["status"] == "pending":
             form = spec.form(row["args"])
+        if spec and spec.above:
+            above = spec.above(row["args"])
     except Exception:  # noqa: BLE001
         pass
     return {
         "id": row["id"], "tool": row["tool"], "tier": row["tier"], "tier_label": TIER_LABEL[row["tier"]],
-        "title": _ask(spec, row["args"]), "rows": rows, "form": form,
+        "title": _ask(spec, row["args"]), "rows": rows, "form": form, "above": above,
         "labels": list(spec.labels) if spec and spec.labels else None,
         "done_text": (spec.done if spec and spec.done else "승인하신 일을 끝냈어요"),
         # 실행 중일 때 화면이 보일 것. doing: 하는 중이라는 말. long: 오래 걸리는 일이면 걸리는 시간과 하는 일.

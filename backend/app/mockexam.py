@@ -364,7 +364,7 @@ def prepare(ctx: Ctx, a: dict) -> dict:
     try:
         return _plan(ctx, a)
     except (NotConnected, LoginExpired, TukddakError) as e:
-        raise Refused(generation.explain(e)) from e
+        raise Refused(generation.explain(e), ui_summary=generation.line(e)) from e
 
 
 def _pending_card(thread_id: int | None, folder_key: str | None = None) -> dict | None:

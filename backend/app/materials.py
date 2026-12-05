@@ -1337,14 +1337,14 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
     try:
         atts, picked = pick(thread_id, a.get("attachment_ids"), a.get("numbers"))
     except NothingToDo as e:
-        raise Refused(str(e)) from e
+        raise Refused(str(e), ui_summary="자료함에 넣을 자료를 찾지 못했어요") from e
     passages = [p for p in picked if has_passage(p) and not p.get("same_passage")]
     texts = [(p, _clean_passage(p["passage"])) for p in passages]
     usable = [(p, t) for p, t in texts if REG_MIN <= len(t) <= REG_MAX and not p.get("cut")]
     skipped = [("쪽이 잘려 온전하지 않아요" if p.get("cut") else "지문이 너무 짧아요" if len(t) < REG_MIN else "지문이 너무 길어요") for p, t in texts if (p, t) not in usable]
     if not usable:
         raise Refused("자료함에 넣을 수 있는 지문이 없다" + (f"({', '.join(dict.fromkeys(skipped))})" if skipped else "(영어 지문이 없다)")
-                      + f". 뚝딱은 {REG_MIN}~{REG_MAX}자의 온전한 영어 지문만 받는다. 선생님께 그렇다고 말한다.")
+                      + f". 뚝딱은 {REG_MIN}~{REG_MAX}자의 온전한 영어 지문만 받는다. 선생님께 그렇다고 말한다.", ui_summary="자료함에 넣을 수 있는 지문이 없어요")
     if len(usable) > REG_PASSAGES:
         skipped += ["한 번에 10개까지만 넣어요"] * (len(usable) - REG_PASSAGES)
         usable = usable[:REG_PASSAGES]
@@ -1359,11 +1359,11 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
     except (tukddak.NotConnected, tukddak.LoginExpired, tukddak.TukddakError) as e:
         from . import generation
 
-        raise Refused(generation.explain(e).replace("차감된 크레딧은 없다. ", "")) from e
+        raise Refused(generation.explain(e).replace("차감된 크레딧은 없다. ", ""), ui_summary=generation.line(e)) from e
     if already and len(already) >= len(usable[:6]) == len(usable):
         names = {s["id"]: s["source_name"] for s in tukddak.ext_sources(ids=sorted({x["source_id"] for x in already}))}
         raise Refused("이 지문은 이미 뚝딱 자료함에 있다(" + ", ".join(f"'{n}'" for n in names.values()) + "). 다시 넣지 않았다. refs 로 바로 만들 수 있다.",
-                      refs=[f"ext:{x['source_id']}:{x['passage_index']}" for x in already])
+                      refs=[f"ext:{x['source_id']}:{x['passage_index']}" for x in already], ui_summary="이미 뚝딱 자료함에 있는 지문이에요")
     first = atts[0]["reading"]
     name = str(a.get("name") or "").strip() or first.get("source_hint") or first.get("title") or ""
     if not name:
