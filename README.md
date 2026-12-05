@@ -149,7 +149,7 @@ cd backend
 .venv/bin/python scripts/shoot_mockup.py            # 모든 기능을 상황별로 실제 화면에서 돌려 찍고 한 장짜리 목업 페이지를 만든다(실제 모델, 흉내 뚝딱. docs/demo/mockup/)
 .venv/bin/python scripts/usage_flow_check.py        # 뚝딱 담당(사용 기록 정리와 정리한 글이 서는 자리, 처음 온 선생님, 인사는 한 번만) 31가지를 실제 브라우저로 확인(화면은 docs/demo/usage/)
 .venv/bin/python scripts/progress_flow_check.py     # 사용 기록 카드(학교 여럿, 기록이 적을 때, 예전 글)와 승인한 일이 뒤에서 도는 동안의 진행 표시(자료함에 넣기의 누른 직후·실행 중·다른 부탁·새로 고침·끝남·실패, 금방 끝나는 일, 작업 카드로 넘어가는 일, 390·360px) 35가지를 실제 브라우저로 확인(화면은 docs/demo/usage-card/)
-.venv/bin/python scripts/progress_stage_check.py    # 같은 것을 실제 stage 뚝딱과 실제 모델로(이 컴퓨터에서 띄운 앱. --deployed 는 배포된 서버, --generate 는 변형문제 1문항까지). 도는 동안 "다 됐어요?"라고 물어 답도 본다
+.venv/bin/python scripts/progress_stage_check.py    # 같은 것을 실제 stage 뚝딱과 실제 모델로(이 컴퓨터에서 띄운 앱. --deployed 는 배포된 서버, --generate 는 변형문제 1문항과 두 일이 함께 돌 때까지, --deployed --reset 은 테스트 계정을 초기화하고 처음 로그인한 화면의 기록 정리 카드부터. 초기화는 되돌릴 수 없어 돌릴 때마다 승인을 받는다). 도는 동안 "다 됐어요?"라고 물어 답도 본다
 .venv/bin/python scripts/starter_flow_check.py      # 첫 화면의 제안(맞춤 제안, 누름과 안 누름의 기록, 기억을 껐을 때, 일정이 없을 때와 생겼을 때, 처음 온 선생님의 첫 버튼, 돌아온 선생님께 건네는 챙길 일) 22가지를 실제 브라우저로 확인(화면은 docs/demo/starters/)
 .venv/bin/python -m evals.starter_eval --label try  # 첫 화면의 제안 평가: 선생님의 상태 열세 가지에 실제 모델로 제안을 뽑고, 뜬 버튼을 모두 눌러 보고, 채점한다(--real-web 은 웹 조회도 실제로)
 .venv/bin/python -m evals.starter_eval --compare grounded-before grounded-after   # 두 결과를 상태별로 나란히 놓는다
