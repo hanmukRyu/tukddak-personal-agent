@@ -24,7 +24,7 @@ import generation_flow_check as g  # noqa: E402
 from evals.tukddak_stub import NEWBIE, serve  # noqa: E402
 
 SHOTS = ROOT.parent / "docs" / "demo" / "usage"
-SUMMARY = "뚝딱에서 자료 만드신 기록을 정리해 뒀어요"
+SUMMARY = "뚝딱에서 자료를 만드신 기록을 정리해 뒀어요"
 
 
 def places(page) -> dict:
@@ -80,8 +80,9 @@ def main() -> None:
             ok("로그인하면 뒤에서 정리하고, 끝나면 정리한 글이 같은 채팅 안으로 온다(따로 열 대화가 없다)", note.count() == 1
                and page.locator("button.welcome-note").count() == 0, note.inner_text()[:80])
             text = page.locator(".msgs").inner_text()
-            ok("정리한 내용이 채팅에 그대로 보인다", "뚝딱에서 자료 만드신 기록을 정리해 뒀어요" in text and "한빛고등학교 2학년(8개)" in text
-               and "일요일 저녁(18~22시)" in text and "한 번에 보통 20문항" in text and "'나 > 기억'에서 고치거나 지우시면 돼요" in text, text[:300])
+            flat = " ".join(text.split())      # 정리한 내용은 카드로 선다(숫자는 서버가 계산해 실어 준 값. progress_flow_check.py 가 카드를 따로 본다)
+            ok("정리한 내용이 채팅에 카드로 보인다", SUMMARY in text and page.locator(".usage-card").count() == 1 and "한빛고등학교 2학년 8개" in flat
+               and "일요일 저녁18~22시" in flat and "20문항 변형문제 한 번에" in flat and "'나 > 기억'에서 고치거나 지우시면 돼요" in text, flat[:400])
             # 인사가 먼저 있었고 정리한 글이 나중에 왔다. 화면에서도 그 순서다: 정리한 글은 진행 카드가 있던 자리(안내 말풍선 아래)에 선다
             after = places(page)
             ok("정리가 끝나면 정리한 글이 인사와 안내 말풍선 아래, 진행 카드가 있던 자리에 온다(카드는 거둔다)",

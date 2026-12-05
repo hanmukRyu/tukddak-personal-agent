@@ -27,6 +27,19 @@ FACTS = {      # 흉내 서버의 veteran 기록(_history)에서 손으로 센 �
     "usage:layout": "출력은 A4 2단, 글자 크기 10, 표지 없음, 어휘·출처·정답지 표시로 쓴다.",
     "usage:credits": "최근 30일 동안 자료를 만드는 데 1,785크레딧을 썼다(차감 6번).",
 }
+CARD = {      # 선생님께 보이는 카드의 값. 위 문장에 있는 숫자 그대로다
+    "made": 11, "schools": [["한빛고등학교 2학년", 8], ["한빛고등학교 1학년", 3]], "kinds": [["변형문제", 9], ["워크북", 2]],
+    "folders": [
+        {"label": "한빛고등학교 2학년", "items": 120,
+         "types": [["빈칸 추론 › 낱말", 40], ["어법 › 밑줄 판별(틀린 것)", 30], ["글의 순서 › 세 단락", 15], ["문장 삽입", 15]],
+         "difficulty": ["중", 80], "level": {"short": "그대로", "word": "그대로 두는 편", "share": 100},
+         "source": "모의고사 75% · 부교재와 등록 지문 25%", "workbook": ["단어장", "빈칸 채우기"]},
+        {"label": "한빛고등학교 1학년", "items": 30, "types": [["글의 주제", 50], ["글의 제목", 50]],
+         "difficulty": ["하", 100], "level": {"short": "많이 바꿈", "word": "많이 바꿔 쓰는 편", "share": 100}, "source": "모두 부교재·등록 지문"},
+    ],
+    "later": [], "size": {"variant": 20, "workbook": None}, "rhythm": {"day": "일요일", "band": "저녁", "hours": "18~22시", "total": 11, "on": 7},
+    "layout": ["A4", "2단", "글자 크기 10", "표지 없음", "어휘·출처·정답지 표시"],
+}
 VET_REFS = [f"ext:{VET_SOURCE}:{i}" for i in range(4)]
 
 
@@ -84,7 +97,7 @@ def test_login_analyzes_in_the_background_and_remembers_what_the_records_say(tk)
     threads = wait_for(lambda: c.get("/api/threads").json())
     assert [t["title"] for t in threads] == ["뚝딱 사용 기록 정리"]
     msg = c.get(f"/api/threads/{threads[0]['id']}/messages").json()[0]
-    assert msg["role"] == "assistant" and msg["meta"]["kind"] == "usage_summary" and msg["content"].startswith("선생님, 뚝딱에서 자료 만드신 기록을 정리해 뒀어요.")
+    assert msg["role"] == "assistant" and msg["meta"]["kind"] == "usage_summary" and msg["content"].startswith("선생님, 뚝딱에서 자료를 만드신 기록을 정리해 뒀어요.")
     assert "- 자료는 주로 일요일 저녁(18~22시)에 만드셨어요(작업 11건 중 7건이 일요일)." in msg["content"] and "'나 > 기억'에서 고치거나 지우시면 돼요" in msg["content"]
     note = [n for n in c.get("/api/notifications").json() if n["kind"] == "usage"]
     assert len(note) == 1 and note[0]["ref"]["thread_id"] == threads[0]["id"]
@@ -92,17 +105,50 @@ def test_login_analyzes_in_the_background_and_remembers_what_the_records_say(tk)
     assert all(m == "GET" or p.endswith(("/credit-balance", "/data-query", "/auth/v1/token")) for m, p, _ in tk.world.requests), [x[:2] for x in tk.world.requests if x[0] != "GET"]
 
 
-def test_the_summary_is_worded_by_the_model_but_only_with_computed_numbers(tk):
-    good = "선생님, 뚝딱 기록을 정리해 뒀어요.\n\n- 주로 한빛고등학교 2학년 자료를 만드셨고, 일요일 저녁에 몰아서 만드시는 편이에요(작업 11건 중 7건).\n\n기억해 뒀다가 이 조합으로 먼저 잡을게요."
-    tk.fake.json_responses.append({"text": good})
+def test_the_summary_is_a_card_whose_numbers_are_the_computed_ones(tk):
     c = tk.login(VETERAN)
     analyzed(c)
     tid = wait_for(lambda: c.get("/api/threads").json())[0]["id"]
-    assert c.get(f"/api/threads/{tid}/messages").json()[0]["content"].replace("\n\n", "\n") == good.replace("\n\n", "\n")
+    msg = c.get(f"/api/threads/{tid}/messages").json()[0]
+    card = msg["meta"]["card"]
+    assert card.pop("v") == 1 and "'나 > 기억'에서 고치거나 지우시면 돼요" in card.pop("closing")
+    assert card == CARD                                                   # 카드의 값은 계산한 값 그대로다
+    assert not tk.fake.seen_json_inputs                                    # 알리는 글과 카드를 만드는 데 모델을 쓰지 않는다
+    # 카드의 숫자는 하나도 빠짐없이 계산한 사실의 문장에 있다. 크레딧은 카드에 넣지 않는다
     with db.acting_as(VETERAN):
         data = steward.profile()["data"]
-        tk.fake.json_responses.append({"text": "선생님, 정리해 뒀어요. 지금까지 문제지를 무려 250개나 만드셨고 일요일에 90%를 만드셨어요. 대단하세요."})
-        assert steward.write_summary(data).startswith("선생님, 뚝딱에서 자료 만드신 기록을 정리해 뒀어요.")      # 계산에 없는 숫자(250, 90)가 들어간 글은 버린다
+    said = steward._numbers(" ".join(f["say"] for f in data["facts"]))
+    assert steward._numbers(json.dumps(card, ensure_ascii=False)) <= said and "1785" in said and "1785" not in json.dumps(card)
+    # 글은 계산해 둔 문장을 그대로 늘어놓은 것이다(대화 기록으로 남고, 카드를 그리지 못하는 화면이 대신 보인다)
+    lines = [x[2:] for x in msg["content"].splitlines() if x.startswith("- ")]
+    assert lines and set(lines) <= {f["say"] for f in data["facts"]}
+
+
+def test_a_card_with_a_number_the_records_do_not_say_is_dropped(tk):
+    c = tk.login(VETERAN)
+    analyzed(c)
+    with db.acting_as(VETERAN):
+        data = steward.profile()["data"]
+    assert steward.summary_card(data)["made"] == 11
+    wrong = {**data, "card": {**data["card"], "made": 250}}               # 계산을 고치다가 문장과 카드가 어긋났다
+    assert steward.summary_card(wrong) is None                            # 근거 없는 숫자가 든 카드는 버리고 글만 보낸다
+    assert steward.summary_card({**data, "card": None}) is None           # 카드 값이 없는 예전 정리도 글만 보낸다
+
+
+def test_a_teacher_with_few_records_gets_a_card_without_what_cannot_be_said_yet():
+    def sheet(i, kind):
+        return {"id": f"s{i}", "project_id": "p1", "type": kind, "created_at": f"2026-11-0{i}T10:00:00Z", "section_types": ["vocabulary"] if kind == "workbook" else None}
+
+    raw = {"projects": [{"id": "p1", "school": "한빛고등학교", "grade": 2}], "sheets": [sheet(1, "variation"), sheet(2, "variation"), sheet(3, "workbook"), sheet(4, "workbook")],
+           "items": [], "tasks": [], "ledger": [], "layouts": [], "sources": []}
+    data = steward.analyze(raw)
+    card = steward.summary_card(data)
+    assert data["state"] == "history" and card["made"] == 4 and card["kinds"] == [["변형문제", 2], ["워크북", 2]]
+    assert card["schools"] == [["한빛고등학교 2학년", 4]]
+    # 문항이 모자라 유형과 난이도가 없고, 작업이 적어 요일과 한 번에 만드는 양이 없다. 없는 칸은 만들지 않고 무엇이 빠졌는지만 적는다
+    assert "rhythm" not in card and "size" not in card and "layout" not in card
+    assert card["later"] == ["유형과 난이도", "한 번에 만드시는 양", "주로 만드시는 요일"]
+    assert all("types" not in f and "difficulty" not in f for f in card["folders"])
 
 
 def test_logging_in_again_does_not_pile_up_and_new_records_update_the_same_lines(tk):
