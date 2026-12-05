@@ -31,7 +31,7 @@ export function CreditShortCard({ c }: { c: Json }) {
       <div className="card-title"><span className="q">!</span><b>{num(c.short)}크레딧이 모자라요</b></div>
       <Rows rows={rows} />
       {c.none && <small className="muted">지금 잔액으로는 만들 수 있는 자료가 없어요.</small>}
-      {c.charge
+      {c.charge !== false      /* 이 값이 없는 예전 카드는 충전이 켜져 있을 때만 떴다 */
         ? <div className="card-actions"><button type="button" className="pill black" onClick={() => openCharge(c.short)}>크레딧 충전</button></div>
         : <small className="muted">충전은 PC 의 뚝딱 웹에서 할 수 있어요.</small>}
     </div>

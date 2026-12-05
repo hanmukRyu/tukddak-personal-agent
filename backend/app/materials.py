@@ -1540,7 +1540,7 @@ def after_register(thread_id: int | None, res: dict) -> None:
         lack = isinstance(e, gateway.Refused) and e.extra.get("ui_card")      # 크레딧이 모자라고 줄여서 만들 수 있는 것도 없다: 얼마나 모자란지와 충전하는 길을 카드로 보인다
         if lack:      # 거절의 글은 답 아래의 카드를 가리킨다. 여기서는 사실만 적고, 카드는 이 알림에 붙인다
             add_event_message(thread_id, f"{done} 이어서 {kind} 만들기 확인 카드는 띄우지 못했다(크레딧이 모자라다: 필요 {lack['needed']}, 잔액 {lack['balance']}).\n{note}",
-                              {"kind": "registered", "headline": f"{done} 그런데 크레딧이 모자라서 {kind}는 준비하지 못했어요.", "card": lack})
+                              {"kind": "registered", "headline": f"{done} 그런데 크레딧이 모자라서 {kind} 만들기는 준비하지 못했어요.", "card": lack})
             return
         add_event_message(thread_id, f"{done} 이어서 {kind} 만들기 확인 카드는 띄우지 못했다({why or e}).\n{note}",
                           {"kind": "registered", "headline": f"{done} 그런데 지금은 {kind} 만들기를 준비하지 못했어요. '방금 넣은 지문으로 {kind} 만들어 줘'라고 다시 말씀해 주세요."})

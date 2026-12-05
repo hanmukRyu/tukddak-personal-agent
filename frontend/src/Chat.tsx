@@ -771,8 +771,8 @@ export function ApprovalCard({ a, name, onChange, plain = false }: { a: Json; na
   return (
     <>
     {/* 크레딧이 모자라 줄인 구성의 확인 카드다. 그 위에 얼마나 모자란지와 충전하는 길을 먼저 보인다(대화 안에서만. 받은 일 목록에는 확인 카드만 둔다).
-        닫힌 카드(바꾸려고 닫았거나, 충전한 뒤 부탁한 대로의 카드가 새로 떠서 서버가 닫았다) 위에는 두지 않는다: 지난 잔액으로 충전을 권하게 된다. */}
-    {!plain && a.above?.kind === 'credit_short' && a.status !== 'rejected' && a.status !== 'expired' && <CreditShortCard c={a.above} />}
+        아직 누르지 않은 카드 위에만 둔다. 만들었거나 닫은 카드 위에 남기면 지난 잔액으로 충전을 권하게 된다. */}
+    {!plain && a.above?.kind === 'credit_short' && status === 'pending' && <CreditShortCard c={a.above} />}
     <div className={`card approval ${status} ${a.tool === 'web_submit' ? 'long' : ''}`}>
       <div className="card-title">
         <span className="q">?</span>

@@ -544,17 +544,25 @@ def interleave(counts: dict) -> list:
     return out
 
 
+def slot_passages(passage_count: int, n: int, seed: int) -> list[int]:
+    """문항(슬롯) n 개가 갈 지문: i 번째 슬롯은 지문 i % P 로 간다. 문항 수가 지문 수보다 적으면 지문을 골고루 섞어 그만큼만 쓴다.
+    어느 지문에서 몇 문항이 나오는지(차감되는 크레딧)는 이것만으로 정해진다. split() 이 그 뒤에 하는 일은 유형을 바꿔 끼우는 것뿐이다."""
+    if n <= 0 or passage_count <= 0:
+        return []
+    buckets = list(range(passage_count))
+    if n < passage_count:
+        buckets = sorted(random.Random(seed).sample(buckets, n))
+    return [buckets[i % len(buckets)] for i in range(n)]
+
+
 def split(passage_count: int, counts: dict, seed: int) -> list[tuple[int, Any]]:
     """문항(슬롯)을 지문에 나눈다: i 번째 슬롯은 지문 i % P 로 간다(뚝딱 웹의 distributeRoundRobin).
     문항 수가 지문 수보다 적으면 지문을 골고루 섞어 그만큼만 쓴다. 한 지문에 같은 유형이 겹치면 겹치지 않는 지문과 바꾼다."""
     seq = interleave(counts)
     if not seq or passage_count <= 0:
         return []
-    rnd = random.Random(seed)
-    buckets = list(range(passage_count))
-    if len(seq) < passage_count:
-        buckets = sorted(rnd.sample(buckets, len(seq)))
-    slots = [[buckets[i % len(buckets)], t] for i, t in enumerate(seq)]
+    where = slot_passages(passage_count, len(seq), seed)
+    slots = [[where[i], t] for i, t in enumerate(seq)]
     for i, (p, t) in enumerate(slots):      # 같은 지문에 같은 유형이 두 번이면 다른 슬롯과 유형을 바꿔 본다
         if sum(1 for q, u in slots[:i] if q == p and u == t) == 0:
             continue
@@ -742,8 +750,9 @@ def _fit(a: dict, out: dict, passages: list[dict], owned: set, balance: int) -> 
     """모자란 계획(out)을 지금 잔액으로 만들 수 있게 줄인 부탁을 계산한다. 하나도 만들 수 없으면 None.
     돌려주는 것은 plan() 에 다시 넣을 인자다(args). 숫자는 그 plan() 이 다시 계산하므로 확인 카드와 실제 차감이 어긋나지 않는다.
     - 워크북(지문 × 유형): 유형은 되도록 그대로 두고 지문을 앞에서부터 줄인다. 지문 하나에 유형을 다 넣을 수 없을 때만 유형을 앞에서부터 줄인다.
-    - 변형문제: 지문과 유형은 그대로 두고 문항 수를 줄인다(유형별 개수는 다시 고르게 나눈다).
-    rest 는 줄인 것을 만든 뒤 남는 부탁이다(충전한 뒤 이어서 만들 때 쓴다). 남는 것을 한 번의 부탁으로 적을 수 없으면 None."""
+    - 변형문제: 지문과 유형은 그대로 두고 문항 수를 줄인다. 유형별 개수는 부탁한 비율대로 줄인다(어느 유형도 부탁한 것보다 늘지 않는다).
+    rest 는 줄인 것을 만든 뒤 남는 부탁이다(충전한 뒤 이어서 만들 때 쓴다). 남는 것을 한 번의 부탁으로 적을 수 없으면 None.
+    변형문제의 rest: 유형마다 부탁한 수에서 줄여 만든 수를 뺀 것. 지문마다 한 문항씩도 못 채운 부탁이면 줄인 구성이 쓰지 않은 지문만 남긴다."""
     keep = {k: a[k] for k in ("difficulty", "level", "folder", "_difficulties") if a.get(k)}
     base = {"kind": out["kind"], "refs": out["refs"], **keep}
     if out["kind"] == "workbook":
@@ -756,13 +765,28 @@ def _fit(a: dict, out: dict, passages: list[dict], owned: set, balance: int) -> 
         args = {**base, "refs": out["refs"][:p], "types": sections[:s], "_seed": out["_seed"]}
         rest = {**base, "refs": out["refs"][p:], "types": sections} if s == len(sections) and p < len(passages) else None
         return {"args": args, "rest": rest}
-    ids = [t["type_id"] for t in out["types"]]
+    asked = {t["type_id"]: int(t["count"]) for t in out["types"]}
     for count in range(out["total"] - 1, 0, -1):      # 문항 수를 하나씩 줄여 가며 잔액에 드는 가장 큰 수를 찾는다(지문마다 단가가 다르고, 가진 원본은 차감이 없다)
-        counts = {i: n for i, n in default_distribution(count, ids).items() if n}
-        if _cost(_variant_charges(passages, split(len(passages), counts, out["_seed"]), owned)) <= balance:
-            types = [{"type_id": i} for i in ids]
-            return {"args": {**base, "types": types, "count": count, "_seed": out["_seed"]}, "rest": {**base, "types": types, "count": out["total"] - count}}
+        where = slot_passages(len(passages), count, out["_seed"])      # 차감은 어느 지문에서 몇 문항이 나오는지만으로 정해진다. split() 을 다 돌리면 문항이 많을 때 수십 초가 걸린다
+        if _cost(_variant_charges(passages, [(p, None) for p in where], owned)) > balance:
+            continue
+        made = {i: n for i, n in _shrink(asked, count).items() if n}
+        left = {i: asked[i] - made.get(i, 0) for i in asked if asked[i] > made.get(i, 0)}
+        unused = [r for i, r in enumerate(out["refs"]) if i not in set(where)]
+        rest_refs = unused if sum(left.values()) <= len(unused) else out["refs"]
+        return {"args": {**base, "types": [{"type_id": i, "count": n} for i, n in made.items()], "_seed": out["_seed"]},
+                "rest": {**base, "refs": rest_refs, "types": [{"type_id": i, "count": n} for i, n in left.items()]}}
     return None
+
+
+def _shrink(counts: dict, n: int) -> dict:
+    """유형별 개수를 같은 비율로 줄여 합이 n 이 되게 한다. 어느 유형도 원래보다 늘지 않는다(남는 몫은 떼인 것이 큰 유형부터 하나씩)."""
+    total = sum(counts.values())
+    out = {k: v * n // total for k, v in counts.items()}
+    order = sorted(counts, key=lambda k: -(counts[k] * n % total))      # 같은 몫이면 앞 유형부터(sorted 는 순서를 지킨다)
+    for k in order[: n - sum(out.values())]:
+        out[k] += 1
+    return out
 
 
 def _cut_text(asked: dict, got: dict) -> str:
@@ -796,8 +820,10 @@ def short(e: Refused, can_charge: bool, pending: str | None = None) -> dict:
     if fit:
         try:
             planned = plan(fit["args"])
-        except Refused:      # 그 사이 잔액이나 재료가 바뀌었다. 줄인 구성을 권하지 않는다
-            planned = None
+        except Refused as again:
+            if "needed" not in again.extra:      # 뚝딱이 답하지 않거나 로그인이 끝났다. "만들 수 있는 자료가 없어요"라고 하면 틀린 말이 된다: 그 까닭 그대로 알린다
+                raise
+            planned = None      # 그 사이 잔액이 더 줄었다. 줄인 구성을 권하지 않는다
     if not planned:
         tail = "아래 카드에서 충전하시면 바로 이어서 준비할게요." if can_charge else "충전은 PC 의 뚝딱 웹에서 하실 수 있어요. 채우신 뒤에 다시 말씀해 주세요."
         told = f"{head} 지금 잔액으로는 만들 수 있는 자료가 없어요. {tail}"
