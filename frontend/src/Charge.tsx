@@ -235,6 +235,8 @@ export function chargeToast(r: Json): { title: string; body: string } | null {
   if (r.status === 'done') return { title: '결제는 됐는데 크레딧이 아직이에요', body: r.message ?? '' }
   if (r.status === 'uncertain') return { title: '결제를 확인하지 못했어요', body: r.message ?? '' }
   if (r.status === 'confirming') return { title: '결제를 확인하고 있어요', body: '잠시 뒤 대화에서 결과를 확인해 주세요.' }
+  if (r.status === 'error') return { title: '결제를 확인하지 못했어요', body: r.message ?? '' }      // 서버에 닿지 못했거나 서버가 거절했다. 됐는지 안 됐는지는 본문이 말한다
+  if (r.status !== 'failed') return null      // 닫을 주문이 없었다(없는 주문이거나 이미 결과가 난 주문의 주소를 다시 열었다). 알릴 것이 없다
   if (r.cancelled) return { title: '결제를 취소했어요', body: '충전된 것도 나간 돈도 없어요.' }
   return { title: '결제가 완료되지 않았어요', body: r.message ?? '충전된 것도 나간 돈도 없어요.' }
 }
