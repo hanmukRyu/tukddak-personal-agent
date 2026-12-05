@@ -39,6 +39,7 @@ function brief(f: Folder): string {
   if (f.difficulty) out.push(`난이도 ${f.difficulty[0]} ${f.difficulty[1]}%`)
   if (f.level) out.push(`지문 ${f.level.short} ${f.level.share}%`)
   if (!out.length && f.workbook) out.push(`워크북 ${f.workbook.join(', ')}`)
+  if (!out.length && f.source) out.push(`재료는 ${f.source}`)
   return out.join(' · ')
 }
 
@@ -48,7 +49,7 @@ function FolderPanel({ f, open, onToggle, only }: { f: Folder; open: boolean; on
   return (
     <div className={`u-school${open ? ' open' : ''}`}>
       <button type="button" className="u-school-head" aria-expanded={open} onClick={onToggle} disabled={only}>
-        <span><b>{f.label}</b><small>{open ? (f.items ? `변형문제 문항 ${num(f.items)}개 기준` : lines ? '변형문제 기준' : '워크북 기준') : brief(f)}</small></span>
+        <span><b>{f.label}</b><small>{open ? (f.items ? `변형문제 문항 ${num(f.items)}개 기준` : lines || !f.workbook ? '변형문제 기준' : '워크북 기준') : brief(f)}</small></span>
         {!only && <Icon name={open ? 'down' : 'chevron'} size={18} />}
       </button>
       {open && (

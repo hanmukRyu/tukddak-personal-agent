@@ -49,18 +49,22 @@ def _claim(approval_id: int) -> dict | None:
     if row:
         row = {**row, "expires_at": row["expires_at"].isoformat(), "created_at": row["created_at"].isoformat(),
                "decided_at": row["decided_at"].isoformat() if row["decided_at"] else None}
+        _say_started(row)
     return row
 
 
-@DBOS.step()
 def _say_started(row: dict) -> None:
     """오래 걸리는 일을 시작한다. 뚝딱이 대화에 한마디를 남긴다(무엇을 하는지, 얼마나 걸리는지, 그동안 다른 것을 부탁해도 된다는 것).
-    대화에 남기므로 화면을 새로 고치거나 다른 기기에서 봐도 보인다. 몇 초 만에 끝나는 일에는 남기지 않는다(결과 줄이 곧 온다)."""
-    spec = gateway.REGISTRY.get(row["tool"])
-    say = gateway.start_speech(spec) if spec else None
-    if say:
-        add_event_message(row["thread_id"], f"승인한 작업을 시작했어요(아직 끝나지 않았어요): {row['preview']}. 선생님께는 이렇게 알렸어요: {say}",
-                          {"kind": "approval_started", "approval_id": row["id"], "say": say})
+    대화에 남기므로 화면을 새로 고치거나 다른 기기에서 봐도 보인다. 몇 초 만에 끝나는 일에는 남기지 않는다(결과 줄이 곧 온다).
+    따로 단계로 두지 않고 승인을 집는 단계 안에서 남긴다: 단계가 늘면 배포 때 돌고 있던 승인을 이어받지 못한다(단계의 순서가 기록과 어긋난다)."""
+    try:
+        spec = gateway.REGISTRY.get(row["tool"])
+        say = gateway.start_speech(spec) if spec else None
+        if say:
+            add_event_message(row["thread_id"], f"승인한 작업을 시작했어요(아직 끝나지 않았어요): {row['preview']}. 선생님께는 이렇게 알렸어요: {say}",
+                              {"kind": "approval_started", "approval_id": row["id"], "say": say})
+    except Exception:  # noqa: BLE001  (알리지 못해도 승인한 일은 그대로 한다)
+        traceback.print_exc()
 
 
 @DBOS.step()
@@ -118,7 +122,6 @@ def approval_wf(user_id: str, approval_id: int) -> dict:
         row = _claim(approval_id)
         if not row:
             return {"status": "skipped"}
-        _say_started(row)
         res = _execute(row)
         _report_approval(row, res)
         if res.get("watch_generation"):      # 뚝딱에 접수했다. 이제부터 그 작업의 진행을 지켜본다

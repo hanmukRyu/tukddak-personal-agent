@@ -231,7 +231,8 @@ export default function App() {
   const color: string | undefined = settings?.persona_color
   const waiting = approvals.filter((a) => a.status === 'pending').length + handoffs.filter((h) => h.status === 'open').length
   // 뒤에서 도는 일(승인받아 실행 중인 일, 작업 카드, 기록 정리). 캐릭터의 자세, 이름표 아래 꼬리표, 맡긴 일 탭의 점이 이것 하나를 본다.
-  const jobs = runningJobs(approvals, tasks, !!status?.usage?.running)
+  // 기록 정리는 정리한 글이 대화에 오면 끝난 것이다(상태는 10초에 한 번 읽어서, 그것만 보면 글이 온 뒤에도 꼬리표가 남는다).
+  const jobs = runningJobs(approvals, tasks, !!status?.usage?.running && !usageNote)
   const tag = jobTag(jobs)
   const running = jobs.filter((j) => j.key !== 'usage').length      // 맡긴 일 화면의 '하는 중'에 보이는 것
   const newCards = cards.filter((c) => c.status === 'new').length

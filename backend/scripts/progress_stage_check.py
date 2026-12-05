@@ -183,7 +183,7 @@ def main() -> None:
             usage(page, out, args.deployed)
             if args.usage_only:
                 b.close()
-                return
+                sys.exit(report(out))      # 아래 finally 가 정리한 뒤에 끝난다
 
             # ---------------------------------------------------------------- 자료함에 넣기
             clean()
@@ -305,9 +305,14 @@ def main() -> None:
             print(f"  시험용 묶음을 지우지 못했어요: {type(e).__name__}", flush=True)
         if app:
             os.killpg(app.pid, 15)
+    sys.exit(report(out))
+
+
+def report(out: Path) -> int:
+    """통과한 수와 실패한 항목을 적고, 종료 코드를 돌려준다(하나라도 실패했으면 1)."""
     failed = [n for n, p, _ in results if not p]
     print(f"\n{len(results) - len(failed)}/{len(results)} 통과" + (f" · 실패: {failed}" if failed else "") + f"\n화면: {out}")
-    sys.exit(1 if failed else 0)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

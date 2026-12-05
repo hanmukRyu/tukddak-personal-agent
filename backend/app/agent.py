@@ -312,7 +312,7 @@ def build_instructions(thread_id: int | None = None, text: str = "", cut: bool =
         else f"- #{t['id']} {t['title']} (기출 분석 중: {(t['steps'] or [{}])[-1].get('text', '')}. 끝나면 결과를 기억해 두고 이 대화에 알린다)" if t["kind"] == "exam_setup"
         else f"- #{t['id']} {t['title']} ({t['status']} {t['progress']}%)" for t in tasks)
     # 승인받아 실행 중인 일. 작업 카드가 아니라서 위 목록에 없다. 싣지 않으면 실행 중에 "다 됐어요?"라고 물었을 때 답할 근거가 없다.
-    doing_text = "\n".join(f"- 승인받아 하는 중: {a['what']} ({a['doing']}{'. ' + a['takes'] if a['takes'] else ''}. 끝나면 결과가 이 대화에 남는다)"
+    doing_text = "\n".join(f"- 승인받아 하는 중: {a['what'] or a['doing']} ({a['doing'] + '. ' if a['what'] else ''}{a['takes'] + '. ' if a['takes'] else ''}끝나면 결과가 이 대화에 남는다)"
                            for a in gateway.running_approvals())
     task_text = "\n".join(x for x in (task_text, doing_text) if x) or "(없음)"
     notes = db.q("select id, title, updated_at from notes where user_id=:u order by updated_at desc limit 12", u=db.uid())

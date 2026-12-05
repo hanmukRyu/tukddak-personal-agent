@@ -448,6 +448,7 @@ a { color: inherit; }
 .spin.sm { width: 12px; height: 12px; border-width: 2px; margin-right: 2px; }
 @keyframes note-spin { to { transform: rotate(360deg); } }
 .doing { display: flex; flex-direction: column; gap: 10px; }
+.doing .card-title small { white-space: normal; overflow: visible; word-break: keep-all; line-height: 1.4; }      /* 걸리는 시간이 끝에 있다. 좁은 화면에서 잘리지 않게 줄을 바꾼다 */
 /* 몇 %인지 모르는 일의 막대: 채우지 않고 흐른다. 한쪽 끝에서 다 사라지면 곧바로 반대쪽에서 나온다(막대가 비어 보이는 틈이 없게 같은 빠르기로 흐른다) */
 .bar.flow div { width: 36%; transition: none; animation: bar-flow 1.4s linear infinite; }
 @keyframes bar-flow { from { transform: translateX(-100%); } to { transform: translateX(278%); } }
