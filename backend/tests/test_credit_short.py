@@ -24,6 +24,17 @@ def set_balance(tk, amount: int, user: str = TEACHER) -> None:  # noqa: F811
     tk.world.ledger.append({"id": str(uuid.uuid4()), "user_id": user, "amount": amount - tk.world.balance(user), "type": "use", "reference_id": None, "description": "시험용"})
 
 
+def pending(tk) -> dict | None:  # noqa: F811
+    """크레딧이 모자라 멈춰 둔 부탁(app/credits.py 의 remember)."""
+    with db.acting_as(db.one("select user_id from threads where id=:t", t=tk.thread)["user_id"]):
+        return db.ukv_get("charge:pending")
+
+
+def as_teacher():
+    """요청 밖에서 뚝딱을 읽을 때: 김 선생님으로 읽는다."""
+    return db.acting_as(db.one("select user_id from connections limit 1")["user_id"])
+
+
 def make(tk, text: str = "만들어 줘", **gen) -> dict:  # noqa: F811
     """만들기 도구를 부른다. 화면 이벤트, 확인 카드(있으면), 모델이 받은 도구 결과를 돌려준다."""
     tk.fake.script = [call("tukddak_generate", **gen), LLMResult("네.")]
@@ -56,7 +67,8 @@ def test_workbook_shortage_offers_what_the_balance_can_make(tk):  # noqa: F811
     assert tk.c.post(f"/api/approvals/{card['id']}/approve").json() == {"ok": True}
     task = wait_for(lambda: (t := tk.c.get("/api/tasks").json()) and t[0]["status"] not in ("queued", "running") and t[0], timeout=30)
     [req] = tk.world.starts()
-    assert len(req["items"]) == 1 and task["outcome"]["charged"] == 20 and tk.world.balance() == 0
+    assert len(req["items"]) == 2 and {i["source_title"] for i in req["items"]} == {"2026년 9월 고2 모의고사 30번 문제"}      # 30번 지문 하나에 유형 두 가지
+    assert task["outcome"]["charged"] == 20 and tk.world.balance() == 0
 
 
 def test_workbook_keeps_every_type_when_one_passage_fits(tk):  # noqa: F811
@@ -66,7 +78,8 @@ def test_workbook_keeps_every_type_when_one_passage_fits(tk):  # noqa: F811
     assert rows["자료"] == "워크북 6개" and rows["범위"] == "2026년 9월 고2 모의고사 30-31번" and rows["줄인 곳"] == "지문 7개 가운데 2개만"
     assert rows["크레딧"] == "60 (남는 크레딧 15)" and got["card"]["title"] == "60크레딧으로 줄여서 만들까요?"
     fit = db.one("select args from approvals where id=:i", i=got["card"]["id"])["args"]["_fit"]
-    assert fit["rest"]["refs"] == generation.plan({"kind": "workbook", "refs": MOCK[2:], "types": ["vocab_test"]})["refs"] and len(fit["rest"]["types"]) == 3
+    with as_teacher():      # 남은 부탁: 나머지 지문 5개에 유형 세 가지 그대로
+        assert fit["rest"]["refs"] == generation.plan({"kind": "workbook", "refs": MOCK[2:], "types": ["vocab_test"]})["refs"] and len(fit["rest"]["types"]) == 3
 
 
 # ---------------------------------------------------------------- 변형문제
@@ -76,7 +89,7 @@ def test_variant_shortage_cuts_the_count(tk):  # noqa: F811
     got = make(tk, kind="variant", refs=EXT, types=[{"type_id": 12, "count": 20}, {"type_id": 10, "count": 10}], count=30, difficulty="상")
     card, rows = got["card"], dict(got["card"]["rows"])
     assert card["title"] == "90크레딧으로 줄여서 만들까요?" and rows["자료"] == "변형문제 6문항" and rows["줄인 곳"] == "30문항 가운데 6문항만"
-    assert rows["유형"] == "빈칸 › 낱말 3 · 어법 › 밑줄 판별(틀린 것) 3" and rows["난이도"] == "상" and rows["크레딧"] == "90 (남는 크레딧 10)"
+    assert rows["유형"].split("\n") == ["빈칸 › 낱말 3", "어법 › 밑줄 판별(틀린 것) 3"] and rows["난이도"] == "상" and rows["크레딧"] == "90 (남는 크레딧 10)"
     assert card["above"]["needed"] == 450 and card["above"]["short"] == 350 and card["above"]["asked"] == "변형문제 30문항"
     assert "지금 잔액으로는 변형문제 6문항(90크레딧)을 만들 수 있어요." in got["given"]["prepared"]
     assert tk.c.post(f"/api/approvals/{card['id']}/approve").json() == {"ok": True}
@@ -94,8 +107,9 @@ def test_variant_drops_types_when_fewer_items_than_types(tk):  # noqa: F811
 def test_free_items_from_owned_originals_count_as_affordable(tk, monkeypatch):  # noqa: F811
     """이미 가진 원본에서 만드는 변형은 차감이 없다. 줄인 구성의 크레딧도 실제로 차감될 만큼만 센다."""
     set_balance(tk, 12)
-    owned = generation.plan({"kind": "variant", "refs": MOCK[:1], "count": 1, "types": [{"type_id": 12}]})
-    first = generation.resolve(owned["refs"])[0]["original_question_id"]
+    tk.c.get("/api/me")      # 로그인한 선생님의 연결이 적힌 뒤에 읽는다
+    with as_teacher():
+        first = generation.resolve(MOCK[:1])[0]["original_question_id"]
     monkeypatch.setattr(generation.tukddak, "owned_originals", lambda ids: {first} & set(ids))
     got = make(tk, kind="variant", refs=MOCK, types=[{"type_id": 12}], count=7)      # 7지문에 하나씩: 30번은 무료, 나머지 6개는 5씩 = 30
     args = db.one("select args from approvals where id=:i", i=got["card"]["id"])["args"]
@@ -141,7 +155,7 @@ def test_with_charging_on_the_card_offers_it_and_remembers_the_whole_request(tk,
     got = make(tk, kind="workbook", refs=MOCK)
     assert got["card"]["above"]["charge"] is True
     assert "21개를 다 만드시려면 크레딧을 충전해 주세요." in got["given"]["prepared"] and "뚝딱 웹" not in got["given"]["prepared"]
-    pend = db.ukv_get("charge:pending")
+    pend = pending(tk)
     assert pend["thread_id"] == tk.thread and pend["needed"] == 210 and pend["args"]["refs"] == MOCK and pend["args"]["kind"] == "workbook"
 
 
@@ -153,16 +167,83 @@ def test_with_charging_on_and_nothing_affordable_only_charging_is_offered(tk, mo
     assert "아래 카드에서 충전하시면 바로 이어서 준비할게요." in got["given"]["message"] and "뚝딱 웹" not in got["given"]["message"]
 
 
+def charge(tk) -> dict:  # noqa: F811
+    """팩을 골라 주문하고, 토스가 결제를 마치고 돌려보낸 것처럼 승인을 부른다(3,000크레딧)."""
+    o = tk.c.post("/api/credits/orders", json={"pack_id": "pack3000"}).json()
+    return tk.c.post("/api/credits/confirm", json={"payment_key": "pay_1", "order_id": o["order_id"], "amount": o["amount"]}).json()
+
+
+def nexts() -> list[dict]:
+    return [r["meta"] for r in db.q("select meta from messages where meta->>'kind'='approval_next' order by id")]
+
+
+def press(tk, card: dict) -> dict:  # noqa: F811
+    assert tk.c.post(f"/api/approvals/{card['id']}/approve").json() == {"ok": True}
+    return wait_for(lambda: (t := tk.c.get("/api/tasks").json()) and t[0]["status"] not in ("queued", "running") and t[0], timeout=30)
+
+
+def test_charging_after_making_the_smaller_one_brings_back_only_the_rest(tk, monkeypatch):  # noqa: F811
+    """줄인 카드로 먼저 만들고 나서 충전했다. 처음 부탁을 통째로 다시 띄우면 같은 문항을 두 번 만들게 된다: 남은 것만 띄운다."""
+    keys(monkeypatch, "live_gck_stub")
+    set_balance(tk, 50)
+    got = make(tk, kind="variant", refs=EXT, types=[{"type_id": 12}], count=5)      # 5문항 × 15 = 75. 잔액 50 으로는 3문항
+    assert dict(got["card"]["rows"])["자료"] == "변형문제 3문항"
+    assert press(tk, got["card"])["outcome"]["charged"] == 45
+    assert charge(tk)["resumed"] is True
+    [nxt] = nexts()
+    assert nxt["headline"].startswith("먼저 만드신 것을 뺀 나머지예요.") and nxt["headline"].endswith("변형문제 2문항, 이어서 만들까요?") and dict(nxt["approval"]["rows"])["자료"] == "변형문제 2문항"
+    assert nxt["approval"]["title"] == "30크레딧으로 만들까요?" and nxt["approval"]["above"] is None
+    assert len(tk.world.starts()) == 1      # 남은 것도 '만들기'를 눌러야 시작된다
+
+
+def test_charging_after_a_workbook_cut_in_types_brings_back_the_whole_request_and_says_so(tk, monkeypatch):  # noqa: F811
+    """유형까지 줄였던 워크북은 '남은 것'을 한 번의 부탁으로 적을 수 없다. 처음 부탁 그대로 띄우고, 먼저 만든 것이 다시 들어 있다고 알린다."""
+    keys(monkeypatch, "live_gck_stub")
+    set_balance(tk, 20)
+    got = make(tk, kind="workbook", refs=MOCK)
+    press(tk, got["card"])
+    assert charge(tk)["resumed"] is True
+    [nxt] = nexts()
+    assert "먼저 만드신 2개도 다시 들어 있어요" in nxt["headline"] and dict(nxt["approval"]["rows"])["자료"] == "워크북 21개"
+    assert nxt["approval"]["title"] == "210크레딧으로 만들까요?"
+
+
+def test_charging_closes_the_smaller_card_that_was_not_pressed(tk, monkeypatch):  # noqa: F811
+    keys(monkeypatch, "live_gck_stub")
+    set_balance(tk, 20)
+    got = make(tk, kind="workbook", refs=MOCK)
+    assert charge(tk)["resumed"] is True
+    [nxt] = nexts()
+    assert nxt["headline"].endswith("이어서 만들까요?") and "먼저 만드신" not in nxt["headline"] and dict(nxt["approval"]["rows"])["자료"] == "워크북 21개"
+    assert [(a["id"], a["status"]) for a in tk.c.get("/api/approvals").json()] == [(nxt["approval"]["id"], "pending"), (got["card"]["id"], "rejected")]      # 줄인 카드는 닫혔다
+    tk.c.post(f"/api/approvals/{got['card']['id']}/approve")
+    assert tk.world.starts() == []      # 닫힌 카드를 눌러도 시작되지 않는다
+
+
+def test_the_suggestion_card_takes_the_same_road_when_the_balance_fell(tk):  # noqa: F811
+    """제안 카드의 '만들기'를 눌렀는데 그 사이 잔액이 줄었다: "문항 수를 줄여서 다시 말씀해 주세요"로 끝내지 않고, 줄인 확인 카드를 그 대화에 띄운다."""
+    tk.c.get("/api/me")
+    with as_teacher():
+        shown = generation.plan({"kind": "workbook", "refs": MOCK})
+        set_balance(tk, 20)
+        out = generation.accept_card({"id": 1, "title": "워크북", "body": "9월 모의고사 워크북을 만들어 둘까요?", "action": {"args": shown}})
+        assert out["started"] is False and tk.world.starts() == []
+        row = db.one("select args from approvals where id=:i", i=out["approval_id"])
+        msg = db.one("select content, meta from messages where thread_id=:t order by id desc limit 1", t=out["thread_id"])
+    assert row["args"]["total"] == 2 and row["args"]["_fit"]["short"] == 190
+    assert "190크레딧이 모자라요" in msg["content"] and msg["meta"]["tools"][0]["approval"]["above"]["kind"] == "credit_short"
+
+
 # ---------------------------------------------------------------- 도구 줄에는 모델에게 주는 안내가 보이지 않는다
 
 def test_tool_line_never_shows_what_is_written_for_the_model(tk):  # noqa: F811
     tk.fake.script = [call("tukddak_generate", kind="variant", refs=[]), call("tukddak_generate", kind="quiz", refs=EXT), call("no_such_tool"),
-                      call("tukddak_generate", refs=EXT), call("calendar_update", event_id="없는 일정", summary="x"), LLMResult("네.")]
+                      call("tukddak_generate", refs=EXT), call("note_get", note_id=999999), LLMResult("네.")]
     events = [e for e in say(tk.c, "만들어 줘") if e["type"] == "tool"]
     assert [e["status"] for e in events] == ["error"] * 5
-    assert [e["summary"] for e in events] == ["만들 지문을 아직 찾지 못했어요", "", "", "", "그 일정을 찾지 못했어요"]
+    assert [e["summary"] for e in events] == ["만들 지문을 아직 찾지 못했어요", "", "", "", "그 메모를 찾지 못했어요"]
     # 모델은 원인과 다음에 할 일을 그대로 받는다
     told = [json.loads(m["output"])["message"] for m in tk.fake.seen_inputs[-1] if m.get("type") == "function_call_output"]
-    assert "tukddak_find_material" in told[0] and "tukddak_mock_exam" in told[1] and "도구 목록" in told[2] and "필수 인자" in told[3] and "calendar_list" in told[4]
+    assert "tukddak_find_material" in told[0] and "tukddak_mock_exam" in told[1] and "도구 목록" in told[2] and "필수 인자" in told[3] and "메모" in told[4]
     for e in events:
         assert not any(w in e["summary"] for w in ("tukddak_", "calendar_", "refs", "한다.", "않는다", "도구", "인자"))

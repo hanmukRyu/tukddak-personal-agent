@@ -621,9 +621,8 @@ def _generate_prepare(ctx: Ctx, a: dict) -> dict:
         # 크레딧이 모자라다. 지금 잔액으로 만들 수 있는 구성이 있으면 그 계획을 돌려준다(줄인 확인 카드가 뜬다). 없으면 충전만 권하는 거절이 난다.
         # 이 앱에서 충전할 수 있으면 원래 부탁을 적어 두었다가 충전 뒤에 이어 준다.
         can_charge = credits.enabled()
-        if can_charge:
-            credits.remember(ctx.thread_id, args, int(e.extra["needed"]))
-        return generation.short(args, e, can_charge)
+        key = credits.remember(ctx.thread_id, args, int(e.extra["needed"])) if can_charge else None
+        return generation.short(e, can_charge, key)
     credits.settled(ctx.thread_id)      # 이 구간에서 계획이 섰다. 크레딧이 모자라 멈춰 둔 부탁은 잊는다
     return planned
 
@@ -651,7 +650,9 @@ register(ToolSpec(
                 "변형문제(kind=variant): types 는 [{type_id, count}] (count 를 빼면 고르게 나눈다). 사용자가 유형을 말하지 않았으면 types 를 비운다(지난번 조합을 쓴다). "
                 "count 는 전체 문항 수. '서술형'처럼 뭉뚱그려 말하면 format 이 서술형인 유형 가운데 지난번에 쓴 것이나 대표적인 것을 고른다. "
                 "워크북(kind=workbook): types 는 section 이름의 배열(예: ['vocab_test','fill_blank']). 지문마다 유형 하나씩 만들어진다. "
-                "결과가 error 이면 아무것도 만들어지지 않았고 차감도 없다. message 에 적힌 원인과 다음에 할 일을 사용자에게 그대로 전한다.",
+                "결과가 error 이면 아무것도 만들어지지 않았고 차감도 없다. message 에 적힌 원인과 다음에 할 일을 사용자에게 그대로 전한다. "
+                "크레딧이 모자라면 서버가 지금 잔액으로 만들 수 있는 구성으로 줄여 확인 카드를 띄운다(무엇을 줄일지와 숫자는 서버가 정한다). "
+                "그때는 prepared 나 message 에 적힌 문장을 그대로 말하고, 줄일 구성이나 크레딧을 직접 계산해 말하지 않는다.",
     parameters={"type": "object", "properties": {
         "kind": {"type": "string", "enum": ["variant", "workbook"]},
         "refs": {"type": "array", "items": {"type": "string"}, "description": "재료의 꼬리표. 찾기 도구가 준 값 그대로"},

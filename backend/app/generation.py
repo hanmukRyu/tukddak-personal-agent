@@ -618,7 +618,7 @@ def plan(a: dict) -> dict:
     skipped += [{"label": r, "reason": "뚝딱에서 찾지 못했어요"} for r in refs if r not in known]
     if not passages:
         raise Refused("그 범위에서 쓸 수 있는 지문을 뚝딱에서 찾지 못했다" + (f"({len(skipped)}개는 길이가 맞지 않는다)" if skipped else "")
-                      + ". 사용자에게 그렇다고 말하고, 지문을 사진이나 파일로 보내 주거나 다른 범위를 알려 달라고 한다.", ui_summary="그 범위에서 쓸 수 있는 지문을 찾지 못했어요")
+                      + ". 사용자에게 그렇다고 말하고, 지문을 사진이나 파일로 보내 주거나 다른 범위를 알려 달라고 한다.", ui_summary="그 범위의 지문을 찾지 못했어요")
     try:
         folder = _pick_folder(a.get("folder"), passages)
         recent = last_types()
@@ -780,10 +780,11 @@ def _cut_text(asked: dict, got: dict) -> str:
     return "\n".join(parts)
 
 
-def short(a: dict, e: Refused, can_charge: bool) -> dict:
+def short(e: Refused, can_charge: bool, pending: str | None = None) -> dict:
     """크레딧이 모자라 거절된 부탁(e 는 plan() 의 거절)을 받아, 지금 잔액으로 만들 수 있는 구성의 계획을 돌려준다. 이 계획이 확인 카드가 된다.
     선생님이 그 카드의 '만들기'를 눌러야 만들어지고, 크레딧도 그때 차감된다. 만들 수 있는 것이 하나도 없으면 충전만 권하는 거절을 낸다.
-    can_charge: 이 앱에서 충전할 수 있는가(app/credits.py). 아니면 뚝딱 웹을 안내한다."""
+    can_charge: 이 앱에서 충전할 수 있는가(app/credits.py). 아니면 뚝딱 웹을 안내한다.
+    pending: 충전 뒤에 이어 주려고 적어 둔 원래 부탁의 표(credits.remember 가 준다). 충전한 뒤 이 카드를 찾아 닫거나, 이미 만들었으면 남은 것만 잇는 데 쓴다."""
     x = e.extra
     needed, balance, asked = int(x["needed"]), int(x["balance"]), x["asked"]
     lack = {"needed": needed, "balance": balance, "short": needed - balance, "charge": can_charge,
@@ -799,17 +800,19 @@ def short(a: dict, e: Refused, can_charge: bool) -> dict:
             planned = None
     if not planned:
         tail = "아래 카드에서 충전하시면 바로 이어서 준비할게요." if can_charge else "충전은 PC 의 뚝딱 웹에서 하실 수 있어요. 채우신 뒤에 다시 말씀해 주세요."
+        told = f"{head} 지금 잔액으로는 만들 수 있는 자료가 없어요. {tail}"
         raise Refused(
             f"크레딧이 모자라다. 필요한 크레딧은 {needed}, 지금 잔액은 {balance}이다({needed - balance} 부족). 지금 잔액으로는 줄여서 만들 수 있는 것도 없다. "
-            f"아무것도 만들지 않았고 차감된 것도 없다. {how}. 답에서는 이 문장을 그대로 말하고 더 설명하지 않는다: \"{head} 지금 잔액으로는 만들 수 있는 자료가 없어요. {tail}\"",
-            ui_summary="크레딧이 모자라요", ui_card={"kind": "credit_short", **lack, "none": True}, needed=needed, balance=balance)
+            f"아무것도 만들지 않았고 차감된 것도 없다. {how}. 답에서는 이 문장을 그대로 말하고 더 설명하지 않는다: \"{told}\"",
+            ui_summary="크레딧이 모자라요", ui_card={"kind": "credit_short", **lack, "none": True}, needed=needed, balance=balance, say=told)
     unit = UNIT[planned["kind"]]
     made = (f"지문 {len(planned['passages'])}개에 유형 {len(planned['types'])}가지로 워크북 {planned['total']}{unit}" if planned["kind"] == "workbook"
             else f"변형문제 {planned['total']}{unit}")
-    credit = f"({planned['credits']:,}크레딧)를" if planned["credits"] else "를 크레딧 없이"      # 가진 원본으로만 만드는 구성이면 차감이 없다
+    eul = "를" if planned["kind"] == "workbook" else "을"      # 워크북 2개'를', 변형문제 6문항'을'
+    credit = f"({planned['credits']:,}크레딧){eul}" if planned["credits"] else f"{eul} 크레딧 없이"      # 가진 원본으로만 만드는 구성이면 차감이 없다
     whole = f"{asked['total']}{UNIT[x['kind']]}를 다 만드시려면" if x["kind"] == "workbook" else f"{asked['total']}{UNIT[x['kind']]}을 다 만드시려면"
     tail = f"{whole} 크레딧을 충전해 주세요." if can_charge else f"{whole} PC 의 뚝딱 웹에서 크레딧을 채워 주세요."
-    planned["_fit"] = {**lack, "cut": _cut_text(asked, planned), "rest": fit["rest"],
+    planned["_fit"] = {**lack, "cut": _cut_text(asked, planned), "rest": fit["rest"], "pending": pending,
                        "say": f"{head} 지금 잔액으로는 {made}{credit} 만들 수 있어요. 아래 카드에 그렇게 줄여 뒀어요. {tail}"}
     return planned
 
@@ -1421,15 +1424,30 @@ def accept_card(card: dict) -> dict:
         db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)", t=th, c=text,
              m={"tools": tools or [], "parts": [{"text": text}] + [{"tool": i} for i in range(len(tools or []))], "from_card": card["id"]}, n=db.now())
 
+    types = [{"type_id": t["type_id"], "count": t["count"]} for t in shown["types"]] if shown["kind"] == "variant" else [t["section"] for t in shown["types"]]
+    asked = {"kind": shown["kind"], "refs": shown["refs"], "types": types, "difficulty": shown.get("difficulty"), "level": shown.get("level"), "folder": shown["folder"]["key"]}
     try:
-        types = [{"type_id": t["type_id"], "count": t["count"]} for t in shown["types"]] if shown["kind"] == "variant" else [t["section"] for t in shown["types"]]
-        fresh = plan({"kind": shown["kind"], "refs": shown["refs"], "types": types, "difficulty": shown.get("difficulty"), "level": shown.get("level"),
-                      "folder": shown["folder"]["key"], "_seed": shown.get("_seed"), "_difficulties": shown.get("difficulties")})
+        fresh = plan({**asked, "_seed": shown.get("_seed"), "_difficulties": shown.get("difficulties")})
     except Refused as e:
         gateway.audit(spec.name, spec.version, spec.tier, shown, "refused", ctx, detail={"reason": str(e)[:200], "card_id": card["id"]})
-        say(f"크레딧이 모자라서 시작하지 못했어요. 필요한 크레딧은 {e.extra['needed']:,}, 지금 잔액은 {e.extra['balance']:,}이에요. 문항 수를 줄여서 다시 말씀해 주세요."
-            if "needed" in e.extra else "제안을 준비한 뒤로 뚝딱의 범위나 로그인 상태가 바뀌어서 지금은 시작하지 못했어요. 어떤 자료가 필요한지 다시 말씀해 주세요.")
-        return {"thread_id": th, "started": False}
+        if "needed" not in e.extra:
+            say("제안을 준비한 뒤로 뚝딱의 범위나 로그인 상태가 바뀌어서 지금은 시작하지 못했어요. 어떤 자료가 필요한지 다시 말씀해 주세요.")
+            return {"thread_id": th, "started": False}
+        # 제안을 준비한 뒤로 잔액이 줄어 모자라다. 대화에서 부탁했을 때와 같이, 지금 잔액으로 만들 수 있는 구성을 확인 카드로 권하고 충전을 함께 권한다.
+        from . import credits
+
+        can_charge = credits.enabled()
+        key = credits.remember(th, asked, int(e.extra["needed"])) if can_charge else None
+        try:
+            fit = short(e, can_charge, key)
+        except Refused as none:      # 줄여서 만들 수 있는 것도 없다: 얼마나 모자란지와 충전하는 길만 알린다
+            say(none.extra.get("say") or "크레딧이 모자라서 시작하지 못했어요.",
+                [{"type": "tool", "name": spec.name, "status": "error", "summary": "크레딧이 모자라요", "card": none.extra.get("ui_card")}])
+            return {"thread_id": th, "started": False}
+        appr = gateway.create_approval(ctx, spec, fit, "T3")
+        gateway.audit(spec.name, spec.version, "T3", fit, "approval_required", ctx, approval_id=appr["id"], detail={"card_id": card["id"], "fit": True})
+        say(fit["_fit"]["say"], [{"type": "approval", "name": spec.name, "approval": appr}])
+        return {"thread_id": th, "approval_id": appr["id"], "started": False}
     appr = gateway.create_approval(ctx, spec, fresh, "T3")
     gateway.audit(spec.name, spec.version, "T3", fresh, "approval_required", ctx, approval_id=appr["id"], detail={"card_id": card["id"]})
     same = fresh["credits"] == shown["credits"] and fresh["total"] == shown["total"]

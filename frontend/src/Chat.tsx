@@ -766,12 +766,13 @@ export function ApprovalCard({ a, name, onChange, plain = false }: { a: Json; na
   const running = status === 'executing' && (a.running || a.status === 'pending')
   const slow = running && (!!a.long || a.slow)
   // 왼쪽 버튼이 '바꾸기'인 카드(자료 만들기)는 닫은 것을 거절이라고 하지 않는다.
-  const state: [string, string] | undefined = a.status === 'rejected' && a.labels ? ['gray', setup || a.tool === 'tukddak_mock_exam' ? '닫았어요' : '바꾸려고 닫았어요']
+  const state: [string, string] | undefined = a.status === 'rejected' && a.labels ? ['gray', setup || a.tool === 'tukddak_mock_exam' || a.above ? '닫았어요' : '바꾸려고 닫았어요']
     : setup && a.status === 'done' ? ['green', '확인했어요'] : APPROVAL_STATE[status]
   return (
     <>
-    {/* 크레딧이 모자라 줄인 구성의 확인 카드다. 그 위에 얼마나 모자란지와 충전하는 길을 먼저 보인다(대화 안에서만. 받은 일 목록에는 확인 카드만 둔다). */}
-    {!plain && a.above?.kind === 'credit_short' && <CreditShortCard c={a.above} />}
+    {/* 크레딧이 모자라 줄인 구성의 확인 카드다. 그 위에 얼마나 모자란지와 충전하는 길을 먼저 보인다(대화 안에서만. 받은 일 목록에는 확인 카드만 둔다).
+        닫힌 카드(바꾸려고 닫았거나, 충전한 뒤 부탁한 대로의 카드가 새로 떠서 서버가 닫았다) 위에는 두지 않는다: 지난 잔액으로 충전을 권하게 된다. */}
+    {!plain && a.above?.kind === 'credit_short' && a.status !== 'rejected' && a.status !== 'expired' && <CreditShortCard c={a.above} />}
     <div className={`card approval ${status} ${a.tool === 'web_submit' ? 'long' : ''}`}>
       <div className="card-title">
         <span className="q">?</span>
@@ -925,7 +926,14 @@ function EventMessage({ m, data, onChange, name, onPick }: { m: Msg; data: ChatD
     )
   }
   if (kind === 'approval_changed') return <div className="msg assistant"><div className="bubble"><p>{m.content}</p></div></div>
-  if (kind === 'registered') return <div className="msg assistant"><div className="bubble"><p>{m.meta?.headline}</p></div></div>
+  if (kind === 'registered') {      // 뒤에서 끝난 일을 알리는 한마디. 크레딧이 모자라 이어 가지 못했으면 얼마나 모자란지와 충전하는 길이 카드로 붙는다
+    return (
+      <div className="msg assistant">
+        <div className="bubble"><p>{m.meta?.headline}</p></div>
+        {m.meta?.card?.kind === 'credit_short' && <div className="cards"><CreditShortCard c={m.meta.card} /></div>}
+      </div>
+    )
+  }
   if (kind === 'charge_done') return <ChargeDone meta={m.meta ?? {}} />
   if (kind === 'web_report') {      // 웹 담당이 멈췄다가(직접 하기, 승인) 이어서 한 일의 결과. 또 멈췄으면 그 카드가 함께 온다
     return (
