@@ -246,13 +246,21 @@ export function Chat({ name, now, tainted, tukddak, note, hello, msgs, live, bus
     }
   })
   const later = rows.filter((r) => r.later)
+  // 화면을 연 뒤에 뚝딱 사용 기록 카드가 도착했다. 서버는 그 기록으로 버튼을 다시 고르는 중이다(문항 수, 학교, 시험일). 다시 읽고, 고르는 동안 조금 더 기다린다.
+  // 다시 읽지 않으면 처음 로그인한 선생님의 화면에 기록을 정리하기 전의 버튼(5문항)이 남는다.
+  const landed = later.some((r) => r.usage)
+  const landedWas = useRef(landed)
+  useEffect(() => {
+    if (landed && !landedWas.current) reloadStarters.current()
+    landedWas.current = landed
+  }, [landed, reloadStarters])
 
   // 인사와 제안은 입력창 바로 위(인사를 띄울 때의 마지막 메시지 아래)에 선다. 빈 채팅에서는 그것이 화면의 전부다.
   // 자리를 하나로 둬서, 인사를 쓰는 동안 뚝딱 담당의 첫인사나 브리핑이 위에 도착해도 인사를 처음부터 다시 쓰지 않는다.
   // 처음 온 선생님의 인사 뒤에 온 글(later)은 인사와 제안 사이에 선다.
   const greeting = welcome && (
     <Welcome mode={welcome} top={onTop} name={name} now={now} tukddak={tukddak} note={note} hello={hello} batch={starters.batch} loaded={starters.loaded}
-      later={later.map((r) => r.node)} landed={later.some((r) => r.usage)}
+      later={later.map((r) => r.node)} landed={landed}
       onPick={(s) => {
         if (starters.current.current !== starters.batch) return
         onSend(s.text, undefined, { view: starters.batch.view.current, picked: s.id, lead: leadOf(starters.batch.items) })
@@ -351,7 +359,8 @@ function Welcome({ mode, top, name, now, tukddak, note, hello, batch, loaded, la
       : '일정 챙기기, 웹에서 찾아보고 비교하기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.']
     : [greeting.current ?? backGreeting(hour, name, Boolean(lead)), ...(lead ? [lead] : [])]
   // 자료를 보내면 해 주는 일의 안내는 인사가 아니라 참고 글이다. 한 글자씩 쓰지 않고, 인사를 다 쓴 뒤에 한 번에 보인다.
-  const camera = mode === 'first' && !lead && !hold
+  // 뚝딱 담당의 첫인사 뒤에 건네는 한마디가 있을 때만 뺀다. 소개를 쓰는 화면에서는 여쭙는 말이 늦게 도착해도 그대로 둔다(나왔다가 사라지지 않게).
+  const camera = mode === 'first' && !(said && lead) && !hold
   const [settled] = useState(later.length > 0)
   const typed = useTypedLines(lines, (loaded || late) && !hold, settled)
   // 인사 뒤에 온 글은 인사를 다 쓴 다음에 보인다. 쓰는 도중에(또는 첫인사를 기다리는 동안에) 끼어들면 쓰는 만큼 아래로 밀린다.
