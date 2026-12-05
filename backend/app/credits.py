@@ -336,15 +336,22 @@ def _resume(thread_id: int, args: dict, key: str | None = None) -> bool:
     spec = gateway.REGISTRY["tukddak_generate"]
     th = db.one("select tainted from threads where id=:t", t=thread_id)
     ctx = Ctx(thread_id=thread_id, tainted=bool(th and th["tainted"]))
-    fit, made, rest = _fit_card(thread_id, key), None, False
-    if fit and fit["status"] == "pending":
-        gateway.reject_approval(fit["id"])
-    elif fit and fit["status"] in ("executing", "done"):
-        made = fit["args"]
-        if made["_fit"].get("rest"):
-            args, rest = made["_fit"]["rest"], True
+
+    def replan(fit: dict | None) -> tuple[dict, dict | None, bool]:
+        """(계획, 줄인 카드로 이미 만든 것, 남은 것만 잡았는가)"""
+        made = fit["args"] if fit and fit["status"] in ("executing", "done") else None
+        rest = bool(made and made["_fit"].get("rest"))
+        use = made["_fit"]["rest"] if rest else args
+        return (spec.prepare(ctx, use) if spec.prepare else use), made, rest
+
+    made, rest = None, False
     try:
-        planned = spec.prepare(ctx, args) if spec.prepare else args
+        fit = _fit_card(thread_id, key)
+        planned, made, rest = replan(fit)
+        # 줄인 카드는 새 계획이 선 뒤에 닫는다(계획을 못 세우면 그 카드는 그대로 쓸 수 있어야 한다).
+        # 닫지 못했으면 그 사이에 선생님이 그 카드의 '만들기'를 눌렀다: 부탁을 통째로 다시 띄우면 같은 자료를 두 번 만든다. 남은 것으로 다시 잡는다.
+        if fit and fit["status"] == "pending" and not gateway.reject_approval(fit["id"]):
+            planned, made, rest = replan(_fit_card(thread_id, key))
         appr = gateway.create_approval(ctx, spec, planned, "T3")
         gateway.audit(spec.name, spec.version, "T3", planned, "approval_required", ctx, approval_id=appr["id"])
     except Exception as e:  # noqa: BLE001

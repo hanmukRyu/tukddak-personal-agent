@@ -89,7 +89,9 @@ def test_variant_shortage_cuts_the_count(tk):  # noqa: F811
     got = make(tk, kind="variant", refs=EXT, types=[{"type_id": 12, "count": 20}, {"type_id": 10, "count": 10}], count=30, difficulty="상")
     card, rows = got["card"], dict(got["card"]["rows"])
     assert card["title"] == "90크레딧으로 줄여서 만들까요?" and rows["자료"] == "변형문제 6문항" and rows["줄인 곳"] == "30문항 가운데 6문항만"
-    assert rows["유형"].split("\n") == ["빈칸 › 낱말 3", "어법 › 밑줄 판별(틀린 것) 3"] and rows["난이도"] == "상" and rows["크레딧"] == "90 (남는 크레딧 10)"
+    assert rows["유형"].split("\n") == ["빈칸 › 낱말 4", "어법 › 밑줄 판별(틀린 것) 2"] and rows["난이도"] == "상" and rows["크레딧"] == "90 (남는 크레딧 10)"      # 부탁한 비율(20:10)대로 줄인다
+    rest = db.one("select args from approvals where id=:i", i=card["id"])["args"]["_fit"]["rest"]
+    assert rest["types"] == [{"type_id": 12, "count": 16}, {"type_id": 10, "count": 8}] and rest["refs"] == EXT      # 남는 부탁: 유형마다 부탁한 수에서 만든 수를 뺀 것
     assert card["above"]["needed"] == 450 and card["above"]["short"] == 350 and card["above"]["asked"] == "변형문제 30문항"
     assert "지금 잔액으로는 변형문제 6문항(90크레딧)을 만들 수 있어요." in got["given"]["prepared"]
     assert tk.c.post(f"/api/approvals/{card['id']}/approve").json() == {"ok": True}
@@ -133,6 +135,48 @@ def test_below_the_smallest_unit_only_tells_and_points_to_charging(tk, gen, bala
     assert given["status"] == "error" and given["needed"] == needed and given["balance"] == balance and "ui_card" not in given
     assert "지금 잔액으로는 만들 수 있는 자료가 없어요. 충전은 PC 의 뚝딱 웹에서 하실 수 있어요." in given["message"]
     assert tk.world.starts() == [] and tk.world.balance() == balance
+
+
+# ---------------------------------------------------------------- 코드 리뷰에서 나온 것 (2026-12-06)
+
+def test_finding_the_smaller_count_is_quick_for_a_big_request():
+    """문항 수를 하나씩 줄여 가며 찾는다. 그때마다 문항을 지문에 다 나눠 보면 250문항에서 28초가 걸렸다(확인 카드가 그만큼 늦게 뜬다)."""
+    import time
+
+    out = {"kind": "variant", "refs": [f"ext:s:{i}" for i in range(7)], "total": 250, "_seed": 7,
+           "types": [{"type_id": i, "count": n} for i, n in zip((12, 10, 15, 17, 18, 22), (42, 42, 42, 42, 41, 41))]}
+    passages = [{"kind": "supplementary", "original_question_id": None} for _ in range(7)]
+    started = time.time()
+    fit = generation._fit({}, out, passages, set(), 30)
+    assert time.time() - started < 2
+    assert sum(t["count"] for t in fit["args"]["types"]) == 2 and sum(t["count"] for t in fit["rest"]["types"]) == 248
+
+
+def test_what_is_left_leaves_out_the_passages_already_used(tk):  # noqa: F811
+    """지문마다 한 문항씩인 부탁을 줄였으면, 남는 부탁은 아직 쓰지 않은 지문만 가리킨다(같은 지문에 같은 유형을 또 만들지 않게)."""
+    set_balance(tk, 17)      # 모의고사 변형은 한 문항에 5: 3문항
+    got = make(tk, kind="variant", refs=MOCK, types=[{"type_id": 12}], count=7)
+    args = db.one("select args from approvals where id=:i", i=got["card"]["id"])["args"]
+    used = {args["refs"][pi] for pi, _ in args["slots"]}
+    rest = args["_fit"]["rest"]
+    assert args["total"] == 3 and len(used) == 3 and rest["types"] == [{"type_id": 12, "count": 4}]
+    assert len(rest["refs"]) == 4 and not set(rest["refs"]) & used and set(rest["refs"]) | used == set(args["refs"])
+
+
+def test_an_outage_while_making_it_smaller_is_not_called_a_shortage(tk, monkeypatch):  # noqa: F811
+    """줄인 구성을 다시 계산하다가 뚝딱이 답하지 않았다. "지금 잔액으로는 만들 수 있는 자료가 없어요"라고 하지 않는다(20크레딧이면 2개를 만들 수 있다)."""
+    set_balance(tk, 20)
+    real, calls = generation.plan, []
+
+    def plan(a):
+        calls.append(a)
+        if len(calls) == 2:
+            raise generation.Refused("뚝딱 서버가 지금 답하지 않는다. 사용자에게 잠시 뒤에 다시 해 달라고 한다.", ui_summary="뚝딱 서버가 지금 답하지 않아요")
+        return real(a)
+    monkeypatch.setattr(generation, "plan", plan)
+    got = make(tk, kind="workbook", refs=MOCK)
+    assert got["card"] is None and got["tool"]["status"] == "error" and got["tool"]["summary"] == "뚝딱 서버가 지금 답하지 않아요" and "card" not in got["tool"]
+    assert "만들 수 있는 자료가 없" not in got["given"]["message"] and "needed" not in got["given"]
 
 
 # ---------------------------------------------------------------- 크레딧이 차감되지 않는 계정
@@ -218,6 +262,37 @@ def test_charging_closes_the_smaller_card_that_was_not_pressed(tk, monkeypatch):
     assert [(a["id"], a["status"]) for a in tk.c.get("/api/approvals").json()] == [(nxt["approval"]["id"], "pending"), (got["card"]["id"], "rejected")]      # 줄인 카드는 닫혔다
     tk.c.post(f"/api/approvals/{got['card']['id']}/approve")
     assert tk.world.starts() == []      # 닫힌 카드를 눌러도 시작되지 않는다
+
+
+def test_when_the_whole_request_cannot_be_planned_after_charging_the_smaller_card_stays(tk, monkeypatch):  # noqa: F811
+    """충전은 됐는데 부탁한 대로의 계획을 다시 세우지 못했다(뚝딱이 답하지 않는다). 줄인 카드를 먼저 닫아 버리면 카드가 하나도 남지 않는다."""
+    keys(monkeypatch, "live_gck_stub")
+    set_balance(tk, 20)
+    got = make(tk, kind="workbook", refs=MOCK)
+
+    def down(a):
+        raise generation.Refused("뚝딱 서버가 지금 답하지 않는다.", ui_summary="뚝딱 서버가 지금 답하지 않아요")
+    monkeypatch.setattr(generation, "plan", down)
+    out = charge(tk)
+    assert out["status"] == "done" and out["granted"] is True and "resumed" not in out and nexts() == []
+    assert [(a["id"], a["status"]) for a in tk.c.get("/api/approvals").json()] == [(got["card"]["id"], "pending")]
+
+
+def test_pressing_the_smaller_card_while_the_charge_is_settling_does_not_bring_the_whole_request_back(tk, monkeypatch):  # noqa: F811
+    """충전을 확인하는 사이에 선생님이 줄인 카드의 '만들기'를 눌렀다. 그 카드를 닫지 못했으면 이미 만들기 시작한 것이다: 부탁을 통째로 다시 띄우지 않는다."""
+    from app import gateway
+
+    keys(monkeypatch, "live_gck_stub")
+    set_balance(tk, 50)
+    got = make(tk, kind="variant", refs=EXT, types=[{"type_id": 12}], count=5)
+
+    def pressed_first(approval_id):      # 닫으려는 순간 이미 '만들기'가 눌려 있었다
+        db.q("update approvals set status='executing' where id=:i", i=approval_id)
+        return False
+    monkeypatch.setattr(gateway, "reject_approval", pressed_first)
+    assert charge(tk)["resumed"] is True
+    [nxt] = nexts()
+    assert nxt["headline"].startswith("먼저 만드신 것을 뺀 나머지예요.") and dict(nxt["approval"]["rows"])["자료"] == "변형문제 2문항"
 
 
 def test_the_suggestion_card_takes_the_same_road_when_the_balance_fell(tk):  # noqa: F811
