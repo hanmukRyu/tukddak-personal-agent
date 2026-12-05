@@ -259,8 +259,15 @@ def test_register_waits_for_the_button_and_goes_the_way_the_web_does(tk):  # noq
     assert card["title"] == "뚝딱 자료함에 넣을까요?" and card["labels"] == ["취소", "넣기"]
     assert rows["묶음 이름"] == "2학기 기말 외부지문" and rows["지문"].startswith("1개\n· Teachers who collect") and rows["크레딧"] == "들지 않아요"
     assert len(tk.world.user_passage_sources) == before and not [r for r in tk.world.requests if "/passage/" in r[1] or "create_passage_extraction" in r[1]]
+    assert card["doing"] == "자료함에 넣는 중" and card["long"] == {"takes": "1분쯤 걸려요", "detail": "지문을 분석하고 있어요"}
     assert tk.c.post(f"/api/approvals/{card['id']}/approve").status_code == 200
     done = wait_for(lambda: db.one("select content, meta from messages where thread_id=:t and meta->>'kind'='registered'", t=tid), timeout=20)
+    # 오래 걸리는 일이라, 시작할 때 뚝딱이 대화에 한마디를 남긴다(결과 줄보다 먼저). 새로 고쳐도 남아 있다
+    kinds = [m["meta"].get("kind") for m in db.q("select meta from messages where thread_id=:t and role='event' order by id", t=tid)]
+    assert kinds[:2] == ["approval_started", "approval_done"]
+    started = db.one("select content, meta from messages where thread_id=:t and meta->>'kind'='approval_started'", t=tid)
+    assert started["meta"]["say"] == "네, 자료함에 넣을게요. 1분쯤 걸려요. 그동안 다른 것을 부탁하셔도 돼요. 다 되면 여기서 알려 드릴게요."
+    assert started["meta"]["approval_id"] == card["id"] and "아직 끝나지 않았어요" in started["content"]
     src = tk.world.user_passage_sources[-1]
     assert src["user_id"] == TEACHER and src["source_name"] == "2학기 기말 외부지문" and src["input_type"] == "text" and src["total_passages"] == 1
     saved = [p for p in tk.world.user_passages if p["source_id"] == src["id"]]
