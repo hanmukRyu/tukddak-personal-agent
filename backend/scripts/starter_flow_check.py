@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import generation_flow_check as g  # noqa: E402
+from app import db, generation  # noqa: E402
 from evals.tukddak_stub import NEWBIE, serve  # noqa: E402
 
 SHOTS = ROOT.parent / "docs" / "demo" / "starters"
@@ -32,6 +33,11 @@ SEE_SCHEDULE = "일정 좀 봐 줘"                                            #
 
 
 SCHOOL = "뚝딱에 우리 학교 폴더 만들어 줘"
+FIRST_VARIANT = "2026년 9월 고2 모의고사 20~24번으로 변형문제 5문항 만들어 줘"   # 처음 온 선생님의 첫 버튼(app/steward.py 의 first_buttons)
+FIRST_WORKBOOK = "2026년 9월 고2 모의고사 20번으로 워크북 만들어 줘"
+EXAM_SETUP = "학교 기출 한 부로 우리 학교 세팅해 줘"                              # app/nudges.py 의 EXAM_SETUP
+VETERAN_BUTTONS = ["시험 준비 | 한빛고등학교 2학년 2학기 기말고사 날짜 등록할게",                # 만들어 온 선생님이 비서를 처음 열었을 때(app/starter.py 의 _intro_materials)
+                   "늘 만드시던 20문항 | 한빛고등학교 2학년 시험 범위로 변형문제 20문항 만들어 줘", "한빛고등학교 2학년 시험 범위로 워크북 만들어 줘"]
 
 
 def add_event(user: str, summary: str) -> None:
@@ -103,8 +109,9 @@ def main() -> None:
             ok("기억이 쌓이면 기억에서 고른 것을 먼저 싣고, 빈자리는 기본 문구로 채운다", len(buttons(page)) == 3 and "변형문제" in buttons(page)[0]
                and "세특 초안" in buttons(page)[1] and "마감" in buttons(page)[1], str(buttons(page)))
             talk = page.locator(".welcome-talk .bubble").all_inner_texts()
-            ok("첫 화면의 인사는 뚝딱의 말풍선이고, 맨 위 제안이 가져온 한마디를 건넨다",
-               len(talk) == 2 and talk[0].startswith("안녕하세요, 선생님.") and talk[1] in leads, f"{talk} / {leads}")
+            # 이 선생님의 대화에는 뚝딱 담당의 첫인사가 있다. 화면은 제 소개를 다시 하지 않고 한마디만 건넨다
+            ok("첫 화면의 인사는 뚝딱의 말풍선이고, 맨 위 제안이 가져온 한마디를 건넨다(첫인사가 이미 있으면 소개를 되풀이하지 않는다)",
+               len(talk) == 1 and talk[0] in leads and "안녕하세요, 선생님." not in page.locator(".msgs").inner_text(), f"{talk} / {leads}")
             page.screenshot(path=str(SHOTS / "2-from-memory.png"))
 
             before = standing(page)
@@ -153,11 +160,45 @@ def main() -> None:
             page.screenshot(path=str(SHOTS / "5-memory-off.png"))
             page.request.put(f"{g.BASE}/api/settings", data={"memory_enabled": True})
 
+            # ---------------------------------------------------------------- 뚝딱에서 자료를 만들어 온 선생님이 비서를 처음 열었다(한마디도 안 했다)
+            page = b.new_context(**phone).new_page()
+            g.login(page, "veteran@example.com")
+            # 시험일은 2학기 기말고사를 여쭙는 때(12월 20일까지)에만 여쭌다. 그 뒤에 돌리면 자료 버튼 둘만 뜬다.
+            today = db.now_kst().date()
+            asking = generation.calendar_season(today) == "2026-s2final" and generation._asking("2026-s2final", today)
+            want = VETERAN_BUTTONS if asking else VETERAN_BUTTONS[1:]
+            ok("만들어 온 선생님의 첫 화면: 시험일을 여쭙는 버튼과, 그 선생님의 학교·범위·늘 만드시던 20문항으로 쓴 자료 버튼이 뜬다. 눌러 볼 견본(TED)은 없다",
+               until(page, lambda: buttons(page) == want, timeout=40), str(buttons(page)))
+            page.locator(".usage-card").wait_for(timeout=30000)
+            page.wait_for_timeout(900)
+            spot = page.evaluate("""() => {
+              const r = (q) => { const el = document.querySelector(q); return el ? el.getBoundingClientRect() : null }
+              const card = r('.usage-card'), ask = r('.welcome-ask .bubble'), first = r('.starters button')
+              const el = document.querySelector('.welcome-ask .bubble')
+              return { card_above: card && ask ? card.bottom <= ask.top : null, gap: ask && first ? Math.round(first.top - ask.bottom) : null,
+                       asks: document.querySelectorAll('.welcome-ask .bubble').length, ask: el ? el.textContent : '' }
+            }""")
+            whole = page.locator(".msgs").inner_text()
+            if asking:
+                ok("시험일을 여쭙는 한마디는 사용 기록 카드 아래, 버튼 바로 위에 선다",
+                   bool(spot["card_above"]) and spot["gap"] is not None and 0 <= spot["gap"] <= 24 and spot["asks"] == 1 and "언제예요?" in spot["ask"], str(spot))
+                ok("그 한마디가 소개를 대신하지 않는다(인사는 누구인지와 하는 일을 말하고, 여쭙는 말은 한 번만 나온다)",
+                   "안녕하세요, 선생님." in whole and "맡겨 주세요" in whole and whole.count("언제예요?") == 1, whole[:200])
+            else:
+                print("NOTE 오늘은 시험일을 여쭙는 때가 아니다. 여쭙는 한마디의 자리는 보지 못했다", flush=True)
+                ok("여쭐 것이 없으면 버튼 위에 한마디가 없고, 인사는 누구인지와 하는 일을 말한다", spot["asks"] == 0 and "안녕하세요, 선생님." in whole and "맡겨 주세요" in whole, str(spot))
+            page.screenshot(path=str(SHOTS / "9-veteran-first-visit.png"))
+            page.locator(".chat .msgs").evaluate("(el) => el.scrollTo(0, el.scrollHeight)")      # 사용 기록 카드가 길어, 버튼은 밀어 올려야 보인다
+            page.wait_for_timeout(400)
+            page.screenshot(path=str(SHOTS / "10-veteran-first-visit-buttons.png"))
+
             # ---------------------------------------------------------------- 처음 온 선생님(학교도, 만든 자료도, 기억도 없다)
             page = b.new_context(**phone).new_page()
             g.login(page, "new@example.com")
-            ok("처음 온 선생님에게는 눌러 볼 것 하나만 보여 준다(무엇으로 만들지 모르는 자료 버튼도, 일정 버튼도 없다)",
-               until(page, lambda: buttons(page) == [SAMPLE]), str(buttons(page)))
+            ok("처음 온 선생님의 첫 버튼은 자료 만들기다(재료를 분명히 가리키는 변형문제와 워크북). 그 옆이 기출로 하는 학교 세팅이고, 일정 버튼은 없다",
+               until(page, lambda: buttons(page) == [FIRST_VARIANT, FIRST_WORKBOOK, f"처음이라면 | {EXAM_SETUP}"]), str(buttons(page)))
+            whole = page.locator(".msgs").inner_text()
+            ok("인사는 한 번만 한다(뚝딱 담당의 첫인사가 있으면 화면이 제 소개를 다시 쓰지 않는다)", whole.count("반가워요") == 1 and "안녕하세요, 선생님." not in whole, whole[:300])
             page.wait_for_timeout(600)
             page.screenshot(path=str(SHOTS / "6-newcomer.png"))
             page.wait_for_timeout(2600)
@@ -165,10 +206,11 @@ def main() -> None:
             ok("기본 문구는 안 눌러도 무시로 세지 않는다", all(s["misses"] == 0 for s in standing(page).values()))
             g.new_story(page)
             page.wait_for_timeout(2500)                                   # 인사를 다 쓸 때까지
-            # 한 번 써 본 뒤 돌아오면, 뚝딱 계정의 상태에서 챙길 일을 찾아 건넨다(학교·학년 폴더가 없다 → 폴더를 만들자고 한다)
-            ok("한 번 써 본 선생님이 돌아오면 눌러 볼 것 대신 챙길 일을 건넨다(학교 폴더가 없으면 폴더부터)", until(page, lambda: buttons(page) == [SCHOOL]), str(buttons(page)))
+            # 한 번 써 본 뒤 돌아오면, 뚝딱 계정의 상태에서 챙길 일을 찾아 앞에 건넨다(학교·학년 폴더도 만든 자료도 없다 → 기출로 하는 학교 세팅, 학교 폴더). 자료 만들기는 그 뒤다
+            ok("한 번 써 본 선생님이 돌아오면 챙길 일을 앞에 건넨다(기출로 학교 세팅, 학교 폴더). 자료 만들기는 그 뒤다",
+               until(page, lambda: buttons(page) == [f"처음이라면 | {EXAM_SETUP}", SCHOOL, FIRST_VARIANT]), str(buttons(page)))
             lead = page.request.get(f"{g.BASE}/api/starters").json()["items"][0]["lead"]
-            ok("챙길 일은 뚝딱의 한마디와 함께 온다", "학교와 학년을 알려 주시면" in lead
+            ok("챙길 일은 뚝딱의 한마디와 함께 온다(맨 앞의 것 하나)", "학교 기출 한 부만 보내 주시면" in lead
                and until(page, lambda: any(lead in t for t in page.locator(".welcome-talk .bubble").all_inner_texts())), lead)
             page.wait_for_timeout(600)
             page.screenshot(path=str(SHOTS / "8-nudge.png"))
@@ -177,11 +219,14 @@ def main() -> None:
                str(page.locator(".msg.assistant .bubble").all_inner_texts()[-3:]))
             add_event(NEWBIE, "학년 협의회")                               # 캘린더에 일정이 생겼다
             g.new_story(page)
-            ok("일정이 생기면 그 일정을 보여 달라는 버튼과 아침 브리핑 버튼이 뜬다", until(page, lambda: any(SEE_SCHEDULE in t for t in buttons(page)))
-               and any("브리핑" in t for t in buttons(page)), str(buttons(page)))
+            # 이 선생님의 세 자리는 챙길 일과 자료 만들기가 차지하고 있다. 일정 줄은 놓을 수 있는 줄이 됐는지로 본다(자리가 나면 뜬다)
+            can = lambda: [x["text"] for x in page.request.get(f"{g.BASE}/api/starters/why").json()["default_lines"] if x["shown"]]
+            ok("일정이 생기면 그 일정을 보여 달라는 줄과 아침 브리핑 줄을 놓을 수 있게 된다", until(page, lambda: any(SEE_SCHEDULE in t for t in can())
+               and any("브리핑" in t for t in can())), str(can()))
             page.wait_for_timeout(600)
             page.screenshot(path=str(SHOTS / "7-with-events.png"))
-            ok("고르는 동안 뚝딱에는 읽기만 했다", all(m == "GET" or p.endswith(("/credit-balance", "/data-query", "/auth/v1/token")) for m, p, _ in world.requests),
+            ok("고르는 동안 뚝딱에는 읽기만 했다", all(m == "GET" or p.endswith(("/credit-balance", "/data-query", "/auth/v1/token", "/rpc/read_folder_exam_extractions"))      # 마지막 것은 그 학교의 기출 목록을 읽는 함수다(동형모의고사 제안)
+                                                 for m, p, _ in world.requests),
                str([(m, p) for m, p, _ in world.requests if m != "GET"][:5]))
             b.close()
     finally:

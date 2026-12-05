@@ -5,7 +5,8 @@
   읽어 정리하고, 그 결과를 기억으로 관리한다. 로그인할 때, 자료를 만들고 난 뒤, 그리고 몇 시간마다 기록이 달라졌는지 보고 스스로 고친다.
 - 가진 것: 뚝딱을 읽는 길뿐이다(검색 담당이 읽는 도구만 갖는 것과 같다). 뚝딱에 쓰지 않고, 쓰는 곳은 자기 정리(usage_profiles 표)와 자기 기억 줄뿐이다.
   문항과 지문의 내용은 읽지 않는다. 유형·난이도·시각 같은 겉 정보만 본다.
-- 숫자와 분포는 여기 코드가 뚝딱 데이터에서 계산한다. 모델은 계산된 사실을 선생님께 건넬 말로 옮기는 데만 쓰고, 계산에 없는 숫자를 쓰면 버린다.
+- 숫자와 분포는 여기 코드가 뚝딱 데이터에서 계산한다. 선생님께 처음 알릴 때는 그 값을 카드(card)로 보인다. 문장도 카드도 같은 계산에서 나오고, 모델은 쓰지 않는다.
+  카드에 문장에 없는 숫자가 들어 있으면 카드를 버리고 문장만 보낸다(summary_card).
 - 기억은 대화에서 알게 된 것과 구분된다(provenance='usage', "뚝딱 사용 기록에서 정리한 것"). 다시 정리하면 같은 항목을 덧붙이지 않고 그 줄을 고친다.
   선생님이 고치거나 지운 줄은 다시 쓰지 않고, 그 항목은 만들기의 기본값으로도 쓰지 않는다. 기억 기능을 꺼 두었으면 아무것도 정리하지 않는다.
 - 쓰이는 곳: 대화 비서의 맥락('뚝딱 사용 습관'), 만들기 계획의 기본값(generation.plan), 먼저 건네는 제안의 재료와 시점, 도구 tukddak_habits.
@@ -26,9 +27,7 @@ from typing import Any
 
 from . import db, gateway, memory, tukddak
 from .gateway import Refused
-from .llm import get_llm
 from .tukddak import LoginExpired, NotConnected, TukddakError
-from .voice import VOICE
 
 ENABLED = os.getenv("USAGE_ANALYSIS", "1") != "0"      # 끄면 이 담당이 일하지 않는다(다른 기능만 따로 검증할 때)
 PROVENANCE = "usage"
@@ -43,6 +42,7 @@ CHECK_EVERY_SEC = 6 * 3600  # 스케줄러가 기록이 달라졌는지 들여�
 CONTEXT_CHARS = 1300        # 대화에 넣는 '뚝딱 사용 습관'의 글자 상한(다른 기억의 자리를 다 차지하지 않게)
 BANDS = ((0, 6, "새벽"), (6, 12, "오전"), (12, 18, "오후"), (18, 22, "저녁"), (22, 24, "밤"))
 DIFFICULTY = {2: "하", 3: "중", 4: "상"}
+LEVELS = {"keep": ("그대로", "그대로 두는 편"), "some": ("조금 바꿈", "조금 바꾸는 편"), "much": ("많이 바꿈", "많이 바꿔 쓰는 편")}      # 지문을 바꾸는 정도(짧은 말, 긴 말)
 KIND_OF_SHEET = {"workbook": "workbook", "mock": "mock", "both": "variant"}      # 그 밖(null, variation)은 변형문제
 VARIANT_TASKS, WORKBOOK_TASKS = ("VARIATION_VARIANT", "VARIATION", "VARIATION_MERGED"), ("WORKBOOK",)
 
@@ -137,6 +137,8 @@ def analyze(raw: dict) -> dict:
     if state != "history":
         return out
     facts: list[dict] = out["facts"]
+    # 카드에 넣는 값. 아래에서 문장을 만드는 그 값을 그대로 담는다(문장에 없는 숫자는 담지 않는다. summary_card 가 한 번 더 본다).
+    card: dict[str, Any] = {"made": len(made), "schools": [], "folders": [], "later": []}
 
     # ---- 학교·학년, 자료 종류
     by_folder = Counter(sheet_folder[s["id"]] for s in made)
@@ -145,6 +147,7 @@ def analyze(raw: dict) -> dict:
     latest = sorted(made, key=lambda s: s.get("created_at") or "", reverse=True)[:RECENT_FOR_FOLDER]
     out["recent_folder"] = Counter(sheet_folder[s["id"]] for s in latest).most_common(1)[0][0]      # 요즘 쓰는 폴더(예전에 많이 만든 폴더와 다를 수 있다)
     names = ", ".join(f"{_folder_label(k)}({n}개)" for k, n in top)
+    card["schools"] = [[_folder_label(k), n] for k, n in top]
     facts.append(_fact("usage:schools", f"뚝딱에서 주로 {names} 자료를 만든다. 지금까지 만든 변형문제와 워크북은 {len(made)}개다.",
                        f"주로 {names} 자료를 만드셨어요. 변형문제와 워크북을 합쳐 {len(made)}개예요."))
     kinds = Counter(kind_of[s["id"]] for s in sheets)
@@ -153,6 +156,7 @@ def analyze(raw: dict) -> dict:
         parts = [f"변형문제 {kinds['variant']}개"] + ([f"워크북 {kinds['workbook']}개"] if kinds["workbook"] else []) + (
             [f"동형모의고사 {kinds['mock']}개"] if kinds["mock"] else [])
         facts.append(_fact("usage:mix", f"만든 자료는 {', '.join(parts)}다.", f"만드신 자료는 {', '.join(parts)}예요."))
+        card["kinds"] = [[name, kinds[k]] for k, name in (("variant", "변형문제"), ("workbook", "워크북"), ("mock", "동형모의고사")) if k == "variant" or kinds[k]]
 
     # ---- 폴더별: 유형, 난이도, 지문을 바꾸는 정도, 재료, 워크북 유형
     items_by_folder: dict[str, list[dict]] = {}
@@ -166,6 +170,7 @@ def analyze(raw: dict) -> dict:
     for key, n_sheets in top:
         label = _folder_label(key)
         f: dict[str, Any] = {"label": label, "sheets": n_sheets}
+        c: dict[str, Any] = {"label": label}      # 카드의 학교별 칸
         items = items_by_folder.get(key, [])
         if len(items) >= MIN_ITEMS:
             types = Counter(i["question_type_id"] for i in items if i.get("question_type_id") in TYPES)
@@ -173,10 +178,12 @@ def analyze(raw: dict) -> dict:
                 f["types"] = _top(types, 6)
                 if _pct(types.most_common(1)[0][1], len(items)) < 20:      # 한 유형에 몰리지 않으면 비율을 늘어놓지 않는다
                     best = ", ".join(TYPES[t]["label"] for t, _ in types.most_common(5))
+                    c |= {"items": len(items), "even": [TYPES[t]["label"] for t, _ in types.most_common(5)]}
                     facts.append(_fact(f"usage:types:{key}", f"{label} 변형문제는 한 유형에 몰리지 않고 {best} 등을 고르게 만든다(문항 {len(items)}개 기준).",
                                        f"{label} 변형문제는 한 유형에 몰리지 않고 {best} 등을 고르게 만드셨어요(문항 {len(items)}개 기준)."))
                 else:
-                    best = ", ".join(f"{TYPES[t]['label']} {_pct(c, len(items))}%" for t, c in types.most_common(4))
+                    best = ", ".join(f"{TYPES[t]['label']} {_pct(n, len(items))}%" for t, n in types.most_common(4))
+                    c |= {"items": len(items), "types": [[TYPES[t]["label"], _pct(n, len(items))] for t, n in types.most_common(4)]}
                     facts.append(_fact(f"usage:types:{key}", f"{label} 변형문제는 {best} 순으로 많이 만든다(문항 {len(items)}개 기준).",
                                        f"{label} 변형문제는 {best} 순으로 많이 만드셨어요(문항 {len(items)}개 기준)."))
             diffs = Counter(DIFFICULTY[i["difficulty"]] for i in items if i.get("difficulty") in DIFFICULTY)
@@ -185,28 +192,36 @@ def analyze(raw: dict) -> dict:
             mock = sum(1 for i in items if i.get("source_year"))
             style: list[str] = []
             if diffs:
-                d, c = diffs.most_common(1)[0]
-                f["difficulty"], f["difficulty_share"] = d, _pct(c, sum(diffs.values()))
+                d, n = diffs.most_common(1)[0]
+                f["difficulty"], f["difficulty_share"] = d, _pct(n, sum(diffs.values()))
                 style.append(f"난이도 '{d}'{'가' if d == '하' else '이'} {f['difficulty_share']}%")
+                c["difficulty"] = [d, f["difficulty_share"]]
             if levels:
-                lv, c = levels.most_common(1)[0]
-                word = {"keep": "지문은 그대로 두는 편", "some": "지문은 조금 바꾸는 편", "much": "지문은 많이 바꿔 쓰는 편"}[lv]
-                style.append(f"{word}({_pct(c, sum(levels.values()))}%)")
+                lv, n = levels.most_common(1)[0]
+                share = _pct(n, sum(levels.values()))
+                style.append(f"지문은 {LEVELS[lv][1]}({share}%)")
+                c["level"] = {"short": LEVELS[lv][0], "word": LEVELS[lv][1], "share": share}
                 if steps and steps.most_common(1)[0][1] * 2 >= sum(steps.values()):
                     f["level"] = steps.most_common(1)[0][0]           # 절반 넘게 쓴 변형 수준이 있으면 기본값으로 쓴다
             f["mock_share"] = _pct(mock, len(items))
             style.append("재료는 모두 모의고사" if f["mock_share"] == 100 else "재료는 모두 부교재·등록 지문" if f["mock_share"] == 0
                          else f"재료는 모의고사 {f['mock_share']}%·부교재와 등록 지문 {100 - f['mock_share']}%")
+            c["source"] = ("모두 모의고사" if f["mock_share"] == 100 else "모두 부교재·등록 지문" if f["mock_share"] == 0
+                           else f"모의고사 {f['mock_share']}% · 부교재와 등록 지문 {100 - f['mock_share']}%")
             say = ", ".join(style)
             plain, polite = _is(say)
             facts.append(_fact(f"usage:style:{key}", f"{label} 변형문제는 {say}{plain}.", f"{label} 변형문제는 {say}{polite}."))
         sections = wb_by_folder.get(key)
         if sections:
-            if sections:
-                f["workbook_sections"] = [s for s, _ in sections.most_common(6)]
-                names_wb = ", ".join(WORKBOOK[s][1] for s in f["workbook_sections"])
-                facts.append(_fact(f"usage:workbook:{key}", f"{label} 워크북은 {names_wb} 유형으로 만든다.", f"{label} 워크북은 {names_wb} 유형으로 만드셨어요."))
+            f["workbook_sections"] = [s for s, _ in sections.most_common(6)]
+            names_wb = ", ".join(WORKBOOK[s][1] for s in f["workbook_sections"])
+            facts.append(_fact(f"usage:workbook:{key}", f"{label} 워크북은 {names_wb} 유형으로 만든다.", f"{label} 워크북은 {names_wb} 유형으로 만드셨어요."))
+            c["workbook"] = [WORKBOOK[s][1] for s in f["workbook_sections"]]
         out["folders"][key] = f
+        if len(c) > 1:      # 말할 것이 있는 학교만 칸을 만든다
+            card["folders"].append(c)
+    if len(items_by_folder.get(top[0][0], [])) < MIN_ITEMS:      # 가장 많이 쓰신 학교의 문항이 모자라 유형과 난이도를 아직 말하지 못한다
+        card["later"].append("유형과 난이도")
 
     # ---- 한 번에 만드는 양, 요일과 시간대 (작업 기록)
     tasks = [t for t in raw["tasks"] if t.get("status") in ("done", "error") and (t.get("completed_count") or 0) > 0]
@@ -215,9 +230,14 @@ def analyze(raw: dict) -> dict:
     if len(v_sizes) >= 3:
         out["variant_size"] = int(statistics.median(v_sizes))
         size = f"변형문제는 한 번에 보통 {out['variant_size']}문항" + (f", 워크북은 {int(statistics.median(w_sizes))}개" if len(w_sizes) >= 3 else "")
+        card["size"] = {"variant": out["variant_size"], "workbook": int(statistics.median(w_sizes)) if len(w_sizes) >= 3 else None}
         facts.append(_fact("usage:size", f"{size}을 만든다." if len(w_sizes) < 3 else f"{size}를 만든다.",
                            f"{size}을 만드셨어요." if len(w_sizes) < 3 else f"{size}를 만드셨어요."))
+    else:
+        card["later"].append("한 번에 만드시는 양")
     whens = [_kst(t["created_at"]) for t in tasks if t["task_type"] in VARIANT_TASKS + WORKBOOK_TASKS]
+    if len(whens) < MIN_TASKS:
+        card["later"].append("주로 만드시는 요일")
     if len(whens) >= MIN_TASKS:
         days = Counter(w.weekday() for w in whens)
         day, n_day = days.most_common(1)[0]
@@ -230,6 +250,8 @@ def analyze(raw: dict) -> dict:
                              "from_hour": lo if clear else None, "to_hour": hi if clear else None,
                              "share": _pct(n_day, len(whens))}
             when = f"{db.WEEKDAYS[day]}요일" + (f" {band}({lo}~{hi}시)" if clear else "")
+            card["rhythm"] = {"day": f"{db.WEEKDAYS[day]}요일", "band": band if clear else None, "hours": f"{lo}~{hi}시" if clear else None,
+                              "total": len(whens), "on": n_day}
             facts.append(_fact("usage:rhythm", f"자료는 주로 {when}에 만든다(작업 {len(whens)}건 중 {n_day}건이 {db.WEEKDAYS[day]}요일).",
                                f"자료는 주로 {when}에 만드셨어요(작업 {len(whens)}건 중 {n_day}건이 {db.WEEKDAYS[day]}요일)."))
 
@@ -242,6 +264,8 @@ def analyze(raw: dict) -> dict:
         layout = f"{view['pageSize']} {cols}".strip() + (f", 글자 크기 {view['fontSize']}" if view.get("fontSize") else "") + (
             ", 표지 있음" if view.get("coverEnabled") else ", 표지 없음") + (f", {'·'.join(shown)} 표시" if shown else "")
         out["layout"] = {"page": view["pageSize"], "columns": cols, "font_size": view.get("fontSize"), "cover": bool(view.get("coverEnabled")), "shown": shown}
+        card["layout"] = [x for x in (view["pageSize"], cols, f"글자 크기 {view['fontSize']}" if view.get("fontSize") else "",
+                                      "표지 있음" if view.get("coverEnabled") else "표지 없음", f"{'·'.join(shown)} 표시" if shown else "") if x]
         ro = "으로" if (ord(layout[-1]) - 0xAC00) % 28 not in (0, 8) and "가" <= layout[-1] <= "힣" else "로"      # 받침이 있으면(ㄹ 받침 빼고) '으로'
         facts.append(_fact("usage:layout", f"출력은 {layout}{ro} 쓴다.", f"출력은 {layout}{ro} 쓰셨어요."))
 
@@ -254,6 +278,7 @@ def analyze(raw: dict) -> dict:
         out["credits_30d"] = spent
         facts.append(_fact("usage:credits", f"최근 30일 동안 자료를 만드는 데 {spent:,}크레딧을 썼다(차감 {uses}번).",
                            f"최근 30일 동안 자료를 만드는 데 {spent:,}크레딧을 쓰셨어요(차감 {uses}번)."))
+    out["card"] = card
     return out
 
 
@@ -389,46 +414,34 @@ def habits() -> dict | None:
 
 # ---------------------------------------------------------------- 선생님께 건네는 말
 
-SUMMARY_INSTRUCTIONS = """당신은 선생님의 개인 비서 '뚝딱'이고, 그 가운데 뚝딱 사용 기록을 맡은 담당이다.
-선생님이 뚝딱에서 자료를 만들어 온 기록을 정리했다. 그 결과를 선생님께 처음 한 번 알리는 글을 쓴다.
-
-# 목소리
-""" + VOICE + """
-
-# 쓰는 법
-- 첫 문단: 뚝딱 기록을 정리해 뒀다는 한 문장.
-- 가운데: 아래 facts 가운데 선생님이 "맞아, 내가 그렇게 하지" 할 만한 것을 골라 '- '로 시작하는 줄로 적는다. 네 줄에서 여섯 줄.
-  서로 이어지는 사실은 한 줄로 엮어도 된다(예: 주로 만드는 학교와 그 학교의 유형).
-  언제 만드는지(요일과 시간대)와 한 번에 만드는 양이 facts 에 있으면 넣는다. 선생님이 가장 먼저 알아보는 것들이다.
-- 마지막 문단: 이것을 기억해 두었다가 자료를 만들 때 그 조합으로 먼저 잡겠다는 말, 그리고 다르면 '나 > 기억'에서 고치거나 지울 수 있다는 말. 두 문장.
-- 숫자는 facts 에 적힌 것만 쓴다. 새로 계산하거나 어림하지 않는다. facts 에 없는 사실, 평가("많이 만드셨네요"), 조언은 쓰지 않는다.
-- 문단 사이는 빈 줄로 나눈다. 제목, 굵은 글씨, 표는 쓰지 않는다."""
+OPENING = "선생님, 뚝딱에서 자료를 만드신 기록을 정리해 뒀어요."
+CLOSING = "이대로 기억해 뒀다가, 자료를 만드실 때 이 조합으로 먼저 잡을게요. 다르게 기억했으면 하는 건 '나 > 기억'에서 고치거나 지우시면 돼요."
 
 
 def _numbers(text: str) -> set[str]:
     return set(re.findall(r"\d+", text.replace(",", "")))
 
 
-def write_summary(p: dict) -> str:
-    """정리한 것을 선생님께 알리는 글. 모델이 쓰되, 계산에 없는 숫자가 들어가면 버리고 정해 둔 글로 대신한다."""
-    facts = p["facts"]
-    # 정해 둔 글에는 전체에 관한 것과 가장 많이 쓰신 학교·학년의 것을 먼저 싣는다(나머지는 기억에 있다).
+def summary_text(p: dict) -> str:
+    """정리한 것을 선생님께 알리는 글. 계산해 둔 문장(say)을 그대로 늘어놓는다. 모델은 쓰지 않는다.
+    화면은 이 글 대신 카드(summary_card)를 보인다. 이 글은 대화 기록으로 남아 비서가 무엇을 알렸는지 알게 하고, 카드를 그리지 못하는 화면이 대신 보인다.
+    전체에 관한 것과 가장 많이 쓰신 학교·학년의 것을 싣는다(나머지는 기억에 있다)."""
     main = (p.get("top_folders") or [""])[0]
-    first = ["usage:schools", f"usage:types:{main}", f"usage:style:{main}", "usage:size", "usage:rhythm", "usage:layout"]
-    picked = sorted((f for f in facts if f["key"] in first), key=lambda f: first.index(f["key"]))
-    plain = ("선생님, 뚝딱에서 자료 만드신 기록을 정리해 뒀어요.\n\n" + "\n".join(f"- {f['say']}" for f in picked)
-             + "\n\n이대로 기억해 뒀다가, 자료를 만드실 때 이 조합으로 먼저 잡을게요. 다르게 기억했으면 하는 건 '나 > 기억'에서 고치거나 지우시면 돼요.")
-    try:
-        out = get_llm().complete_json(
-            instructions=SUMMARY_INSTRUCTIONS, input=json.dumps({"facts": [f["say"] for f in facts]}, ensure_ascii=False),
-            schema={"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": False}, small=False)
-        text = (out.get("text") or "").strip()
-    except Exception:  # noqa: BLE001
-        text = ""
-    allowed = _numbers(" ".join(f["say"] for f in facts))
-    if len(text) < 40 or not _numbers(text) <= allowed:
-        return plain
-    return text
+    first = ["usage:schools", "usage:mix", f"usage:types:{main}", f"usage:style:{main}", "usage:size", "usage:rhythm", "usage:layout"]
+    picked = sorted((f for f in p["facts"] if f["key"] in first), key=lambda f: first.index(f["key"]))
+    return OPENING + "\n\n" + "\n".join(f"- {f['say']}" for f in picked) + "\n\n" + CLOSING
+
+
+def summary_card(p: dict) -> dict | None:
+    """선생님께 보일 카드의 값. 카드의 숫자는 모두 계산한 사실의 문장에 있는 것이어야 한다. 하나라도 문장에 없으면 카드를 버린다(글만 보낸다).
+    계산을 고치다가 문장과 카드가 어긋나도, 선생님 화면에 근거 없는 숫자가 나가지 않는다."""
+    card = p.get("card")
+    if not card or not card.get("schools"):
+        return None
+    allowed = _numbers(" ".join(f["say"] for f in p["facts"]))
+    if not _numbers(json.dumps(card, ensure_ascii=False)) <= allowed:
+        return None
+    return {"v": 1, **card, "closing": CLOSING}
 
 
 def _hello() -> str:
@@ -440,36 +453,87 @@ def _hello() -> str:
 CAN_DO = "변형문제나 워크북이 필요하실 때 말로만 부탁해 주세요. 범위를 찾는 일부터 문항을 만드는 일까지 제가 챙길게요."
 
 
-def first_material(p: dict) -> tuple[dict, str, str] | None:
-    """뚝딱을 막 쓰기 시작한 선생님께 권할 첫 자료(변형문제 5문항). (서버가 세운 계획, 재료를 가리키는 말, 선생님이 그것을 부탁하는 한 문장)을 돌려준다.
-    등록해 둔 지문이 있으면 그것으로, 없으면 그 학년의 가장 최근 모의고사 몇 문항으로 잡는다. 학교가 없어 학년을 모르거나 지금 만들 수 없으면(잔액, 지문 길이) None 이다.
-    첫인사(first_steps)와 첫 화면의 버튼(starter)이 함께 쓴다. 그래서 버튼의 글은 재료를 분명히 가리킨다(비서가 '어느 모의고사요?' 하고 되묻지 않게)."""
+FIRST_GRADE = 2      # 학교·학년 폴더가 없어 학년을 모르는 선생님께 권하는 첫 자료의 학년(generation.plan 도 학년을 모르면 고2 로 둔다)
+_CANNOT = (Refused, NotConnected, LoginExpired, TukddakError, IndexError, TypeError, ValueError)      # 지금은 만들 수 없다(잔액, 지문 길이, 학년 없는 폴더 등)
+
+
+def usual_count(p: dict | None = None) -> int | None:
+    """변형문제를 한 번에 보통 만드는 수. 사용 기록이 쌓인 선생님에게만 있다(변형문제 작업이 3건 이상). 선생님이 그 항목을 고치거나 지웠으면 쓰지 않는다."""
+    p = p or profile()
+    if not p or p["state"] != "history":
+        return None
+    n = (p.get("data") or {}).get("variant_size")
+    return int(n) if isinstance(n, int) and n > 0 and not suppressed("usage:size", p) else None
+
+
+def _first_source(p: dict, count: int = 5) -> dict | None:
+    """첫 자료의 재료. 등록해 둔 지문이 있으면 그것으로, 없으면 그 학년의 가장 최근 모의고사 몇 문항으로 잡는다. count 는 버튼의 글에 쓸 문항 수다.
+    학교·학년 폴더가 없는 선생님은 학년을 모르므로 FIRST_GRADE 의 모의고사로 잡는다(폴더는 만드는 동안 여쭤본다. generation.PENDING).
+    p 는 뚝딱 담당이 정리해 둔 사용 기록이다. 아직 정리하기 전이면(has_passages 를 모른다) 모의고사로 잡는다. 폴더는 지금의 것을 읽는다."""
     from . import generation
 
-    if p["state"] == "no_folder":
+    fs = generation.folders()
+    folder = fs[0] if fs else None
+    grade = int(folder["grade"]) if folder else FIRST_GRADE
+    base = {"folder": folder["key"]} if folder else {}
+    if p.get("has_passages"):      # 등록해 둔 지문이 있으면 그것으로
+        src = tukddak.ext_sources()[0]
+        refs = [f"ext:{src['id']}:{x['passage_index']}" for x in tukddak.ext_passages(src["id"], limit=4)]
+        if refs:
+            return {"base": base, "refs": refs, "source": f"등록해 두신 '{src['source_name']}' 지문",
+                    "variant": f"등록해 둔 '{src['source_name']}' 지문으로 변형문제 {count}문항 만들어 줘", "workbook": None}
+    exams = tukddak.data_query("original_exams", "exam_id,year,month,grade,organization", [("grade", "eq", grade)],
+                               order=("year", False), limit=40)      # 최근 해부터 읽어야 가장 최근 시험을 고를 수 있다
+    if not exams:
         return None
+    e = max(exams, key=lambda x: (x["year"], x["month"]))
+    name = f"{e['year']}년 {e['month']}월 고{e['grade']} 모의고사"
+    return {"base": base, "refs": [f"q:{e['grade']}-{e['year']}-{e['month']}-{n}" for n in (20, 21, 22, 23, 24)], "source": f"{name} 지문",
+            "variant": f"{name} 20~24번으로 변형문제 {count}문항 만들어 줘",
+            "workbook": f"{name} 20번으로 워크북 만들어 줘"}      # 워크북은 지문 하나로 가볍게(지문마다 유형 수만큼 크레딧이 든다)
+
+
+def first_material(p: dict) -> tuple[dict, str, str] | None:
+    """뚝딱을 막 쓰기 시작한 선생님께 권할 첫 자료(변형문제 5문항). (서버가 세운 계획, 재료를 가리키는 말, 선생님이 그것을 부탁하는 한 문장)을 돌려준다.
+    재료는 _first_source 가 고른다. 지금 만들 수 없으면(잔액, 지문 길이) None 이다.
+    첫인사(first_steps)와 첫 화면의 버튼(first_buttons)이 함께 쓴다. 그래서 버튼의 글은 재료를 분명히 가리킨다(비서가 '어느 모의고사요?' 하고 되묻지 않게)."""
+    from . import generation
+
     try:
-        folder = generation.folders()[0]
-        refs: list[str] = []
-        source = ask = ""
-        if p.get("has_passages"):      # 등록해 둔 지문이 있으면 그것으로
-            src = tukddak.ext_sources()[0]
-            refs = [f"ext:{src['id']}:{x['passage_index']}" for x in tukddak.ext_passages(src["id"], limit=4)]
-            source = f"등록해 두신 '{src['source_name']}' 지문"
-            ask = f"등록해 둔 '{src['source_name']}' 지문으로 변형문제 5문항 만들어 줘"
-        if not refs:                   # 없으면 그 학년의 가장 최근 모의고사 몇 문항으로
-            exams = tukddak.data_query("original_exams", "exam_id,year,month,grade,organization", [("grade", "eq", int(folder["grade"]))],
-                                       order=("year", False), limit=40)      # 최근 해부터 읽어야 가장 최근 시험을 고를 수 있다
-            if exams:
-                e = max(exams, key=lambda x: (x["year"], x["month"]))
-                refs = [f"q:{e['grade']}-{e['year']}-{e['month']}-{n}" for n in (20, 21, 22, 23, 24)]
-                source = f"{e['year']}년 {e['month']}월 고{e['grade']} 모의고사 지문"
-                ask = f"{e['year']}년 {e['month']}월 고{e['grade']} 모의고사 20~24번으로 변형문제 5문항 만들어 줘"
-        if not refs:
+        src = _first_source(p)
+        if not src:
             return None
-        return generation.plan({"kind": "variant", "refs": refs, "count": 5, "folder": folder["key"]}), source, ask
-    except (Refused, NotConnected, LoginExpired, TukddakError, IndexError, TypeError, ValueError):      # 지금은 만들 수 없다(잔액, 지문 길이, 학년 없는 폴더 등)
+        return generation.plan({"kind": "variant", "refs": src["refs"], "count": 5, **src["base"]}), src["source"], src["variant"]
+    except _CANNOT:
         return None
+
+
+def first_buttons(p: dict | None, count: int = 5) -> list[tuple[str, str]]:
+    """저장해 둔 범위 없이 놓는 자료 만들기 버튼 (종류, 버튼의 글). 계획이 서는 것(재료가 있고 크레딧이 된다)만 돌려준다.
+    변형문제가 먼저고, 모의고사로 잡았을 때는 그 첫 지문으로 만드는 워크북을 더한다. p 는 사용 기록(없으면 아직 정리하기 전이다).
+    count 는 변형문제의 문항 수다. 막 쓰기 시작한 선생님에게는 가볍게 5문항이고, 만들어 온 선생님에게는 한 번에 보통 만드는 수다(usual_count)."""
+    from . import generation
+
+    out: list[tuple[str, str]] = []
+    try:
+        src = _first_source(p or {}, count)
+    except _CANNOT:
+        return out
+    if not src:
+        return out
+    # 둘을 따로 확인한다. 한 번에 20문항씩 만드는 선생님은 잔액이 모자라 변형문제 계획이 서지 않아도 지문 하나짜리 워크북은 만들 수 있다
+    try:
+        generation.plan({"kind": "variant", "refs": src["refs"], "count": count, **src["base"]})
+        out.append(("variant", src["variant"]))
+    except _CANNOT:
+        pass
+    if src["workbook"]:
+        try:
+            generation.plan({"kind": "workbook", "refs": src["refs"][:1], **src["base"]})
+            out.append(("workbook", src["workbook"]))
+        except _CANNOT:
+            pass
+    return out
 
 
 def first_steps(p: dict) -> tuple[str, dict | None]:
@@ -551,13 +615,16 @@ def _announce(data: dict) -> None:
     from . import workflows
 
     if data["state"] == "history":
-        title, text, plan = "뚝딱 사용 기록 정리", write_summary(data), None
+        title, text, plan = "뚝딱 사용 기록 정리", summary_text(data), None
         toast = "뚝딱 기록을 정리해 뒀어요"
     else:
         title, (text, plan), toast = "뚝딱의 첫인사", first_steps(data), "선생님, 반가워요! 인사 남겨 뒀어요"
     # kind='usage': 뚝딱 담당이 남긴 대화다. 화면은 첫 화면에서 이 대화로 가는 길을 보여 준다(로그인 직후에 끝나서 알림만으로는 놓치기 쉽다).
     th = db.one("insert into threads (user_id, title, kind, created_at, updated_at) values (:u,:t,'usage',:n,:n) returning id", u=db.uid(), t=title, n=db.now())["id"]
     meta: dict = {"kind": "usage_summary", "state": data["state"]}
+    card = summary_card(data) if data["state"] == "history" else None
+    if card:      # 화면은 글 대신 이 카드를 보인다. 카드가 없는 예전 글은 글 그대로 보인다(그날의 값이 남아 있지 않다)
+        meta["card"] = card
     if plan:      # 첫 자료의 확인 카드를 인사에 붙인다. '만들기'를 눌러야 시작되고, 누르면 이 대화에서 이어진다(누를 때 잔액과 재료를 다시 확인한다)
         spec = gateway.REGISTRY["tukddak_generate"]
         ctx = gateway.Ctx(thread_id=th, call_id=f"hello-{th}")
@@ -567,6 +634,13 @@ def _announce(data: dict) -> None:
     db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)", t=th,
          c=workflows.tidy_lines(text), m=meta, n=db.now())
     db.notify("usage", toast, text.split("\n")[0][:120], {"thread_id": th})
+
+
+def greeted() -> bool:
+    """뚝딱 담당의 첫인사(first_steps)가 이 선생님의 대화에 남아 있는가. 화면은 이것이 있으면 제 소개를 다시 하지 않는다(같은 인사를 두 번 하지 않게).
+    사용 기록을 정리해 알린 글(state=history)은 인사가 아니다."""
+    return bool(db.one("""select 1 as x from messages m join threads t on t.id=m.thread_id
+                          where t.user_id=:u and t.kind='usage' and m.meta->>'kind'='usage_summary' and m.meta->>'state' <> 'history' limit 1""", u=db.uid()))
 
 
 def view() -> dict:

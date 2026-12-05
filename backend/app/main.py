@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import agent, auth, calendar as cal, credits, db, gateway, memory, segments, starter, tools, vault  # noqa: F401  (tools: 도구 등록)
 from . import loginbox, mocksite, sitelogins, webagent, websession, workflows
@@ -175,6 +175,12 @@ def auth_logout(request: Request, response: Response) -> dict:
 
 # ---------------------------------------------------------------- 상태
 
+def _greeted() -> bool:
+    from . import steward
+
+    return steward.greeted()
+
+
 @app.get("/api/status")
 def status() -> dict:
     c = cal.get_calendar()
@@ -184,9 +190,10 @@ def status() -> dict:
         "llm": {"name": llm.name, "fake": llm.is_fake, "small_model": settings.llm_small_model},
         "calendar": {"name": c.name, "fake": c.is_fake, "google_configured": cal.google_configured()},
         "browser": {"name": b.name, "fake": b.is_fake},
-        "tukddak": {"connected": vault.connected()},      # 뚝딱에 이어져 있으면 대화에서 변형문제와 워크북을 만들 수 있다
+        "tukddak": {"connected": vault.connected()},      # 뚝딱에 이어져 있으면 대화에서 변형문제와 워크북, 동형모의고사를 만들 수 있다
         # 로그인 직후 뚝딱 담당이 처음으로 사용 기록을 정리하는 중이다(2분이 지나도 안 끝났으면 멈춘 것으로 본다)
-        "usage": {"running": 0 < time.time() - float(db.ukv_get("usage:running") or 0) < 120},
+        # hello: 뚝딱 담당의 첫인사가 대화에 남아 있다. 화면의 첫 인사는 이때 제 소개를 다시 하지 않는다
+        "usage": {"running": 0 < time.time() - float(db.ukv_get("usage:running") or 0) < 120, "hello": _greeted()},
         "now_kst": db.now_kst().isoformat(),
         "defaults": {"name": agent.DEFAULT_NAME, "tone": agent.DEFAULT_TONE, "color": agent.DEFAULT_COLOR, "look": agent.DEFAULT_LOOK},
         "tools": [{"name": s.name, "version": s.version, "tier": s.tier, "tier_label": gateway.TIER_LABEL[s.tier],
@@ -806,6 +813,10 @@ def reject(aid: int, declined: bool = False) -> dict:
         elif row["tool"] == "tukddak_exam_setup":      # 이 카드의 왼쪽 버튼은 '고치기'다. 닫고 무엇이 틀렸는지 묻는다
             workflows.add_event_message(row["thread_id"], "확인 카드를 닫았어요. 아직 아무것도 하지 않았어요. 틀린 곳(학교, 학년, 시험)을 말씀해 주시면 고쳐서 다시 보여 드릴게요.",
                                         {"kind": "approval_changed", "approval_id": aid})
+        elif row["tool"] == "tukddak_mock_exam":      # 주문서의 '이번에는 만들지 않을게요', 또는 말로 바꾸려고 닫았다
+            workflows.add_event_message(row["thread_id"], "동형모의고사는 만들지 않을게요. 만든 것도 차감된 것도 없어요." if declined else
+                                        "확인 카드를 닫았어요. 만든 것도 차감된 것도 없어요. 바꿀 곳(범위, 유형별 문항 수, 난이도)을 말씀해 주시면 다시 준비할게요.",
+                                        {"kind": "approval_changed", "approval_id": aid, **({"declined": True} if declined else {})})
         elif row["tool"] == "tukddak_generate":      # 이 카드의 왼쪽 버튼은 '바꾸기'다. 닫고 무엇을 바꿀지 묻는다
             workflows.add_event_message(row["thread_id"], "확인 카드를 닫았어요. 만든 것도 차감된 것도 없어요. 바꿀 곳(범위, 유형, 문항 수, 난이도)을 말씀해 주시면 다시 준비할게요.",
                                         {"kind": "approval_changed", "approval_id": aid})
@@ -818,6 +829,60 @@ def reject(aid: int, declined: bool = False) -> dict:
             if waiting is not None:
                 waiting.close()
     return {"ok": ok}
+
+
+# ---------------------------------------------------------------- 동형모의고사 (app/mockexam.py)
+
+class MockTypeFix(BaseModel):
+    type_id: str
+    count: int = Field(ge=0, le=60)
+
+
+class MockFix(BaseModel):
+    """확인 카드의 주문서에서 고친 값: 유형별 문항 수(모든 줄)와 난이도."""
+    types: list[MockTypeFix] | None = None
+    difficulty: Literal["기출 수준", "더 어렵게", "조금 쉽게"] | None = None
+
+
+@app.post("/api/approvals/{aid}/mock-fix")
+def fix_mock_exam(aid: int, fix: MockFix) -> dict:
+    """동형모의고사 확인 카드의 '바꾸기': 고친 유형별 문항 수와 난이도로 카드를 다시 준비해 띄우고, 앞의 카드는 닫는다. 크레딧은 서버가 다시 계산한다."""
+    from . import mockexam
+
+    gateway.expire_approvals()
+    row = db.one("select * from approvals where id=:i and user_id=:u", i=aid, u=db.uid())
+    if not row or row["tool"] != mockexam.TOOL:
+        raise HTTPException(404)
+    if row["status"] != "pending":
+        raise HTTPException(409, "이미 닫힌 카드예요.")
+    spec = gateway.REGISTRY[mockexam.TOOL]
+    ctx = gateway.Ctx(thread_id=row["thread_id"], tainted=row["tainted"])
+    try:
+        planned = mockexam.refit(row, [t.model_dump() for t in fix.types] if fix.types is not None else None, fix.difficulty)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    except gateway.Refused as e:
+        raise HTTPException(400, (e.extra.get("ui_summary") or "그 값으로는 다시 준비하지 못했어요") + ". 대화로 말씀해 주세요.") from None
+    if not gateway.reject_approval(aid):
+        raise HTTPException(409, "이미 닫힌 카드예요.")
+    appr = gateway.create_approval(ctx, spec, planned, "T3")
+    gateway.audit(spec.name, spec.version, "T3", planned, "approval_required", ctx, approval_id=appr["id"], detail={"fixed_from": aid})
+    workflows.add_event_message(
+        row["thread_id"], "선생님이 확인 카드의 주문서에서 유형별 문항 수와 난이도를 고쳤다. 고친 값으로 확인 카드를 다시 띄웠다(아직 만들지 않았다): "
+        + " · ".join(f"{k} {v}" for k, v in mockexam.rows_of(planned) if v and k in ("자료", "유형", "난이도", "크레딧")).replace("\n", " "),
+        {"kind": "approval_next", "approval_id": appr["id"], "approval": appr, "headline": "고친 대로 다시 적었어요. 맞으면 ‘만들기’만 눌러 주세요."})
+    return {"ok": True, "approval": appr}
+
+
+@app.get("/api/mock-exams/{task_id}/school-paper")
+def mock_school_paper(task_id: int) -> dict:
+    """결과 카드의 '학교 시험지 양식 PDF 받기'. 뚝딱이 그 PDF 를 만들어 두었을 때만 주소를 준다."""
+    from . import mockexam
+
+    try:
+        return mockexam.school_paper(task_id)
+    except Exception:  # noqa: BLE001  (못 읽으면 단추를 보이지 않는다)
+        return {"status": "none"}
 
 
 # ---------------------------------------------------------------- 기출로 정해 둔 학교 세팅 (app/examsetup.py)
@@ -1014,9 +1079,10 @@ def card_action(cid: int, action: str) -> dict:
     out = _iso(row)
     if status == "accepted" and row.get("action"):
         # 자료 만들기 제안: '만들기' 버튼이 승인이다. 대화를 하나 열어 확인 카드와 진행을 거기에 남긴다.
-        from . import generation
+        from . import generation, mockexam
 
-        out["generation"] = generation.accept_card(row)
+        # 동형모의고사 제안은 권하기만 한다: 대화를 열어 확인 카드를 띄우고, 크레딧은 그 카드의 '만들기'로만 나간다.
+        out["generation"] = mockexam.accept_card(row) if row["action"].get("tool") == mockexam.TOOL else generation.accept_card(row)
     return out
 
 

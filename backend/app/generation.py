@@ -182,7 +182,7 @@ def resolve(refs: list[str], with_text: bool = True) -> list[dict]:
             found[f"ext:{p['source_id']}:{p['passage_index']}"] = {
                 "ref": f"ext:{p['source_id']}:{p['passage_index']}", "kind": "external", "label": label, "text": text,
                 "workbook_text": "\n\n".join(x.strip() for x in (p.get("passage_text"), p.get("passage_text_2")) if x and x.strip()),
-                "source_id": p["source_id"], "source_name": names[p["source_id"]], "passage_index": int(p["passage_index"]),
+                "source_id": p["source_id"], "source_name": names[p["source_id"]], "passage_index": int(p["passage_index"]), "passage_id": str(p["id"]),
                 "source": {"source_year": None, "source_month": None, "source_grade": None, "source_organization": label, "source_question_number": None},
             }
     out, seen = [], set()
@@ -590,7 +590,7 @@ def plan(a: dict) -> dict:
     """모델이 고른 것(종류, 재료, 유형, 개수, 난이도)을 받아 서버가 계획을 세운다. 크레딧과 잔액은 여기서만 정해진다."""
     kind = a.get("kind")
     if kind not in KIND_LABEL:
-        raise Refused("kind 는 variant(변형문제) 또는 workbook(워크북)이다. 동형모의고사는 아직 대화에서 만들 수 없으니 뚝딱 웹에서 만들어 달라고 한다.")
+        raise Refused("kind 는 variant(변형문제) 또는 workbook(워크북)이다. 동형모의고사는 이 도구가 아니라 tukddak_mock_exam 으로 만든다.")
     refs = clean_refs(a.get("refs"))
     if not refs:
         raise Refused("재료가 없다. 먼저 tukddak_find_material 로 범위를 찾아 그 refs 를 넣는다. 뚝딱에서 찾지 못했으면 사용자에게 그 지문을 "
@@ -1060,6 +1060,9 @@ def poll(task_id: int) -> dict:
     if not row:
         return {"done": True, "gone": True}
     inp = row["input"]
+    if inp.get("kind") == "mock":      # 동형모의고사는 지켜보는 곳과 뒤처리가 다르다(app/mockexam.py)
+        from . import mockexam
+        return mockexam.poll(task_id, row)
     remote = tukddak.task(inp["job_id"])
     if not remote:      # 한 번 안 보였다고 없는 것으로 치지 않는다. 연달아 안 보일 때만 닫는다
         misses = int(inp.get("missing_reads") or 0) + 1
@@ -1093,6 +1096,9 @@ def request_cancel(task_id: int) -> bool:
     row = db.one("select input from tasks where id=:i and user_id=:u and kind='generation' and status in ('queued','running')", i=task_id, u=db.uid())
     if not row:
         return False
+    if row["input"].get("kind") == "mock":
+        from . import mockexam
+        return mockexam.request_cancel(task_id, row)
     try:
         if not tukddak.cancel(row["input"]["job_id"]).get("cancelled"):
             return False      # 이미 다 만들어 문제지로 묶는 중이다. 그만둔 것이 아니니 그대로 끝까지 간다
@@ -1122,6 +1128,9 @@ def finish(task_id: int, remote: dict | None) -> dict:
 
     row = db.one("select thread_id, title, input from tasks where id=:i and user_id=:u", i=task_id, u=db.uid())
     inp = row["input"]
+    if inp.get("kind") == "mock":
+        from . import mockexam
+        return mockexam.finish(task_id, row, remote)
     kind, unit, total = inp["kind"], inp["unit"], int(inp["total"])
     lost = not remote      # 뚝딱에서 이 작업의 기록을 찾지 못했다
     remote = remote or {}
@@ -1237,7 +1246,7 @@ def items_for(task_id: int) -> dict:
     row = db.one("select outcome, input, title from tasks where id=:i and user_id=:u and kind='generation'", i=task_id, u=db.uid())
     if not row or not (row["outcome"] or {}).get("sheet_id"):
         return {"items": [], "title": row["title"] if row else ""}
-    kind = row["input"]["kind"]
+    kind = "variant" if row["input"]["kind"] == "mock" else row["input"]["kind"]      # 동형모의고사의 문항은 변형문제와 같은 모양으로 담긴다
     items = tukddak.sheet_items(row["outcome"]["sheet_id"], kind)
     if kind == "workbook":
         items = [x for x in items if x.get("generation_status") == "success"]

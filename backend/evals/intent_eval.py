@@ -26,7 +26,7 @@ from typing import Any, Callable
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 PG = "agent@localhost:55432"
-DB = "agent_eval_intent"
+DB = os.getenv("INTENT_EVAL_DB", "agent_eval_intent")      # 같은 컴퓨터의 다른 세션과 겹치지 않게 이름을 따로 줄 수 있다
 os.environ["DATABASE_URL"] = f"postgresql+psycopg://{PG}/{DB}"
 os.environ["DBOS_SYSTEM_DATABASE_URL"] = f"postgresql://{PG}/{DB}_dbos"
 os.environ.update(BROWSER_MODE="fake", REQUIRE_LOGIN="", TASK_STEP_DELAY_SEC="0", EXTRACT_IDLE_MIN="100000000")
@@ -264,7 +264,7 @@ def main() -> None:
     from app.main import init_dbos
 
     if settings.llm_provider != "openai":
-        sys.exit("실제 모델의 키가 없어요(.env 의 LLM_API_KEY). 이 평가는 실제 모델로만 뜻이 있어요.")
+        sys.exit("실제 모델의 키가 없어요(.env 의 OPENAI_API_KEY). 이 평가는 실제 모델로만 뜻이 있어요.")
     steward.ENABLED = False
     db.init_schema()
     init_dbos()

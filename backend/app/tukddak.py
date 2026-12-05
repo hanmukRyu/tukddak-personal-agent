@@ -513,6 +513,178 @@ def ledger(charge_ids: list[str]) -> list[dict]:
     return rows("credit_ledger", select="amount,type,reference_id,description,created_at", reference_id=f"in.({','.join(charge_ids)})")
 
 
+# ---------------------------------------------------------------- 동형모의고사: 접수, 지켜보기, 문제지 조립, 환불 (뚝딱 웹의 '동형모의고사 만들기'와 같은 길)
+# 근거(뚝딱 저장소 whip-up): src/utils/schoolExamStage.ts(requestMockExamGeneration, createMockExamTask, dispatchPreparedMockExamTask, assembleMockExam,
+# refundSchoolMockCredit), src/utils/schoolExamMockSettle.ts(조립 → 환불 → 닫기), src/utils/schoolExamMockCancel.ts(그만하기),
+# supabase/migrations/*prepare_school_exam_mock_task*.sql, supabase/functions/school-mock-assemble/index.ts.
+# 뚝딱 웹에서는 이 뒤처리(조립, 환불, 닫기)를 열려 있는 브라우저가 한다. 여기서는 이 서버가 같은 순서로 한다.
+# 이름과 필드는 tests/test_tukddak_contract.py 가 그 코드와 대조한다.
+
+MOCK_TASK_TYPE = "SCHOOL_EXAM_MOCK"
+MOCK_KIND = "school_mock"                      # 크레딧 단가의 이름(generation_credit_rate). 한 문항 20크레딧
+MOCK_PREPARE_RPC = "prepare_school_exam_mock_task"
+MOCK_DISPATCHED_RPC = "mark_school_exam_mock_task_dispatched"
+MOCK_REJECT_RPC = "reject_school_exam_mock_task"
+MOCK_CANCEL_RPC = "cancel_school_exam_mock_task"
+MOCK_REFUND_RPC = "refund_generation_credits"
+MOCK_ASSEMBLE_FN = "school-mock-assemble"
+MOCK_GENERATE_PATH = "/school-exam/mock-generate"
+MOCK_FORMAT_PATH = "/school-exam/format/options"
+MOCK_REQUEST_KEYS = ("mock_exam_id", "extraction_ids", "accepted_partial_extraction_ids", "passages", "school_id", "school_grade", "exam_kind", "grade",
+                     "target_count", "profile_document", "instructions", "teacher_constraints")
+MOCK_METADATA_KEYS = ("schoolId", "examFolder", "schoolGrade", "schoolName", "examKind", "instructions", "input_passages", "dispatch_request")
+
+
+def project_school(project_id: str) -> dict | None:
+    """그 폴더(프로젝트)의 학교 번호와 학년. 학교 목록에 없는 학교의 폴더는 school_id 가 비어 있다."""
+    got = rows("projects", select="id,school,school_id,grade", id=f"eq.{project_id}")
+    return got[0] if got else None
+
+
+EXAM_LIST_COLS = ("id,status,created_at,exam_meta:result->exam_meta,is_valid:result->is_valid,partial:result->partial,"
+                  "errors:result->errors,warnings:result->warnings")
+
+
+def exam_extractions(school_id: int | None, school: str, grade: str) -> list[dict]:
+    """선생님이 뚝딱에 올려 둔 그 학교·학년의 기출(최근에 올린 것부터). 뚝딱의 RLS 가 선생님이 올린 것만 내준다.
+    학교 목록에 없는 학교는 폴더 이름을 열쇠로 찾는다(뚝딱 웹의 fetchExamExtractions 와 같다). 문항 본문은 읽지 않는다."""
+    if school_id is not None:
+        return rows("school_exam_extractions", select=EXAM_LIST_COLS, grade=f"eq.{grade}", school_id=f"eq.{school_id}", order="created_at.desc", limit="30")
+    r = _send("POST", "/rest/v1/rpc/read_folder_exam_extractions", json={"p_scope_key": f"folder:{school}", "p_grade": str(grade)},
+              params={"select": EXAM_LIST_COLS, "order": "created_at.desc", "limit": "30"})
+    if r.status_code >= 300:
+        raise TukddakError(str((_body(r) or {}).get("code") or r.status_code), "뚝딱에서 기출을 읽지 못했어요", r.status_code)
+    return _body(r) or []
+
+
+def partial_consents(extraction_ids: list[str]) -> set[str]:
+    """일부만 읽힌 기출 가운데 선생님이 '읽힌 문항만으로 진행'에 동의해 둔 것."""
+    if not extraction_ids:
+        return set()
+    got = rows("school_exam_partial_consents", select="extraction_id", extraction_id=f"in.({','.join(extraction_ids)})")
+    return {str(r["extraction_id"]) for r in got}
+
+
+def mock_prepare(mock_exam_id: str, target_count: int, task_name: str, metadata: dict) -> dict:
+    """동형모의고사 접수의 첫 걸음: 크레딧 차감, 이 회차의 주인 기록, 작업 기록을 뚝딱이 한 번에 한다. {task_id, charge_id}.
+    같은 회차 번호와 같은 요청으로 다시 부르면 두 번 차감하지 않고 같은 값을 돌려준다."""
+    out = rpc(MOCK_PREPARE_RPC, p_mock_exam_id=mock_exam_id, p_target_count=int(target_count), p_task_name=task_name, p_metadata=metadata)
+    if not isinstance(out, dict) or not out.get("success") or not out.get("task_id"):
+        err = (out or {}).get("error") if isinstance(out, dict) else None
+        e = TukddakError(str(err or "PREPARE_FAILED"), "뚝딱이 동형모의고사를 접수하지 않았어요", 400)
+        e.extra = out if isinstance(out, dict) else {}      # INSUFFICIENT_CREDITS 면 balance, required 가 실려 온다
+        raise e
+    return {"task_id": str(out["task_id"]), "charge_id": str(out.get("charge_id") or "")}
+
+
+def mock_dispatch(body: dict, task_id: str, charge_id: str) -> None:
+    """생성 서버에 회차를 맡긴다. 본문은 접수 때 뚝딱에 적어 둔 요청(dispatch_request)과 똑같아야 한다."""
+    _agent(MOCK_GENERATE_PATH, {**body, "task_id": task_id, "charge_id": charge_id}, timeout=60, what="뚝딱이 동형모의고사를 받지 못했어요")
+
+
+def mock_mark_dispatched(task_id: str) -> None:
+    rpc(MOCK_DISPATCHED_RPC, p_task_id=task_id)
+
+
+def _accepted(out: Any, code: str) -> dict:
+    """환불이 딸린 함수의 답. success 가 참이 아니면 받아들여지지 않은 것이다(뚝딱 웹도 그렇게 본다)."""
+    if not isinstance(out, dict) or out.get("success") is not True:
+        raise TukddakError(str((out or {}).get("error") or code) if isinstance(out, dict) else code, "뚝딱이 환불을 받아 주지 않았어요", 400)
+    return out
+
+
+def mock_reject(task_id: str) -> dict:
+    """생성 서버가 받아 주지 않았다. 차감한 크레딧을 모두 돌려주고 작업을 닫는다."""
+    return _accepted(rpc(MOCK_REJECT_RPC, p_task_id=task_id), "REJECT_FAILED")
+
+
+def mock_cancel_empty(task_id: str) -> dict:
+    """한 문항도 받기 전에 그만둔다: 전액 환불하고 작업을 닫는다. 이미 닫히는 중이면 {cancelled: False, status}."""
+    return _accepted(rpc(MOCK_CANCEL_RPC, p_task_id=task_id), "CANCEL_FAILED")
+
+
+def mock_row(mock_exam_id: str, with_result: bool = False) -> dict | None:
+    """생성 서버가 적는 회차 기록. delivered_count 는 문항이 하나 채택될 때마다 오른다."""
+    cols = "mock_exam_id,status,delivered_count,target_count,error,created_at,updated_at" + (",result" if with_result else "")
+    got = rows("school_exam_mock_exams", select=cols, mock_exam_id=f"eq.{mock_exam_id}")
+    return got[0] if got else None
+
+
+def mock_task_status(task_id: str) -> str | None:
+    """작업 기록의 상태만 읽는다(지켜볼 때마다 지문과 분석 문서가 든 기록 전체를 읽지 않게)."""
+    got = rows("background_tasks", select="status", id=f"eq.{task_id}")
+    return got[0]["status"] if got else None
+
+
+def mock_assemble(mock_exam_id: str, task_id: str, school_name: str | None) -> dict:
+    """끝난(또는 그만둔) 회차의 문항을 문제지로 묶는다. {project_id, sheet_id, item_count, already_assembled}.
+    이미 묶은 회차를 다시 부르면 같은 문제지를 돌려준다. 못 묶으면 TukddakError(code: MOCK_NOT_READY, NO_RENDERABLE_QUESTIONS, ASSEMBLE_IN_PROGRESS, TASK_NOT_ACTIVE …)."""
+    r = _send("POST", f"/functions/v1/{MOCK_ASSEMBLE_FN}", timeout=120,
+              json={"mock_exam_id": mock_exam_id, "task_id": task_id, **({"school_name": school_name} if school_name else {})})
+    out = _body(r)
+    if not isinstance(out, dict) or r.status_code >= 300 or not out.get("success") or not out.get("project_id"):
+        err = out.get("error") if isinstance(out, dict) else None
+        code = err.get("code") if isinstance(err, dict) else err
+        raise TukddakError(str(code or r.status_code), "뚝딱이 문제지를 묶지 못했어요", r.status_code)
+    if not isinstance(out.get("item_count"), int) or out["item_count"] <= 0:
+        raise TukddakError("ASSEMBLE_IN_PROGRESS", "뚝딱이 문제지를 묶는 중이에요", 409)
+    return out
+
+
+def mock_refund(charge_id: str, kept: int) -> dict:
+    """문제지에 실린 문항 수(kept)만 남기고 나머지 크레딧을 돌려받는다. 모두 돌려받으려면 0. {refunded_amount, remaining_balance}.
+    같은 차감에 이미 환불이 있으면 다시 하지 않고 그때의 금액을 돌려준다."""
+    out = rpc(MOCK_REFUND_RPC, p_charge_id=charge_id, p_kind=MOCK_KIND, p_actual_units=int(kept))
+    if not isinstance(out, dict) or not out.get("success"):
+        raise TukddakError(str((out or {}).get("error") if isinstance(out, dict) else "REFUND_FAILED"), "뚝딱이 환불을 받아 주지 않았어요", 400)
+    return out
+
+
+def mock_task_patch(task_id: str, changes: dict, only_uncancelled: bool = False) -> bool:
+    """동형모의고사 작업 기록을 고친다(진행 수, 닫기). 아직 닫히지 않은 기록만 고쳐진다. 고쳤으면 True, 누가 먼저 닫았으면 False."""
+    params = {"id": f"eq.{task_id}", "task_type": f"eq.{MOCK_TASK_TYPE}", "status": "in.(loading,finalizing)"}
+    if only_uncancelled:
+        params["metadata->>cancelled_at"] = "is.null"
+    r = _send("PATCH", "/rest/v1/background_tasks", json=changes, params=params, headers={"prefer": "return=representation"})
+    if r.status_code >= 300:
+        raise TukddakError(str((_body(r) or {}).get("code") or r.status_code), "뚝딱의 작업 기록을 고치지 못했어요", r.status_code)
+    return bool(_body(r))
+
+
+def mock_material(mock_exam_id: str) -> dict | None:
+    """그 회차로 묶어 둔 문제지(조립의 답을 받지 못했을 때 되찾는다). {project_id, sheet_id}."""
+    ps = rows("projects", select="id", source_mock_exam_id=f"eq.{mock_exam_id}", deleted_at="is.null", order="created_at.asc", limit="1")
+    if not ps:
+        return None
+    ss = rows("worksheet_sheets", select="id", project_id=f"eq.{ps[0]['id']}", type="eq.mock", deleted_at="is.null", order="created_at.asc", limit="1")
+    return {"project_id": ps[0]["id"], "sheet_id": ss[0]["id"] if ss else None}
+
+
+def mock_ledger(charge_id: str) -> list[dict]:
+    """이 회차의 차감과 환불. 차감 행은 그 id 가 차감 번호이고, 환불 행은 reference_id 가 차감 번호다."""
+    return rows("credit_ledger", select="id,amount,type,reference_id,description,created_at", **{"or": f"(id.eq.{charge_id},reference_id.eq.{charge_id})"})
+
+
+def mock_school_paper(mock_exam_id: str) -> dict | None:
+    """그 학교 시험지 양식으로 짠 PDF 가 있는지 생성 서버에 묻는다. {status, page_count, pdf_url}. 양식이 없거나 꺼져 있으면 None."""
+    from .config import tukddak_agent
+
+    try:
+        token = vault.access_token()
+    except vault.Unavailable as e:
+        raise TukddakError("UNREACHABLE", "뚝딱에 닿지 못했어요") from e
+    try:
+        r = httpx.get(f"{tukddak_agent(_base())}{MOCK_FORMAT_PATH}", params={"mock_exam_id": mock_exam_id}, timeout=20,
+                      headers={"authorization": f"Bearer {token}"})
+    except httpx.HTTPError as e:
+        raise TukddakError("NO_REPLY", "뚝딱의 생성 서버가 답하지 않았어요") from e
+    data = _body(r)
+    if r.status_code >= 300 or not isinstance(data, dict) or not data.get("enabled"):
+        return None
+    paper = data.get("paper")
+    return paper if isinstance(paper, dict) else None
+
+
 # ---------------------------------------------------------------- 읽기: 사용 기록 (뚝딱 담당 app/steward.py 가 쓴다)
 
 def rows_all(table: str, cap: int = 6000, page: int = 1000, **params: str) -> list[dict]:

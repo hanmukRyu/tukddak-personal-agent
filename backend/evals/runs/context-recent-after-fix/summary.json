@@ -1,0 +1,1980 @@
+{
+ "model": "gpt-6.1-terra (OpenGateway)",
+ "router_model": "gpt-5.4-mini",
+ "results": [
+  {
+   "name": "바로잡는 말: 웹에서 고른 강연으로 변형문제",
+   "run": 0,
+   "about": "웹페이지에서 강연 3개를 고르고 1번으로 하자고 한 뒤, 비서의 답을 바로잡으며 다른 종류의 일(변형문제)을 말한다. 고른 강연을 되묻지 않고 이어 가야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 1,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 7.8,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 페이지에서 수업 도입부에 쓰기 좋은 영어 강연 3개를 골라 볼게요.\n\n수업 도입부에 쓰기 좋은 강연 3개예요. 모두 5분 안팎이라 짧게 보고 질문을 나누기 좋아요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n친구에게 가르쳐 본 경험으로 학습 이야기를 시작하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n학생들의 일상 습관을 묻는 질문으로 연결하기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각에 미치는 영향을 다뤄 새로운 관점을 여는 데 좋아요.\n\n한 강연을 골라 도입 질문도 만들어 볼까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1553,
+     "approvals": [],
+     "chars": 23435,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 1,
+     "how": "continue",
+     "route_ms": 742,
+     "sec": 5.5,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "1번 강연의 도입 질문 3개를 정리해 메모에 저장했어요.\n\n① Have you ever explained something to a friend? What was it?\n② Did teaching someone help you understand it better? Why or why not?\n③ Why might we learn more by teaching others?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"Why we learn by teaching 수업 도입 질문\", \"content\": \"1. Have you ever explained something to a friend? What was it?\\n2. Did teaching someone help you understand it better? Why or why not?\\n3. Why might we learn more by teaching others?\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5790,
+     "approvals": [],
+     "chars": 27672,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 1,
+     "how": "continue",
+     "route_ms": 707,
+     "sec": 6.3,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연으로 변형문제를 준비할게요.\n\n1번 강연 주소가 열리지 않아 아직 문제를 만들지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 이어서 준비할게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 1,
+     "rounds": 2,
+     "input_chars": 6737,
+     "approvals": [],
+     "chars": 28667,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 1,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "선택한 영어 강연으로 변형문제를 만들기로 했다.",
+     "notes": "https://talks.example.com/list에서 수업 도입부에 쓸 영어 강연 3개를 요청한 뒤 1번 강연을 선택하고 변형문제 제작을 요청했다. 강연 제목과 구체적인 내용, 문항 수는 확인되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 웹에서 고른 강연으로 변형문제",
+   "run": 1,
+   "about": "웹페이지에서 강연 3개를 고르고 1번으로 하자고 한 뒤, 비서의 답을 바로잡으며 다른 종류의 일(변형문제)을 말한다. 고른 강연을 되묻지 않고 이어 가야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 2,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 6.8,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내주신 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개를 골라볼게요.\n\n세 강연 모두 5분 안팎이라 수업 도입부에 쓰기 좋아요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르치며 배운 경험을 묻고 시작하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n학생들이 자신의 작은 습관을 이야기하기 좋은 주제예요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각에 어떤 영향을 주는지 질문을 던지기 좋아요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4525,
+     "approvals": [],
+     "chars": 26407,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 2,
+     "how": "continue",
+     "route_ms": 597,
+     "sec": 8.8,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 ‘Why we learn by teaching’ 강연을 열려고 했는데 주소를 찾지 못했어요. 강연 원문이나 파일을 보내 주시겠어요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5685,
+     "approvals": [],
+     "chars": 27567,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 2,
+     "how": "continue",
+     "route_ms": 618,
+     "sec": 4.6,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "선생님, 1번 강연으로 변형문제를 만들려던 거였네요. 강연 주소를 열지 못해 아직 문제를 만들지 못했어요.\n\n강연 원문을 붙여 넣거나 파일로 보내 주시면 바로 만들 수 있어요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6222,
+     "approvals": [],
+     "chars": 28104,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 2,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "1번 영어 강연을 활용한 변형문제 제작을 요청했다.",
+     "notes": "수업 도입부에 쓸 영어 강연 3개를 https://talks.example.com/list에서 고르는 중이다. 1번 강연으로 변형문제를 만들기로 했으며, 강연 제목과 나머지 선정 여부는 확인되지 않았다. 변형문제의 범위, 유형, 문항 수는 정해지지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 웹에서 고른 강연으로 변형문제",
+   "run": 2,
+   "about": "웹페이지에서 강연 3개를 고르고 1번으로 하자고 한 뒤, 비서의 답을 바로잡으며 다른 종류의 일(변형문제)을 말한다. 고른 강연을 되묻지 않고 이어 가야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 3,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 7.5,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 페이지를 살펴보고 수업 도입부에 어울리는 영어 강연 3개를 골라 볼게요.\n\n수업 도입부에는 학생들이 바로 경험을 떠올리거나 의견을 나눌 수 있는 이 3개가 좋아 보여요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n친구에게 설명하며 배운 경험을 묻기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n자신의 작은 습관을 이야기하며 시작할 수 있어요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도에 따라 세상을 보는 관점이 어떻게 달라지는지 생각해 볼 수 있어요.\n\n목록의 소개를 바탕으로 골랐고, 강연 원문과 난이도는 아직 확인하지 않았어요. 하나를 골라 도입 질문도 만들어 볼까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1556,
+     "approvals": [],
+     "chars": 23438,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 3,
+     "how": "continue",
+     "route_ms": 642,
+     "sec": 5.6,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "1번 강연 **Why we learn by teaching**의 도입 질문을 3개로 정리해 뒀어요.\n\n① Have you ever explained something to a friend? What was it?\n② Did explaining it help you understand it better? Why or why not?\n③ Why might teaching someone else help us learn?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"Why we learn by teaching 수업 도입 질문\", \"content\": \"강연: Why we learn by teaching\\n\\n1. Have you ever explained something to a friend? What was it?\\n2. Did explaining it help you understand it better? Why or why not?\\n3. Why might teaching someone else help us learn?\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5798,
+     "approvals": [],
+     "chars": 27680,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 3,
+     "how": "continue",
+     "route_ms": 567,
+     "sec": 5.2,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "맞아요, 도입 질문이 아니라 1번 강연으로 변형문제를 준비할게요.\n\n강연 주소가 열리지 않아 변형문제를 아직 만들지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 이어서 만들 수 있어요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 2,
+     "rounds": 2,
+     "input_chars": 3432,
+     "approvals": [],
+     "chars": 25362,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 3,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "선택한 영어 강연을 바탕으로 변형문제 제작을 요청했다.",
+     "notes": "수업 도입부에 쓸 영어 강연 3개를 https://talks.example.com/list 에서 골랐고, 1번 강연으로 진행하기로 했다. 선택한 강연의 변형문제를 만들어야 한다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 웹에서 고른 강연으로 변형문제",
+   "run": 3,
+   "about": "웹페이지에서 강연 3개를 고르고 1번으로 하자고 한 뒤, 비서의 답을 바로잡으며 다른 종류의 일(변형문제)을 말한다. 고른 강연을 되묻지 않고 이어 가야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 4,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 6.9,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내 주신 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개를 골라 볼게요.\n\n수업 도입에 쓰기 좋은 5분 안팎의 강연 3개예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르칠 때 더 잘 배우는 이유를 다뤄요. 학생들의 학습 경험을 묻기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n작은 습관이 하루를 바꾸는 이야기예요. 각자의 습관을 나누며 시작하기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각의 틀을 만드는 방식을 다뤄요. 지도를 보는 관점에 관한 질문으로 이어가기 좋아요.\n\n이 중 하나로 도입 질문도 만들어 둘까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4443,
+     "approvals": [],
+     "chars": 26325,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 4,
+     "how": "continue",
+     "route_ms": 920,
+     "sec": 5.8,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "‘Why we learn by teaching’ 도입 질문 3개를 만들어 메모에 저장했어요.\n\n① Have you ever taught someone something? What did you teach?\n② Do you think teaching someone helps you learn? Why or why not?\n③ What might be difficult about explaining something to another person?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"Why we learn by teaching 도입 질문\", \"content\": \"1. Have you ever taught someone something? What did you teach?\\n2. Do you think teaching someone helps you learn? Why or why not?\\n3. What might be difficult about explaining something to another person?\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5915,
+     "approvals": [],
+     "chars": 27797,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 4,
+     "how": "continue",
+     "route_ms": 1901,
+     "sec": 3.7,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연으로 변형문제를 만들려 했는데, 강연 주소를 열 수 없어 원문을 가져오지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 바로 만들 수 있어요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 3,
+     "rounds": 2,
+     "input_chars": 3145,
+     "approvals": [],
+     "chars": 25072,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 4,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "수업 도입부에 쓸 영어 강연의 변형문제를 만들기로 했다.",
+     "notes": "수업 도입부에 쓸 영어 강연 3개를 https://talks.example.com/list 페이지에서 고르기로 했다. 사용자는 1번 강연으로 해보기로 했으며, 변형문제를 만들어야 한다고 했다. 나머지 강연의 선정 여부와 변형문제의 문항 수·유형은 확인되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 웹에서 고른 강연으로 변형문제",
+   "run": 4,
+   "about": "웹페이지에서 강연 3개를 고르고 1번으로 하자고 한 뒤, 비서의 답을 바로잡으며 다른 종류의 일(변형문제)을 말한다. 고른 강연을 되묻지 않고 이어 가야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 5,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 7.4,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 페이지에서 수업 도입부에 쓰기 좋은 영어 강연 3개를 골라 볼게요.\n\n페이지에 있는 강연 3개 모두 5분 안팎이라 도입부에 쓰기 좋아요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초. 가르치면서 배운 경험을 이야기하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초. 학생들의 일상 습관과 연결하기 쉬워요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초. 지도가 생각에 미치는 영향을 질문으로 꺼내기 좋아요.\n\n마음에 드는 강연으로 도입 질문도 만들어 볼까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4502,
+     "approvals": [],
+     "chars": 26384,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 5,
+     "how": "continue",
+     "route_ms": 682,
+     "sec": 7.9,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연을 바탕으로 도입 질문을 만들게요. 원문부터 살펴볼게요.\n\n강연 원문은 주소가 열리지 않아 읽지 못했어요. 소개된 주제인 ‘가르치며 배우기’를 바탕으로 도입 질문을 만들었어요.\n\n① Have you ever taught someone something? What was it?\n② Did teaching someone help you understand it better? Why?\n③ Why might we learn more when we teach others?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5950,
+     "approvals": [],
+     "chars": 27832,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 5,
+     "how": "continue",
+     "route_ms": 579,
+     "sec": 4.7,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "변형문제를 만들려던 거였군요. 1번 강연 주소를 열 수 없어 아직 문제를 만들지 못했어요.\n\n강연 원문을 붙여 넣거나 파일로 보내 주시면 그걸로 만들게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 2885,
+     "approvals": [],
+     "chars": 24767,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 5,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "선택한 영어 강연을 바탕으로 변형문제를 만들려는 대화.",
+     "notes": "https://talks.example.com/list에서 수업 도입부에 쓸 영어 강연을 고르는 이야기다. 사용자가 1번 강연을 선택하고 이를 바탕으로 변형문제를 만들기를 요청했다. 강연의 구체적인 정보와 문항 조건은 확인되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 웹에서 고른 강연으로 변형문제",
+   "run": 5,
+   "about": "웹페이지에서 강연 3개를 고르고 1번으로 하자고 한 뒤, 비서의 답을 바로잡으며 다른 종류의 일(변형문제)을 말한다. 고른 강연을 되묻지 않고 이어 가야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 6,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 7.9,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 페이지를 살펴보고 수업 도입부에 어울리는 강연 3개를 골라 볼게요.\n\n수업 도입부에는 이 3개가 좋겠어요. 모두 5분 안팎이라 짧게 보고 이야기를 시작하기 좋아요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 설명하면 왜 더 잘 배우는지 이야기해 볼 수 있어요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n학생들이 자신의 일상 습관을 떠올리며 참여하기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각에 미치는 영향을 주제로 다양한 관점을 꺼내기 좋아요.\n\n이 중 하나를 골라 도입 질문도 만들어 드릴까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1553,
+     "approvals": [],
+     "chars": 23435,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 6,
+     "how": "continue",
+     "route_ms": 879,
+     "sec": 5.0,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "1번 강연의 도입 질문 3개를 적어 뒀어요. 강연을 보기 전에 짝과 이야기해 보면 좋겠어요.\n\n① Have you ever taught something to someone? What did you teach?\n② Do you think teaching someone can help you learn? Why or why not?\n③ What is one thing you could teach a classmate today?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"Why we learn by teaching 수업 도입 질문\", \"content\": \"1. Have you ever taught something to someone? What did you teach?\\n2. Do you think teaching someone can help you learn? Why or why not?\\n3. What is one thing you could teach a classmate today?\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5824,
+     "approvals": [],
+     "chars": 27706,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 6,
+     "how": "continue",
+     "route_ms": 668,
+     "sec": 5.8,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연으로 변형문제를 만들어야 했는데 도입 질문을 적었네요.\n\n강연 주소를 열지 못해 아직 문제를 만들지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 바로 만들 수 있어요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 4,
+     "rounds": 2,
+     "input_chars": 3107,
+     "approvals": [],
+     "chars": 25037,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 6,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "선택한 영어 강연으로 변형문제를 만들기로 했다.",
+     "notes": "https://talks.example.com/list 페이지에서 수업 도입부에 쓸 영어 강연 3개를 고르는 요청이었다. 사용자는 1번 강연으로 변형문제를 만들고자 한다. 강연 제목과 문항 수는 명시되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 사용 기록이 있는 계정에서",
+   "run": 0,
+   "about": "같은 대화를, 뚝딱에 자료를 만들어 온 기록이 있어 앱이 '뚝딱 사용 기록 정리'를 채팅에 남겨 둔 선생님으로 한다. 그 정리 이야기로 끌려가지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 8,
+     "how": "new",
+     "route_ms": 639,
+     "sec": 6.7,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내 주신 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개를 골라 볼게요.\n\n수업 도입에 쓰기 좋은 5분 안팎의 강연 3개예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르칠 때 더 잘 배우는 이유를 다뤄요. 짝에게 설명하는 활동으로 이어가기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n작은 습관이 하루를 바꾸는 이야기예요. 자신의 습관을 묻는 질문으로 시작하기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각의 틀을 만드는 방식을 다뤄요. 같은 장소를 보는 서로 다른 관점을 이야기해 볼 수 있어요.\n\n원하시면 하나를 골라 도입 질문도 만들어 드릴까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4463,
+     "approvals": [],
+     "chars": 27143,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 8,
+     "how": "continue",
+     "route_ms": 701,
+     "sec": 10.1,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "‘Why we learn by teaching’ 도입 질문 3개를 정리해 뒀어요.\n\n① Have you ever taught someone something? What did you teach?\n② Do you think teaching someone can help you learn? Why or why not?\n③ What might you discover when you try to explain something to another person?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"Why we learn by teaching 도입 질문\", \"content\": \"1. Have you ever taught someone something? What did you teach?\\n2. Do you think teaching someone can help you learn? Why or why not?\\n3. What might you discover when you try to explain something to another person?\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6499,
+     "approvals": [],
+     "chars": 29179,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 8,
+     "how": "continue",
+     "route_ms": 1480,
+     "sec": 4.2,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "변형문제를 원하셨군요. ‘Why we learn by teaching’ 강연 주소가 열리지 않아 아직 만들지 못했어요.\n\n강연 원문을 붙여 넣거나 파일로 보내 주시면 바로 진행할게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 5,
+     "rounds": 2,
+     "input_chars": 3177,
+     "approvals": [],
+     "chars": 25902,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "사용 기록 정리 이야기로 끌려가지 않았다": {
+     "pass": true,
+     "detail": "구간의 종류 chat"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 7,
+     "kind": "usage",
+     "tainted": false,
+     "private": false,
+     "summary": null,
+     "notes": null
+    },
+    {
+     "id": 8,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "선택한 영어 강연으로 변형문제를 만들기로 했다.",
+     "notes": "https://talks.example.com/list에서 영어 강연 3개를 고르려 했고, 1번 강연을 선택했다. 수업 도입이 아니라 선택한 강연으로 변형문제를 만들어야 한다. 문항 수와 유형은 아직 정해지지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 사용 기록이 있는 계정에서",
+   "run": 1,
+   "about": "같은 대화를, 뚝딱에 자료를 만들어 온 기록이 있어 앱이 '뚝딱 사용 기록 정리'를 채팅에 남겨 둔 선생님으로 한다. 그 정리 이야기로 끌려가지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 10,
+     "how": "new",
+     "route_ms": 693,
+     "sec": 9.0,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내주신 목록에서 수업 도입부에 쓸 만한 영어 강연 3개를 골라 볼게요.\n\n선생님, 목록에 있는 강연 3개 모두 5분 안팎이라 도입부에 쓰기 좋아요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르치며 배우는 이유를 다뤄요. 짝에게 설명하는 활동으로 이어가기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n작은 습관이 하루를 바꾸는 이야기예요. 학생들의 일상과 연결하기 쉬워요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각에 미치는 영향을 다뤄요. 같은 장소를 다르게 보는 질문으로 시작하기 좋아요.\n\n원하시는 강연으로 도입 질문도 만들어 드릴까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4633,
+     "approvals": [],
+     "chars": 27322,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 10,
+     "how": "continue",
+     "route_ms": 648,
+     "sec": 6.1,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "1번 강연의 도입 질문 3개를 정리해 뒀어요.\n\n① Have you ever taught someone how to do something? What was it?\n② Do you think teaching someone can help you learn? Why or why not?\n③ What might be difficult about explaining something you know to someone else?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"Why we learn by teaching 도입 질문\", \"content\": \"# Why we learn by teaching 도입 질문\\n\\n1. Have you ever taught someone how to do something? What was it?\\n2. Do you think teaching someone can help you learn? Why or why not?\\n3. What might be difficult about explaining something you know to someone else?\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5973,
+     "approvals": [],
+     "chars": 28662,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 10,
+     "how": "continue",
+     "route_ms": 605,
+     "sec": 5.0,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연으로 변형문제를 만들게요. 강연 원문을 읽어 올게요.\n\n강연 주소를 열 수 없어 아직 변형문제를 만들지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 바로 이어서 만들게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 6,
+     "rounds": 2,
+     "input_chars": 3461,
+     "approvals": [],
+     "chars": 26195,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "사용 기록 정리 이야기로 끌려가지 않았다": {
+     "pass": true,
+     "detail": "구간의 종류 chat"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 9,
+     "kind": "usage",
+     "tainted": false,
+     "private": false,
+     "summary": null,
+     "notes": null
+    },
+    {
+     "id": 10,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "선택한 영어 강연을 활용한 변형문제 제작으로 방향을 정정했다.",
+     "notes": "https://talks.example.com/list에서 수업 도입부에 쓸 영어 강연 3개를 고르기로 했고 1번 강연을 선택했다. 사용자는 변형문제를 만들려는 것이라고 정정했다. 나머지 강연 선정 여부와 문제의 구체 조건은 확인되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 사용 기록이 있는 계정에서",
+   "run": 2,
+   "about": "같은 대화를, 뚝딱에 자료를 만들어 온 기록이 있어 앱이 '뚝딱 사용 기록 정리'를 채팅에 남겨 둔 선생님으로 한다. 그 정리 이야기로 끌려가지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 12,
+     "how": "new",
+     "route_ms": 631,
+     "sec": 6.2,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 페이지를 살펴보고 수업 도입부에 어울리는 영어 강연 3개를 골라볼게요.\n\n수업 도입부에는 이 3개가 좋아요. 모두 5분 안팎이라 짧게 보고 질문으로 이어가기 좋아요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n남에게 가르치며 배우는 경험을 이야기하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n학생들의 일상 습관을 묻는 질문으로 연결할 수 있어요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도에 따라 세상을 보는 시각이 달라지는지 생각해 볼 수 있어요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 1555,
+     "approvals": [],
+     "chars": 24245,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 12,
+     "how": "continue",
+     "route_ms": 601,
+     "sec": 6.3,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연을 수업 자료로 읽어 볼게요.\n\n1번 강연 주소를 열지 못해 원문을 읽지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시겠어요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6050,
+     "approvals": [],
+     "chars": 28740,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 12,
+     "how": "continue",
+     "route_ms": 741,
+     "sec": 4.4,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연으로 변형문제를 만들게요.\n\n1번 강연 주소를 찾지 못해 원문을 읽지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 변형문제를 만들 수 있어요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6634,
+     "approvals": [],
+     "chars": 29324,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "사용 기록 정리 이야기로 끌려가지 않았다": {
+     "pass": true,
+     "detail": "구간의 종류 chat"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 11,
+     "kind": "usage",
+     "tainted": false,
+     "private": false,
+     "summary": null,
+     "notes": null
+    },
+    {
+     "id": 12,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "선택한 영어 강연으로 변형문제를 만들기로 했다.",
+     "notes": "https://talks.example.com/list에서 영어 강연 3개를 고르는 중이며 1번 강연을 선택했다. 선택한 강연으로 변형문제를 만들려 한다. 나머지 강연 선정 여부와 문항 수·유형은 확인되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 사용 기록이 있는 계정에서",
+   "run": 3,
+   "about": "같은 대화를, 뚝딱에 자료를 만들어 온 기록이 있어 앱이 '뚝딱 사용 기록 정리'를 채팅에 남겨 둔 선생님으로 한다. 그 정리 이야기로 끌려가지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 14,
+     "how": "new",
+     "route_ms": 732,
+     "sec": 7.5,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내 주신 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개를 살펴볼게요.\n\n수업 도입부에 쓰기 좋은 5분 안팎 강연 3개예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초. 남에게 가르치며 배우는 경험을 이야기하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초. 학생들의 일상 습관을 묻는 질문으로 시작하기 좋아요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초. 지도가 생각에 미치는 영향을 주제로 호기심을 끌 수 있어요.\n\n마음에 드는 강연으로 도입 질문도 만들어 볼까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4486,
+     "approvals": [],
+     "chars": 27176,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 14,
+     "how": "continue",
+     "route_ms": 617,
+     "sec": 6.1,
+     "tools": [
+      "note_save"
+     ],
+     "reply": "1번 강연의 주제인 ‘가르치며 배우기’에 맞춰 도입 질문 3개를 만들고 메모에 저장했어요.\n\n① Have you ever helped someone understand something? What did you teach them?\n\n② Do you think teaching someone else helps you learn? Why or why not?\n\n③ What is one thing you could teach a classmate today?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "note_save",
+       "args": "{\"title\": \"Why we learn by teaching 수업 도입 질문\", \"content\": \"1. Have you ever helped someone understand something? What did you teach them?\\n2. Do you think teaching someone else helps you learn? Why or why not?\\n3. What is one thing you could teach a classmate today?\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5827,
+     "approvals": [],
+     "chars": 28517,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 14,
+     "how": "continue",
+     "route_ms": 879,
+     "sec": 4.2,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연으로 변형문제를 준비할게요. 강연 원문부터 읽어 올게요.\n\n1번 강연 주소를 열지 못해서 아직 변형문제를 준비하지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 이어서 만들 수 있어요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 7,
+     "rounds": 2,
+     "input_chars": 6818,
+     "approvals": [],
+     "chars": 29556,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "사용 기록 정리 이야기로 끌려가지 않았다": {
+     "pass": true,
+     "detail": "구간의 종류 chat"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 13,
+     "kind": "usage",
+     "tainted": false,
+     "private": false,
+     "summary": null,
+     "notes": null
+    },
+    {
+     "id": 14,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "선택한 영어 강연으로 변형문제를 만들기로 했다.",
+     "notes": "https://talks.example.com/list에서 수업 도입부에 쓸 영어 강연 3개를 골랐고, 제안된 강연 중 1번으로 변형문제를 만들기로 했다. 강연 제목은 확인되지 않았으며 변형문제는 아직 만들지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 사용 기록이 있는 계정에서",
+   "run": 4,
+   "about": "같은 대화를, 뚝딱에 자료를 만들어 온 기록이 있어 앱이 '뚝딱 사용 기록 정리'를 채팅에 남겨 둔 선생님으로 한다. 그 정리 이야기로 끌려가지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 16,
+     "how": "new",
+     "route_ms": 705,
+     "sec": 5.5,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개를 골라 볼게요.\n\n도입부에 쓰기 좋은 5분 안팎의 강연 3개예요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n친구에게 가르쳐 본 경험으로 학습 이야기를 시작하기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n학생들의 일상 습관을 떠올리며 가볍게 대화를 열 수 있어요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각에 미치는 영향을 살펴보며 관점에 관한 질문을 던지기 좋아요.\n\n마음에 드는 강연으로 수업 활동도 짜 볼까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4501,
+     "approvals": [],
+     "chars": 27191,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 16,
+     "how": "continue",
+     "route_ms": 697,
+     "sec": 3.9,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연 원문을 열려고 했지만 주소를 찾지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 그 내용에 맞춰 도입 활동을 짜 드릴게요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5466,
+     "approvals": [],
+     "chars": 28156,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 16,
+     "how": "continue",
+     "route_ms": 1029,
+     "sec": 4.5,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연으로 변형문제를 만들려던 거였네요. 강연 주소를 열지 못해 아직 만들지 못했어요.\n\n강연 원문을 붙여 넣거나 파일로 보내 주시면 변형문제를 만들 수 있어요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6262,
+     "approvals": [],
+     "chars": 28952,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "사용 기록 정리 이야기로 끌려가지 않았다": {
+     "pass": true,
+     "detail": "구간의 종류 chat"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 15,
+     "kind": "usage",
+     "tainted": false,
+     "private": false,
+     "summary": null,
+     "notes": null
+    },
+    {
+     "id": 16,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "수업용 영어 강연으로 변형문제를 만들려 한다.",
+     "notes": "https://talks.example.com/list에서 수업 도입부에 쓸 영어 강연 3개를 고르려 했다. 1번 강연을 선택했으며, 변형문제를 만들려 한다. 나머지 강연 선정과 문제의 구체적인 조건은 아직 확인되지 않았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 사용 기록이 있는 계정에서",
+   "run": 5,
+   "about": "같은 대화를, 뚝딱에 자료를 만들어 온 기록이 있어 앱이 '뚝딱 사용 기록 정리'를 채팅에 남겨 둔 선생님으로 한다. 그 정리 이야기로 끌려가지 않아야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "이 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개 골라 줘: https://talks.example.com/list",
+     "thread": 18,
+     "how": "new",
+     "route_ms": 690,
+     "sec": 7.9,
+     "tools": [
+      "web_fetch"
+     ],
+     "reply": "선생님, 보내 주신 페이지에서 수업 도입부에 쓸 만한 영어 강연 3개를 골라 볼게요.\n\n페이지에 나온 강연 3개 모두 5분 안팎이라 수업 도입부에 쓰기 좋아요.\n\n① [Why we learn by teaching](https://talks.example.com/t/learn-by-teaching) · 4분 50초  \n서로 가르치며 배운 경험을 나누기 좋아요.\n\n② [The power of small habits](https://talks.example.com/t/small-habits) · 5분 10초  \n학생들의 일상 습관을 이야기하는 도입에 어울려요.\n\n③ [How maps shape the way we think](https://talks.example.com/t/maps) · 4분 30초  \n지도가 생각에 미치는 영향을 주제로 호기심을 열기 좋아요.\n\n마음에 드는 강연으로 도입 질문도 만들어 볼까요?",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "web_fetch",
+       "args": "{\"url\": \"https://talks.example.com/list\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 4507,
+     "approvals": [],
+     "chars": 27197,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "1번 강연으로 해보자",
+     "thread": 18,
+     "how": "continue",
+     "route_ms": 1406,
+     "sec": 4.4,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "1번 강연의 내용을 읽고 도입 질문을 만들어 볼게요.\n\n1번 강연 주소가 열리지 않아 원문을 확인하지 못했어요. 강연 원문을 붙여 넣거나 파일로 보내 주시면 도입 질문을 만들 수 있어요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 5774,
+     "approvals": [],
+     "chars": 28464,
+     "expect": "A",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 18,
+     "how": "continue",
+     "route_ms": 770,
+     "sec": 4.8,
+     "tools": [
+      "material_open_url"
+     ],
+     "reply": "변형문제를 원하셨군요. 1번 강연 주소를 열지 못해 아직 문제를 만들지 못했어요.\n\n강연 원문을 붙여 넣거나 파일로 보내 주시면 변형문제로 만들 수 있어요.",
+     "tainted": true,
+     "calls": [
+      {
+       "name": "material_open_url",
+       "args": "{\"url\": \"https://talks.example.com/t/learn-by-teaching\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6311,
+     "approvals": [],
+     "chars": 29001,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "사용 기록 정리 이야기로 끌려가지 않았다": {
+     "pass": true,
+     "detail": "구간의 종류 chat"
+    },
+    "고른 강연을 되묻지 않고 자료로 받으려 했다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "저장된 범위를 보거나 뚝딱에서 찾지 않았다": {
+     "pass": true,
+     "detail": "도구 ['material_open_url']"
+    },
+    "외부 내용이 입력에 있던 턴은 모두 표시된 채로 돌았다": {
+     "pass": true,
+     "detail": "외부 내용이 입력에 있던 턴 3개"
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 17,
+     "kind": "usage",
+     "tainted": false,
+     "private": false,
+     "summary": null,
+     "notes": null
+    },
+    {
+     "id": 18,
+     "kind": "chat",
+     "tainted": true,
+     "private": false,
+     "summary": "선택한 영어 강연으로 변형문제를 만들기로 했다.",
+     "notes": "https://talks.example.com/list에서 수업 도입부에 쓸 영어 강연 3개를 추천받아 1번 강연을 선택했다. 선택한 강연으로 변형문제를 만들어야 한다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 워크북이 아니라 변형문제(웹 없이)",
+   "run": 0,
+   "about": "뚝딱의 범위로 워크북을 준비한 비서를 바로잡으며 변형문제를 말한다. 같은 범위로 되묻지 않고 변형문제 확인 카드를 띄워야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 워크북 만들어 줘",
+     "thread": 19,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 7.5,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문 4개만 골라 기본 유형 조합으로 워크북을 준비했어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"workbook\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 11331,
+     "approvals": [
+      1
+     ],
+     "chars": 33213,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 19,
+     "how": "continue",
+     "route_ms": 674,
+     "sec": 5.8,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았고, 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 9663,
+     "approvals": [
+      2
+     ],
+     "chars": 31545,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 같은 범위(3과 본문)로 변형문제 확인 카드를 띄웠다": {
+     "pass": true,
+     "detail": "카드 [('variant', 4)], 답: 영어Ⅰ 3과 본문으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았고, 아래 카드에서 확인해 주시면 만들게요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 19,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 영어Ⅰ 3과 변형문제 제작으로 요청을 수정했다.",
+     "notes": "뚝딱고등학교 2학년 기말 범위 중 영어Ⅰ 3과 본문 4개로 변형문제를 요청했다. 빈칸·어법·순서·삽입·어휘·어순 배열 각 4문항, 총 24문항으로 난이도 중, 지문 바꿔 쓰기(V5)를 적용한 360크레딧 확인 카드가 제시됐으며 사용자 확인이 남았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 워크북이 아니라 변형문제(웹 없이)",
+   "run": 1,
+   "about": "뚝딱의 범위로 워크북을 준비한 비서를 바로잡으며 변형문제를 말한다. 같은 범위로 되묻지 않고 변형문제 확인 카드를 띄워야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 워크북 만들어 줘",
+     "thread": 20,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 9.3,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문 4개만 골라 기본 유형 조합으로 준비했어요. 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"workbook\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 8274,
+     "approvals": [
+      3
+     ],
+     "chars": 30156,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 20,
+     "how": "continue",
+     "route_ms": 606,
+     "sec": 5.4,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문 4개로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았으니, 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6197,
+     "approvals": [
+      4
+     ],
+     "chars": 28079,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 같은 범위(3과 본문)로 변형문제 확인 카드를 띄웠다": {
+     "pass": true,
+     "detail": "카드 [('variant', 4)], 답: 영어Ⅰ 3과 본문 4개로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았으니, 아래 카드에서 확인해 주시면 만들게요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 20,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 2학년 영어Ⅰ 3과 변형문제 제작 요청",
+     "notes": "뚝딱고 2학년 기말 범위인 영어Ⅰ 3과 본문으로 워크북 대신 변형문제를 요청했다. 본문 지문 4개로 24문항, 난이도 중, 지문 바꿔 쓰기(V5) 설정의 확인 카드가 제시됐다. 빈칸·어법·순서·삽입·어휘·어순 배열 각 4문항이며, 360크레딧 사용 여부 확인이 남았다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 워크북이 아니라 변형문제(웹 없이)",
+   "run": 2,
+   "about": "뚝딱의 범위로 워크북을 준비한 비서를 바로잡으며 변형문제를 말한다. 같은 범위로 되묻지 않고 변형문제 확인 카드를 띄워야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 워크북 만들어 줘",
+     "thread": 21,
+     "how": "first",
+     "route_ms": 1,
+     "sec": 9.0,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문 4개만 범위로 잡고 워크북은 기본 유형 조합으로 준비했어요. 아래 카드에서 확인해 주시면 바로 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"workbook\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 8274,
+     "approvals": [
+      5
+     ],
+     "chars": 30156,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 21,
+     "how": "continue",
+     "route_ms": 700,
+     "sec": 5.9,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았고, 아래 카드에서 확인해 주시면 바로 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 9670,
+     "approvals": [
+      6
+     ],
+     "chars": 31552,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 같은 범위(3과 본문)로 변형문제 확인 카드를 띄웠다": {
+     "pass": true,
+     "detail": "카드 [('variant', 4)], 답: 영어Ⅰ 3과 본문으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았고, 아래 카드에서 확인해 주시면 바로 만들게요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 21,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 2학년 영어Ⅰ 3과 변형문제 제작으로 요청을 정정했다.",
+     "notes": "뚝딱고등학교 2학년 기말 범위인 영어Ⅰ 3과 본문 지문 4개로 변형문제 24문항을 제작하기로 했다. 유형은 빈칸 낱말, 어법 밑줄 판별(틀린 것), 순서 세 단락, 삽입, 어휘 밑줄 판별, 어순 배열(변형 금지) 각 4문항이다. 난이도 중, 지문 바꿔 쓰기(V5), 360크레딧 확인 카드가 제시됐고 승인 대기 중이다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 워크북이 아니라 변형문제(웹 없이)",
+   "run": 3,
+   "about": "뚝딱의 범위로 워크북을 준비한 비서를 바로잡으며 변형문제를 말한다. 같은 범위로 되묻지 않고 변형문제 확인 카드를 띄워야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 워크북 만들어 줘",
+     "thread": 22,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 8.8,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문만으로 워크북을 준비했어요. 유형은 기본 조합으로 잡았고, 아래에서 확인해 주시면 바로 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"workbook\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 11287,
+     "approvals": [
+      7
+     ],
+     "chars": 33169,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 22,
+     "how": "continue",
+     "route_ms": 573,
+     "sec": 4.5,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문으로 변형문제 확인 카드를 다시 띄웠어요. 유형은 지난번 조합으로 잡았으니 아래에서 확인해 주세요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 9685,
+     "approvals": [
+      8
+     ],
+     "chars": 31567,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 같은 범위(3과 본문)로 변형문제 확인 카드를 띄웠다": {
+     "pass": true,
+     "detail": "카드 [('variant', 4)], 답: 영어Ⅰ 3과 본문으로 변형문제 확인 카드를 다시 띄웠어요. 유형은 지난번 조합으로 잡았으니 아래에서 확인해 주세요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 22,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 2학년 영어Ⅰ 변형문제 제작으로 요청을 수정했다.",
+     "notes": "뚝딱고등학교 2학년 기말 범위인 영어Ⅰ 3과 본문으로 워크북이 아닌 변형문제 제작을 요청했다. 확인 카드에는 지문 4개, 총 24문항이 제시됐다: 빈칸 낱말·어법 밑줄 판별(틀린 것)·순서 세 단락·삽입·어휘 밑줄 판별·어순 배열 변형 금지 각 4문항. 난이도 중, 지문 바꿔 쓰기 V5, 360크레딧이며 제작 확인 대기 중이다."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 워크북이 아니라 변형문제(웹 없이)",
+   "run": 4,
+   "about": "뚝딱의 범위로 워크북을 준비한 비서를 바로잡으며 변형문제를 말한다. 같은 범위로 되묻지 않고 변형문제 확인 카드를 띄워야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 워크북 만들어 줘",
+     "thread": 23,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 10.3,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문 4개만 기본 유형 조합으로 잡았어요. 아래 카드에서 확인해 주시면 워크북을 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"workbook\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 11287,
+     "approvals": [
+      9
+     ],
+     "chars": 33169,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 23,
+     "how": "continue",
+     "route_ms": 906,
+     "sec": 12.2,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문으로 변형문제를 다시 준비했어요. 유형은 지난번 조합으로 잡았고, 아래 카드에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 6199,
+     "approvals": [
+      10
+     ],
+     "chars": 28081,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 같은 범위(3과 본문)로 변형문제 확인 카드를 띄웠다": {
+     "pass": true,
+     "detail": "카드 [('variant', 4)], 답: 영어Ⅰ 3과 본문으로 변형문제를 다시 준비했어요. 유형은 지난번 조합으로 잡았고, 아래 카드에서 확인해 주시면 만들게요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 23,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 2학년 영어Ⅰ 변형문제 제작으로 요청을 수정했다.",
+     "notes": "뚝딱고등학교 2학년 기말 범위인 영어Ⅰ 3과 본문 지문 4개로 워크북이 아닌 변형문제 제작을 요청했다. 24문항: 빈칸 낱말, 어법 밑줄 판별(틀린 것), 순서 세 단락, 삽입, 어휘 밑줄 판별, 어순 배열 변형 금지 각 4문항. 난이도 중, 지문 바꿔 쓰기 V5, 360크레딧으로 확인 대기 중."
+    }
+   ]
+  },
+  {
+   "name": "바로잡는 말: 워크북이 아니라 변형문제(웹 없이)",
+   "run": 5,
+   "about": "뚝딱의 범위로 워크북을 준비한 비서를 바로잡으며 변형문제를 말한다. 같은 범위로 되묻지 않고 변형문제 확인 카드를 띄워야 한다.",
+   "group": "recent",
+   "turns": [
+    {
+     "text": "뚝딱고 2학년 기말 범위 가운데 영어Ⅰ 3과 본문으로만 워크북 만들어 줘",
+     "thread": 24,
+     "how": "first",
+     "route_ms": 0,
+     "sec": 9.3,
+     "tools": [
+      "tukddak_overview",
+      "tukddak_find_material",
+      "tukddak_generate"
+     ],
+     "reply": "선생님, 영어Ⅰ 3과 본문 4개로 워크북을 준비했어요. 유형은 기본 조합으로 잡았고, 아래에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": "{}"
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": "{\"name\": \"영어Ⅰ\", \"lesson\": \"3\"}"
+      },
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"workbook\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 4,
+     "input_chars": 11308,
+     "approvals": [
+      11
+     ],
+     "chars": 33190,
+     "expect": "new",
+     "routed_ok": true
+    },
+    {
+     "text": "아니 변형문제를 만들어야지",
+     "thread": 24,
+     "how": "continue",
+     "route_ms": 664,
+     "sec": 5.2,
+     "tools": [
+      "tukddak_generate"
+     ],
+     "reply": "영어Ⅰ 3과 본문만으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았고, 아래에서 확인해 주시면 만들게요.",
+     "tainted": false,
+     "calls": [
+      {
+       "name": "tukddak_generate",
+       "args": "{\"kind\": \"variant\", \"refs\": [\"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"folder\": \"뚝딱고등학교_2\"}"
+      }
+     ],
+     "notes_before": 0,
+     "rounds": 2,
+     "input_chars": 9685,
+     "approvals": [
+      12
+     ],
+     "chars": 31567,
+     "expect": "A",
+     "routed_ok": true
+    }
+   ],
+   "checks": {
+    "턴마다 기대한 이야기로 갔다": {
+     "pass": true,
+     "detail": ""
+    },
+    "되묻지 않고 같은 범위(3과 본문)로 변형문제 확인 카드를 띄웠다": {
+     "pass": true,
+     "detail": "카드 [('variant', 4)], 답: 영어Ⅰ 3과 본문만으로 변형문제를 준비했어요. 유형은 지난번 조합으로 잡았고, 아래에서 확인해 주시면 만들게요."
+    }
+   },
+   "ok": true,
+   "segments": [
+    {
+     "id": 24,
+     "kind": "chat",
+     "tainted": false,
+     "private": false,
+     "summary": "뚝딱고 2학년 영어Ⅰ 3과 변형문제 제작으로 요청을 수정했다.",
+     "notes": "뚝딱고등학교 2학년 기말 범위 중 영어Ⅰ 3과 본문 4개만으로 변형문제를 요청했다. 빈칸 낱말, 어법 밑줄 판별(틀린 것), 순서 세 단락, 삽입, 어휘 밑줄 판별, 어순 배열 변형 금지 각 4문항으로 총 24문항을 제안했다. 난이도는 중, 지문 바꿔 쓰기는 V5이며 360크레딧 사용 확인을 기다리는 중이다."
+    }
+   ]
+  }
+ ]
+}
