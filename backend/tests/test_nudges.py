@@ -5,6 +5,7 @@
 뚝딱은 흉내 서버다. 비서가 버튼을 받고 실제로 그 도구를 부르는지는 실제 모델 평가(evals/starter_eval.py)가 본다.
 """
 
+import json
 import time
 from datetime import date, timedelta
 
@@ -476,3 +477,112 @@ def test_the_exam_setup_is_not_offered_once_there_is_a_folder_a_record_or_a_setu
     assert "exam_setup" in keys(NEWBIE)
     made(NEWBIE)                                                                               # 여기서 자료를 만들었다. 이제 처음 쓰는 선생님이 아니다
     assert "exam_setup" not in keys(NEWBIE)
+
+
+# ---------------------------------------------------------------- 뚝딱에서 자료를 만들어 온 선생님: 비서를 처음 열었어도 처음 온 선생님이 아니다
+
+EXAM_VET = "한빛고등학교 2학년 2학기 기말고사 날짜 등록할게"
+USUAL = ("variant", "한빛고등학교 2학년 시험 범위로 변형문제 20문항 만들어 줘", "늘 만드시던 20문항")
+SAME_RANGE_WORKBOOK = ("workbook", "한빛고등학교 2학년 시험 범위로 워크북 만들어 줘", "")
+
+
+def first_visit(tk, user: str = VETERAN, state: str = "history"):  # noqa: F811
+    """로그인만 하고 비서에게는 아직 한마디도 안 한 선생님. 뒤에서 고르기까지 끝낸다."""
+    c = tk.login(user)
+    wait_for(lambda: c.get("/api/usage").json()["state"] == state, timeout=20)
+    picked_for_user(user)
+    return c
+
+
+def buttons(user: str) -> list[tuple[str, str, str]]:
+    return [(i["type"], i["text"], i["hint"]) for i in shown(user)]
+
+
+def test_a_teacher_with_usage_records_gets_the_exam_date_and_the_usual_material_on_the_first_visit(account):
+    c = first_visit(account)
+    got = c.get("/api/starters").json()
+    assert got["welcome"] == "first"                                                           # 비서에게는 아직 한마디도 안 했다
+    # 그래도 처음 온 선생님이 아니다: 시험일을 여쭙고, 자료 버튼은 그 선생님의 학교와 저장해 둔 범위, 한 번에 보통 만드는 20문항으로 쓴다
+    assert [(i["type"], i["text"], i["hint"]) for i in got["items"]] == [("setup", EXAM_VET, "시험 준비"), USUAL, SAME_RANGE_WORKBOOK]
+    assert got["items"][0]["lead"] == "한빛고등학교 2학년 2학기 기말고사가 언제예요? 알려 주시면 남은 날에 맞춰 챙길게요."
+    assert all(len(i["text"]) <= starter.TEXT_MAX and len(i["hint"]) <= starter.HINT_MAX for i in got["items"])
+    with db.acting_as(VETERAN):
+        assert steward.usual_count() == 20                                                     # 변형문제 작업 9건의 가운데 값
+        why = {x["text"]: x for x in starter.why()["default_lines"]}
+        assert not why[starter.SAMPLE[1]]["shown"] and "뚝딱에서 자료를 만들어 왔거나" in why[starter.SAMPLE[1]]["why"]      # 눌러 볼 견본(TED)은 싣지 않는다
+    # 누르면 진행된다: 비서가 그 범위로, 20문항으로, 그 학교의 유형과 난이도로 확인 카드까지 띄운다
+    r = c.post("/api/chat", json={"text": USUAL[1], "first_screen": {"view": None, "picked": got["items"][1]["id"]}})
+    asked = next(e for e in (json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: ")) if e["type"] == "approval")
+    rows = dict(asked["approval"]["rows"])
+    assert asked["name"] == "tukddak_generate" and rows["자료"] == "변형문제 20문항" and rows["넣을 곳"] == "한빛고등학교 2학년"
+    assert account.world.starts() == []                                                        # 확인 카드를 띄웠을 뿐 만들지는 않았다
+
+
+def test_the_question_count_falls_back_to_five_when_the_usual_count_is_not_known(account):
+    mine = [t for t in account.world.background_tasks if t["user_id"] == VETERAN and t["task_type"] == "VARIATION_VARIANT"]
+    for t in mine[2:]:                                                                         # 변형문제 작업이 두 건뿐이다. "한 번에 보통"을 말할 수 없다
+        account.world.background_tasks.remove(t)
+    first_visit(account)
+    with db.acting_as(VETERAN):
+        assert steward.usual_count() is None
+    assert buttons(VETERAN) == [("setup", EXAM_VET, "시험 준비"), ("variant", "한빛고등학교 2학년 시험 범위로 변형문제 5문항 만들어 줘", ""), SAME_RANGE_WORKBOOK]
+    assert steward.usual_count({"state": "few", "data": {"variant_size": 20}}) is None        # 사용 기록이 쌓인 선생님의 것만 쓴다
+
+
+def test_without_a_saved_range_the_material_is_the_registered_passage_with_the_usual_count(account):
+    account.world.user_preferences[:] = [r for r in account.world.user_preferences
+                                         if not (r["user_id"] == VETERAN and r["key"].startswith("home_seasons:ranges:"))]
+    first_visit(account)
+    # 재료는 막 쓰기 시작한 선생님과 같은 규칙(등록해 둔 지문)이고, 문항 수만 그 선생님의 것이다. 세 자리를 정해 둔 글로 채우지 않는다
+    assert buttons(VETERAN) == [("setup", EXAM_VET, "시험 준비"), ("variant", "등록해 둔 '한빛 2학년 기말 지문' 지문으로 변형문제 20문항 만들어 줘", "늘 만드시던 20문항")]
+
+
+def test_with_memory_off_the_usage_records_do_not_shape_the_first_screen(account):
+    db.ensure_user(VETERAN)
+    db.q("update settings set memory_enabled=false where user_id=:u", u=VETERAN)
+    account.login(VETERAN)
+    picked_for_user(VETERAN)                                                                   # 고르지 않고, 지금 만들 수 있는 것만 확인해 둔다
+    got = shown(VETERAN)
+    # 기억을 끈 선생님은 예전 그대로다: 사용 기록으로 맞추지 않고, 챙길 일을 건네지 않고, 한마디도 안 했으면 눌러 볼 견본이 선다
+    assert [i["text"] for i in got] == ["이번 시험 범위로 변형문제 20문제 만들어 줘", "저장해 둔 범위로 워크북 만들어 줘", starter.SAMPLE[1]]
+    assert all(i["hint"] == "" and i["lead"] == "" for i in got)
+
+
+def test_with_several_saved_ranges_the_button_points_at_this_seasons_range_of_the_folder_used_last(account, monkeypatch):
+    monkeypatch.setattr(generation, "folders", lambda: [{"key": "새솔고등학교_1"}, {"key": "한빛고등학교_2"}])      # 최근에 쓴 폴더부터
+
+    def rng(folder: str, season: str) -> dict:
+        return {"key": f"{folder}|{season}", "folder_key": folder, "folder": generation._folder_label(folder), "season": generation._season_label(season)}
+
+    a_now, a_old, b_now = rng("한빛고등학교_2", "2026-s2final"), rng("한빛고등학교_2", "2026-s2mid"), rng("새솔고등학교_1", "2026-s2final")
+    with db.acting_as(VETERAN):
+        assert starter._offered_range([]) is None and starter._offered_range([a_old]) == a_old     # 하나뿐이면 그것이다
+        assert starter._offered_range([a_now, a_old, b_now]) == b_now                               # 이번 철의 범위 가운데, 최근에 쓴 폴더의 것
+        assert starter._offered_range([a_now, a_old]) == a_now
+        assert starter._offered_range([a_old, rng("새솔고등학교_1", "2026-s2mid")]) is None          # 이번 철의 범위가 없다. 지난 시험의 범위로 권하지 않는다
+        assert starter._offered_range([b_now, {**b_now, "refs": ["x"]}]) is None                    # 하나로 좁힐 수 없다
+    # 버튼의 글은 맞춤 제안의 글과 같은 모양이다(그 글로 범위와 수량을 읽어 요금을 확인한다)
+    assert starter._range_scope(b_now, [a_now, a_old, b_now]) == "새솔고등학교 1학년 시험 범위"
+    assert starter._range_scope(a_now, [a_now, a_old, b_now]) == "한빛고등학교 2학년 2026년 2학기 기말고사 시험 범위"
+    text = f"{starter._range_scope(a_now, [a_now, a_old, b_now])}로 변형문제 20문항 만들어 줘"
+    assert starter._material_request(text, "variant", a_now, [a_now, a_old, b_now]) == (20, ()) and len(text) <= starter.TEXT_MAX
+
+
+def test_fewer_questions_than_passages_is_offered_when_the_worst_pick_is_still_affordable(monkeypatch):
+    """한 번에 만드는 수가 범위의 지문 수보다 적으면 지문을 골라 쓴다. 어느 지문이 뽑혀도 되는 잔액이면 권하고, 아니면 권하지 않는다."""
+    from app import generation, starter
+
+    rng = {"key": "한빛고등학교_2|2026-s2final", "folder_key": "한빛고등학교_2", "refs": []}
+
+    def offered(refs: list[str], balance: int, exempt: bool = False, total: int = 6) -> bool:
+        monkeypatch.setattr(generation, "plan", lambda a: {"total": total, "refs": refs, "exempt": exempt, "balance": balance})
+        return starter._material_range_cost(rng, "variant", total, {})
+
+    mock = [f"q:2-2026-9-{n}" for n in range(20, 30)]      # 모의고사 지문 10개(문항당 5크레딧)
+    assert offered(mock, balance=30)
+    assert not offered(mock, balance=29)
+    mixed = mock + ["s:101"]                               # 등록한 지문이 섞였다(문항당 15크레딧까지)
+    assert offered(mixed, balance=90)
+    assert not offered(mixed, balance=89)
+    assert offered(mixed, balance=0, exempt=True)          # 크레딧이 차감되지 않는 계정
+    assert offered(mock[:6], balance=0)                    # 지문마다 하나씩이면 고르지 않는다. 비용은 계획이 이미 확인했다

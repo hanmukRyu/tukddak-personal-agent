@@ -342,10 +342,13 @@ function Welcome({ mode, top, name, now, tukddak, note, hello, batch, loaded, la
   // 그 인사가 곧 올 수 있는 동안(wait)에는 쓰지 않고 기다린다. 먼저 써 버리면 뒤에 도착한 인사와 겹친다. 오지 않는 것으로 정해지거나 기다릴 만큼 기다렸으면 그때 소개한다.
   const said = mode === 'first' && hello === 'said'
   const hold = mode === 'first' && hello === 'wait' && !waited
+  // 비서를 처음 연 선생님에게 건네는 한마디(시험일을 여쭙는 말 등)는 소개를 대신하지 않고, 버튼 바로 위에 따로 선다(ask).
+  // 인사에 넣으면, 인사 뒤에 온 긴 글(뚝딱 사용 기록 카드)이 그 말과 버튼 사이에 끼어 여쭙는 말과 답하는 버튼이 멀어진다.
+  const ask = mode === 'first' && !said ? lead : undefined
   const lines = hold ? [] : mode === 'first'
-    ? said ? (lead ? [lead] : []) : [`안녕하세요, 선생님. ${josa(name, '이에요', '예요')}.`, lead || (tukddak
+    ? said ? (lead ? [lead] : []) : [`안녕하세요, 선생님. ${josa(name, '이에요', '예요')}.`, tukddak
       ? '변형문제와 워크북, 동형모의고사 만들기, 일정 챙기기, 웹에서 찾아보고 비교하기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
-      : '일정 챙기기, 웹에서 찾아보고 비교하기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.')]
+      : '일정 챙기기, 웹에서 찾아보고 비교하기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.']
     : [greeting.current ?? backGreeting(hour, name, Boolean(lead)), ...(lead ? [lead] : [])]
   // 자료를 보내면 해 주는 일의 안내는 인사가 아니라 참고 글이다. 한 글자씩 쓰지 않고, 인사를 다 쓴 뒤에 한 번에 보인다.
   const camera = mode === 'first' && !lead && !hold
@@ -436,6 +439,9 @@ function Welcome({ mode, top, name, now, tukddak, note, hello, batch, loaded, la
           <span className="box"><Spin /></span>
           <span><b>{card.title}</b><small>{card.sub}</small></span>
         </div>
+      )}
+      {typed.done && !hold && ask && batch.items.length > 0 && (
+        <div className="msg assistant welcome-talk welcome-ask"><div className="bubbles"><div className="bubble">{ask}</div></div></div>
       )}
       {typed.done && !hold && batch.items.length > 0 && (
         <div className="starters" ref={list}>

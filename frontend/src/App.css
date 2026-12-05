@@ -189,6 +189,8 @@ a { color: inherit; }
 .welcome-talk .bubble { animation: welcome-in .22s ease-out; }
 .welcome-talk .bubble.soft { display: flex; gap: 6px; align-items: flex-start; color: var(--sub); }
 .welcome-talk .bubble.soft .icon { flex: none; margin-top: 3px; }
+/* 버튼 바로 위에 서는 뚝딱의 한마디(시험일을 여쭙는 말 등). 버튼과 한 묶음으로 보이게 버튼 쪽 간격을 줄인다 */
+.welcome-ask + .starters { margin-top: 0; }
 .welcome .starters { animation: welcome-in .3s ease-out; }
 .welcome .starters button { animation: welcome-in .35s ease-out backwards; }
 .welcome .starters button:nth-child(2) { animation-delay: .12s; }
