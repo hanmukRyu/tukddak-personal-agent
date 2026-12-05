@@ -139,8 +139,13 @@ def parse_meta(html: str, url: str) -> dict[str, str | None]:
     prod = _product(p.ld)
     if prod:   # 상품 페이지면 상품 이름과 상품 사진을 쓴다
         return {"title": prod["name"], "site": host, "image_url": urljoin(url, prod["image"]) if prod["image"] else (urljoin(url, image) if image else None)}
+    from .browser import CHECK_TITLE
+
+    title = (m.get("og:title") or m.get("twitter:title") or p.title or "").strip()[:200]
+    if CHECK_TITLE.search(title):      # 사람인지 확인하는 화면이 왔다. 그 화면의 제목("잠시만 기다리십시오…")을 글의 제목으로 보여 주지 않는다
+        title = ""
     return {
-        "title": (m.get("og:title") or m.get("twitter:title") or p.title or "").strip()[:200] or None,
+        "title": title or None,
         "site": host,
         "image_url": urljoin(url, image) if image else None,
     }

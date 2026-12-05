@@ -295,6 +295,12 @@ def chat(body: ChatIn) -> StreamingResponse:
             log.warning("starter lead not kept")
     user_id = db.uid()
     title = body.text.strip() or f"보낸 자료: {sent[0]['name']}"
+    # 선생님의 말이 채팅에서 설 자리(번호와 시각)를 받은 즉시 잡아 둔다. 그 말은 어느 이야기인지 가리고, 돌고 있는 기억 정리를 기다리고,
+    # 보낸 자료를 다 읽은 뒤에야 적힌다(길면 수십 초). 그 사이에 끝난 일의 알림이 먼저 번호를 받으면 화면에서 그 말 위에 서서,
+    # 선생님은 끝난 줄을 모른다(2026-12-05 stage: 자료함에 넣었다는 알림이 뒤이어 한 질문 위에 끼어들었다). 뚝딱이 먼저 건넨 한마디는 그 말 앞에 선다.
+    arrived = db.now()
+    lead_id = agent.reserve_message() if lead else None
+    received = {"id": agent.reserve_message(), "at": arrived}
 
     def gen():
         # 답을 흘려보내는 동안에도 같은 사용자로 돈다. 조각마다 다른 스레드에서 이어질 수 있어서, 조각을 만들 때마다 사용자를 건다.
@@ -308,10 +314,11 @@ def chat(body: ChatIn) -> StreamingResponse:
                 routed = segments.route(body.text, len(sent))
             tid = routed["thread_id"] or agent.ensure_thread(None, title)
             if lead:
-                db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)",
-                     t=tid, c=lead, m=db.jsonb({"kind": "welcome_lead"}), n=db.now())
-        yield f"data: {json.dumps({'type': 'thread', 'thread_id': tid, 'how': routed['how']})}\n\n"
-        turn = agent.run_turn(tid, body.text, [a["id"] for a in sent], routed)
+                db.q("insert into messages (id, thread_id, role, content, meta, created_at) values (:i,:t,'assistant',:c,cast(:m as jsonb),:n)",
+                     i=lead_id, t=tid, c=lead, m=db.jsonb({"kind": "welcome_lead"}), n=arrived)
+        # message_id: 이 말이 받을 번호. 화면은 답을 받는 동안 온 알림을 이 번호로 그 말 아래에 세운다.
+        yield f"data: {json.dumps({'type': 'thread', 'thread_id': tid, 'how': routed['how'], 'message_id': received['id']})}\n\n"
+        turn = agent.run_turn(tid, body.text, [a["id"] for a in sent], routed, received)
         while True:
             with db.acting_as(user_id):
                 try:

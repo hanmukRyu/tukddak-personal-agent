@@ -418,6 +418,10 @@ register(ToolSpec(
 
 def _fetch(ctx: Ctx, a: dict) -> dict:
     page = get_browser().fetch(a["url"])
+    if page.human_check:      # 사람인지 확인하는 화면만 떴다. 그 화면의 글자를 페이지 내용으로 넘기지 않고, 선생님이 대신 풀 수 있는 것도 아니라 넘김 카드도 띄우지 않는다
+        return {"status": "error", "human_check": True, "url": a["url"], "ui_summary": "사람인지 확인하는 화면이 떠서 페이지를 읽지 못했어요",
+                "message": "이 사이트가 사람인지 확인하는 화면(봇 차단)을 띄워서 페이지를 읽지 못했다. 그 확인을 대신 풀거나 피해 가지 않는다. "
+                           "선생님께 넘기기 전에 web_lookup 으로 같은 내용을 실은 다른 곳을 찾아본다. 그래도 안 되면 이 사이트는 사람 확인 화면 때문에 읽지 못했다고 말한다."}
     _remember_urls(ctx.thread_id, [a["url"], page.url] + [ln["url"] for ln in page.links])   # 리다이렉트로 닿은 주소, 페이지에 있던 링크도 '본 주소'다
     out: dict[str, Any] = {
         "status": "ok", "untrusted": True,
@@ -973,6 +977,7 @@ def _material(run):
     return handler
 
 
+_REG_MIN, _REG_MAX = 200, 6000      # 뚝딱이 받는 지문 길이(materials.REG_MIN, REG_MAX 와 같다. 도구 설명에 적는 데 쓴다)
 _ATT = {"type": "array", "items": {"type": "integer"}, "description": "자료 번호(#). 비우면 이 대화에서 가장 최근에 보낸 자료"}
 _NUMS = {"type": "array", "items": {"type": "string"}, "description": "문항 번호. 선생님이 '21번만'처럼 콕 집었을 때만. 번호가 없는 자료(지문만, 기사)는 "
                                                                      "몇 번째 지문인지('첫 문단만' → ['1']). 비우면 전부"}
@@ -1075,6 +1080,13 @@ register(ToolSpec(
 ))
 
 
+HUMAN_CHECK_NOTE = ("이 사이트가 사람인지 확인하는 화면(봇 차단)을 띄워서 글을 읽지 못했다. 글이 없는 것도, 로그인이 필요한 것도 아니다. 그 확인을 대신 풀거나 피해 가지 않는다. "
+                    "선생님께 원문을 달라고 하기 전에, 같은 글을 읽을 다른 길을 이 답 안에서 먼저 해 본다: web_lookup 으로 그 글의 제목(모르면 다룬 내용과 매체 이름)을 찾아 "
+                    "같은 글을 실은 다른 곳(통신사 기사를 받아 실은 언론사, 글쓴이나 기관의 공식 페이지)의 주소가 나오면 그 주소로 material_open_url 을 다시 부른다. "
+                    "같은 글인지는 제목과 첫머리로 확인한다. 선생님께는 '이 사이트는 사람 확인 화면이 떠서, 같은 기사를 실은 다른 곳에서 읽어 올게요'처럼 한 문장으로 알린다. "
+                    "다른 곳에서도 읽지 못했을 때만, 무엇을 해 봤는지 말하고 원문을 붙여 넣거나 파일로 보내 달라고 한다.")
+
+
 def _mat_url(ctx: Ctx, a: dict) -> dict:
     from . import materials
 
@@ -1082,6 +1094,8 @@ def _mat_url(ctx: Ctx, a: dict) -> dict:
     page = got["page"]
     if page is not None:
         _remember_urls(ctx.thread_id, [a["url"], page.url] + [ln["url"] for ln in page.links])
+    if got["chip"] is None and page.human_check:      # 사람인지 확인하는 화면만 떴다. 읽은 것으로 치지 않고, 선생님께 넘기기 전에 같은 글의 다른 길을 찾게 한다
+        return {"status": "error", "human_check": True, "url": a["url"], "message": HUMAN_CHECK_NOTE, "ui_summary": "사람인지 확인하는 화면이 떠서 글을 읽지 못했어요"}
     if got["chip"] is None:      # 로그인·결제 화면
         return {"status": "ok", "untrusted": True, "needs_human": page.needs_human, "ui_card": _handoff(ctx, page.url, page.needs_human),
                 "message": HANDOFF_NOTE, "ui_summary": "직접 열어 보셔야 하는 페이지예요"}
@@ -1117,6 +1131,35 @@ register(ToolSpec(
 ))
 
 
+def _mat_from_text(ctx: Ctx, a: dict) -> dict:
+    from . import materials
+
+    got = materials.from_text(ctx.thread_id, str(a.get("text") or ""), str(a.get("title") or ""), emit=ctx.progress)
+    att, n = got["attachment"], got["chars"]
+    fits = (f"뚝딱 자료함에 넣을 수 있는 길이다({n}자)." if got["registerable"] else
+            f"다만 {n}자라 뚝딱 자료함에는 넣을 수 없다({materials.REG_MIN}~{materials.REG_MAX}자의 지문만 받는다). 자료함에 넣거나 문제를 만들려던 것이면 "
+            "확인 카드를 띄우지 말고, 원문에 있는 내용으로 그 길이가 되게 다시 써서 이 도구를 다시 부른다. 원문이 짧아 그럴 수 없으면 지어내 늘리지 않고 선생님께 그렇다고 말한다.")
+    return {"status": "ok", "attachment_id": att["id"], "chars": n, "registerable": got["registerable"], "material": materials.digest(att),
+            "message": (f"쓴 글을 자료 #{att['id']} 로 만들었다. 이제 이 대화의 '가장 최근 자료'이고, 보낸 자료와 똑같이 자료 도구를 쓸 수 있다"
+                        f"(자료함에 넣기는 tukddak_register_passage). {fits} 선생님이 부탁한 일을 이 답 안에서 이어서 한다."),
+            "ui_summary": f"쓴 글을 자료로 만들었어요 · {materials.brief(att.get('reading')) or att['name']}"}
+
+
+register(ToolSpec(
+    name="material_from_text", version="v1", tier="T0",
+    description="당신(비서)이 이 대화에서 쓴 영어 글을 자료로 만든다: 기사나 글을 바탕으로 써 드린 지문, 번역하거나 고쳐 쓴 지문, 선생님이 대화에 적어 준 짧은 영어 글. "
+                "자료 도구(자료함에 넣기, 해석본, 문제 풀기, 변형문제)는 자료 번호만 받으므로, 답에 쓴 글로 그 일을 하려면 먼저 이것으로 자료를 만든다. "
+                "선생님께 그 글을 복사해 다시 보내 달라고 하지 않는다. 만든 뒤에는 보낸 자료와 똑같다(번호를 비우면 이 자료가 집힌다). "
+                "text 에는 글 전체를 줄이거나 고치지 않고 그대로 넣는다(영어 본문만. 한국어 설명이나 머리말은 빼고). title 은 무슨 글인지 한 줄(자료함의 묶음 이름으로도 쓰인다). "
+                f"뚝딱 자료함은 {_REG_MIN}~{_REG_MAX}자의 영어 지문만 받는다. 결과의 registerable 이 false 면 자료함에 넣을 수 없는 길이다. "
+                "선생님이 사진, 파일, 주소로 보낸 자료나 길게 붙여 넣은 지문은 이미 자료이니 이 도구를 쓰지 않는다.",
+    parameters={"type": "object", "properties": {
+        "text": {"type": "string", "description": "자료로 만들 영어 글 전체(답에 쓴 그대로)"},
+        "title": {"type": "string", "description": "무슨 글인지 한 줄(예: '12월 5일 정치 일정 기사로 만든 지문')"}}, "required": ["text"]},
+    handler=_material(_mat_from_text), preview=lambda a: f"쓴 글을 자료로 만들기: {a.get('title') or '영어 지문'}",
+))
+
+
 def _register_prepare(ctx: Ctx, a: dict) -> dict:
     from . import materials
 
@@ -1139,7 +1182,8 @@ def _mat(name: str):
 
 register(ToolSpec(
     name="tukddak_register_passage", version="v1", tier="T2", side_effect=True,
-    description="선생님이 보낸 자료 속 영어 지문을 뚝딱 자료함(외부 지문)에 묶음으로 넣는다. 선생님의 뚝딱 계정에 쓰는 일이라 부르면 확인 카드가 뜨고, "
+    description="자료 속 영어 지문을 뚝딱 자료함(외부 지문)에 묶음으로 넣는다. 선생님이 보낸 자료와, 당신이 이 대화에서 쓴 글을 material_from_text 로 만든 자료가 모두 된다. "
+                "선생님의 뚝딱 계정에 쓰는 일이라 부르면 확인 카드가 뜨고, "
                 "선생님이 카드의 '넣기'를 눌러야 들어간다. 크레딧은 들지 않는다. \"자료함에 넣어 줘\", \"외부 지문으로 등록해 줘\", \"저장해 둬\"에 쓴다. "
                 "name 은 묶음 이름이다. 선생님이 말한 이름이 있으면 그것을, 없으면 비운다(자료에 적힌 제목이나 날짜로 서버가 정한다). "
                 "보낸 자료로 변형문제나 워크북을 만들어 달라는 부탁이고 뚝딱에 같은 지문이 없으면(material_find_source 로 먼저 본다) then_generate 에 "
