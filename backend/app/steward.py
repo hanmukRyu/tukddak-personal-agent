@@ -457,8 +457,17 @@ FIRST_GRADE = 2      # 학교·학년 폴더가 없어 학년을 모르는 선�
 _CANNOT = (Refused, NotConnected, LoginExpired, TukddakError, IndexError, TypeError, ValueError)      # 지금은 만들 수 없다(잔액, 지문 길이, 학년 없는 폴더 등)
 
 
-def _first_source(p: dict) -> dict | None:
-    """첫 자료의 재료. 등록해 둔 지문이 있으면 그것으로, 없으면 그 학년의 가장 최근 모의고사 몇 문항으로 잡는다.
+def usual_count(p: dict | None = None) -> int | None:
+    """변형문제를 한 번에 보통 만드는 수. 사용 기록이 쌓인 선생님에게만 있다(변형문제 작업이 3건 이상). 선생님이 그 항목을 고치거나 지웠으면 쓰지 않는다."""
+    p = p or profile()
+    if not p or p["state"] != "history":
+        return None
+    n = (p.get("data") or {}).get("variant_size")
+    return int(n) if isinstance(n, int) and n > 0 and not suppressed("usage:size", p) else None
+
+
+def _first_source(p: dict, count: int = 5) -> dict | None:
+    """첫 자료의 재료. 등록해 둔 지문이 있으면 그것으로, 없으면 그 학년의 가장 최근 모의고사 몇 문항으로 잡는다. count 는 버튼의 글에 쓸 문항 수다.
     학교·학년 폴더가 없는 선생님은 학년을 모르므로 FIRST_GRADE 의 모의고사로 잡는다(폴더는 만드는 동안 여쭤본다. generation.PENDING).
     p 는 뚝딱 담당이 정리해 둔 사용 기록이다. 아직 정리하기 전이면(has_passages 를 모른다) 모의고사로 잡는다. 폴더는 지금의 것을 읽는다."""
     from . import generation
@@ -472,7 +481,7 @@ def _first_source(p: dict) -> dict | None:
         refs = [f"ext:{src['id']}:{x['passage_index']}" for x in tukddak.ext_passages(src["id"], limit=4)]
         if refs:
             return {"base": base, "refs": refs, "source": f"등록해 두신 '{src['source_name']}' 지문",
-                    "variant": f"등록해 둔 '{src['source_name']}' 지문으로 변형문제 5문항 만들어 줘", "workbook": None}
+                    "variant": f"등록해 둔 '{src['source_name']}' 지문으로 변형문제 {count}문항 만들어 줘", "workbook": None}
     exams = tukddak.data_query("original_exams", "exam_id,year,month,grade,organization", [("grade", "eq", grade)],
                                order=("year", False), limit=40)      # 최근 해부터 읽어야 가장 최근 시험을 고를 수 있다
     if not exams:
@@ -480,7 +489,7 @@ def _first_source(p: dict) -> dict | None:
     e = max(exams, key=lambda x: (x["year"], x["month"]))
     name = f"{e['year']}년 {e['month']}월 고{e['grade']} 모의고사"
     return {"base": base, "refs": [f"q:{e['grade']}-{e['year']}-{e['month']}-{n}" for n in (20, 21, 22, 23, 24)], "source": f"{name} 지문",
-            "variant": f"{name} 20~24번으로 변형문제 5문항 만들어 줘",
+            "variant": f"{name} 20~24번으로 변형문제 {count}문항 만들어 줘",
             "workbook": f"{name} 20번으로 워크북 만들어 줘"}      # 워크북은 지문 하나로 가볍게(지문마다 유형 수만큼 크레딧이 든다)
 
 
@@ -499,17 +508,18 @@ def first_material(p: dict) -> tuple[dict, str, str] | None:
         return None
 
 
-def first_buttons(p: dict | None) -> list[tuple[str, str]]:
-    """막 쓰기 시작한 선생님의 첫 화면에 놓을 자료 만들기 버튼 (종류, 버튼의 글). 계획이 서는 것(재료가 있고 크레딧이 된다)만 돌려준다.
-    변형문제 5문항이 먼저고, 모의고사로 잡았을 때는 그 첫 지문으로 만드는 워크북을 더한다. p 는 사용 기록(없으면 아직 정리하기 전이다)."""
+def first_buttons(p: dict | None, count: int = 5) -> list[tuple[str, str]]:
+    """저장해 둔 범위 없이 놓는 자료 만들기 버튼 (종류, 버튼의 글). 계획이 서는 것(재료가 있고 크레딧이 된다)만 돌려준다.
+    변형문제가 먼저고, 모의고사로 잡았을 때는 그 첫 지문으로 만드는 워크북을 더한다. p 는 사용 기록(없으면 아직 정리하기 전이다).
+    count 는 변형문제의 문항 수다. 막 쓰기 시작한 선생님에게는 가볍게 5문항이고, 만들어 온 선생님에게는 한 번에 보통 만드는 수다(usual_count)."""
     from . import generation
 
     out: list[tuple[str, str]] = []
     try:
-        src = _first_source(p or {})
+        src = _first_source(p or {}, count)
         if not src:
             return out
-        generation.plan({"kind": "variant", "refs": src["refs"], "count": 5, **src["base"]})
+        generation.plan({"kind": "variant", "refs": src["refs"], "count": count, **src["base"]})
         out.append(("variant", src["variant"]))
         if src["workbook"]:
             generation.plan({"kind": "workbook", "refs": src["refs"][:1], **src["base"]})

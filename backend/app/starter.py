@@ -15,6 +15,9 @@
   비서가 못 하는 일(전화, 메일, 결제)을 시키거나, 쉬는 유형이면 코드가 뺀다. 유형별 무시 점수와 문턱도 코드가 센다. 뺀 까닭은 starter_runs 에 남는다.
 - 첫 화면은 기다리지 않는다. 화면이 읽는 serve() 는 골라 둔 것을 DB 에서 꺼내기만 하고, 고르는 일(run)은 뒤에서 돈다:
   로그인했을 때, 기억이 달라졌을 때, 선생님이 제안에 반응했을 때, 제안 카드가 생기거나 닫혔을 때, 날짜가 바뀌었을 때.
+- 처음 온 선생님(newcomer)은 비서에게 한마디도 안 했고 뚝딱 사용 기록도 쌓이지 않은 선생님이다. 뚝딱에서 자료를 만들어 온 선생님은 비서를 처음 열었어도
+  써 본 선생님으로 대한다: 첫 화면부터 챙길 일(시험일 등)을 건네고, 자료 버튼은 그 선생님의 학교와 한 번에 보통 만드는 문항 수로 쓰고, 눌러 볼 견본(TED)은 싣지 않는다.
+  (예전에는 한마디도 안 했으면 누구든 처음 온 선생님으로 대해서, 자료를 수십 개 만든 선생님에게 "5문항"과 "TED 강연 찾기"가 떴다. docs/demo/first-screen-starters-mockup)
 - 맞춤 제안이 세 개가 안 되면 빈자리에 기본 문구(글이 정해져 있는 부탁)를 놓는다. 글은 정해져 있어도 누구에게나 보이지는 않는다. 줄마다 조건이 있고(_lines),
   그 선생님의 상태가 조건에 맞을 때만 보인다: 일정을 보여 달라는 줄은 그 주에 일정이 있을 때만, 자료를 만들자는 줄은 범위와 크레딧을 확인했을 때만.
   맞는 줄이 없으면 빈자리는 비워 둔다(버튼이 세 개보다 적거나 없을 수 있다). 기본 문구도 눌렀거나 이틀 보고도 누르지 않았으면 쉰다(_resting_lines).
@@ -88,7 +91,7 @@ RETRY_GAP_SEC = 120         # 고르다 실패했으면(모델이 답하지 않�
 RUNNING_SEC = 90            # 고르기를 시작하고 이만큼은 '고르는 중'으로 보고 겹쳐 시작하지 않는다(그사이 생긴 일은 고르던 쪽이 이어서 다시 고른다)
 SAID_KEEP_SEC = 12 * 3600    # 뚝딱이 건넨 한마디를 '방금 한 말'로 보고 선생님의 답 앞에 남기는 시간
 CHECK_FRESH_SEC = 24 * 3600  # 뒤에서 확인해 둔 것(뚝딱의 범위와 크레딧, 구글 캘린더)을 화면에 내줄 때 믿는 시간. 이보다 오래됐으면 모르는 것으로 둔다
-CHECK_VERSION = 3           # 확인해 두는 것의 모양이나 기준을 바꾸면 올린다. 예전 기준으로 확인해 둔 것은 화면에 내주지 않고 다시 고른다(1: 무엇으로 만들지 모르는 "모의고사 변형문제 5문항 만들어 줘"를 실었다. 2: 학교 폴더가 없는 선생님에게 자료 만들기 버튼이 없었다)
+CHECK_VERSION = 4           # 확인해 두는 것의 모양이나 기준을 바꾸면 올린다. 예전 기준으로 확인해 둔 것은 화면에 내주지 않고 다시 고른다(1: 무엇으로 만들지 모르는 "모의고사 변형문제 5문항 만들어 줘"를 실었다. 2: 학교 폴더가 없는 선생님에게 자료 만들기 버튼이 없었다. 3: 만들어 온 선생님에게도 5문항을 권했고, 자료 버튼에 꼬리표가 없었다)
 TEXT_MIN, TEXT_MAX, HINT_MAX = 6, 60, 18
 LEAD_MAX = 50          # 첫 화면에서 뚝딱이 먼저 건네는 한마디(맨 위 제안의 것을 쓴다)
 EVIDENCE_CHARS = 5000       # 모델에게 주는 근거의 글자 상한
@@ -461,6 +464,8 @@ def facts(last: dict | None) -> dict:
         at = float(checked.get("at") or 0)
     fresh = checked.get("_v") == CHECK_VERSION and 0 <= time.time() - at < CHECK_FRESH_SEC
     first = segments.welcome() == "first"      # 아직 한마디도 안 한 선생님인가
+    # 뚝딱에서 자료를 만들어 온 선생님인가(사용 기록이 쌓였다. DB 만 읽는다). 기억을 끈 선생님은 사용 기록으로 가리지 않는다
+    known = _recording() and vault.connected() and (_profile() or {}).get("state") == "history"
     # 챙길 일(nudges): 기억을 켠 선생님에게만 건넨다. 뚝딱 계정에서 나온 것은 뒤에서 확인해 둔 것을, 이 앱의 기록에서 나온 것(받지 않은 자료)은 지금 읽는다.
     found = (nudges.in_order(nudges.receive(checked.get("_opened") if fresh else None) + list(checked.get("_nudges") or [] if fresh else []))
              if _recording() and vault.connected() else [])
@@ -470,8 +475,8 @@ def facts(last: dict | None) -> dict:
         found = [n for n in found if n["key"] != "exam_setup"]
     return {"connected": vault.connected(), "fresh": fresh, "briefing_on": _briefing_on(), "checked_at": at, "nudges": found,
             "calendar": calendar_counts() if get_calendar().is_fake else _still(checked.get("_calendar")) if fresh else None,
-            "materials": [(kind, text) for kind, text in checked.get("_intro_materials") or []] if fresh else [],
-            "first": first}
+            "materials": [tuple(m) for m in checked.get("_intro_materials") or []] if fresh else [],
+            "first": first, "newcomer": first and not known}
 
 
 # ---------------------------------------------------------------- 근거 모으기
@@ -1007,12 +1012,18 @@ def _profile() -> dict | None:
     return steward.profile()
 
 
+def _usual_count(p: dict | None) -> int | None:
+    from . import steward
+
+    return steward.usual_count(p) if p else None
+
+
 def _nudge_basis() -> list:
     """챙길 일(nudges.from_account)이 달라질 수 있는 것: 뚝딱 담당이 정리한 사용 기록, 학교를 여쭤본 때. 이것이 달라지면 다시 판정한다."""
     p = _profile() or {}
     data = p.get("data") or {}
     return [p.get("state"), data.get("made"), data.get("kinds"), (p.get("announced") or {}).get("start"), db.ukv_get("tukddak:school_asked"),
-            nudges.exam_setup_known()]
+            nudges.exam_setup_known(), _usual_count(p)]
 
 
 def stale(by_age: bool = True) -> bool:
@@ -1061,54 +1072,98 @@ def request(reason: str) -> None:
 
 # ---------------------------------------------------------------- 첫 화면에 내주기
 
-def _intro_materials(tk: dict | None, plans: dict) -> list[tuple[str, str]]:
-    """자료를 만들자는 기본 문구. 뒤에서 고를 때 범위와 크레딧을 확인한 것만 남긴다(화면을 열 때는 뚝딱의 응답을 기다리지 않는다).
-    자료를 만들어 온 선생님에게는 저장해 둔 시험 범위로, 막 쓰기 시작한 선생님에게는 뚝딱 담당의 첫인사와 같은 첫 자료(steward.first_buttons)로 권한다.
-    학교·학년 폴더가 없는 선생님에게도 권한다(최근 모의고사로. 학교는 만드는 동안 여쭤본다). 뚝딱 담당이 사용 기록을 정리하기 전이라도 기다리지 않는다:
-    처음 온 선생님의 첫 화면에 자료 만들기 버튼이 없으면 무엇을 하는 곳인지 알 수 없다.
-    무엇으로 만들지 정할 수 없으면(재료가 없다, 범위가 여럿이다) 권하지 않는다. 그런 글은 비서가 되물을 수밖에 없다."""
+def _offered_range(ranges: list[dict]) -> dict | None:
+    """자료 버튼이 가리킬 저장 범위 하나. 하나뿐이면 그것이다. 여럿이면 지금 시험철의 범위만 보고, 최근에 쓴 폴더부터 그 폴더의 범위가 하나인 것을 고른다.
+    어느 것인지 정할 수 없으면 None 이다(그런 글은 비서가 되물을 수밖에 없다)."""
+    if len(ranges) <= 1:
+        return ranges[0] if ranges else None
+    season = generation.calendar_season(db.now_kst().date())
+    current = [r for r in ranges if r["key"].partition("|")[2] == season]
+    for f in generation.folders():
+        mine = [r for r in current if r["folder_key"] == f["key"]]
+        if mine:
+            return mine[0] if len(mine) == 1 else None
+    return None
+
+
+def _range_scope(rng: dict, ranges: list[dict]) -> str:
+    """버튼의 글에서 그 범위를 부르는 말. 맞춤 제안의 글(_material_text)과 같은 모양이라, 비서가 어느 범위인지 되묻지 않는다."""
+    return f"{rng['folder']} 시험 범위" if sum(r["folder"] == rng["folder"] for r in ranges) == 1 else f"{rng['folder']} {rng['season']} 시험 범위"
+
+
+def _intro_materials(tk: dict | None, plans: dict) -> list[tuple[str, str, str]]:
+    """자료를 만들자는 기본 문구 (종류, 버튼의 글, 꼬리표). 뒤에서 고를 때 범위와 크레딧을 확인한 것만 남긴다(화면을 열 때는 뚝딱의 응답을 기다리지 않는다).
+    - 만들어 온 선생님(사용 기록이 쌓였다): 그 선생님의 학교와 저장해 둔 범위, 한 번에 보통 만드는 문항 수로 쓴다. 그 수를 모르면 5문항이다.
+      저장해 둔 범위가 없으면 등록해 둔 지문이나 가장 최근 모의고사로 잡되(steward.first_buttons), 문항 수는 역시 그 선생님의 것이다.
+    - 막 쓰기 시작한 선생님: 뚝딱 담당의 첫인사와 같은 첫 자료(가볍게 5문항)로 권한다.
+      학교·학년 폴더가 없는 선생님에게도 권한다(최근 모의고사로. 학교는 만드는 동안 여쭤본다). 뚝딱 담당이 사용 기록을 정리하기 전이라도 기다리지 않는다:
+      처음 온 선생님의 첫 화면에 자료 만들기 버튼이 없으면 무엇을 하는 곳인지 알 수 없다.
+    무엇으로 만들지 정할 수 없으면(재료가 없다, 범위가 여럿인데 하나로 좁힐 수 없다) 권하지 않는다. 그런 글은 비서가 되물을 수밖에 없다."""
     from . import steward
 
     if tk is None:
         return []
     p = steward.profile()
     ranges = tk.get("_starter_ranges", [])
-    if not ranges or p and p["state"] != "history":
-        first = steward.first_buttons({**(p["data"] or {}), "state": p["state"]} if p else None)      # 등록한 지문이 있는지는 data 안에 있다. 계획이 선 것만 온다
-        short = {"variant": "등록해 둔 지문으로 변형문제 5문항 만들어 줘"}      # 등록한 지문의 이름이 길어 버튼에 다 들어가지 않을 때
-        return [(kind, ask if len(ask) <= TEXT_MAX else short[kind]) for kind, ask in first if len(ask) <= TEXT_MAX or kind in short]
-    if len(ranges) != 1:
+    known = bool(p) and p["state"] == "history" and _recording()      # 기억을 끈 선생님에게는 사용 기록으로 맞추지 않는다(예전 규칙 그대로)
+
+    def first(count: int = 5, hint: str = "") -> list[tuple[str, str, str]]:
+        short = {"variant": f"등록해 둔 지문으로 변형문제 {count}문항 만들어 줘"}      # 등록한 지문의 이름이 길어 버튼에 다 들어가지 않을 때
+        return [(kind, ask if len(ask) <= TEXT_MAX else short[kind], hint if kind == "variant" else "")
+                for kind, ask in steward.first_buttons({**(p["data"] or {}), "state": p["state"]} if p else None, count)      # 등록한 지문이 있는지는 data 안에 있다. 계획이 선 것만 온다
+                if len(ask) <= TEXT_MAX or kind in short]
+
+    if known:
+        usual = steward.usual_count(p)
+        count, hint = usual or 5, f"늘 만드시던 {usual}문항" if usual else ""
+        rng = _offered_range(ranges)
+        if not rng:
+            return first(count, hint)
+        scope, out = _range_scope(rng, ranges), []
+        text = f"{scope}로 변형문제 {count}문항 만들어 줘"
+        if len(text) <= TEXT_MAX and _material_range_cost(rng, "variant", count, plans):
+            out.append(("variant", text, hint))
+        text = f"{scope}로 워크북 만들어 줘"
+        if len(text) <= TEXT_MAX and _has_material_credit(tk, "workbook") and _material_range_cost(rng, "workbook", None, plans):
+            out.append(("workbook", text, ""))
+        return out
+    if not ranges or p and p["state"] != "history":      # 막 쓰기 시작한 선생님
+        return first()
+    if len(ranges) != 1:     # 사용 기록을 아직 정리하지 않았거나 기억을 껐다. 범위가 하나일 때만 그것으로 권한다
         return []
     out = []
     if _material_range_cost(ranges[0], "variant", 20, plans):
-        out.append(("variant", "이번 시험 범위로 변형문제 20문제 만들어 줘"))
+        out.append(("variant", "이번 시험 범위로 변형문제 20문제 만들어 줘", ""))
     if _has_material_credit(tk, "workbook") and _material_range_cost(ranges[0], "workbook", None, plans):
-        out.append(("workbook", "저장해 둔 범위로 워크북 만들어 줘"))
+        out.append(("workbook", "저장해 둔 범위로 워크북 만들어 줘", ""))
     return out
 
 
-SAMPLE = ("lookup", "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘")      # 처음 온 선생님이 한 번 눌러 볼 것. 누구에게 물어도 되묻지 않고 찾아 올 수 있는 부탁이다
+SAMPLE = ("lookup", "수업 도입부에 쓸 만한 5분 안팎 영어 TED 강연 3개 찾아 줘")      # 처음 온 선생님(newcomer)이 한 번 눌러 볼 것. 누구에게 물어도 되묻지 않고 찾아 올 수 있는 부탁이다. 빈자리가 남을 때만 들어간다
 
 
 def _lines(f: dict) -> list[dict]:
     """기본 문구의 후보 전부. 줄마다 이 선생님에게 지금 보여도 되는지(ok)와 그 까닭(why)을 선생님의 상태(facts)로 정한다.
     보여도 되는 줄은 '누르면 일이 진행된다'는 것을 확인한 줄뿐이다. 순서가 곧 빈자리를 채우는 순서다."""
     cal, out = f["calendar"], []
-    # 써 본 선생님에게는 챙길 일이 맨 앞이다. 아직 한마디도 안 한 선생님에게는 건네지 않는다. 첫 화면은 뚝딱이 누구인지 소개하는 말이 먼저고,
+    new = f["newcomer"]      # 처음 온 선생님: 비서에게 한마디도 안 했고, 뚝딱 사용 기록도 쌓이지 않았다
+    # 써 본 선생님에게는 챙길 일이 맨 앞이다. 처음 온 선생님에게는 건네지 않는다. 첫 화면은 뚝딱이 누구인지 소개하는 말이 먼저고,
     # 없는 것(학교, 만든 자료)을 앞세우지 않는다(뚝딱 담당의 첫인사와 같은 생각이다). 한 번이라도 써 본 뒤부터 건넨다.
+    # 뚝딱에서 자료를 만들어 온 선생님은 비서를 처음 열었어도 써 본 선생님이다. 12월에 기말고사 날짜를 여쭙지 않고 TED 를 권할 까닭이 없다.
     # 하나만 다르다: 기출 한 부로 하는 학교 세팅(exam_setup)은 처음 온 선생님에게도 버튼으로 놓는다. 무엇부터 할지 모르는 바로 그때 쓰는 것이고, 없는 것을 짚는 말이 아니다.
     # 그때는 뚝딱의 한마디(lead)를 떼어, 소개하는 말이 먼저 나오게 한다.
     def early(n: dict) -> bool:
         return n["key"] == "exam_setup"
 
-    found = [{"type": n["type"], "text": n["text"], "ok": not f["first"] or early(n),
-              "why": "아직 한마디도 안 한 선생님에게는 건네지 않는다" if f["first"] and not early(n) else n["why"],
-              "key": n["key"], "hint": n.get("hint", ""), "lead": "" if f["first"] else n.get("lead", ""), "rest": n.get("rest", AVOID_DAYS), "row": n.get("row")}
+    found = [{"type": n["type"], "text": n["text"], "ok": not new or early(n),
+              "why": "처음 온 선생님에게는 건네지 않는다" if new and not early(n) else n["why"],
+              "key": n["key"], "hint": n.get("hint", ""), "lead": "" if new else n.get("lead", ""), "rest": n.get("rest", AVOID_DAYS), "row": n.get("row")}
              for n in f.get("nudges") or []]
     said = {x["text"] for x in found if x["ok"]}
-    make = [{"type": kind, "text": text, "ok": True, "why": "뒤에서 고를 때 범위와 크레딧을 확인했다"} for kind, text in f["materials"] if text not in said] if f["connected"] else []
-    # 아직 한마디도 안 한 선생님에게는 자료 만들기가 맨 앞이다. 뚝딱이 무엇을 하는 곳인지는 한 번 만들어 보면 안다. 학교 세팅은 그 옆에 놓는다.
-    out += make + found if f["first"] else found + make
+    make = [{"type": kind, "text": text, "hint": hint, "ok": True, "why": "뒤에서 고를 때 범위와 크레딧을 확인했다"}
+            for kind, text, hint in f["materials"] if text not in said] if f["connected"] else []
+    # 처음 온 선생님에게는 자료 만들기가 맨 앞이다. 뚝딱이 무엇을 하는 곳인지는 한 번 만들어 보면 안다. 학교 세팅은 그 옆에 놓는다.
+    out += make + found if new else found + make
     this_week, next_week = (cal["this_week"], cal["next_week"]) if cal else (0, 0)
     unknown = "캘린더의 지금 상태를 모른다(읽지 못했거나 확인한 지 오래됐다)" if cal is None else ""
     out.append({"type": "schedule", "text": "이번 주 일정 좀 봐 줘", "ok": bool(this_week), "why": unknown or f"이번 주에 남은 일정 {this_week}개"})
@@ -1117,8 +1172,8 @@ def _lines(f: dict) -> list[dict]:
     out.append({"type": "routine", "text": "매일 아침 8시에 그날 일정 브리핑 해 줘", "ok": bool(this_week or next_week) and not f["briefing_on"],
                 "why": "아침 브리핑이 이미 켜져 있다" if f["briefing_on"] else unknown or
                        ("브리핑할 일정이 있다" if this_week or next_week else "다음 주까지 일정이 없어 브리핑할 것이 없다")})
-    out.append({"type": SAMPLE[0], "text": SAMPLE[1], "ok": f["first"],
-                "why": "아직 한마디도 안 한 선생님이다" if f["first"] else "이미 써 본 선생님에게는 보이지 않는다"})
+    out.append({"type": SAMPLE[0], "text": SAMPLE[1], "ok": new,
+                "why": "처음 온 선생님이다" if new else "이미 써 본 선생님에게는 보이지 않는다(뚝딱에서 자료를 만들어 왔거나, 비서에게 말을 건 적이 있다)"})
     return out
 
 
