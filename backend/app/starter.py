@@ -91,7 +91,7 @@ RETRY_GAP_SEC = 120         # 고르다 실패했으면(모델이 답하지 않�
 RUNNING_SEC = 90            # 고르기를 시작하고 이만큼은 '고르는 중'으로 보고 겹쳐 시작하지 않는다(그사이 생긴 일은 고르던 쪽이 이어서 다시 고른다)
 SAID_KEEP_SEC = 12 * 3600    # 뚝딱이 건넨 한마디를 '방금 한 말'로 보고 선생님의 답 앞에 남기는 시간
 CHECK_FRESH_SEC = 24 * 3600  # 뒤에서 확인해 둔 것(뚝딱의 범위와 크레딧, 구글 캘린더)을 화면에 내줄 때 믿는 시간. 이보다 오래됐으면 모르는 것으로 둔다
-CHECK_VERSION = 4           # 확인해 두는 것의 모양이나 기준을 바꾸면 올린다. 예전 기준으로 확인해 둔 것은 화면에 내주지 않고 다시 고른다(1: 무엇으로 만들지 모르는 "모의고사 변형문제 5문항 만들어 줘"를 실었다. 2: 학교 폴더가 없는 선생님에게 자료 만들기 버튼이 없었다. 3: 만들어 온 선생님에게도 5문항을 권했고, 자료 버튼에 꼬리표가 없었다)
+CHECK_VERSION = 5           # 확인해 두는 것의 모양이나 기준을 바꾸면 올린다. 예전 기준으로 확인해 둔 것은 화면에 내주지 않고 다시 고른다(1: 무엇으로 만들지 모르는 "모의고사 변형문제 5문항 만들어 줘"를 실었다. 2: 학교 폴더가 없는 선생님에게 자료 만들기 버튼이 없었다. 3: 만들어 온 선생님에게도 5문항을 권했고, 자료 버튼에 꼬리표가 없었다. 4: 문항 수가 범위의 지문 수보다 적으면 모의고사 범위의 변형문제를 권하지 않았다)
 TEXT_MIN, TEXT_MAX, HINT_MAX = 6, 60, 18
 LEAD_MAX = 50          # 첫 화면에서 뚝딱이 먼저 건네는 한마디(맨 위 제안의 것을 쓴다)
 EVIDENCE_CHARS = 5000       # 모델에게 주는 근거의 글자 상한
@@ -577,10 +577,12 @@ def _material_range_cost(rng: dict, kind: str, count: int | None, cache: dict, s
         except generation.Refused:
             cache[key] = False
         else:
-            # split()은 문항 수가 지문 수보다 적을 때만 임의로 지문을 고른다.
-            # 그때 면제가 아니고 모의고사가 섞이면 원본 보유 여부에 따라 비용도 달라질 수 있다.
+            # split()은 문항 수가 지문 수보다 적을 때만 임의로 지문을 고른다. 그때는 어느 지문이 뽑히느냐에 따라 비용이 달라진다
+            # (이미 가진 모의고사 원본은 차감하지 않고, 모의고사와 등록한 지문은 단가가 다르다). 그래서 가장 비싸게 뽑혀도 잔액으로 되는 때만 권한다.
+            # (예전에는 모의고사가 섞인 범위면 아예 권하지 않았다. 한 번에 6문항씩 만드는 선생님은 지문이 6개가 넘는 범위에서 변형문제 버튼을 볼 수 없었다.)
             sampled = kind == "variant" and plan["total"] < len(plan["refs"])
-            cache[key] = not (sampled and not plan["exempt"] and any(r.startswith("q:") for r in plan["refs"]))
+            worst = plan["total"] * max(generation.RATE["mock" if r.startswith("q:") else "supplementary"] for r in plan["refs"])
+            cache[key] = not sampled or bool(plan["exempt"]) or worst <= plan["balance"]
     return cache[key]
 
 

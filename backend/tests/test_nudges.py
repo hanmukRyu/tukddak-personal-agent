@@ -566,3 +566,23 @@ def test_with_several_saved_ranges_the_button_points_at_this_seasons_range_of_th
     assert starter._range_scope(a_now, [a_now, a_old, b_now]) == "한빛고등학교 2학년 2026년 2학기 기말고사 시험 범위"
     text = f"{starter._range_scope(a_now, [a_now, a_old, b_now])}로 변형문제 20문항 만들어 줘"
     assert starter._material_request(text, "variant", a_now, [a_now, a_old, b_now]) == (20, ()) and len(text) <= starter.TEXT_MAX
+
+
+def test_fewer_questions_than_passages_is_offered_when_the_worst_pick_is_still_affordable(monkeypatch):
+    """한 번에 만드는 수가 범위의 지문 수보다 적으면 지문을 골라 쓴다. 어느 지문이 뽑혀도 되는 잔액이면 권하고, 아니면 권하지 않는다."""
+    from app import generation, starter
+
+    rng = {"key": "한빛고등학교_2|2026-s2final", "folder_key": "한빛고등학교_2", "refs": []}
+
+    def offered(refs: list[str], balance: int, exempt: bool = False, total: int = 6) -> bool:
+        monkeypatch.setattr(generation, "plan", lambda a: {"total": total, "refs": refs, "exempt": exempt, "balance": balance})
+        return starter._material_range_cost(rng, "variant", total, {})
+
+    mock = [f"q:2-2026-9-{n}" for n in range(20, 30)]      # 모의고사 지문 10개(문항당 5크레딧)
+    assert offered(mock, balance=30)
+    assert not offered(mock, balance=29)
+    mixed = mock + ["s:101"]                               # 등록한 지문이 섞였다(문항당 15크레딧까지)
+    assert offered(mixed, balance=90)
+    assert not offered(mixed, balance=89)
+    assert offered(mixed, balance=0, exempt=True)          # 크레딧이 차감되지 않는 계정
+    assert offered(mock[:6], balance=0)                    # 지문마다 하나씩이면 고르지 않는다. 비용은 계획이 이미 확인했다
