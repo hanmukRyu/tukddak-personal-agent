@@ -117,6 +117,22 @@ GREETING = """() => {
   }
 }"""
 FULL = [18, 60]      # 인사 두 마디의 글자 수
+BUBBLE_H = "() => { const b = document.querySelector('.welcome-talk .bubble'); return b && b.textContent ? Math.round(b.getBoundingClientRect().height) : 0 }"
+
+
+def first_bubble_heights(page) -> tuple[set[int], int]:
+    """대화 화면의 첫인사: 첫 말풍선을 쓰는 동안의 높이들과 인사를 다 쓴 뒤의 높이. 인사가 뜨지 않으면 (빈 집합, 0).
+    한 줄짜리 말이 쓰는 동안 두 줄로 접혔다가 펴지면 쓰는 동안의 높이가 다 쓴 뒤보다 크다(인사가 길어 원래 두 줄이면 둘이 같다)."""
+    try:
+        page.wait_for_function(BUBBLE_H, timeout=8000)
+    except Exception:  # noqa: BLE001
+        return set(), 0
+    during = set()
+    for _ in range(20):
+        during.add(page.evaluate(BUBBLE_H))
+        page.wait_for_timeout(60)
+    page.wait_for_function("() => !document.querySelector('.welcome-talk .caret, .welcome-talk .dots')", timeout=20000)
+    return during - {0}, page.evaluate(BUBBLE_H)
 
 
 def start_app(allowed: str = "") -> subprocess.Popen:
@@ -190,11 +206,8 @@ def main() -> None:
             page.fill("#login-password", "right-password")
             page.get_by_role("button", name="로그인", exact=True).click()
             home.wait_for()
-            heights = set()      # 대화 화면의 첫인사: 첫 말풍선을 쓰는 동안의 높이. 한 줄짜리 말이 두 줄로 접혔다가 펴지면 안 된다
-            for _ in range(25):
-                heights.add(page.evaluate("() => { const b = document.querySelector('.welcome-talk .bubble'); return b && b.textContent ? Math.round(b.getBoundingClientRect().height) : 0 }"))
-                page.wait_for_timeout(60)
-            ok("대화 화면의 첫인사를 쓰는 동안 말풍선이 두 줄로 접히지 않는다", heights - {0} == {46}, str(sorted(heights)))
+            during, final = first_bubble_heights(page)
+            ok("대화 화면의 첫인사를 쓰는 동안 말풍선이 두 줄로 접히지 않는다", during and max(during) <= final, f"쓰는 동안 {sorted(during)}, 다 쓴 뒤 {final}")
             page.locator(".welcome > small").wait_for(timeout=15000)      # 인사를 다 쓸 때까지
             cookie = next((c for c in ctx.cookies() if c["name"] == "pa_session"), None)
             ok("이메일 로그인 뒤 대화 화면이 열린다", "뚝딱이에요" in home.inner_text() and page.locator("textarea").count() == 1)
@@ -223,10 +236,20 @@ def main() -> None:
             ok("소셜 로그인 뒤에도 브라우저가 뚝딱 쪽 로그인을 끊지 않는다", LOGOUTS == [], str(LOGOUTS))
 
             ctx.clear_cookies()
-            card.wait_for(timeout=15000)
+            page.locator(".type-live .bubble").first.wait_for(timeout=15000)
+            gone = page.evaluate(GREETING)      # 로그인 화면이 뜬 그 순간에 잰다(카드를 기다린 뒤에 재면 다시 쓴 인사도 이미 끝나 있다)
             ok("쓰는 도중 세션이 사라지면 로그인 화면으로 돌아온다", True)
-            gone = page.evaluate(GREETING)
-            ok("쓰는 도중 세션이 사라져 돌아온 화면에서도 인사를 다시 쓰지 않는다", gone["card_shown"] and gone["writing"] == 0, str(gone))
+            ok("쓰는 도중 세션이 사라져 돌아온 화면에서도 인사를 다시 쓰지 않는다", gone["card_shown"] and gone["chars"] == FULL and gone["writing"] == 0, str(gone))
+
+            # 소셜 로그인 화면에 갔다가 뒤로 왔는데 브라우저가 이 화면을 그대로 되살렸다(뒤로 가기 캐시): 단추가 '여는 중…'으로 잠긴 채 남지 않는다
+            page.route("**/auth/v1/authorize**", lambda route: route.fulfill(status=204))      # 내용 없는 답: 넘어가지 않고 이 화면에 그대로 남는다
+            kakao = page.locator(".provider.kakao")
+            kakao.click()
+            page.get_by_text("여는 중…").wait_for()
+            page.evaluate("() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))")
+            page.wait_for_timeout(150)
+            ok("뒤로 와서 되살아난 로그인 화면은 단추가 잠겨 있지 않다", kakao.is_enabled() and "카카오로 계속하기" in kakao.inner_text(), kakao.inner_text())
+            page.unroute("**/auth/v1/authorize**")
 
             # 새 창: 쓰는 도중에 화면을 누르면 바로 다 보인다
             tap = b.new_context(viewport={"width": 390, "height": 844}, locale="ko-KR").new_page()
@@ -234,10 +257,18 @@ def main() -> None:
             tap.locator(".type-live .bubble").first.wait_for()
             tap.wait_for_timeout(400)
             mid = tap.evaluate(GREETING)
-            tap.locator(".app").click(position={"x": 195, "y": 200})
+            # 카카오 단추가 나올 자리를 두 번 잇달아 누른다: 첫 누름은 건너뛰기이고, 둘째 누름이 방금 나온 단추에 떨어져 로그인이 시작되면 안 된다
+            spot = tap.evaluate("() => { const r = document.querySelector('.provider.kakao').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }")
+            tap.mouse.dblclick(*spot)
             tap.wait_for_timeout(150)
-            after = tap.evaluate(GREETING)
+            try:
+                after = tap.evaluate(GREETING)
+            except Exception:  # noqa: BLE001  (둘째 누름으로 로그인이 시작돼 화면이 넘어갔다)
+                after = {"card_shown": False, "chars": [], "writing": 0}
             ok("쓰는 도중에 화면을 누르면 인사와 로그인 카드가 바로 다 보인다", not mid["card_shown"] and after["card_shown"] and after["chars"] == FULL and after["writing"] == 0, f"{mid} → {after}")
+            tap.wait_for_timeout(1200)
+            ok("건너뛰려고 두 번 누른 둘째 누름으로 로그인이 시작되지 않는다",
+               tap.locator(".login-card").count() == 1 and "카카오로 계속하기" in tap.locator(".provider.kakao").inner_text() and "code=" not in tap.url, tap.url)
             tap.get_by_role("button", name="이메일로 로그인").click()
             ok("건너뛴 뒤에 로그인 단추가 눌린다", tap.locator("#login-email").count() == 1)
 

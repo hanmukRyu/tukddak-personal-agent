@@ -396,12 +396,16 @@ a { color: inherit; }
 .type-stack { display: grid; width: 100%; }
 .type-stack > div { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .type-ghost { visibility: hidden; }
+/* 깜빡이는 막대가 자리를 차지하지 않게 한다. 마지막 줄이 꽉 찼을 때 막대만 다음 줄로 넘어가 말풍선이 잡아 둔 자리보다 한 줄 길어지지 않게. */
+.type-live .caret { margin-right: -3px; }
 .login-card.wait { visibility: hidden; }
-.login-card.in { animation: welcome-in .35s ease-out; }
-.login-card.in .provider { animation: welcome-in .35s ease-out backwards; }
-.login-card.in .provider:nth-child(2) { animation-delay: .08s; }
-.login-card.in .provider:nth-child(3) { animation-delay: .16s; }
-@media (prefers-reduced-motion: reduce) { .login-card.in, .login-card.in .provider { animation: none; } }
+/* 올라오는 동안(0.7초)에는 누름을 받지 않는다. 인사를 건너뛰려고 두 번 누른 둘째 누름이 방금 나온 로그인 단추에 떨어지지 않게. */
+.login-card.in { animation: welcome-in .35s ease-out; pointer-events: none; }
+.login-card.in div.providers .provider { animation: welcome-in .35s ease-out backwards; }
+.login-card.in div.providers .provider:nth-child(2) { animation-delay: .08s; }
+.login-card.in div.providers .provider:nth-child(3) { animation-delay: .16s; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@media (prefers-reduced-motion: reduce) { .login-card.in, .login-card.in div.providers .provider { animation: none; } }
 .providers { display: flex; flex-direction: column; gap: 8px; }
 .providers input { height: 48px; border: 1px solid var(--fill-2); background: #fff; border-radius: 16px; padding: 0 15px; outline: none; width: 100%; }
 .providers input:focus { border-color: #111; }

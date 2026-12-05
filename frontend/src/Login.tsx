@@ -101,6 +101,12 @@ function Login({ cfg, error, onDone }: { cfg: AuthConfig | null; error: string; 
     const el = box.current
     if (el && typed.done) el.scrollTo({ top: el.scrollHeight, behavior: wrote.current ? 'smooth' : 'auto' })
   }, [typed.done, byEmail, err])
+  // 소셜 로그인 화면에 갔다가 뒤로 오면 브라우저가 이 화면을 그대로 되살리기도 한다(뒤로 가기 캐시). 그때 단추가 '여는 중…'으로 잠긴 채 남지 않게 푼다.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => { if (e.persisted) setBusy(null) }
+    window.addEventListener('pageshow', back)
+    return () => window.removeEventListener('pageshow', back)
+  }, [])
   const fail = (e: unknown) => { setErr(e instanceof Error ? e.message : '로그인하지 못했어요. 다시 시도해 주세요.'); setBusy(null) }
 
   const social = (p: Provider) => {
@@ -126,10 +132,12 @@ function Login({ cfg, error, onDone }: { cfg: AuthConfig | null; error: string; 
         <div className="chat">
           <div className="msgs login-msgs" ref={box}>
             <div className="msg assistant">
+              {/* 화면을 읽어 주는 도구에는 인사를 한 번에 온전한 글로 준다. 한 글자씩 느는 글은 읽히지 않게 가린다(조각마다 읽어 준다) */}
+              <p className="sr-only">{GREETING.join(' ')}</p>
               {/* 다 쓴 모양을 보이지 않게 겹쳐 두어 자리를 먼저 잡는다. 그래야 말풍선이 길어지거나 카드가 나올 때 위의 것이 밀려 올라가지 않는다 */}
               <div className="bubbles type-stack">
                 {!typed.done && <div className="type-ghost" aria-hidden="true">{GREETING.map((text) => <div key={text} className="bubble">{text}</div>)}</div>}
-                <div className="type-live" aria-live="polite">
+                <div className="type-live" aria-hidden="true">
                   {typed.parts.map((p, i) => (
                     <div key={i} className="bubble">
                       {p.dots

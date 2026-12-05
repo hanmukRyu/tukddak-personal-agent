@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from scripts.export_stage_check import ok, results, secret  # noqa: E402
-from scripts.login_flow_check import FULL, GREETING  # noqa: E402
+from scripts.login_flow_check import FULL, GREETING, first_bubble_heights  # noqa: E402
 
 DEPLOYED = os.getenv("PA_STAGE_URL", "https://tukddak-personal-agent-1090962180708.asia-northeast3.run.app")
 PHONE = {"width": 390, "height": 844}
@@ -82,12 +82,9 @@ def main() -> int:
         page.get_by_role("button", name="로그인", exact=True).click()
         page.locator(".composer textarea").wait_for(timeout=60000)
         ok("로그인하면 대화 화면이 열린다", page.locator(".login-card").count() == 0)
-        heights = set()      # 대화 화면의 첫인사: 첫 말풍선을 쓰는 동안의 높이. 한 줄짜리 말이 두 줄로 접혔다가 펴지면 안 된다
-        for _ in range(25):
-            heights.add(page.evaluate("() => { const b = document.querySelector('.welcome-talk .bubble'); return b && b.textContent ? Math.round(b.getBoundingClientRect().height) : 0 }"))
-            page.wait_for_timeout(60)
-        if heights - {0}:
-            ok("대화 화면의 첫인사를 쓰는 동안 말풍선이 두 줄로 접히지 않는다", heights - {0} == {46}, str(sorted(heights)))
+        during, final = first_bubble_heights(page)
+        if during:
+            ok("대화 화면의 첫인사를 쓰는 동안 말풍선이 두 줄로 접히지 않는다", max(during) <= final, f"쓰는 동안 {sorted(during)}, 다 쓴 뒤 {final}")
         else:
             print("NOTE 대화 화면에 첫인사가 뜨지 않아 말풍선 높이는 보지 못했다", flush=True)
         page.screenshot(path=str(out / "3-after-login.png"))
@@ -103,9 +100,18 @@ def main() -> int:
         tap.locator(".type-live .bubble").first.wait_for()
         tap.wait_for_timeout(400)
         mid = tap.evaluate(GREETING)
-        tap.locator(".app").click(position={"x": 195, "y": 200})
+        # 카카오 단추가 나올 자리를 두 번 잇달아 누른다. 둘째 누름으로 카카오 로그인 화면으로 넘어가면 안 된다
+        spot = tap.evaluate("() => { const r = document.querySelector('.provider.kakao').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }")
+        tap.mouse.dblclick(*spot)
         tap.wait_for_timeout(150)
-        ok("쓰는 도중에 화면을 누르면 인사와 로그인 카드가 바로 다 보인다", not mid["card_shown"] and full(tap.evaluate(GREETING)))
+        try:
+            after = tap.evaluate(GREETING)
+        except Exception:  # noqa: BLE001  (둘째 누름으로 로그인이 시작돼 화면이 넘어갔다)
+            after = {"card_shown": False, "chars": [], "writing": 0}
+        ok("쓰는 도중에 화면을 누르면 인사와 로그인 카드가 바로 다 보인다", not mid["card_shown"] and full(after))
+        tap.wait_for_timeout(2000)
+        ok("건너뛰려고 두 번 누른 둘째 누름으로 로그인이 시작되지 않는다",
+           tap.url.rstrip("/") == DEPLOYED.rstrip("/") and tap.locator(".login-card").count() == 1 and "카카오로 계속하기" in tap.locator(".provider.kakao").inner_text(), tap.url)
 
         # ---- 낮은 화면(360×640)
         low = b.new_context(viewport={"width": 360, "height": 640}, device_scale_factor=2, locale="ko-KR").new_page()
