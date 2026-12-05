@@ -61,9 +61,10 @@ def main() -> int:
         def api(path: str) -> dict:
             return page.request.get(DEPLOYED + path).json()
 
-        # 뒤에서 고르기가 끝날 때까지 기다린다(새 기준으로 다시 고른다)
+        # 뒤에서 다시 고르는 것을 잠깐 기다린다(배포 직후에는 새 기준으로 다시 고른다).
+        # 여러 번 보고도 누르지 않은 계정은 '고르는 중'이 꺼지지 않으므로 끝까지 기다리지 않는다.
         got: dict = {}
-        for _ in range(60):
+        for _ in range(15):
             got = api("/api/starters")
             if not got.get("pending"):
                 break
