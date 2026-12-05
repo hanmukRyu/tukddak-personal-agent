@@ -66,6 +66,8 @@ class ToolSpec:
     form: Callable[[dict[str, Any]], dict | None] | None = None     # 확인 카드 안에서 값을 고치는 칸에 쓸 것(예: 동형모의고사의 유형별 문항 수)
     # 모델에게 내놓지 않는 도구. 앱의 코드만 확인 카드를 만들 수 있고(인자를 모델이 짓지 못한다), 실행은 여느 도구처럼 승인 버튼으로만 한다.
     internal: bool = False
+    # 읽는 도구(그 결과를 봐야 다음 일을 할 수 있다). 확인 카드로 승인받아 실행됐으면 그 결과로 대화를 이어 간다(app/followup.py).
+    resume: bool = False
 
     def definition_hash(self) -> str:
         blob = json.dumps([self.name, self.version, self.description, self.parameters], ensure_ascii=False, sort_keys=True)
@@ -189,6 +191,10 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
         msg = ("확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. "
                "아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 "
                "아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').")
+        if spec.resume:      # 읽는 도구다. 승인하면 앱이 그 결과를 들고 이 대화를 이어 가게 한다(app/followup.py)
+            msg = ("확인 카드를 띄웠다. 아직 읽지 않았으니 읽었다고 말하지 않는다. 선생님이 카드에서 승인하면 앱이 읽어 온 결과를 넘겨주고, 그때 하던 일을 이어서 하게 된다. "
+                   "그러니 지금은 무엇을 열어 보려는지와 아래에서 확인해 주시면 이어서 하겠다는 말을 한 문장으로만 한다(예: '강연 원문을 받아 오려고 해요. 아래에서 확인해 주시면 이어서 만들게요.'). "
+                   "같은 일을 다른 도구로 돌려서 하지 않는다.")
         if ctx.tainted and tier != spec.tier:
             msg += " 이 대화는 외부(웹) 내용을 읽었기 때문에 이 행동은 사용자 확인이 필요하다."
         out = {"status": "approval_required", "approval_id": appr["id"], "message": msg}
