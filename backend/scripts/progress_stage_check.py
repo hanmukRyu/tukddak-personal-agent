@@ -47,7 +47,7 @@ def login(page: Page, base: str, email: str, password: str) -> None:
     page.fill("#login-email", email)
     page.fill("#login-password", password)
     page.get_by_role("button", name="로그인", exact=True).click()
-    page.locator(".welcome-talk").wait_for(timeout=60000)
+    page.locator(".composer textarea").wait_for(timeout=60000)      # 방금까지 쓰던 계정이면 인사가 다시 뜨지 않는다
 
 
 def api(page: Page, path: str, method: str = "GET"):
@@ -99,6 +99,11 @@ def usage(page: Page, out: Path, deployed: bool) -> None:
             return
         head = old[-1]["content"].split("\n")[0][:30]
         wrap = page.locator(".msg-wrap", has_text=head).last
+        for _ in range(30):      # 오래된 글은 '앞의 이야기 더 보기'를 눌러야 나온다
+            if wrap.count() or not page.locator("button.older").count():
+                break
+            page.locator("button.older").click()
+            page.wait_for_timeout(1200)
         shown = wrap.count() > 0
         if shown:
             wrap.scroll_into_view_if_needed()
@@ -138,6 +143,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--deployed", action="store_true")
     ap.add_argument("--generate", action="store_true")
+    ap.add_argument("--usage-only", action="store_true", help="사용 기록 정리(카드 또는 예전 글)만 본다")
     ap.add_argument("--out")
     args = ap.parse_args()
     out = Path(args.out or tempfile.mkdtemp(prefix="pa-progress-stage-"))
@@ -175,6 +181,9 @@ def main() -> None:
             status = api(page, "/api/status")
             print(f"  서버: {'배포된 서버' if args.deployed else '이 컴퓨터'} · 모델 {status.get('model') or status.get('llm')}", flush=True)
             usage(page, out, args.deployed)
+            if args.usage_only:
+                b.close()
+                return
 
             # ---------------------------------------------------------------- 자료함에 넣기
             clean()

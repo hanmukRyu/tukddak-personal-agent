@@ -116,7 +116,14 @@ def usage_cards(b, world, phone: dict) -> None:
     try:
         # ---------------------------------------------------------------- 학교가 여럿인 선생님
         page = b.new_context(**phone).new_page()
+        world.slow = 3.0      # 기록을 읽는 데 시간이 걸리게 해서 정리하는 동안을 본다(아래에서 푼다)
         g.login(page, "veteran@example.com", typed=False)
+        page.locator(".welcome-note.pending").wait_for(timeout=15000)
+        page.locator(".doing-tag").wait_for(timeout=15000)
+        ok("기록을 정리하는 동안에도 캐릭터가 일하는 자세이고 꼬리표가 붙는다(안내 카드는 같은 돌아가는 표시를 쓴다)", tag(page) == "기록 정리 중" and mood(page) == "work"
+           and page.locator(".welcome-note.pending .spin").count() == 1, f"{mood(page)} {tag(page)}")
+        shot(page, "0-usage-analyzing.png")
+        world.slow = 0.0
         card = page.locator(".usage-card")
         card.wait_for(timeout=60000)
         page.locator(".welcome > small").wait_for(timeout=30000)
@@ -129,6 +136,7 @@ def usage_cards(b, world, phone: dict) -> None:
         ok("카드의 숫자가 서버가 계산해 실어 준 값 그대로다", c["made"] == 11 and c["kinds"] == [["변형문제", 9], ["워크북", 2]] and c["schools"] == [["한빛고등학교 2학년", 8], ["한빛고등학교 1학년", 3]]
            and all(f"{n}개" in t for _, n in c["schools"]) and f"{c['size']['variant']}문항" in t.replace("\n", "") and f"작업 {c['rhythm']['total']}건 중 {c['rhythm']['on']}건" in t, str(c)[:400])
         heads = page.locator(".u-school-head")
+        ok("정리가 끝나면 꼬리표를 거둔다", tag(page) is None, str(tag(page)))
         ok("가장 많이 쓴 학교만 펼쳐 두고, 닫힌 학교도 숫자를 한 줄로 보인다", heads.nth(0).get_attribute("aria-expanded") == "true" and heads.nth(1).get_attribute("aria-expanded") == "false"
            and "%" in heads.nth(1).inner_text() and page.locator(".u-school-body").count() == 1, heads.nth(1).inner_text())
         ok("최근 30일 크레딧은 카드에 없고, 맺음 안내는 그대로 있다", "크레딧" not in t and "'나 > 기억'에서 고치거나 지우시면 돼요" in t)
