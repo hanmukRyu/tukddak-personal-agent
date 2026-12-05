@@ -17,6 +17,8 @@
 지키는 것
 - 권유마다 '왜 지금 이 선생님에게인가'를 선생님의 상태로 댈 수 있어야 한다. 기능을 알리려고 권하지 않는다.
 - 선생님이 이미 한 일은 권하지 않는다. 상태가 바뀌면(폴더를 만들었다, 파일을 받았다) 권유는 스스로 사라진다.
+- 비서에게 아직 한마디도 안 한 선생님이라도, 뚝딱에서 자료를 만들어 온 선생님(사용 기록이 쌓였다)에게는 첫 화면부터 건넨다.
+  뚝딱을 막 쓰기 시작한 선생님에게만 소개가 먼저다(starter._lines 의 newcomer).
 - 누른 권유와 여러 번 지나친 권유는 쉰다(starter._resting_lines 가 화면 기록에서 센다).
 - 기억을 끈 선생님에게는 권하지 않는다. 반응을 적지 않으니 쉬게 할 수 없고, 돌아올 때마다 같은 말을 건네게 된다.
 
@@ -105,16 +107,16 @@ def receive(opened: list[str] | None = None) -> list[dict]:
 
 # ---------------------------------------------------------------- 뚝딱 계정의 상태에서 (뒤에서 고를 때 확인해 둔다. 화면을 열 때는 뚝딱을 기다리지 않는다)
 
-def from_account(profile: dict | None, materials: list[tuple[str, str]], exam: list[dict] | None = None, now: float | None = None) -> list[dict]:
+def from_account(profile: dict | None, materials: list[tuple], exam: list[dict] | None = None, now: float | None = None) -> list[dict]:
     """뚝딱 계정의 상태에서 지금 건넬 만한 권유. profile 은 뚝딱 담당이 정리해 둔 사용 기록(steward.profile), materials 는 지금 바로 만들 수 있다고
-    확인한 자료 버튼(starter._intro_materials. 범위와 크레딧을 확인했다)이다. 자료를 만들자는 권유는 이 확인된 버튼이 있을 때만 건넨다.
+    확인한 자료 버튼(starter._intro_materials. 범위와 크레딧을 확인했다. (종류, 글, 꼬리표))이다. 자료를 만들자는 권유는 이 확인된 버튼이 있을 때만 건넨다.
     exam 은 이번 시험의 날짜를 아직 적지 않은 폴더(generation.exam_date_missing)다."""
     out: list[dict] = []
     if exam:      # 가장 최근에 쓴 폴더 하나만 여쭌다
         e = exam[0]
         out.append(_nudge("exam_date", "setup", f"{e['folder']} {e['season']} 날짜 등록할게",
                           f"{e['folder']} {e['season']}가 언제예요? 알려 주시면 남은 날에 맞춰 챙길게요.",
-                          f"{e['folder']} 폴더에 {e['season']} 날짜가 적혀 있지 않다", rest=REST_ONCE_DAYS))
+                          f"{e['folder']} 폴더에 {e['season']} 날짜가 적혀 있지 않다", hint="시험 준비", rest=REST_ONCE_DAYS))
     if not profile:
         return out
     now = now or time.time()
@@ -132,7 +134,7 @@ def from_account(profile: dict | None, materials: list[tuple[str, str]], exam: l
                               "뚝딱에 학교·학년 폴더가 하나도 없다", rest=REST_ONCE_DAYS))
     made, kinds = int(data.get("made", 0) or 0), data.get("kinds")
     sheets = int(data.get("sheets", made) or 0)      # 학교 폴더에 든 문제지 전부(동형모의고사 포함). '만든 자료가 없다'는 말은 이것으로 한다
-    by_kind = dict(materials)
+    by_kind = {m[0]: m[1] for m in materials}
     hello = float(((profile.get("announced") or {}).get("start")) or 0)
     if state != "no_folder" and sheets == 0 and "variant" in by_kind and now - hello > HELLO_WAIT_DAYS * 86400:
         out.append(_nudge("first_material", "variant", by_kind["variant"], "학교 폴더에 아직 만든 자료가 없네요. 가볍게 5문항부터 받아 보실래요?",

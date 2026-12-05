@@ -1,0 +1,18 @@
+/* 이 파일은 실제 App.css 와 사용 기록 카드 목업의 mock.css(바깥 페이지, 휴대폰 틀, 사용 기록 카드) 뒤에 실린다. 여기에는 이 목업의 바깥 페이지에서만 쓰는 것을 둔다.
+   휴대폰 안의 버튼과 말풍선은 앱의 실제 스타일 그대로다(새 스타일이 없다). */
+
+.phone .starters button { cursor: default; }
+
+/* 휴대폰 아래: 버튼마다 그 글이 어디서 왔는지 */
+.why { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; line-height: 1.5; }
+.why li { display: flex; flex-direction: column; gap: 1px; padding-left: 12px; border-left: 3px solid #dfe4de; }
+.why li.new { border-left-color: #2a5fb0; }
+.why li.now { border-left-color: #1c7f45; }
+.why li.gone { border-left-color: #a2500c; }
+.why b { font-weight: 600; }
+.why span { color: #566059; }
+.why-key { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: #566059; }
+.why-key i { display: inline-block; width: 3px; height: 13px; border-radius: 2px; margin-right: 6px; vertical-align: -2px; }
+
+/* 나란히 놓는 두 화면 */
+.pair { display: flex; flex-wrap: wrap; gap: 32px 40px; align-items: flex-start; }

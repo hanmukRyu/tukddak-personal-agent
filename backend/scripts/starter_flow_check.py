@@ -35,6 +35,8 @@ SCHOOL = "뚝딱에 우리 학교 폴더 만들어 줘"
 FIRST_VARIANT = "2026년 9월 고2 모의고사 20~24번으로 변형문제 5문항 만들어 줘"   # 처음 온 선생님의 첫 버튼(app/steward.py 의 first_buttons)
 FIRST_WORKBOOK = "2026년 9월 고2 모의고사 20번으로 워크북 만들어 줘"
 EXAM_SETUP = "학교 기출 한 부로 우리 학교 세팅해 줘"                              # app/nudges.py 의 EXAM_SETUP
+VETERAN_BUTTONS = ["시험 준비 | 한빛고등학교 2학년 2학기 기말고사 날짜 등록할게",                # 만들어 온 선생님이 비서를 처음 열었을 때(app/starter.py 의 _intro_materials)
+                   "늘 만드시던 20문항 | 한빛고등학교 2학년 시험 범위로 변형문제 20문항 만들어 줘", "한빛고등학교 2학년 시험 범위로 워크북 만들어 줘"]
 
 
 def add_event(user: str, summary: str) -> None:
@@ -156,6 +158,28 @@ def main() -> None:
                and page.request.get(f"{g.BASE}/api/starters").json()["mode"] == "intro", str(buttons(page)))
             page.screenshot(path=str(SHOTS / "5-memory-off.png"))
             page.request.put(f"{g.BASE}/api/settings", data={"memory_enabled": True})
+
+            # ---------------------------------------------------------------- 뚝딱에서 자료를 만들어 온 선생님이 비서를 처음 열었다(한마디도 안 했다)
+            page = b.new_context(**phone).new_page()
+            g.login(page, "veteran@example.com")
+            ok("만들어 온 선생님의 첫 화면: 시험일을 여쭙는 버튼과, 그 선생님의 학교·범위·늘 만드시던 20문항으로 쓴 자료 버튼이 뜬다. 눌러 볼 견본(TED)은 없다",
+               until(page, lambda: buttons(page) == VETERAN_BUTTONS, timeout=40), str(buttons(page)))
+            page.locator(".usage-card").wait_for(timeout=30000)
+            page.wait_for_timeout(900)
+            spot = page.evaluate("""() => {
+              const r = (q) => document.querySelector(q).getBoundingClientRect()
+              const card = r('.usage-card'), ask = r('.welcome-ask .bubble'), first = r('.starters button')
+              return { card_above: card.bottom <= ask.top, gap: Math.round(first.top - ask.bottom), asks: document.querySelectorAll('.welcome-ask .bubble').length,
+                       ask: document.querySelector('.welcome-ask .bubble').textContent }
+            }""")
+            ok("시험일을 여쭙는 한마디는 사용 기록 카드 아래, 버튼 바로 위에 선다", spot["card_above"] and 0 <= spot["gap"] <= 24 and spot["asks"] == 1 and "언제예요?" in spot["ask"], str(spot))
+            whole = page.locator(".msgs").inner_text()
+            ok("그 한마디가 소개를 대신하지 않는다(인사는 누구인지와 하는 일을 말하고, 여쭙는 말은 한 번만 나온다)",
+               "안녕하세요, 선생님." in whole and "맡겨 주세요" in whole and whole.count("언제예요?") == 1, whole[:200])
+            page.screenshot(path=str(SHOTS / "9-veteran-first-visit.png"))
+            page.locator(".chat .msgs").evaluate("(el) => el.scrollTo(0, el.scrollHeight)")      # 사용 기록 카드가 길어, 버튼은 밀어 올려야 보인다
+            page.wait_for_timeout(400)
+            page.screenshot(path=str(SHOTS / "10-veteran-first-visit-buttons.png"))
 
             # ---------------------------------------------------------------- 처음 온 선생님(학교도, 만든 자료도, 기억도 없다)
             page = b.new_context(**phone).new_page()
