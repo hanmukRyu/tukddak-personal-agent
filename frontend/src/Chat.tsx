@@ -1,7 +1,7 @@
 /** 대화 화면: 하나로 이어지는 채팅의 말풍선, 대화 속 카드(한 일·확인·진행 중인 일), 들어왔을 때의 인사와 제안, 입력창. */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { fmtClock, fmtDay, fmtStamp, get, josa, sameDay, send, stripMem, type FirstScreen, type Json } from './api'
-import { forgetTypedGreetings, typedOnce } from './typed'
+import { forgetTypedGreetings, typedOnce, welcomeAt } from './typed'
 import { Icon, Markdown, Rows } from './ui'
 import { FileCard, GenResultCard } from './Generation'
 import { AttachButton, AttachTray, ChoicesCard, SentFiles, useAttachments, WorkCard } from './Attachments'
@@ -22,6 +22,9 @@ type Props = {
   tukddak?: boolean      // 뚝딱에 이어져 있다(대화에서 변형문제와 워크북을 만들 수 있다)
   // 인사 아래에 보여 줄 한 줄: 뚝딱 담당이 지금 사용 기록을 정리하는 중일 때
   note?: { title: string; sub?: string } | null
+  // 뚝딱 담당의 첫인사(서버가 대화에 남기는 메시지). said: 대화에 있다. wait: 곧 올 수 있다(사용 기록을 정리하는 중이거나 아직 모른다). null: 없다.
+  // 처음 온 선생님에게 화면이 쓰는 인사는 이것을 보고 정한다: 있으면 제 소개를 다시 하지 않고, 올 수 있는 동안은 쓰지 않고 기다린다.
+  hello?: Hello
   msgs: Msg[]
   live: Live
   busy: boolean
@@ -39,11 +42,13 @@ type Props = {
 
 /** 인사와 제안을 언제 띄우는가(서버가 정한다): first 는 아직 한마디도 안 한 선생님, back 은 마지막으로 말한 지 한 시간이 넘어 돌아온 선생님. 이야기하는 중에는 띄우지 않는다. */
 type WelcomeMode = 'first' | 'back' | null
+export type Hello = 'said' | 'wait' | null
 
 /** 인사와 함께 뜨는 제안 하나. 첫 화면 담당(backend/app/starter.py)이 선생님의 기억에서 골라 둔 것이고, 많아야 세 개다.
     source 가 intro 인 것은 글이 정해져 있는 기본 문구다. 서버가 이 선생님의 상태에 맞는 줄만 보낸다(일정이 있을 때만 일정 버튼).
     그래서 세 개보다 적거나 하나도 없을 수 있다(그때는 인사만 뜬다). */
 type Starter = { id: number | null; type: string; text: string; hint?: string; lead?: string; source?: string }
+const HELLO_WAIT_MS = 8000      // 뚝딱 담당의 첫인사를 기다리는 시간의 끝. 새 선생님의 정리는 몇 초면 끝난다
 const SEEN_MS = 2000      // 제안이 이만큼 화면에 떠 있어야 '보였다'고 알린다(잠깐 스친 것을 안 누른 것으로 세지 않게)
 
 type StarterBatch = { items: Starter[]; view: { current: number | null } }
@@ -59,6 +64,7 @@ function useStarters(on: boolean, typing: { current: boolean }) {
   const [mode, setMode] = useState<WelcomeMode>(null)
   const dismissed = useRef(false)      // 선생님이 말을 보냈다. 다시 들어오거나 탭으로 돌아올 때까지는 늦게 온 응답으로 인사를 되살리지 않는다
   const current = useRef(batch)
+  const again = useRef(() => {})      // 지금 다시 읽는다(뚝딱 담당의 첫인사가 도착했다: 그 뒤에 서버가 버튼을 다시 고른다)
   useEffect(() => {
     const replace = (items: Starter[]) => {
       const next = starterBatch(items)
@@ -92,8 +98,9 @@ function useStarters(on: boolean, typing: { current: boolean }) {
       dismissed.current = false
       load(1)
     }
+    again.current = () => { clearTimeout(timer); load(1) }
     document.addEventListener('visibilitychange', back)
-    return () => { dead = true; clearTimeout(timer); document.removeEventListener('visibilitychange', back) }
+    return () => { dead = true; clearTimeout(timer); again.current = () => {}; document.removeEventListener('visibilitychange', back) }
   }, [on, typing])
   /** 선생님이 말을 보냈다. 인사와 제안을 거둔다(다시 들어오거나 한참 뒤에 돌아올 때까지). */
   const hide = () => {
@@ -104,10 +111,10 @@ function useStarters(on: boolean, typing: { current: boolean }) {
     current.current = next
     setBatch(next)
   }
-  return { batch, current, loaded, mode, hide }
+  return { batch, current, loaded, mode, hide, again }
 }
 
-export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, loaded, more, onOlder, jump, onJumped, data, onSend, onChange, onTyping }: Props) {
+export function Chat({ name, now, tainted, tukddak, note, hello, msgs, live, busy, loaded, more, onOlder, jump, onJumped, data, onSend, onChange, onTyping }: Props) {
   const [input, setInput] = useState('')
   // 글자를 칠 때마다 '쓰는 중'으로 알리고, 1.5초 동안 멈추거나 입력창이 비면 거둔다.
   useEffect(() => {
@@ -127,13 +134,47 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, load
   const lastKey = msgs.length ? msgs[msgs.length - 1].id ?? `new${msgs.length}` : null
   const firstKey = msgs.length ? msgs[0].id ?? null : null
   const opened = useRef(false)      // 채팅을 열고 맨 아래로 한 번 내려갔다
+
+  // 선택지는 “이 자료”를 보내므로, 서버가 가리키는 최신 첨부보다 오래된 카드는 실행하지 않는다.
+  const latestAttachment = msgs.reduce((last, m, i) => m.role === 'user' && m.meta?.attachments?.length ? i : last, -1)
+  const files = useAttachments()
+  const typed = useRef(false)
+  typed.current = !!input.trim()
+  const starters = useStarters(true, typed)
+
+  // 처음 온 선생님의 인사는 띄울 때의 자리에 선다. 그 뒤에 온 글(뚝딱 사용 기록을 정리한 글 등)은 인사 아래, 진행 카드가 있던 자리에 선다.
+  // 인사는 저장된 글이 아니라서, 늘 마지막 메시지 아래에만 그리면 나중에 온 글이 먼저 있던 인사 위로 올라간다.
+  // 뚝딱 담당의 첫인사가 대화에 있으면(said) 옮기지 않는다. 그 인사가 곧 인사이고, 화면이 그 아래에 놓는 것은 안내와 버튼뿐이라서
+  // 늘 맨 아래에 둔다(그 인사의 카드로 만든 결과가 카드 바로 아래에 이어진다).
+  const [greetedAt, setGreetedAt] = useState(welcomeAt.get)
+  const after = (m: Msg) => hello !== 'said' && greetedAt !== null && (m.id ?? Infinity) > greetedAt
+  // 다른 탭에 갔다 왔거나 새로 고쳤을 때: 제안을 다시 읽어 오기 전에도 인사가 서 있던 자리를 안다.
+  // 기다렸다가 그리면 그 뒤에 온 글이 잠깐 맨 위에 혼자 섰다가 인사 아래로 내려간다.
+  const standing = !starters.loaded && !live && msgs.some(after)
+  const welcome: WelcomeMode = loaded ? (standing ? 'first' : starters.mode) : null
+  const newest = msgs.reduce((n, m) => Math.max(n, m.id ?? 0), 0)
+  useEffect(() => {
+    if (welcome !== 'first' || greetedAt !== null) return
+    welcomeAt.set(newest)
+    setGreetedAt(newest)
+  }, [welcome, greetedAt, newest])
+  const cameLater = (m: Msg) => welcome === 'first' && !live && after(m)
+  const onTop = loaded && !msgs.some((m) => !cameLater(m))      // 인사가 채팅의 맨 위다(빈 채팅이거나, 있는 글이 모두 인사 뒤에 왔다)
+  const openedEmpty = useRef(false)       // 빈 채팅으로 열었다(인사가 화면의 전부였다)
+
   useEffect(() => {
     const box = bottom.current?.parentElement
     if (!box) return
     // 빈 채팅은 인사가 보이게 맨 위에 둔다. 화면이 짧을 때 맨 아래로 내리면 인사가 헤더 밑으로 잘려 들어간다.
-    if (empty) { box.scrollTo({ top: 0 }); return }
+    if (empty) { openedEmpty.current = true; box.scrollTo({ top: 0 }); return }
     if (!msgs.length) return
-    if (!opened.current) { opened.current = true; bottom.current?.scrollIntoView({ block: 'end' }); return }
+    if (!opened.current) {
+      opened.current = true
+      // 빈 채팅의 인사 아래로 첫 글이 도착했을 때는 보던 자리를 옮기지 않는다(진행 카드가 있던 자리에 그 글이 선다).
+      // 글이 이미 있는 채팅을 열 때는 여느 때처럼 맨 아래로 간다. 그 뒤에 오는 글도 여느 때처럼 따라간다.
+      if (!(openedEmpty.current && onTop)) bottom.current?.scrollIntoView({ block: 'end' })
+      return
+    }
     // 위로 올려 지난 이야기를 읽는 중이면 새 알림이 와도 끌어내리지 않는다. 답을 받는 중에는 따라 내려간다.
     if (!busy && box.scrollHeight - box.scrollTop - box.clientHeight > 700) return
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
@@ -166,15 +207,16 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, load
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`
   }, [input])
 
-  // 선택지는 “이 자료”를 보내므로, 서버가 가리키는 최신 첨부보다 오래된 카드는 실행하지 않는다.
-  const latestAttachment = msgs.reduce((last, m, i) => m.role === 'user' && m.meta?.attachments?.length ? i : last, -1)
-  const files = useAttachments()
-  const typed = useRef(false)
-  typed.current = !!input.trim()
-  const starters = useStarters(true, typed)
-  const welcome: WelcomeMode = loaded ? starters.mode : null
   // 어디서 보냈든(제안 카드 수락, 고르는 카드) 말이 나가면 인사와 제안을 거둔다.
-  const hideWelcome = starters.hide
+  // 인사가 섰던 자리도 함께 잊는다. 그 말이 서버에 닿지 못해 인사가 다시 뜨면 그것은 새 인사다.
+  const hideWelcome = () => { starters.hide(); setGreetedAt(null) }
+  const reloadStarters = starters.again
+  // 화면을 연 뒤에 첫인사가 도착했을 때만 다시 읽는다. 이미 있던 인사라면 처음 읽은 것으로 충분하다.
+  const helloWas = useRef(hello)
+  useEffect(() => {
+    if (hello === 'said' && helloWas.current !== 'said') reloadStarters.current()
+    helloWas.current = hello
+  }, [hello, reloadStarters])
   useEffect(() => { if (busy) hideWelcome() }, [busy]) // eslint-disable-line react-hooks/exhaustive-deps
   const submit = () => {
     if (busy || files.uploading) return
@@ -183,19 +225,36 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, load
     // 인사와 제안이 떠 있는 동안 직접 써서 보내는 말이다. 제안을 보고도 누르지 않은 것인지 서버가 가릴 수 있게, 보였다고 적어 둔 번호를 함께 보낸다.
     onSend(input, sending.map((f) => ({ id: f.id, name: f.name, kind: f.kind, status: f.state, summary: f.summary, has_preview: !!f.image })),
       welcome ? { view: starters.current.current.view.current, picked: null, lead: leadOf(starters.current.current.items) } : undefined)
-    starters.hide()
+    hideWelcome()
     setInput('')
     files.clear()
   }
 
-  // 인사와 제안은 늘 입력창 바로 위(마지막 메시지 아래)에 선다. 빈 채팅에서는 그것이 화면의 전부다.
+  const rows = msgs.map((m, i) => {
+    const prev = msgs[i - 1]
+    const stamp = m.created_at && (!prev?.created_at || !sameDay(prev.created_at, m.created_at)) ? fmtStamp(m.created_at, now) : null
+    return {
+      later: cameLater(m), usage: m.meta?.kind === 'usage_summary',
+      node: (
+        <div key={m.key ?? m.id ?? `l${i}`} className="msg-wrap" data-thread={m.thread_id}>
+          {stamp && <div className="stamp">{stamp}</div>}
+          <Message m={m} name={name} data={data} onChange={onChange} onPick={busy || i < latestAttachment ? undefined : (t) => onSend(t, undefined, undefined, m.thread_id)} />
+        </div>
+      ),
+    }
+  })
+  const later = rows.filter((r) => r.later)
+
+  // 인사와 제안은 입력창 바로 위(인사를 띄울 때의 마지막 메시지 아래)에 선다. 빈 채팅에서는 그것이 화면의 전부다.
   // 자리를 하나로 둬서, 인사를 쓰는 동안 뚝딱 담당의 첫인사나 브리핑이 위에 도착해도 인사를 처음부터 다시 쓰지 않는다.
+  // 처음 온 선생님의 인사 뒤에 온 글(later)은 인사와 제안 사이에 선다.
   const greeting = welcome && (
-    <Welcome mode={welcome} top={empty} name={name} now={now} tukddak={tukddak} note={note} batch={starters.batch} loaded={starters.loaded}
+    <Welcome mode={welcome} top={onTop} name={name} now={now} tukddak={tukddak} note={note} hello={hello} batch={starters.batch} loaded={starters.loaded}
+      later={later.map((r) => r.node)} landed={later.some((r) => r.usage)}
       onPick={(s) => {
         if (starters.current.current !== starters.batch) return
         onSend(s.text, undefined, { view: starters.batch.view.current, picked: s.id, lead: leadOf(starters.batch.items) })
-        starters.hide()
+        hideWelcome()
       }} />
   )
 
@@ -203,16 +262,7 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, load
     <div className="chat">
       <div className="msgs">
         {more && <button type="button" className="text-btn older" onClick={older}>앞의 이야기 더 보기</button>}
-        {msgs.map((m, i) => {
-          const prev = msgs[i - 1]
-          const stamp = m.created_at && (!prev?.created_at || !sameDay(prev.created_at, m.created_at)) ? fmtStamp(m.created_at, now) : null
-          return (
-            <div key={m.key ?? m.id ?? `l${i}`} className="msg-wrap" data-thread={m.thread_id}>
-              {stamp && <div className="stamp">{stamp}</div>}
-              <Message m={m} name={name} data={data} onChange={onChange} onPick={busy || i < latestAttachment ? undefined : (t) => onSend(t, undefined, undefined, m.thread_id)} />
-            </div>
-          )
-        })}
+        {rows.filter((r) => !r.later).map((r) => r.node)}
         {live && (
           <div className="msg assistant">
             <Parts parts={live.parts} name={name} data={data} onChange={onChange} />
@@ -253,10 +303,11 @@ export function Chat({ name, now, tainted, tukddak, note, msgs, live, busy, load
 
 /** 인사를 뚝딱의 말풍선으로 한 글자씩 쓴다. 쓰는 동안에는 점 세 개, 다 쓰면 done.
     다 쓴 뒤에 글이 바뀌면(맞춤 제안이 늦게 왔다) 다시 쓰지 않고 바로 바꾼다. 움직임을 줄인 화면에서는 곧바로 다 보인다.
-    같은 인사를 이미 끝까지 써 보였으면(다른 탭에 갔다 돌아왔다) 다시 쓰지 않고 곧바로 다 보인다. */
-function useTypedLines(lines: string[], start: boolean) {
+    같은 인사를 이미 끝까지 써 보였으면(다른 탭에 갔다 돌아왔다) 다시 쓰지 않고 곧바로 다 보인다.
+    instant: 이 인사 뒤에 온 글이 이미 아래에 있다(인사를 본 뒤에 화면을 새로 고쳤다). 그때도 다시 쓰지 않는다. */
+function useTypedLines(lines: string[], start: boolean, instant = false) {
   const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  const [shown, setShown] = useState<{ line: number; chars: number; done: boolean }>({ line: 0, chars: 0, done: reduce })
+  const [shown, setShown] = useState<{ line: number; chars: number; done: boolean }>({ line: 0, chars: 0, done: reduce || instant })
   const script = useRef<string[] | null>(null)
   const key = lines.join('\n')
   // 쓰기 시작할 차례에 이미 써 보인 인사면 '다 쓴 것'으로 굳힌다. 굳혀 두어야 그 뒤에 글이 바뀌어도(맞춤 제안이 늦게 왔다) 바로 바꿔 보인다.
@@ -315,34 +366,47 @@ function backGreeting(hour: number, name: string, asks: boolean): string {
   return `선생님, 늦게까지 고생 많으세요! 얼른 ${quick} 끝내 둘게요.`
 }
 
-function Welcome({ mode, top, name, now, tukddak, note, batch, loaded, onPick }: {
-  mode: 'first' | 'back'; top: boolean; name: string; now?: string; tukddak?: boolean; note?: Props['note']; batch: StarterBatch; loaded: boolean; onPick: (s: Starter) => void
+function Welcome({ mode, top, name, now, tukddak, note, hello, batch, loaded, later, landed, onPick }: {
+  mode: 'first' | 'back'; top: boolean; name: string; now?: string; tukddak?: boolean; note?: Props['note']; hello?: Hello; batch: StarterBatch; loaded: boolean
+  later: ReactNode[]      // 이 인사 뒤에 온 글. 인사와 제안 사이에 선다
+  landed: boolean         // 그 가운데 뚝딱 담당의 글이 있다(진행 카드가 알려 주겠다고 한 것이 왔다)
+  onPick: (s: Starter) => void
 }) {
   // 맨 위 맞춤 제안이 가져온 한마디가 있으면 그것으로 말을 건다. 첫 응답을 1.2초까지만 기다린다.
   const lead = batch.items.find((s) => s.lead)?.lead      // 맞춤 제안이 앞에 오므로 그 한마디가 먼저다. 없으면 챙길 일(기본 문구 자리에 실린다)의 한마디
   const [late, setLate] = useState(false)
   useEffect(() => { const t = setTimeout(() => setLate(true), 1200); return () => clearTimeout(t) }, [])
+  // 첫인사를 기다리는 것은 HELLO_WAIT_MS 까지만. 상태를 읽지 못했거나 정리가 오래 걸리면(오래 써 온 선생님의 기록) 더 기다리지 않고 소개와 버튼을 내놓는다.
+  const [waited, setWaited] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setWaited(true), HELLO_WAIT_MS); return () => clearTimeout(t) }, [])
   // 처음 온 선생님에게는 누구인지와 하는 일을 소개하고, 돌아온 선생님에게는 짧게 맞는다.
   const hour = (now ? new Date(now) : new Date()).getHours()
   // 인사는 쓰기 시작할 때 정한 것으로 둔다. 뒤늦게 한마디가 도착해도 이미 쓴 인사를 다른 문장으로 바꾸지 않는다.
   const greeting = useRef<string | null>(null)
   if (greeting.current === null && (loaded || late)) greeting.current = backGreeting(hour, name, Boolean(lead))
-  const lines = mode === 'first'
-    ? [`안녕하세요, 선생님. ${josa(name, '이에요', '예요')}.`, lead || (tukddak
+  // 처음 온 선생님: 뚝딱 담당의 첫인사가 대화에 있으면(said) 누구인지와 하는 일을 다시 소개하지 않는다. 같은 인사를 두 번 하게 된다.
+  // 그 인사가 곧 올 수 있는 동안(wait)에는 쓰지 않고 기다린다. 먼저 써 버리면 뒤에 도착한 인사와 겹친다. 오지 않는 것으로 정해지거나 기다릴 만큼 기다렸으면 그때 소개한다.
+  const said = mode === 'first' && hello === 'said'
+  const hold = mode === 'first' && hello === 'wait' && !waited
+  const lines = hold ? [] : mode === 'first'
+    ? said ? (lead ? [lead] : []) : [`안녕하세요, 선생님. ${josa(name, '이에요', '예요')}.`, lead || (tukddak
       ? '변형문제와 워크북 만들기, 일정 챙기기, 웹에서 찾아보고 비교하기를 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.'
       : '일정 챙기기, 웹에서 찾아보고 비교하기, 아침 브리핑을 맡겨 주세요. 말씀해 주신 건 기억해 뒀다가 먼저 챙길게요.')]
     : [greeting.current ?? backGreeting(hour, name, Boolean(lead)), ...(lead ? [lead] : [])]
   // 자료를 보내면 해 주는 일의 안내는 인사가 아니라 참고 글이다. 한 글자씩 쓰지 않고, 인사를 다 쓴 뒤에 한 번에 보인다.
-  const camera = mode === 'first' && !lead
-  const typed = useTypedLines(lines, loaded || late)
+  const camera = mode === 'first' && !lead && !hold
+  const [settled] = useState(later.length > 0)
+  const typed = useTypedLines(lines, (loaded || late) && !hold, settled)
+  // 인사 뒤에 온 글은 인사를 다 쓴 다음에 보인다. 쓰는 도중에(또는 첫인사를 기다리는 동안에) 끼어들면 쓰는 만큼 아래로 밀린다.
+  const arrived = typed.done && !hold && later.length > 0
   // 이어지는 채팅의 맨 아래에 설 때는, 인사가 써지고 제안이 나타나는 만큼 따라 내려가 가려지지 않게 한다.
   const shown = typed.parts.length + (typed.done ? 1 + batch.items.length : 0)
   useEffect(() => {
-    if (top) return
+    if (top && !later.length) return
     // 선생님이 맨 아래 가까이 있을 때만 따라 내려간다. 위로 올려 읽는 중이거나 '대화에서 보기'로 다른 자리에 가 있으면 끌어내리지 않는다.
     const box = document.querySelector<HTMLElement>('.chat .msgs')
     if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 500) document.querySelector('.chat .bottom-pad')?.scrollIntoView({ block: 'end' })
-  }, [top, shown])
+  }, [top, shown]) // eslint-disable-line react-hooks/exhaustive-deps
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const buttons = list.current?.querySelectorAll<HTMLButtonElement>('button[data-starter-id]')
@@ -405,12 +469,43 @@ function Welcome({ mode, top, name, now, tukddak, note, batch, loaded, onPick }:
       observe.disconnect()
       document.removeEventListener('visibilitychange', check)
     }
-  }, [batch, typed.done])
+  }, [batch, typed.done, hold, arrived])      // hold: 움직임을 줄인 화면은 처음부터 done 이라, 기다림이 끝나 버튼이 나타나는 때를 이것으로 안다. arrived: 버튼이 아래 묶음으로 옮겨 새로 그려진다
+  // 제안 쪽 묶음. 진행 카드는 알려 주겠다고 한 글이 그 자리에 보이면 거둔다(서버의 '정리하는 중'은 몇 초 늦게 꺼진다).
+  // 그 글이 왔는데 인사를 쓰느라 아직 보이지 않는 동안에는, 서버의 표시가 먼저 꺼져도 카드를 남긴다(카드도 글도 없는 틈이 생기지 않게).
+  const lastNote = useRef(note)
+  if (note) lastNote.current = note
+  const card = arrived && landed ? null : note ?? (landed ? lastNote.current : null)
+  const rest = (
+    <>
+      {card && (
+        <div className="welcome-note pending" role="status">
+          <span className="box"><span className="spin" aria-hidden="true" /></span>
+          <span><b>{card.title}</b><small>{card.sub}</small></span>
+        </div>
+      )}
+      {typed.done && !hold && batch.items.length > 0 && (
+        <div className="starters" ref={list}>
+          {batch.items.map((s) => (
+            <button key={s.id ?? s.text} type="button" data-type={s.type} data-starter-id={s.id ?? undefined} onClick={() => onPick(s)}>
+              {s.hint && <small>{s.hint}</small>}
+              {s.text}
+            </button>
+          ))}
+        </div>
+      )}
+      {typed.done && !hold && mode === 'first' && <small>전화와 메일, 결제는 아직 못 해요.</small>}
+    </>
+  )
+  // 인사 뒤에 온 글이 있으면 묶음을 둘로 나눠 그 사이에 둔다: 인사, 그 뒤에 온 글, 제안. 없으면 지금까지처럼 한 묶음이다.
+  const side = top ? '' : ' back'
   return (
-    <div className={'welcome' + (top ? '' : ' back')}>
+    <>
+    <div key="talk" className={'welcome' + side + (arrived ? ' lead' : '')}>
       <div className="msg assistant welcome-talk" aria-live="polite">
         <div className="bubbles">
-          {typed.parts.map((p, i) => (
+          {/* 뚝딱 담당의 첫인사를 기다리는 동안: 곧 말을 건넨다는 것만 보인다(점 세 개). 인사가 도착하거나 오지 않는 것으로 정해지면 이어서 쓴다 */}
+          {hold && <div className="bubble"><span className="dots" aria-label="쓰는 중"><span /><span /><span /></span></div>}
+          {!hold && typed.parts.map((p, i) => (
             <div key={i} className="bubble">
               {p.dots
                 ? <span className="dots" aria-label="쓰는 중"><span /><span /><span /></span>
@@ -424,24 +519,11 @@ function Welcome({ mode, top, name, now, tukddak, note, batch, loaded, onPick }:
           )}
         </div>
       </div>
-      {note && (
-        <div className="welcome-note pending" role="status">
-          <span className="box"><span className="spin" aria-hidden="true" /></span>
-          <span><b>{note.title}</b><small>{note.sub}</small></span>
-        </div>
-      )}
-      {typed.done && batch.items.length > 0 && (
-        <div className="starters" ref={list}>
-          {batch.items.map((s) => (
-            <button key={s.id ?? s.text} type="button" data-type={s.type} data-starter-id={s.id ?? undefined} onClick={() => onPick(s)}>
-              {s.hint && <small>{s.hint}</small>}
-              {s.text}
-            </button>
-          ))}
-        </div>
-      )}
-      {typed.done && mode === 'first' && <small>전화와 메일, 결제는 아직 못 해요.</small>}
+      {!arrived && rest}
     </div>
+    {arrived && <div key="later" className={'welcome-later' + side}>{later}</div>}
+    {arrived && <div key="rest" className={'welcome rest' + side}>{rest}</div>}
+    </>
   )
 }
 
