@@ -68,6 +68,9 @@ def exam_profile(types: list[tuple], kept: int | None = None) -> dict:
             continue
         entries.append({"type_id": (coord or label).replace("/", "_"), "type_label_ko": label, "taxonomy_coordinates": coord, "observed_count": n,
                         "share": 0, "support_level": "enforced", "point_guides": [{"difficulty_mix": {diff: n}}]})
+    total = sum(e["observed_count"] for e in entries) or 1
+    for e in entries:      # 비중: 그 유형의 문항 수 / 전체 문항 수(동형모의고사가 이 비중으로 문항 수를 나눈다)
+        e["share"] = round(e["observed_count"] / total, 4)
     return {"schema_version": 1, "type_entries": entries}
 
 
@@ -151,6 +154,15 @@ class World:
         self.exam_missing: list[int] = []       # 읽히지 않은 문항 번호(일부만 읽힌 시험지)
         self.exam_consent_allowed = True
         self.exam_fail: str | None = None       # 추출이 이 오류 코드로 실패한다
+        # 동형모의고사: 생성 서버가 적는 회차 기록과, 시험이 고르는 상황
+        self.school_exam_mock_exams: list[dict] = []
+        self.mock_item_sec = 0.1                # 문항 하나가 채택되는 데 걸리는 시간
+        self.mock_deliver: int | None = None    # 이만큼만 만들고 끝난다(None 이면 다 만든다). 모자라면 회차는 failed 로 끝난다
+        self.mock_reject: int | None = None     # 생성 서버가 이 상태 코드로 거절한다(예: 422)
+        self.mock_lose_dispatch = 0             # 이만큼의 접수 요청에 503 을 주고 회차 기록을 만들지 않는다
+        self.mock_assemble_fail: list[str] = [] # 문제지 묶기가 앞에서부터 이 오류 코드로 실패한다(예: ["ASSEMBLE_IN_PROGRESS"])
+        self.mock_refund_down = 0               # 이만큼의 환불 요청에 500 을 준다
+        self.mock_paper: dict | None = None     # 학교 시험지 양식 PDF(없으면 그 기능이 꺼져 있다)
         self.background_tasks: list[dict] = []
         self.background_task_items: list[dict] = []
         self.worksheet_sheets: list[dict] = []
@@ -283,12 +295,99 @@ class World:
                 pf.update(status="succeeded", progress_phase="finalize", progress_done=2, progress_total=2, profile=exam_profile(self.exam_types, pf["_kept"]),
                           history_question_count=pf["_kept"])
 
+    # ---- 동형모의고사의 진행: 읽을 때마다 지난 시간만큼 문항이 채택된다. 뒤처리(묶기, 환불, 닫기)는 하지 않는다(부르는 쪽의 일이다)
+    def advance_mocks(self) -> None:
+        with self.lock:
+            for m in self.school_exam_mock_exams:
+                if m["status"] not in ("queued", "running"):
+                    continue
+                limit = m["target_count"] if self.mock_deliver is None else min(self.mock_deliver, m["target_count"])
+                got = min(limit, int((time.time() - m["_started"]) / max(self.mock_item_sec, 0.001)))
+                m.update(delivered_count=got, status="running", updated_at=_now())
+                if got >= limit:
+                    short = limit < m["target_count"]
+                    types = [t["type_id"] for t in m["_types"] for _ in range(t["count"])]
+                    m.update(status="failed" if short else "succeeded", error=f"shortfall: delivered {got}/{m['target_count']}" if short else None,
+                             result={"requested_types": {"requested": m["_types"], "missing": [{"type_id": t, "count": types[got:].count(t)} for t in dict.fromkeys(types[got:])],
+                                                         "unresolved": [{"kind": "requested_type", "type_id": t, "count": types[got:].count(t), "reason": "no_feasible_passage"}
+                                                                        for t in dict.fromkeys(types[got:])]}} if short else {"requested_types": {"requested": m["_types"], "missing": []}})
+
+    def mock_assemble(self, user: str, mock_exam_id: str, task_id: str | None, school_name: str | None) -> tuple[int, dict]:
+        """문제지로 묶는다(진짜 뚝딱의 school-mock-assemble). 같은 회차를 다시 부르면 같은 문제지를 돌려준다."""
+        err = lambda code: (409, {"success": False, "error": {"code": code, "message": code}})  # noqa: E731
+        with self.lock:
+            m = next((x for x in self.school_exam_mock_exams if x["mock_exam_id"] == mock_exam_id and x["_user"] == user), None)
+            t = next((x for x in self.background_tasks if x["id"] == task_id and x["user_id"] == user), None) if task_id else None
+            if not m:
+                return err("MOCK_NOT_READY")
+            done = next((p for p in self.projects if p.get("source_mock_exam_id") == mock_exam_id), None)
+            if done:
+                sheet = next(s for s in self.worksheet_sheets if s["project_id"] == done["id"])
+                n = sum(1 for i in self.worksheet_sheet_items if i["sheet_id"] == sheet["id"])
+                return 200, {"success": True, "already_assembled": True, "project_id": done["id"], "sheet_id": sheet["id"], "item_count": n}
+            if task_id and (not t or t["status"] not in ("loading", "finalizing")):
+                return err("TASK_NOT_ACTIVE" if t else "TASK_NOT_FOUND")
+            if self.mock_assemble_fail:
+                return err(self.mock_assemble_fail.pop(0))
+            if m["status"] not in ("succeeded", "failed") and not (t and (t["metadata"] or {}).get("cancelled_at")):
+                return err("MOCK_NOT_READY")
+            got = int(m["delivered_count"])
+            if got < 1:
+                return err("NO_RENDERABLE_QUESTIONS")
+            proj = {"id": str(uuid.uuid4()), "user_id": user, "title": f"{school_name or '학교'} 동형모의고사", "school": school_name, "grade": None, "semester": "기타",
+                    "is_shared": False, "deleted_at": None, "updated_at": _now(), "created_at": _now(), "source_mock_exam_id": mock_exam_id}
+            sheet = {"id": str(uuid.uuid4()), "project_id": proj["id"], "title": proj["title"], "type": "mock", "section_types": None, "deleted_at": None, "created_at": _now()}
+            self.projects.append(proj)
+            self.worksheet_sheets.append(sheet)
+            types = [t["type_id"] for t in m["_types"] for _ in range(t["count"])]
+            for n in range(got):
+                self.worksheet_sheet_items.append({
+                    "id": str(uuid.uuid4()), "sheet_id": sheet["id"], "display_order": n, "type": types[n] if n < len(types) else "유형", "question_type_id": None,
+                    "difficulty": 3, "instruction": "다음 글의 빈칸에 들어갈 말로 가장 적절한 것은?", "passage": f"Mock exam passage {n + 1} " + SENTENCE + " <u>________</u>.",
+                    "passage_sub": None, "choices": ["sudden luck", "repeated attempts", "natural talent", "strict rules", "quiet rooms"], "answer": "2",
+                    "full_details": "앞 문장에서 생각이 천천히 자란다고 했으므로 ②가 알맞다.", "word_bank": None, "condition_text": None, "answer_space": None, "answer_text": None})
+            if t:
+                t["status"] = "finalizing"
+            return 200, {"success": True, "already_assembled": False, "project_id": proj["id"], "sheet_id": sheet["id"], "item_count": got}
+
+    def mock_refund(self, user: str, charge_id: str, kind: str, kept) -> dict:
+        """실제로 실린 수만 남기고 돌려준다(진짜 뚝딱의 refund_generation_credits). 같은 차감에 환불이 이미 있으면 다시 하지 않는다."""
+        with self.lock:
+            charge = next((r for r in self.ledger if r["id"] == charge_id and r["user_id"] == user and r["type"] == "use"), None)
+            if kind != "school_mock":
+                return {"success": False, "error": "INVALID_KIND"}
+            if not isinstance(kept, int) or kept < 0:
+                return {"success": False, "error": "INVALID_ACTUAL_COUNT"}
+            if not charge:
+                return {"success": False, "error": "CHARGE_NOT_FOUND"}
+            before = next((r for r in self.ledger if r["reference_id"] == charge_id and r["type"] == "refund"), None)
+            if before:
+                return {"success": True, "refunded_amount": before["amount"], "remaining_balance": self.balance(user), "idempotent": True}
+            expected = int(-charge["amount"] // MOCK_RATE)
+            if kept > expected:
+                return {"success": False, "error": "ACTUAL_EXCEEDS_EXPECTED"}
+            back = (expected - kept) * MOCK_RATE
+            if back > 0:      # 돌려줄 것이 없으면 원장에 아무것도 남기지 않는다(진짜 뚝딱도 그렇다)
+                self.ledger.append({"id": str(uuid.uuid4()), "user_id": user, "amount": back, "type": "refund", "reference_id": charge_id,
+                                    "description": f"school_mock 미생성분 환불 ({expected - kept}개)", "created_at": _now()})
+            return {"success": True, "refunded_amount": back, "remaining_balance": self.balance(user)}
+
+    def web_settles(self, mock_exam_id: str, user: str = TEACHER) -> None:
+        """열려 있는 뚝딱 웹이 먼저 뒤처리한 상황: 묶고 → 실린 수로 환불하고 → 작업을 닫는다."""
+        with self.lock:
+            t = next(x for x in self.background_tasks if (x["metadata"] or {}).get("mock_exam_id") == mock_exam_id)
+            code, out = self.mock_assemble(user, mock_exam_id, t["id"], t["metadata"].get("schoolName"))
+            assert code == 200, out
+            self.mock_refund(user, t["metadata"]["charge_id"], "school_mock", min(out["item_count"], t["total_count"]))
+            t.update(status="done", completed_count=out["item_count"], completed_at=_now())
+
     # ---- 만들기의 진행: 읽을 때마다 지난 시간만큼 문항을 끝낸다
     def advance(self) -> None:
         self.advance_exams()
+        self.advance_mocks()
         with self.lock:
             for t in self.background_tasks:
-                if t["status"] != "loading":
+                if t["status"] != "loading" or t["task_type"] == "SCHOOL_EXAM_MOCK":      # 동형모의고사는 회차 기록(advance_mocks)이 따로 간다
                     continue
                 items = [i for i in self.background_task_items if i["task_id"] == t["id"]]
                 due = int((time.time() - t["_started"]) / max(self.item_sec, 0.001))
@@ -375,14 +474,42 @@ def invalid_variant_item(item: dict) -> str | None:
     return None
 
 
+MOCK_RATE = 20      # 동형모의고사 한 문항의 크레딧(school_mock)
+MOCK_RPCS = ("prepare_school_exam_mock_task", "mark_school_exam_mock_task_dispatched", "reject_school_exam_mock_task", "cancel_school_exam_mock_task",
+             "refund_generation_credits", "read_folder_exam_extractions")
+MOCK_BODY_KEYS = ("mock_exam_id", "extraction_ids", "accepted_partial_extraction_ids", "passages", "school_id", "school_grade", "exam_kind", "grade", "target_count",
+                  "profile_document", "school_track", "instructions", "teacher_constraints", "task_id", "charge_id")
+MOCK_META_KEYS = ("schoolId", "examFolder", "schoolGrade", "schoolName", "examKind", "instructions", "input_passages", "dispatch_request")
+
+
 def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def _cell(row: dict, col: str):
+    """칸의 값. 'metadata->>cancelled_at' 처럼 JSON 안을 가리킬 수 있다."""
+    path = re.split(r"->>?", col)
+    cur = row.get(path[0])
+    for k in path[1:]:
+        cur = cur.get(k) if isinstance(cur, dict) else None
+    return cur
+
+
+def _project(row: dict, select: str) -> dict:
+    """select 의 'alias:col->key' 를 그대로 계산한다(화살표가 있는 select 를 쓰는 표에만 쓴다)."""
+    out = {}
+    for part in select.split(","):
+        alias, _, expr = part.rpartition(":")
+        out[alias or re.split(r"->>?", expr)[-1]] = _cell(row, expr)
+    return out
+
+
 def _match(row: dict, col: str, cond: str) -> bool:
-    """PostgREST 의 필터 한 개: eq. / in.( ) / like. / ilike. / is.null"""
+    """PostgREST 의 필터 한 개: eq. / in.( ) / like. / ilike. / is.null / or=(a.eq.1,b.eq.2)"""
+    if col == "or":
+        return any(_match(row, c, v) for c, _, v in (x.partition(".") for x in cond.strip("()").split(",")))
     op, _, val = cond.partition(".")
-    cur = row.get(col)
+    cur = _cell(row, col)
     if op == "eq":
         return str(cur).lower() == val.lower() if isinstance(cur, bool) else str(cur) == val
     if op == "in":
@@ -461,6 +588,9 @@ def make_handler(world: World):
                 return self._send(200, world.issue(user)["user"]) if user else self._send(401, {"msg": "invalid JWT"})
             if not user:
                 return self._send(401, {"message": "JWT expired"})
+            if u.path == "/api/v1/school-exam/format/options":      # 학교 시험지 양식으로 짠 PDF 가 있는지
+                world.requests.append(("GET", u.path, q))
+                return self._send(200, {"enabled": world.mock_paper is not None, "presets": [], "paper": world.mock_paper})
             if u.path.startswith("/rest/v1/"):
                 table = u.path.split("/rest/v1/", 1)[1]
                 world.requests.append(("GET", u.path, q))
@@ -489,6 +619,8 @@ def make_handler(world: World):
                         out.sort(key=lambda r: str(r.get(col) or ""), reverse=direction == "desc")
                     start = int(q.get("offset", 0))
                     out = [{k: v for k, v in r.items() if not k.startswith("_")} for r in out[start: start + int(q.get("limit", 1000))]]
+                    if table == "school_exam_extractions" and "->" in q.get("select", ""):
+                        out = [_project(r, q["select"]) for r in out]
                     if settings_read:
                         out = [{"material_settings": r.get("material_settings", {"view": {
                             "coverEnabled": True, "showAnswerSheet": True, "showExplanationSheet": True,
@@ -507,6 +639,14 @@ def make_handler(world: World):
                 return self._send(401, {"message": "JWT expired"})
             world.requests.append(("PATCH", u.path, body))
             table = u.path.removeprefix("/rest/v1/")
+            if table == "background_tasks" and not world.rest_down:      # 동형모의고사의 작업 기록만, 정해진 칸만 고칠 수 있다
+                if q.get("task_type") != "eq.SCHOOL_EXAM_MOCK" or q.get("status") != "in.(loading,finalizing)" or not set(body) <= {"status", "completed_count", "completed_at", "metadata"}:
+                    return self._send(403, {"code": "42501", "message": "not allowed"})
+                with world.lock:
+                    hit = [t for t in world.background_tasks if t["user_id"] == user and all(_match(t, c, v) for c, v in q.items())]
+                    for t in hit:
+                        t.update(body)
+                    return self._send(200, [{k: v for k, v in t.items() if not k.startswith("_")} for t in hit])
             if table not in ("projects", "user_passages", "user_passage_sources") or world.rest_down:
                 return self._send(500 if world.rest_down else 404, {"code": "XX000", "message": "not available"})
             with world.lock:      # RLS 흉내: 자기 행만 고쳐진다(남의 행은 없는 것처럼 빈 목록)
@@ -594,9 +734,40 @@ def make_handler(world: World):
                     return self._send(422, {"detail": "invalid request"})
                 with world.lock:
                     world.school_exam_extractions.append({"id": body["extraction_id"], "_user": user, "school_id": body["school_id"], "grade": body["grade"],
-                                                          "storage_path": body["storage_path"], "status": "queued", "progress": {"phase": "reading", "questions_seen": 0},
+                                                          "storage_path": body["storage_path"], "status": "queued", "progress": {"phase": "reading", "questions_seen": 0}, "created_at": _now(),
                                                           "result": None, "error": None, "_started": time.time()})
                 return self._send(202, {"extraction_id": body["extraction_id"], "status": "queued"})
+            if u.path == "/api/v1/school-exam/mock-generate":      # 동형모의고사 접수(생성 서버)
+                if world.agent_down:
+                    return self._send(503, {"detail": "backend_failure"})
+                if world.mock_lose_dispatch > 0:
+                    world.mock_lose_dispatch -= 1
+                    return self._send(503, {"detail": "upstream timeout"})
+                if world.mock_reject:
+                    return self._send(world.mock_reject, {"detail": "rejected"})
+                asked = ((body.get("teacher_constraints") or {}).get("requested_types")) or []
+                ok = (set(body) <= set(MOCK_BODY_KEYS) and all(k in body for k in ("mock_exam_id", "extraction_ids", "passages", "school_grade", "exam_kind", "grade", "target_count",
+                                                                                 "task_id", "charge_id"))
+                      and isinstance(body["target_count"], int) and 1 <= body["target_count"] <= 60 and body["extraction_ids"] and body["passages"]
+                      and all(p.get("passage_id") and p.get("text") for p in body["passages"]) and len({p["passage_id"] for p in body["passages"]}) == len(body["passages"])
+                      and re.fullmatch(r"고[1-3]", str(body["grade"])) and body["exam_kind"] in ("중간", "기말")
+                      and (not asked or sum(int(t["count"]) for t in asked) == body["target_count"]))
+                with world.lock:
+                    task = next((t for t in world.background_tasks if t["id"] == body.get("task_id") and t["user_id"] == user), None)
+                    if not ok or not task or task["metadata"].get("charge_id") != body.get("charge_id") or task["metadata"].get("mock_exam_id") != body.get("mock_exam_id"):
+                        return self._send(422, {"detail": "invalid request"})
+                    if {k: v for k, v in body.items() if k not in ("task_id", "charge_id")} != task["metadata"].get("dispatch_request"):
+                        return self._send(422, {"detail": "request differs from the prepared one"})
+                    world.school_exam_mock_exams[:] = [m for m in world.school_exam_mock_exams if m["mock_exam_id"] != body["mock_exam_id"]] + [{
+                        "mock_exam_id": body["mock_exam_id"], "_user": user, "status": "queued", "delivered_count": 0, "target_count": body["target_count"], "error": None,
+                        "result": None, "created_at": _now(), "updated_at": _now(), "_started": time.time(), "_types": asked, "_body": body}]
+                return self._send(202, {"mock_exam_id": body["mock_exam_id"], "status": "queued"})
+            if u.path.startswith("/rest/v1/rpc/") and name in MOCK_RPCS:
+                if world.rest_down:
+                    return self._send(500, {"code": "XX000", "message": "database unavailable"})
+                return self._send(*self.rpc_mock(user, name, body, u))
+            if u.path == "/functions/v1/school-mock-assemble":
+                return self._send(*world.mock_assemble(user, body.get("mock_exam_id"), body.get("task_id"), body.get("school_name")))
             if u.path == "/api/v1/school-exam/profile/start":      # 출제 분석 접수
                 if world.agent_down:
                     return self._send(503, {"detail": "backend_failure"})
@@ -630,6 +801,10 @@ def make_handler(world: World):
                 with world.lock:
                     rows = getattr(world, table)
                     rows[:] = [r for r in rows if r["extraction_id"] != body.get("extraction_id")] + [{**body, "user_id": user if world.alias else body["user_id"]}]
+                    if body.get("scope_key"):      # 학교 목록에 없는 학교의 기출은 폴더 이름으로 찾는다(read_folder_exam_extractions)
+                        for x in world.school_exam_extractions:
+                            if x["id"] == body.get("extraction_id"):
+                                x["_scope_key"] = body["scope_key"]
                 return self._send(201)
             if u.path.startswith("/api/v1/passage/"):      # 뚝딱의 지문 분석 서비스(뚝딱 웹이 외부 지문을 넣을 때 부른다)
                 if world.agent_down:
@@ -704,6 +879,52 @@ def make_handler(world: World):
             if world.lose_reply and name.endswith("generate-starter") and code == 200 and out.get("success"):
                 code, out = 500, {"success": False, "error": {"code": "INTERNAL_ERROR", "message": "생성 요청 처리 중 문제가 발생했어요."}}
             self._send(code, out)
+
+        # ---- 동형모의고사의 서버 함수(RPC)
+        def rpc_mock(self, user: str, name: str, body: dict, u) -> tuple[int, Any]:
+            with world.lock:
+                if name == "read_folder_exam_extractions":      # 학교 목록에 없는 학교의 기출: 폴더 이름을 열쇠로 찾는다
+                    q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                    out = [x for x in world.school_exam_extractions if x["_user"] == user and x.get("_scope_key") == body.get("p_scope_key")
+                           and str(x["grade"]) == str(body.get("p_grade"))]
+                    out.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
+                    return 200, [_project(r, q["select"]) if "->" in q.get("select", "") else {k: v for k, v in r.items() if not k.startswith("_")} for r in out]
+                if name == "prepare_school_exam_mock_task":
+                    meta, n, mid = body.get("p_metadata") or {}, body.get("p_target_count"), body.get("p_mock_exam_id")
+                    if not isinstance(n, int) or not 1 <= n <= 60 or not mid or not body.get("p_task_name") or not isinstance(meta.get("dispatch_request"), dict) \
+                            or meta["dispatch_request"].get("mock_exam_id") != mid or not set(meta) <= set(MOCK_META_KEYS):
+                        return 200, {"success": False, "error": "INVALID_REQUEST"}
+                    before = next((t for t in world.background_tasks if (t["metadata"] or {}).get("mock_exam_id") == mid and t["user_id"] == user), None)
+                    if before:      # 같은 회차로 다시 불렀다. 두 번 차감하지 않는다
+                        return 200, {"success": True, "task_id": before["id"], "charge_id": before["metadata"]["charge_id"], "idempotent": True}
+                    need = n * MOCK_RATE
+                    if world.balance(user) < need:
+                        return 200, {"success": False, "error": "INSUFFICIENT_CREDITS", "balance": world.balance(user), "required": need}
+                    charge, task = str(uuid.uuid4()), str(uuid.uuid4())
+                    world.ledger.append({"id": charge, "user_id": user, "amount": -need, "type": "use", "reference_id": charge,
+                                         "description": f"school_mock 변형 생성 ({n}개 예상)", "created_at": _now()})
+                    world.background_tasks.append({"id": task, "user_id": user, "task_type": "SCHOOL_EXAM_MOCK", "task_name": body["p_task_name"], "status": "loading",
+                                                   "total_count": n, "completed_count": 0, "failed_count": 0, "target_type": None, "target_id": None,
+                                                   "metadata": {**meta, "mock_exam_id": mid, "charge_id": charge, "dispatch_state": "prepared"},
+                                                   "created_at": _now(), "_started": time.time(), "_fail": 0})
+                    return 200, {"success": True, "task_id": task, "charge_id": charge}
+                if name == "refund_generation_credits":
+                    if world.mock_refund_down > 0:
+                        world.mock_refund_down -= 1
+                        return 500, {"code": "XX000", "message": "database unavailable"}
+                    return 200, world.mock_refund(user, body.get("p_charge_id"), body.get("p_kind"), body.get("p_actual_units"))
+                t = next((x for x in world.background_tasks if x["id"] == body.get("p_task_id") and x["user_id"] == user and x["task_type"] == "SCHOOL_EXAM_MOCK"), None)
+                if not t:
+                    return 200, {"success": False, "error": "TASK_NOT_FOUND"}
+                if name == "mark_school_exam_mock_task_dispatched":
+                    t["metadata"]["dispatch_state"] = "dispatched"
+                    return 200, {"success": True}
+                # reject_school_exam_mock_task, cancel_school_exam_mock_task: 전액 환불하고 닫는다. 이미 닫히는 중이면 건드리지 않는다
+                if t["status"] != "loading":
+                    return 200, {"success": True, "cancelled": False, "status": t["status"]}
+                world.mock_refund(user, t["metadata"]["charge_id"], "school_mock", 0)
+                t.update(status="error", completed_at=_now())
+                return 200, {"success": True, "cancelled": True}
 
         # ---- 함수들
         def fn_balance(self, user: str, body: dict):

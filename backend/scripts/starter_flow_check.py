@@ -190,7 +190,8 @@ def main() -> None:
                and any("브리핑" in t for t in can())), str(can()))
             page.wait_for_timeout(600)
             page.screenshot(path=str(SHOTS / "7-with-events.png"))
-            ok("고르는 동안 뚝딱에는 읽기만 했다", all(m == "GET" or p.endswith(("/credit-balance", "/data-query", "/auth/v1/token")) for m, p, _ in world.requests),
+            ok("고르는 동안 뚝딱에는 읽기만 했다", all(m == "GET" or p.endswith(("/credit-balance", "/data-query", "/auth/v1/token", "/rpc/read_folder_exam_extractions"))      # 마지막 것은 그 학교의 기출 목록을 읽는 함수다(동형모의고사 제안)
+                                                 for m, p, _ in world.requests),
                str([(m, p) for m, p, _ in world.requests if m != "GET"][:5]))
             b.close()
     finally:
