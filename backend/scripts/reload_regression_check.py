@@ -49,6 +49,7 @@ class DeployAPI(MockAPI):
         self.loads = 0
         self.hold_chat = hold_chat
         self.chat: Route | None = None
+        self.confirms: list[Route] = []     # 결제 승인 요청. 풀어 줄 때까지 답하지 않는다
         super().__init__(page, base)
 
     def deploy(self, *, page: bool = True) -> None:
@@ -66,6 +67,9 @@ class DeployAPI(MockAPI):
             if self.cached_once:
                 self.page_build = self.server_build
             return route.fulfill(response=got, body=body)
+        if url.path == "/api/credits/confirm":
+            self.confirms.append(route)
+            return None
         if url.path == "/api/chat" and self.hold_chat and self.chat is None:
             self.chat = route
             return None
@@ -173,6 +177,23 @@ def staged_file_is_kept(page: Page, base: str) -> None:
     expect(page.locator(".attach-chip").filter(has_text="ready.txt")).to_be_visible()
 
 
+def payment_return_is_not_interrupted(page: Page, base: str) -> None:
+    """토스에서 결제를 마치고 돌아온 화면이 예전 것이어도, 승인을 다 받고 결과 알림이 내려간 뒤에 바꾼다."""
+    api = DeployAPI(page, base)
+    page.goto("about:blank")    # 결제하러 토스로 나갔다
+    api.server_build = NEW      # 나가 있는 동안 배포됐다. 돌아온 화면은 브라우저가 받아 둔 예전 것이다
+    page.goto(base + "/?pay=ok&paymentKey=pk_1&orderId=order_1&amount=9900")
+    page.wait_for_timeout(WAIT_MS)
+    assert build(page) == OLD and api.loads == 2 and len(api.confirms) == 1, (build(page), api.loads, len(api.confirms))
+    assert urlsplit(page.url).query == ""      # 결제 값은 읽자마자 주소에서 지운다
+    api.page_build = NEW
+    api.confirms[0].fulfill(json={"status": "uncertain", "message": "결제를 확인하는 중이에요."}, headers={"x-web-build": NEW})
+    expect(page.get_by_text("결제를 확인하는 중이에요.")).to_be_visible()      # 알림을 읽을 틈이 있다
+    page.wait_for_function(f'document.querySelector(\'meta[name="build"]\')?.content === "{NEW}"', timeout=20_000)
+    page.wait_for_timeout(3000)
+    assert api.loads == 3 and len(api.confirms) == 1, (api.loads, len(api.confirms))      # 승인은 한 번만 물었다
+
+
 def reloads_only_once_when_it_does_not_help(page: Page, base: str) -> None:
     """새로 고쳐도 예전 화면이 오면(중간의 캐시 등) 되풀이하지 않는다."""
     api = DeployAPI(page, base)
@@ -187,7 +208,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=26349)
     args = parser.parse_args()
     cases = (untouched_screen_reloads, stale_page_at_startup_reloads, typed_text_is_kept, active_screen_waits, quiet_screen_reloads,
-             reply_in_progress_waits, staged_file_is_kept, reloads_only_once_when_it_does_not_help)
+             reply_in_progress_waits, staged_file_is_kept, payment_return_is_not_interrupted, reloads_only_once_when_it_does_not_help)
     passed = 0
     with vite(args.port) as base, sync_playwright() as playwright:
         browser = playwright.chromium.launch()

@@ -13,11 +13,13 @@ const HEADER = 'x-web-build'
 const DONE = 'pa-reloaded-for'      // 이 창이 어느 번호를 받으려고 새로 고쳤는가. 고쳐도 번호가 그대로면 되풀이하지 않는다
 const QUIET_MS = 30_000
 const RETRY_MS = 5_000
+const SETTLE_MS = 1_000      // 잡아 둔 것이 풀린 뒤 이만큼은 더 기다린다. 끝난 일의 결과(알림, 카드)가 화면에 서고 제 몫을 잡을 틈이다
 const TOUCH = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll']
 
 const mine = document.querySelector('meta[name="build"]')?.getAttribute('content') || null      // 개발 서버의 화면에는 번호가 없다
 let next: string | null = null      // 서버가 지금 내주는 화면의 번호(내 것과 다를 때만)
 let touched = 0                     // 마지막으로 화면을 만진 때. 0 이면 연 뒤로 만진 적이 없다
+let released = 0                    // 잡아 둔 것이 마지막으로 풀린 때
 const holds = new Set<symbol>()
 const typed = new Set<HTMLInputElement | HTMLTextAreaElement>()
 
@@ -35,7 +37,7 @@ function unsent(): boolean {
 const returning = () => window.location.search !== '' || window.location.hash !== ''
 
 function ready(): boolean {
-  if (!next || holds.size || unsent() || returning()) return false
+  if (!next || holds.size || Date.now() - released < SETTLE_MS || unsent() || returning()) return false
   return document.visibilityState === 'hidden' || !touched || Date.now() - touched >= QUIET_MS
 }
 
@@ -67,7 +69,11 @@ export function sawBuild(r: Response): Response {
 export function hold(): () => void {
   const key = Symbol()
   holds.add(key)
-  return () => { if (holds.delete(key)) refresh() }
+  return () => {
+    if (!holds.delete(key)) return
+    released = Date.now()
+    if (next) window.setTimeout(refresh, SETTLE_MS)
+  }
 }
 
 /** 요청을 보내고 답을 다 받을 때까지 잡아 둔다. */
