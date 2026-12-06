@@ -284,10 +284,13 @@ def main() -> int:
     ap.add_argument("--real-model", action="store_true", help="대화 모델과 웹을 진짜로(뚝딱은 흉내 서버)")
     ap.add_argument("--stage", action="store_true", help="배포된 서버에서(뚝딱 stage 의 테스트 계정)")
     ap.add_argument("--base", help="--stage 에서 볼 서버 주소(기본: 배포된 서버)")
+    ap.add_argument("--range", dest="words", help=f"범위를 말하는 둘째 말(기본: \"{SECOND}\"). 그 범위가 이미 자료함에 들어가 있어 웹까지 가지 않을 때 다른 과로 본다")
     ap.add_argument("--no-register", action="store_true", help="확인 카드의 '넣기'를 누르지 않는다")
     ap.add_argument("--reply", default="고2 영어Ⅰ이에요", help="비서가 어느 교재인지 되물으면 할 답")
     ap.add_argument("--out", help="화면과 대화 기록을 둘 폴더")
     args = ap.parse_args()
+    if args.words:
+        globals()["SECOND"] = args.words
     out = Path(args.out) if args.out else ROOT.parent / "docs" / "demo" / "web-passage" / ("stage" if args.stage else "real" if args.real_model else "local")
     out.mkdir(parents=True, exist_ok=True)
     try:
