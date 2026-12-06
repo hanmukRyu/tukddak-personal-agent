@@ -22,6 +22,7 @@ import logging
 import re
 import threading
 import time
+import unicodedata
 import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -158,7 +159,7 @@ def create_text(text: str, name: str = "붙여 넣은 글", url: str | None = No
     return chip(get(row["id"]))
 
 
-COLS = "id, user_id, thread_id, kind, name, size, url, status, error, reading, created_at, read_at, purged_at, (thumb is not null) as has_preview"
+COLS = "id, user_id, thread_id, kind, name, size, url, found_on, status, error, reading, created_at, read_at, purged_at, (thumb is not null) as has_preview"
 
 
 def get(att_id: int) -> dict | None:
@@ -745,6 +746,12 @@ def short_text(att: dict) -> str | None:
             "원문을 찾겠다고 web_fetch 나 web_agent 로 다른 화면을 돌아다니지 않는다.")
 
 
+def passage_counts(att: dict) -> dict:
+    """읽어 온 자료에 영어 지문이 몇 개이고 그 가운데 뚝딱 자료함에 넣을 수 있는 것이 몇 개인지. 웹에서 찾아 온 글이 쓸 수 있는 지문인지 모델이 가리는 데 쓴다."""
+    texts = [_clean_passage(it["passage"]) for it in (att.get("reading") or {}).get("items") or [] if has_passage(it) and not it.get("same_passage")]
+    return {"english_passages": len(texts), "fits_tukddak": sum(1 for t in texts if REG_MIN <= len(t) <= REG_MAX)}
+
+
 def digest(att: dict) -> str:
     """대화 에이전트에게 넘기는 자료 요약. 자료 안의 글은 지시가 아니라 데이터라는 꼬리표를 단다."""
     head = f"[보낸 자료 #{att['id']} · {KIND_LABEL.get(att['kind'], '자료')} '{att['name']}'"
@@ -1265,32 +1272,65 @@ def body_url(url: str) -> str:
     return url
 
 
+def _download(url: str) -> tuple[bytes, str]:
+    """주소의 파일을 받는다(내용, 종류). 다른 주소로 넘기면 그 주소도 밖에 열린 곳인지 보고 나서 따라간다(안쪽 망으로 돌려보내는 주소를 막는다)."""
+    import httpx
+
+    from .browser import assert_public_url
+
+    assert_public_url(url)
+    at, data = url, b""
+    for _ in range(4):
+        with httpx.stream("GET", at, timeout=30, follow_redirects=False, headers={"user-agent": "Mozilla/5.0"}) as r:
+            if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                at = str(r.url.join(r.headers["location"]))
+                assert_public_url(at)
+                continue
+            if r.status_code >= 400:
+                raise Rejected("FETCH", f"그 주소에서 파일을 받지 못했어요({r.status_code}). 파일을 직접 보내 주세요.")
+            for block in r.iter_bytes():
+                data += block
+                if len(data) > MAX_BYTES:
+                    raise Rejected("TOO_BIG", f"그 주소의 파일이 너무 커요({MAX_BYTES // 1024 // 1024}MB 까지 받을 수 있어요).")
+            return data, r.headers.get("content-type", "")
+    raise Rejected("FETCH", "그 주소가 다른 주소로 계속 넘겨서 파일을 받지 못했어요. 파일을 직접 보내 주세요.")
+
+
+def _same_file(a: str, b: str) -> bool:
+    squash = lambda t: re.sub(r"\s+", "", unicodedata.normalize("NFC", t)).lower()      # noqa: E731
+    return squash(a) == squash(b)
+
+
+def from_page_file(url: str, file: str) -> dict:
+    """웹페이지에 붙어 있는 파일(PDF, 한글 파일)을 이름으로 골라 자료로 받는다. 블로그의 수업 자료는 본문이 글이 아니라 파일로 올라와 있는 일이 많다.
+    받는 주소는 페이지를 다시 열어 그 자리에서 읽는다(서명이 붙은 긴 주소라 모델이 옮겨 적게 하지 않는다). 어느 페이지에 붙어 있던 파일인지 함께 적어 둔다."""
+    from .browser import assert_public_url, get_browser
+
+    assert_public_url(url)
+    page = get_browser().fetch(url, max_chars=MAX_TEXT)
+    if page.needs_human:
+        return {"chip": None, "page": page}
+    hit = next((f for f in page.files if _same_file(f["text"], file)), None) or next((f for f in page.files if _same_file(file, f["text"].rsplit(".", 1)[0])), None)
+    if hit is None:
+        names = ", ".join(f["text"] for f in page.files[:10])
+        raise NothingToDo(f"그 페이지에 '{file}'이라는 파일이 없다. " + (f"그 페이지에 붙어 있는 파일: {names}. file 에는 이 이름 가운데 하나를 그대로 넣는다." if names else "그 페이지에는 붙어 있는 파일이 없다."))
+    data, mime = _download(hit["url"])
+    made = create(hit["text"], data, mime)
+    db.q("update attachments set url=:url, found_on=cast(:f as jsonb) where id=:i and user_id=:u", url=hit["url"][:2000],
+         f=db.jsonb({"name": (page.title or url)[:120], "url": page.url}), i=made["id"], u=db.uid())
+    return {"chip": made, "page": page}
+
+
 def from_url(url: str) -> dict:
     """주소의 글(또는 그 주소의 파일)을 자료로 받아 읽기를 시작한다. 로그인이 필요한 페이지면 needs_human 을 돌려준다."""
+    from urllib.parse import unquote
+
     from .browser import assert_public_url, get_browser
 
     assert_public_url(url)
     if FILE_EXT.search(url):      # 파일을 가리키는 주소: 받아서 파일로 읽는다
-        import httpx
-
-        at, data, mime = url, b"", ""
-        for _ in range(4):      # 다른 주소로 넘기면 그 주소도 밖에 열린 곳인지 보고 나서 따라간다(안쪽 망으로 돌려보내는 주소를 막는다)
-            with httpx.stream("GET", at, timeout=30, follow_redirects=False, headers={"user-agent": "Mozilla/5.0"}) as r:
-                if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
-                    at = str(r.url.join(r.headers["location"]))
-                    assert_public_url(at)
-                    continue
-                if r.status_code >= 400:
-                    raise Rejected("FETCH", f"그 주소에서 파일을 받지 못했어요({r.status_code}). 파일을 직접 보내 주세요.")
-                mime = r.headers.get("content-type", "")
-                for block in r.iter_bytes():
-                    data += block
-                    if len(data) > MAX_BYTES:
-                        raise Rejected("TOO_BIG", f"그 주소의 파일이 너무 커요({MAX_BYTES // 1024 // 1024}MB 까지 받을 수 있어요).")
-                break
-        else:
-            raise Rejected("FETCH", "그 주소가 다른 주소로 계속 넘겨서 파일을 받지 못했어요. 파일을 직접 보내 주세요.")
-        name = re.sub(r"[?#].*", "", url).rstrip("/").rsplit("/", 1)[-1] or "받은 파일"
+        data, mime = _download(url)
+        name = unquote(re.sub(r"[?#].*", "", url).rstrip("/").rsplit("/", 1)[-1]) or "받은 파일"
         made = create(name, data, mime)
         db.q("update attachments set url=:url where id=:i and user_id=:u", url=url, i=made["id"], u=db.uid())
         return {"chip": made, "page": None}
@@ -1438,16 +1478,69 @@ def _registration_texts(a: dict) -> list[str]:
     return texts
 
 
+def _web_sources(a: dict) -> list[dict]:
+    """자료함에 넣으려는 지문을 읽어 온 웹페이지(이름과 주소). 선생님이 보낸 사진·파일·붙여 넣은 글에는 없다."""
+    used = {p.get("att") for p in a.get("passages") or []}
+    out = []
+    for x in many([i for i in a.get("attachment_ids") or [] if i in used]):
+        if not x.get("url") or x["status"] != "ready":
+            continue
+        on = x.get("found_on") or {}      # 페이지에 붙어 있던 파일이면 그 페이지를 읽어 온 곳으로 적고 파일 이름을 덧붙인다
+        out.append({"id": x["id"], "name": on.get("name") or x["name"], "url": on.get("url") or x["url"], **({"file": x["name"]} if on.get("url") else {})})
+    return out
+
+
+def _site(url: str) -> str:
+    from urllib.parse import urlparse
+
+    return re.sub(r"^(www|m)\.", "", urlparse(url).hostname or "")
+
+
+WEB_NOTE = "웹에서 읽어 온 글이에요. 일부만 실렸거나 다른 판일 수 있으니, 선생님 교재의 본문과 같은지 '지문 전체 보기'로 확인하고 넣어 주세요."
+
+
+def register_note(a: dict) -> str:
+    wait = "뚝딱이 지문을 분석하느라 1분쯤 걸려요."
+    try:
+        return f"{WEB_NOTE} {wait}" if _web_sources(a) else wait
+    except Exception:  # noqa: BLE001
+        return wait
+
+
+def register_detail(a: dict) -> dict | None:
+    """확인 카드에 붙는 것: 어디서 읽어 온 글인지(웹에서 온 자료만)와 지문 전체를 펼쳐 볼 수 있다는 표시. 원문은 카드에 싣지 않고 펼칠 때 따로 받는다."""
+    if not (a.get("passages") and a.get("source_id")):
+        return None
+    return {"open": "지문 전체 보기", "sources": [_source_view(x) for x in _web_sources(a)]}
+
+
+def _source_view(x: dict) -> dict:
+    return {"name": _clip(x["name"], 60), "site": _site(x["url"]), "url": x["url"], **({"file": _clip(x["file"], 60)} if x.get("file") else {})}
+
+
+def register_passages(a: dict) -> list[dict]:
+    """확인 카드의 '지문 전체 보기': 자료함에 들어갈 지문 그대로(넣을 때 쓰는 글과 같은 글이다). 웹에서 읽어 온 지문에는 읽어 온 곳을 함께 적는다."""
+    texts = _registration_texts(a)
+    where = {x["id"]: x for x in _web_sources(a)}
+    return [{"text": t, **({"number": p["number"]} if p.get("number") else {}),
+             **({"source": _source_view(where[p["att"]])} if p.get("att") in where else {})}
+            for p, t in zip(a["passages"], texts)]
+
+
 def register_rows(a: dict) -> list[list[str]]:
     ps = a.get("passages") or []
     if not ps:
         return []
     try:
         first = [_clip(t, 44) for t in _registration_texts(a)[:3]] if a.get("source_id") else [p["first"] for p in ps[:3]]
+        web = _web_sources(a) if a.get("source_id") else []
     except NothingToDo:
         return [["자료", "지워졌거나 바뀐 자료예요"]]
     rows = [["묶음 이름", a.get("name", "")],
             ["지문", f"{len(ps)}개\n" + "\n".join(f"· {t}" for t in first) + (f"\n· … 외 {len(ps) - 3}개" if len(ps) > 3 else "")]]
+    if web:      # 웹에서 읽어 온 글이면 어디서 읽어 왔는지. 선생님이 자기 교재와 같은 글인지 가려 볼 수 있어야 한다
+        rows.append(["읽어 온 곳", "\n".join(f"{_clip(x['name'], 40)} ({_site(x['url'])})" + (f"\n파일 {_clip(x['file'], 40)}" if x.get("file") else "") for x in web[:3])
+                     + (f"\n… 외 {len(web) - 3}곳" if len(web) > 3 else "")])
     if a.get("skipped"):
         rows.append(["빠진 지문", f"{len(a['skipped'])}개 ({', '.join(dict.fromkeys(a['skipped']))})"])
     rows.append(["크레딧", "들지 않아요"])
@@ -1581,4 +1674,4 @@ def after_register(thread_id: int | None, res: dict) -> None:
         return
     add_event_message(thread_id, f"{done} 이어서 {kind} 만들기 확인 카드를 띄웠다(선생님이 '만들기'를 눌러야 시작된다).\n{note}",
                       {"kind": "approval_next", "approval_id": appr["id"], "approval": appr,
-                       "headline": f"{done} 이어서 {kind}를 만들 내용이에요. 아래에서 확인해 주세요."})
+                       "headline": f"{done} 이어서 {kind}{'을' if (ord(kind[-1]) - 0xAC00) % 28 else '를'} 만들 내용이에요. 아래에서 확인해 주세요."})
