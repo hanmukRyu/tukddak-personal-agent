@@ -415,7 +415,7 @@ def prepare(ctx: Ctx, a: dict) -> dict:
     try:
         exists = any(f["key"] == key for f in generation.folders())
     except (NotConnected, LoginExpired, TukddakError) as e:
-        raise Refused(generation.explain(e).replace("차감된 크레딧은 없다. ", "")) from e
+        raise Refused(generation.explain(e).replace("차감된 크레딧은 없다. ", ""), ui_summary=generation.line(e)) from e
     busy = running_for(key)
     if busy:
         raise Refused(busy["message"], ui_summary=busy["shown"], ui_asks=True)

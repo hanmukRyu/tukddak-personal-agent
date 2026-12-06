@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { loadTossPayments } from '@tosspayments/tosspayments-sdk'
 import { get, send, type Json } from './api'
 import { Icon, Rows } from './ui'
+import { hold, useHold } from './fresh'
 
 // 충전 시트는 앱 틀에 하나만 있다(ChargeHost). 카드는 열어 달라고만 한다. 카드 안에 두면 채팅을 다시 읽어 카드가 새로 그려질 때 결제 화면이 닫힌다.
 let openSheet: ((short: number) => void) | null = null
@@ -11,6 +12,7 @@ const openCharge = (short: number) => openSheet?.(short)
 
 export function ChargeHost() {
   const [short, setShort] = useState<number | null>(null)
+  useHold(short != null)      // 충전 시트와 결제 화면이 떠 있는 동안에는 화면을 새로 고치지 않는다(만든 주문과 고른 결제수단이 화면에만 있다)
   useEffect(() => {
     openSheet = setShort
     return () => { openSheet = null }
@@ -21,18 +23,19 @@ export function ChargeHost() {
 const num = (n: number) => Number(n).toLocaleString()
 const won = (n: number) => `${num(n)}원`
 
-/** 크레딧이 모자라 만들지 못했을 때: 얼마나 모자란지와, 바로 충전하거나 지금 잔액으로 만들 수 있는 만큼만 만드는 길. */
-export function CreditShortCard({ c, onPick }: { c: Json; onPick?: (text: string) => void }) {
-  const rows: [string, string][] = [['필요한 크레딧', num(c.needed)], ['지금 잔액', num(c.balance)]]
-  if (c.less) rows.push(['지금 만들 수 있는 양', `${c.less.count}문항까지`])
+/** 크레딧이 모자랄 때의 안내: 부탁한 자료에 필요한 크레딧과 지금 잔액, 그리고 충전하는 길.
+    줄여서 만들 수 있으면 이 카드 바로 아래에 줄인 구성의 확인 카드가 붙는다(서버가 계산한 것이다. app/generation.py 의 short).
+    이 앱에서 충전할 수 없으면(c.charge 가 false) 단추 없이 뚝딱 웹을 안내한다. */
+export function CreditShortCard({ c }: { c: Json }) {
+  const rows: [string, string][] = [...(c.asked ? [['부탁하신 자료', String(c.asked)] as [string, string]] : []), ['필요한 크레딧', num(c.needed)], ['지금 잔액', num(c.balance)]]
   return (
     <div className="card credit-card" data-card="credit_short">
       <div className="card-title"><span className="q">!</span><b>{num(c.short)}크레딧이 모자라요</b></div>
       <Rows rows={rows} />
-      <div className="card-actions">
-        <button type="button" className="pill black" onClick={() => openCharge(c.short)}>크레딧 충전</button>
-        {c.less && <button type="button" className="pill white" disabled={!onPick} onClick={() => onPick?.(c.less.text)}>{c.less.count}문항만 만들기</button>}
-      </div>
+      {c.none && <small className="muted">지금 잔액으로는 만들 수 있는 자료가 없어요.</small>}
+      {c.charge !== false      /* 이 값이 없는 예전 카드는 충전이 켜져 있을 때만 떴다 */
+        ? <div className="card-actions"><button type="button" className="pill black" onClick={() => openCharge(c.short)}>크레딧 충전</button></div>
+        : <small className="muted">충전은 PC 의 뚝딱 웹에서 할 수 있어요.</small>}
     </div>
   )
 }
@@ -207,6 +210,7 @@ export function useChargeReturn(onResult: (r: Json) => void): boolean {
     const pay = q.get('pay')
     if (!pay || handled) return
     handled = true
+    const done = hold()      // 결과를 알릴 때까지 화면을 새로 고치지 않는다. 결제 값은 아래에서 주소에서 지우므로, 승인을 다시 묻는 틈에 새로 고치면 결제가 승인 없이 남는다
     window.history.replaceState(null, '', window.location.pathname)
     const confirm = async (left: number): Promise<Json> => {
       try {
@@ -223,7 +227,7 @@ export function useChargeReturn(onResult: (r: Json) => void): boolean {
           .then((r) => ({ ...r, cancelled: ['PAY_PROCESS_CANCELED', 'USER_CANCEL'].includes(q.get('code') ?? '') }))
     job.then(onResult)
       .catch((e) => onResult({ status: 'error', message: /^4\d\d /.test(String(e?.message)) ? '결제를 승인하지 않았어요. 나간 돈은 없어요.' : '서버에 닿지 못했어요. 충전됐다면 대화에 충전 카드가 남아 있어요.' }))
-      .finally(() => setWorking(false))
+      .finally(() => { setWorking(false); done() })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return working
 }

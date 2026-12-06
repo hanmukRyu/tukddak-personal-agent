@@ -3,6 +3,7 @@
  *  이 브라우저에서는 건넨 뒤 바로 지운다(토큰을 저장소에 남겨 두지 않으려고). 뚝딱 쪽 로그인은 끊지 않는다.
  *  (supabase-js 의 signOut 은 scope 가 'local' 이어도 서버에 로그아웃을 보내 그 세션과 갱신 토큰을 끊는다. 그러면 서버가 방금 보관한 토큰이 죽으므로 쓰지 않는다.) */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { during, sawBuild } from './fresh'
 
 export type AuthUser = { email: string }
 export type AuthConfig = { required: boolean; supabase_url: string | null; supabase_key: string | null; user: AuthUser | null }
@@ -28,7 +29,7 @@ function forgetLocally() {
 }
 
 export async function loadConfig(): Promise<AuthConfig> {
-  const r = await fetch('/api/auth/config')
+  const r = sawBuild(await fetch('/api/auth/config'))      // 화면을 열자마자 묻는 것이라, 브라우저가 예전 화면을 내줬다면 여기서 안다
   if (!r.ok) throw new Error(`${r.status}`)
   return r.json()
 }
@@ -37,7 +38,11 @@ export async function loadConfig(): Promise<AuthConfig> {
 export const warmUp = (cfg: AuthConfig) => { supabase(cfg).catch(() => {}) }
 
 /** 뚝딱에서 받은 토큰을 서버의 세션 쿠키로 바꾼다. */
-async function exchange(session: { access_token: string; refresh_token?: string | null }): Promise<AuthUser> {
+function exchange(session: { access_token: string; refresh_token?: string | null }): Promise<AuthUser> {
+  return during(() => exchangeNow(session))      // 로그인을 끝내는 동안에는 화면을 새로 고치지 않는다
+}
+
+async function exchangeNow(session: { access_token: string; refresh_token?: string | null }): Promise<AuthUser> {
   const r = await fetch('/api/auth/session', { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ access_token: session.access_token, refresh_token: session.refresh_token ?? null }) })
   forgetLocally()
@@ -54,15 +59,18 @@ export async function finishRedirect(cfg: AuthConfig): Promise<AuthUser | null> 
   // 토스에서 결제를 마치거나 그만두고 돌아온 주소(?pay=…)에도 code 가 붙는다(실패 코드). 그것은 로그인 복귀가 아니다(Charge.tsx 가 다룬다).
   const returned = !url.searchParams.has('pay') && (url.searchParams.has('code') || hash.has('access_token') || failed != null)
   if (!returned) return null
-  try {
-    if (failed) throw new Error('로그인이 끝나지 않았어요. 다시 시도해 주세요.')
-    const sb = await supabase(cfg)
-    const { data, error } = await sb.auth.getSession()   // 주소에 실려 온 코드를 클라이언트가 세션으로 바꿔 둔다
-    if (error || !data.session) throw new Error('로그인이 끝나지 않았어요. 다시 시도해 주세요.')
-    return await exchange(data.session)
-  } finally {
-    window.history.replaceState(null, '', url.origin + url.pathname)   // 코드가 주소창과 기록에 남지 않게
-  }
+  // 로그인을 끝낼 때까지 화면을 새로 고치지 않는다. 클라이언트는 코드를 세션으로 바꾸자마자 주소에서 코드를 지우는데, 그때 새로 고치면 로그인이 반만 된다
+  return during(async () => {
+    try {
+      if (failed) throw new Error('로그인이 끝나지 않았어요. 다시 시도해 주세요.')
+      const sb = await supabase(cfg)
+      const { data, error } = await sb.auth.getSession()   // 주소에 실려 온 코드를 클라이언트가 세션으로 바꿔 둔다
+      if (error || !data.session) throw new Error('로그인이 끝나지 않았어요. 다시 시도해 주세요.')
+      return await exchange(data.session)
+    } finally {
+      window.history.replaceState(null, '', url.origin + url.pathname)   // 코드가 주소창과 기록에 남지 않게
+    }
+  })
 }
 
 /** 카카오·네이버·Google 로 간다. 로그인을 마치면 이 주소로 돌아온다. */

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type Whee
 import { createPortal } from 'react-dom'
 import { get, send, type Json } from './api'
 import { Icon } from './ui'
+import { useHold } from './fresh'
 
 const KEYS: [string, string][] = [['Backspace', '지우기'], ['Enter', 'Enter'], ['Tab', '다음 칸']]
 
@@ -18,6 +19,7 @@ export function LiveView({ live, title, hint, doneLabel = '다 했어요', onDon
   const [gone, setGone] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  useHold()      // 선생님이 이 창에서 직접 하고 있는 일은 화면을 새로 고치면 끊긴다
   const [secret, setSecret] = useState(false)      // 브라우저에서 고른 칸이 비밀번호 칸이다. 넣는 글자를 가려서 보여 준다
   const img = useRef<HTMLImageElement>(null)
   const last = useRef('')

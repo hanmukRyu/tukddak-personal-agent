@@ -48,14 +48,14 @@ function Work({ name, approvals, tasks, handoffs, reload, openThread }: Omit<Pro
     <>
       {nothing && <Empty>아직 맡겨 둔 일이 없어요. 대화에서 부탁하시면 여기에 모여요.</Empty>}
       {(pending.length > 0 || openHandoffs.length > 0) && <h3 className="section">확인이 필요해요</h3>}
-      {pending.map((a) => <div key={`a${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} />{goto(a.thread_id)}</div>)}
+      {pending.map((a) => <div key={`a${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} plain />{goto(a.thread_id)}</div>)}
       {openHandoffs.map((h) => <div key={`h${h.id}`} className="stack"><HandoffCard h={h} onChange={reload} />{goto(h.thread_id)}</div>)}
       {(doing.length > 0 || running.length > 0) && <h3 className="section">하는 중</h3>}
-      {doing.map((a) => <div key={`a${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} />{goto(a.thread_id)}</div>)}
+      {doing.map((a) => <div key={`a${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} plain />{goto(a.thread_id)}</div>)}
       {running.map((t) => <div key={t.id} className="stack"><TaskCard task={t} title={t.title} name={name} onChange={reload} />{goto(t.thread_id)}</div>)}
       {(doneTasks.length > 0 || decided.length > 0) && <h3 className="section">끝난 일</h3>}
       {doneTasks.map((t) => <div key={t.id} className="stack"><TaskCard task={t} title={t.title} name={name} onChange={reload} /></div>)}
-      {decided.map((a) => <div key={`d${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} /></div>)}
+      {decided.map((a) => <div key={`d${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} plain /></div>)}
     </>
   )
 }

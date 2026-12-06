@@ -380,7 +380,10 @@ class FakeLLM:
                 yield from _emit(follow.text)
                 yield ("done", follow)
                 return
-            if out.get("status") == "approval_required":
+            told = re.search(r'이 문장을 그대로 말하고 더 설명하지 않는다: "([^"]+)"', str(out.get("prepared") or "") + str(out.get("message") or ""))
+            if told:      # 도구가 답에 쓸 문장을 정해 줬다(크레딧이 모자랄 때의 숫자처럼 모델이 바꾸면 안 되는 말)
+                text = told.group(1)
+            elif out.get("status") == "approval_required":
                 text = "승인 카드를 띄웠어요. 승인하시면 진행할게요."
             elif out.get("status") == "error":
                 text = f"처리하지 못했어요: {out.get('message')}"
@@ -599,9 +602,10 @@ def _chain_tukddak(user_text: str, out: dict) -> LLMResult | None:
         month, grade, lo, hi = (int(x) for x in mock.groups())
         year = time.localtime().tm_year
         count = re.search(r"(\d+)\s*(문제|문항)", user_text)
+        kind = "workbook" if "워크북" in user_text else "variant"
         return LLMResult(f"{month}월 고{grade} 모의고사 {lo}~{hi}번으로 준비했어요. 아래 내용이 맞으면 '만들기'만 눌러 주세요.",
-                         [ToolCall("", "tukddak_generate", {"kind": "variant", "refs": [f"q:{grade}-{year}-{month}-{n}" for n in range(lo, hi + 1)],
-                                                           **({"count": int(count.group(1))} if count else {})})])
+                         [ToolCall("", "tukddak_generate", {"kind": kind, "refs": [f"q:{grade}-{year}-{month}-{n}" for n in range(lo, hi + 1)],
+                                                           **({"count": int(count.group(1))} if count and kind == "variant" else {})})])
     if not ranges:
         return LLMResult("뚝딱에 저장해 두신 범위를 찾지 못했어요. 뚝딱 웹에서 지문을 등록해 주시면 여기서 바로 만들 수 있어요.")
     args: dict[str, Any] = {"kind": "workbook" if "워크북" in user_text else "variant", "refs": ranges[0]["refs"]}

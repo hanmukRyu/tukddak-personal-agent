@@ -168,13 +168,14 @@ def test_stop_keeps_what_was_made_and_refunds_the_rest(tk):
     assert len(tk.c.get(f"/api/generations/{task['id']}/items").json()["items"]) == o["made"]
 
 
-def test_not_enough_credits_is_refused_before_any_card(tk):
-    out = ask(tk, types=[{"type_id": 12}], count=100)       # 100문항 × 15 = 1,500 > 1,240
-    tool = [e for e in out["events"] if e["type"] == "tool" and e["name"] == "tukddak_generate"][0]
-    assert tool["status"] == "error" and "1500크레딧이 필요하고 지금 잔액은 1240크레딧" in tool["summary"] and "차감된 것도 없다" in tool["summary"]
-    assert tk.c.get("/api/approvals").json() == [] and tk.world.starts() == [] and tk.world.balance() == 1240
-    given = json.loads(tk.fake.seen_inputs[-1][-1]["output"])      # 모델에게는 원인과 숫자, 다음에 할 일이 간다
-    assert given["status"] == "error" and given["needed"] == 1500 and given["balance"] == 1240 and "문항 수나 범위를 줄이거나" in given["message"]
+def test_not_enough_credits_offers_what_the_balance_can_make(tk):
+    """크레딧이 모자라면 부탁한 대로의 카드는 뜨지 않는다. 서버가 지금 잔액에 맞게 줄인 카드를 띄운다(자세한 것은 tests/test_credit_short.py)."""
+    card = ask(tk, types=[{"type_id": 12}], count=100)       # 100문항 × 15 = 1,500 > 1,240
+    assert card["title"] == "1,230크레딧으로 줄여서 만들까요?" and dict(card["rows"])["자료"] == "변형문제 82문항"
+    assert card["above"]["needed"] == 1500 and card["above"]["balance"] == 1240
+    assert tk.world.starts() == [] and tk.world.balance() == 1240
+    given = json.loads(tk.fake.seen_inputs[-1][-1]["output"])      # 모델에게는 서버가 계산한 문장이 간다
+    assert given["status"] == "approval_required" and "변형문제 100문항에는 1,500크레딧이 필요한데 지금 잔액은 1,240크레딧이라 260크레딧이 모자라요." in given["prepared"]
 
 
 def test_balance_dropping_after_the_card_stops_the_start(tk):
