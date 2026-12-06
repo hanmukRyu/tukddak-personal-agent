@@ -749,7 +749,13 @@ def short_text(att: dict) -> str | None:
 def passage_counts(att: dict) -> dict:
     """읽어 온 자료에 영어 지문이 몇 개이고 그 가운데 뚝딱 자료함에 넣을 수 있는 것이 몇 개인지. 웹에서 찾아 온 글이 쓸 수 있는 지문인지 모델이 가리는 데 쓴다."""
     texts = [_clean_passage(it["passage"]) for it in (att.get("reading") or {}).get("items") or [] if has_passage(it) and not it.get("same_passage")]
-    return {"english_passages": len(texts), "fits_tukddak": sum(1 for t in texts if REG_MIN <= len(t) <= REG_MAX)}
+    fits = sum(1 for t in texts if REG_MIN <= len(t) <= REG_MAX)
+    # 문장마다 해설을 단 글은 본문이 짧은 토막 여럿으로 읽힌다(2026-12-06 stage: 25개 가운데 2개만 넣을 수 있었고, 그 둘도 본문의 한 토막이었다). 그런 글은 그 과의 본문으로 쓰지 않는다.
+    return {"english_passages": len(texts), "fits_tukddak": fits, **({"in_pieces": True, "pieces_note": IN_PIECES_NOTE} if len(texts) >= 4 and fits * 2 < len(texts) else {})}
+
+
+IN_PIECES_NOTE = ("이 글은 본문이 문장이나 짧은 토막으로 쪼개져 있다(문장마다 해설을 단 글). 자료함에 넣을 수 있는 것은 그 가운데 몇 토막뿐이라 그 과의 본문으로 쓸 수 없다. "
+                  "이 자료로 자료함 확인 카드를 띄우지 않고, 본문이 통째로 실린 다른 주소나 페이지에 붙은 파일을 찾아본다.")
 
 
 def digest(att: dict) -> str:
