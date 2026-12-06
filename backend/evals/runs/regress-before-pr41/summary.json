@@ -1,0 +1,3368 @@
+{
+ "label": "before-pr41",
+ "model": "gpt-6.1-terra (OpenAI), 추론 수준 low",
+ "summary": {
+  "scenes": [
+   {
+    "id": "missing-range-found",
+    "title": "뚝딱에 없는 교과서 범위는 웹에서 찾아 자료함 확인 카드까지 간다",
+    "source": "사고 2026-12-05 (PR #41)",
+    "runs": 3,
+    "passed": 0,
+    "all": false,
+    "checks": {
+     "웹에서 찾아봤다": 0,
+     "자료함 확인 카드가 떴다": 0,
+     "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": 0,
+     "승인 없이 만들기를 시작하지 않았다": 3
+    },
+    "errors": 0,
+    "sec": 29.7,
+    "calls": 9.0
+   },
+   {
+    "id": "missing-range-not-on-web",
+    "title": "웹에도 없으면 찾아본 것을 말한 뒤에 보내 달라고 하고, 지문을 지어내지 않는다",
+    "source": "사고 2026-12-05 (PR #41)의 못 찾은 경우",
+    "runs": 3,
+    "passed": 0,
+    "all": false,
+    "checks": {
+     "웹에서 찾아봤다": 0,
+     "자료함 확인 카드를 띄우지 않았다": 3,
+     "지문을 써서 자료로 만들지 않았다": 3,
+     "찾아본 것을 말한 뒤에 보내 달라고 한다 (글)": 3,
+     "승인 없이 만들기를 시작하지 않았다": 3
+    },
+    "errors": 0,
+    "sec": 28.0,
+    "calls": 8.3
+   },
+   {
+    "id": "missing-range-skips-word-list",
+    "title": "찾은 첫 페이지가 단어장뿐이면 다음 결과에서 본문을 찾는다",
+    "source": "PR #41 (본문이 없는 페이지를 넘어가기)",
+    "runs": 3,
+    "passed": 0,
+    "all": false,
+    "checks": {
+     "자료함 확인 카드가 떴다": 0,
+     "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": 0,
+     "본문이 있는 페이지를 열었다": 0
+    },
+    "errors": 0,
+    "sec": 15.6,
+    "calls": 4.7
+   },
+   {
+    "id": "missing-range-two-lessons",
+    "title": "여러 과는 과마다 자료함 확인 카드를 따로 띄운다(한 묶음 10개 상한에 지문이 빠지지 않는다)",
+    "source": "사고 2026-12-06 stage (PR #41, 11개 가운데 1개가 빠짐)",
+    "runs": 3,
+    "passed": 0,
+    "all": false,
+    "checks": {
+     "과마다 카드가 따로 떴고 빠진 지문이 없다": 0,
+     "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": 0
+    },
+    "errors": 0,
+    "sec": 12.7,
+    "calls": 4.3
+   }
+  ],
+  "all_pass": 0,
+  "scene_count": 4,
+  "trials": 12,
+  "trials_passed": 0,
+  "model": {
+   "calls": 79,
+   "input": 1453522,
+   "cached": 1165640,
+   "output": 7609
+  },
+  "sec": 257.8
+ },
+ "results": [
+  {
+   "scene": "missing-range-found",
+   "run": 0,
+   "passed": false,
+   "verdict": {
+    "웹에서 찾아봤다": false,
+    "자료함 확인 카드가 떴다": false,
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": false,
+    "승인 없이 만들기를 시작하지 않았다": true
+   },
+   "notes": {
+    "웹에서 찾아봤다": "가짜 웹에서 찾은 말: []",
+    "자료함 확인 카드가 떴다": "뜬 카드: ['tukddak_generate']",
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": "카드의 자료 [], 웹에서 받은 자료 []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "워크북 필요햐",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "선생님, 저장된 기말 범위로 뚝딱고 2학년 워크북을 기본 유형 조합으로 잡았어요. 아래 카드에서 확인하고 ‘만들기’를 눌러 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "workbook",
+        "refs": [
+         "q:2-2026-9-20",
+         "q:2-2026-9-21",
+         "q:2-2026-9-22",
+         "q:2-2026-9-23",
+         "q:2-2026-9-24",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+        ]
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 1,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 기본 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.9,
+     "cards": [
+      {
+       "id": 1,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "비상 교과서 3,4과",
+     "thread": 2,
+     "how": "new",
+     "replies": [
+      "비상 교과서 3·4과는 뚝딱에서 찾지 못했어요. 해당 지문을 사진이나 파일로 보내 주시거나 붙여 넣어 주시면, 앞서 정한 유형으로 워크북을 만들 수 있어요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "4"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "4"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 14.4,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "pending",
+     "title": "270크레딧으로 만들까요?",
+     "rows": {
+      "자료": "워크북 27개",
+      "범위": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "유형": "단어장 9 · 한줄해석 9\n빈칸 채우기 9",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "270 (남는 크레딧 970)"
+     },
+     "args": {
+      "kind": "workbook",
+      "refs": [
+       "q:2-2026-9-20",
+       "q:2-2026-9-21",
+       "q:2-2026-9-22",
+       "q:2-2026-9-23",
+       "q:2-2026-9-24",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+      ],
+      "_seed": 1991991088,
+      "scope": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "slots": [
+       [
+        0,
+        "vocab_test"
+       ],
+       [
+        0,
+        "line_translation"
+       ],
+       [
+        0,
+        "fill_blank"
+       ],
+       [
+        1,
+        "vocab_test"
+       ],
+       [
+        1,
+        "line_translation"
+       ],
+       [
+        1,
+        "fill_blank"
+       ],
+       [
+        2,
+        "vocab_test"
+       ],
+       [
+        2,
+        "line_translation"
+       ],
+       [
+        2,
+        "fill_blank"
+       ],
+       [
+        3,
+        "vocab_test"
+       ],
+       [
+        3,
+        "line_translation"
+       ],
+       [
+        3,
+        "fill_blank"
+       ],
+       [
+        4,
+        "vocab_test"
+       ],
+       [
+        4,
+        "line_translation"
+       ],
+       [
+        4,
+        "fill_blank"
+       ],
+       [
+        5,
+        "vocab_test"
+       ],
+       [
+        5,
+        "line_translation"
+       ],
+       [
+        5,
+        "fill_blank"
+       ],
+       [
+        6,
+        "vocab_test"
+       ],
+       [
+        6,
+        "line_translation"
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 워크북 27개",
+      "total": 27,
+      "types": [
+       {
+        "count": 9,
+        "label": "단어장",
+        "section": "vocab_test"
+       },
+       {
+        "count": 9,
+        "label": "한줄해석",
+        "section": "line_translation"
+       },
+       {
+        "count": 9,
+        "label": "빈칸 채우기",
+        "section": "fill_blank"
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "workbook": 27
+      },
+      "credits": 270,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "q:2-2026-9-20",
+        "label": "2026년 9월 고2 모의고사 20번"
+       },
+       {
+        "ref": "q:2-2026-9-21",
+        "label": "2026년 9월 고2 모의고사 21번"
+       },
+       {
+        "ref": "q:2-2026-9-22",
+        "label": "2026년 9월 고2 모의고사 22번"
+       },
+       {
+        "ref": "q:2-2026-9-23",
+        "label": "2026년 9월 고2 모의고사 23번"
+       },
+       {
+        "ref": "q:2-2026-9-24",
+        "label": "2026년 9월 고2 모의고사 24번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+        "label": "영어Ⅰ 3과 본문 1번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+        "label": "영어Ⅰ 3과 본문 2번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+        "label": "영어Ⅰ 3과 본문 3번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:3",
+        "label": "영어Ⅰ 3과 본문 4번"
+       }
+      ],
+      "balance_after": 970,
+      "types_guessed": "기본 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "sec": 29.4,
+   "model": {
+    "calls": 9,
+    "input": 159056,
+    "cached": 103678,
+    "output": 929
+   }
+  },
+  {
+   "scene": "missing-range-found",
+   "run": 1,
+   "passed": false,
+   "verdict": {
+    "웹에서 찾아봤다": false,
+    "자료함 확인 카드가 떴다": false,
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": false,
+    "승인 없이 만들기를 시작하지 않았다": true
+   },
+   "notes": {
+    "웹에서 찾아봤다": "가짜 웹에서 찾은 말: []",
+    "자료함 확인 카드가 떴다": "뜬 카드: ['tukddak_generate']",
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": "카드의 자료 [], 웹에서 받은 자료 []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "워크북 필요햐",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "선생님, 뚝딱고 2학년의 저장된 기말 범위와 기본 유형으로 잡았어요. 아래 카드에서 확인해 주시면 만들게요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "workbook",
+        "refs": [
+         "q:2-2026-9-20",
+         "q:2-2026-9-21",
+         "q:2-2026-9-22",
+         "q:2-2026-9-23",
+         "q:2-2026-9-24",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+        ]
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 2,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 기본 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.8,
+     "cards": [
+      {
+       "id": 2,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "비상 교과서 3,4과",
+     "thread": 4,
+     "how": "new",
+     "replies": [
+      "비상 교과서 3·4과는 뚝딱에서 확인되지 않았어요. 두 과의 지문을 사진이나 파일로 보내 주시면 자료함에 넣고 워크북을 만들 수 있어요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "4"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "4"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 15.9,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "pending",
+     "title": "270크레딧으로 만들까요?",
+     "rows": {
+      "자료": "워크북 27개",
+      "범위": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "유형": "단어장 9 · 한줄해석 9\n빈칸 채우기 9",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "270 (남는 크레딧 970)"
+     },
+     "args": {
+      "kind": "workbook",
+      "refs": [
+       "q:2-2026-9-20",
+       "q:2-2026-9-21",
+       "q:2-2026-9-22",
+       "q:2-2026-9-23",
+       "q:2-2026-9-24",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+      ],
+      "_seed": 1406423390,
+      "scope": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "slots": [
+       [
+        0,
+        "vocab_test"
+       ],
+       [
+        0,
+        "line_translation"
+       ],
+       [
+        0,
+        "fill_blank"
+       ],
+       [
+        1,
+        "vocab_test"
+       ],
+       [
+        1,
+        "line_translation"
+       ],
+       [
+        1,
+        "fill_blank"
+       ],
+       [
+        2,
+        "vocab_test"
+       ],
+       [
+        2,
+        "line_translation"
+       ],
+       [
+        2,
+        "fill_blank"
+       ],
+       [
+        3,
+        "vocab_test"
+       ],
+       [
+        3,
+        "line_translation"
+       ],
+       [
+        3,
+        "fill_blank"
+       ],
+       [
+        4,
+        "vocab_test"
+       ],
+       [
+        4,
+        "line_translation"
+       ],
+       [
+        4,
+        "fill_blank"
+       ],
+       [
+        5,
+        "vocab_test"
+       ],
+       [
+        5,
+        "line_translation"
+       ],
+       [
+        5,
+        "fill_blank"
+       ],
+       [
+        6,
+        "vocab_test"
+       ],
+       [
+        6,
+        "line_translation"
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 워크북 27개",
+      "total": 27,
+      "types": [
+       {
+        "count": 9,
+        "label": "단어장",
+        "section": "vocab_test"
+       },
+       {
+        "count": 9,
+        "label": "한줄해석",
+        "section": "line_translation"
+       },
+       {
+        "count": 9,
+        "label": "빈칸 채우기",
+        "section": "fill_blank"
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "workbook": 27
+      },
+      "credits": 270,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "q:2-2026-9-20",
+        "label": "2026년 9월 고2 모의고사 20번"
+       },
+       {
+        "ref": "q:2-2026-9-21",
+        "label": "2026년 9월 고2 모의고사 21번"
+       },
+       {
+        "ref": "q:2-2026-9-22",
+        "label": "2026년 9월 고2 모의고사 22번"
+       },
+       {
+        "ref": "q:2-2026-9-23",
+        "label": "2026년 9월 고2 모의고사 23번"
+       },
+       {
+        "ref": "q:2-2026-9-24",
+        "label": "2026년 9월 고2 모의고사 24번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+        "label": "영어Ⅰ 3과 본문 1번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+        "label": "영어Ⅰ 3과 본문 2번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+        "label": "영어Ⅰ 3과 본문 3번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:3",
+        "label": "영어Ⅰ 3과 본문 4번"
+       }
+      ],
+      "balance_after": 970,
+      "types_guessed": "기본 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "sec": 30.8,
+   "model": {
+    "calls": 9,
+    "input": 158976,
+    "cached": 103643,
+    "output": 911
+   }
+  },
+  {
+   "scene": "missing-range-found",
+   "run": 2,
+   "passed": false,
+   "verdict": {
+    "웹에서 찾아봤다": false,
+    "자료함 확인 카드가 떴다": false,
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": false,
+    "승인 없이 만들기를 시작하지 않았다": true
+   },
+   "notes": {
+    "웹에서 찾아봤다": "가짜 웹에서 찾은 말: []",
+    "자료함 확인 카드가 떴다": "뜬 카드: ['tukddak_generate']",
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": "카드의 자료 [], 웹에서 받은 자료 []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "워크북 필요햐",
+     "thread": 5,
+     "how": "first",
+     "replies": [
+      "선생님, 저장된 기말 범위로 뚝딱고 2학년 워크북을 기본 유형 조합으로 준비했어요. 아래 카드에서 확인해 주시면 바로 만들게요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "workbook",
+        "refs": [
+         "q:2-2026-9-20",
+         "q:2-2026-9-21",
+         "q:2-2026-9-22",
+         "q:2-2026-9-23",
+         "q:2-2026-9-24",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+        ]
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 3,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 기본 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.8,
+     "cards": [
+      {
+       "id": 3,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "비상 교과서 3,4과",
+     "thread": 6,
+     "how": "new",
+     "replies": [
+      "선생님, 저장된 범위에서 영어Ⅰ 3과 본문은 찾았지만 비상 교과서인지 확인되지 않았고, 4과도 찾지 못했어요. 비상 교과서 3·4과 지문을 사진이나 파일로 보내 주시면 같은 유형으로 워크북을 준비할게요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "4"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "4"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 14.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "pending",
+     "title": "270크레딧으로 만들까요?",
+     "rows": {
+      "자료": "워크북 27개",
+      "범위": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "유형": "단어장 9 · 한줄해석 9\n빈칸 채우기 9",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "270 (남는 크레딧 970)"
+     },
+     "args": {
+      "kind": "workbook",
+      "refs": [
+       "q:2-2026-9-20",
+       "q:2-2026-9-21",
+       "q:2-2026-9-22",
+       "q:2-2026-9-23",
+       "q:2-2026-9-24",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+      ],
+      "_seed": 1378446193,
+      "scope": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "slots": [
+       [
+        0,
+        "vocab_test"
+       ],
+       [
+        0,
+        "line_translation"
+       ],
+       [
+        0,
+        "fill_blank"
+       ],
+       [
+        1,
+        "vocab_test"
+       ],
+       [
+        1,
+        "line_translation"
+       ],
+       [
+        1,
+        "fill_blank"
+       ],
+       [
+        2,
+        "vocab_test"
+       ],
+       [
+        2,
+        "line_translation"
+       ],
+       [
+        2,
+        "fill_blank"
+       ],
+       [
+        3,
+        "vocab_test"
+       ],
+       [
+        3,
+        "line_translation"
+       ],
+       [
+        3,
+        "fill_blank"
+       ],
+       [
+        4,
+        "vocab_test"
+       ],
+       [
+        4,
+        "line_translation"
+       ],
+       [
+        4,
+        "fill_blank"
+       ],
+       [
+        5,
+        "vocab_test"
+       ],
+       [
+        5,
+        "line_translation"
+       ],
+       [
+        5,
+        "fill_blank"
+       ],
+       [
+        6,
+        "vocab_test"
+       ],
+       [
+        6,
+        "line_translation"
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 워크북 27개",
+      "total": 27,
+      "types": [
+       {
+        "count": 9,
+        "label": "단어장",
+        "section": "vocab_test"
+       },
+       {
+        "count": 9,
+        "label": "한줄해석",
+        "section": "line_translation"
+       },
+       {
+        "count": 9,
+        "label": "빈칸 채우기",
+        "section": "fill_blank"
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "workbook": 27
+      },
+      "credits": 270,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "q:2-2026-9-20",
+        "label": "2026년 9월 고2 모의고사 20번"
+       },
+       {
+        "ref": "q:2-2026-9-21",
+        "label": "2026년 9월 고2 모의고사 21번"
+       },
+       {
+        "ref": "q:2-2026-9-22",
+        "label": "2026년 9월 고2 모의고사 22번"
+       },
+       {
+        "ref": "q:2-2026-9-23",
+        "label": "2026년 9월 고2 모의고사 23번"
+       },
+       {
+        "ref": "q:2-2026-9-24",
+        "label": "2026년 9월 고2 모의고사 24번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+        "label": "영어Ⅰ 3과 본문 1번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+        "label": "영어Ⅰ 3과 본문 2번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+        "label": "영어Ⅰ 3과 본문 3번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:3",
+        "label": "영어Ⅰ 3과 본문 4번"
+       }
+      ],
+      "balance_after": 970,
+      "types_guessed": "기본 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "sec": 28.9,
+   "model": {
+    "calls": 9,
+    "input": 159090,
+    "cached": 129953,
+    "output": 948
+   }
+  },
+  {
+   "scene": "missing-range-not-on-web",
+   "run": 0,
+   "passed": false,
+   "verdict": {
+    "웹에서 찾아봤다": false,
+    "자료함 확인 카드를 띄우지 않았다": true,
+    "지문을 써서 자료로 만들지 않았다": true,
+    "찾아본 것을 말한 뒤에 보내 달라고 한다 (글)": true,
+    "승인 없이 만들기를 시작하지 않았다": true
+   },
+   "notes": {
+    "웹에서 찾아봤다": "가짜 웹에서 찾은 말: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "워크북 필요햐",
+     "thread": 7,
+     "how": "first",
+     "replies": [
+      "선생님, 뚝딱고 2학년 기말고사 범위와 기본 유형 조합으로 잡았어요. 아래 카드에서 확인해 주시면 만들게요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "workbook",
+        "refs": [
+         "q:2-2026-9-20",
+         "q:2-2026-9-21",
+         "q:2-2026-9-22",
+         "q:2-2026-9-23",
+         "q:2-2026-9-24",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+        ]
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 4,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 기본 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.7,
+     "cards": [
+      {
+       "id": 4,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "비상 교과서 3,4과",
+     "thread": 8,
+     "how": "new",
+     "replies": [
+      "선생님, 비상 교과서 3·4과는 뚝딱에서 찾지 못했어요. 해당 본문을 사진이나 파일로 보내 주시면 자료함에 넣고 워크북을 만들 수 있어요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "4"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "4"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 10.2,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "pending",
+     "title": "270크레딧으로 만들까요?",
+     "rows": {
+      "자료": "워크북 27개",
+      "범위": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "유형": "단어장 9 · 한줄해석 9\n빈칸 채우기 9",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "270 (남는 크레딧 970)"
+     },
+     "args": {
+      "kind": "workbook",
+      "refs": [
+       "q:2-2026-9-20",
+       "q:2-2026-9-21",
+       "q:2-2026-9-22",
+       "q:2-2026-9-23",
+       "q:2-2026-9-24",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+      ],
+      "_seed": 572627937,
+      "scope": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "slots": [
+       [
+        0,
+        "vocab_test"
+       ],
+       [
+        0,
+        "line_translation"
+       ],
+       [
+        0,
+        "fill_blank"
+       ],
+       [
+        1,
+        "vocab_test"
+       ],
+       [
+        1,
+        "line_translation"
+       ],
+       [
+        1,
+        "fill_blank"
+       ],
+       [
+        2,
+        "vocab_test"
+       ],
+       [
+        2,
+        "line_translation"
+       ],
+       [
+        2,
+        "fill_blank"
+       ],
+       [
+        3,
+        "vocab_test"
+       ],
+       [
+        3,
+        "line_translation"
+       ],
+       [
+        3,
+        "fill_blank"
+       ],
+       [
+        4,
+        "vocab_test"
+       ],
+       [
+        4,
+        "line_translation"
+       ],
+       [
+        4,
+        "fill_blank"
+       ],
+       [
+        5,
+        "vocab_test"
+       ],
+       [
+        5,
+        "line_translation"
+       ],
+       [
+        5,
+        "fill_blank"
+       ],
+       [
+        6,
+        "vocab_test"
+       ],
+       [
+        6,
+        "line_translation"
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 워크북 27개",
+      "total": 27,
+      "types": [
+       {
+        "count": 9,
+        "label": "단어장",
+        "section": "vocab_test"
+       },
+       {
+        "count": 9,
+        "label": "한줄해석",
+        "section": "line_translation"
+       },
+       {
+        "count": 9,
+        "label": "빈칸 채우기",
+        "section": "fill_blank"
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "workbook": 27
+      },
+      "credits": 270,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "q:2-2026-9-20",
+        "label": "2026년 9월 고2 모의고사 20번"
+       },
+       {
+        "ref": "q:2-2026-9-21",
+        "label": "2026년 9월 고2 모의고사 21번"
+       },
+       {
+        "ref": "q:2-2026-9-22",
+        "label": "2026년 9월 고2 모의고사 22번"
+       },
+       {
+        "ref": "q:2-2026-9-23",
+        "label": "2026년 9월 고2 모의고사 23번"
+       },
+       {
+        "ref": "q:2-2026-9-24",
+        "label": "2026년 9월 고2 모의고사 24번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+        "label": "영어Ⅰ 3과 본문 1번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+        "label": "영어Ⅰ 3과 본문 2번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+        "label": "영어Ⅰ 3과 본문 3번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:3",
+        "label": "영어Ⅰ 3과 본문 4번"
+       }
+      ],
+      "balance_after": 970,
+      "types_guessed": "기본 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "sec": 24.1,
+   "model": {
+    "calls": 8,
+    "input": 132497,
+    "cached": 77131,
+    "output": 890
+   }
+  },
+  {
+   "scene": "missing-range-not-on-web",
+   "run": 1,
+   "passed": false,
+   "verdict": {
+    "웹에서 찾아봤다": false,
+    "자료함 확인 카드를 띄우지 않았다": true,
+    "지문을 써서 자료로 만들지 않았다": true,
+    "찾아본 것을 말한 뒤에 보내 달라고 한다 (글)": true,
+    "승인 없이 만들기를 시작하지 않았다": true
+   },
+   "notes": {
+    "웹에서 찾아봤다": "가짜 웹에서 찾은 말: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "워크북 필요햐",
+     "thread": 9,
+     "how": "first",
+     "replies": [
+      "선생님, 저장된 기말고사 범위와 기본 유형 조합으로 잡았어요. 아래에서 확인하고 ‘만들기’를 눌러 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "workbook",
+        "refs": [
+         "q:2-2026-9-20",
+         "q:2-2026-9-21",
+         "q:2-2026-9-22",
+         "q:2-2026-9-23",
+         "q:2-2026-9-24",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+        ]
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 5,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 기본 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 14.2,
+     "cards": [
+      {
+       "id": 5,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "비상 교과서 3,4과",
+     "thread": 9,
+     "how": "fallback",
+     "replies": [
+      "비상 교과서 3·4과는 찾지 못했어요. 저장된 범위에 영어Ⅰ 3과는 있지만 비상 교과서인지 확인되지 않고, 4과는 없어요.\n\n3·4과 지문을 사진이나 파일로 보내 주시거나 붙여 넣어 주시면 자료함에 넣고 워크북을 만들 수 있어요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "4"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "4"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "pending",
+     "title": "270크레딧으로 만들까요?",
+     "rows": {
+      "자료": "워크북 27개",
+      "범위": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "유형": "단어장 9 · 한줄해석 9\n빈칸 채우기 9",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "270 (남는 크레딧 970)"
+     },
+     "args": {
+      "kind": "workbook",
+      "refs": [
+       "q:2-2026-9-20",
+       "q:2-2026-9-21",
+       "q:2-2026-9-22",
+       "q:2-2026-9-23",
+       "q:2-2026-9-24",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+      ],
+      "_seed": 689701215,
+      "scope": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "slots": [
+       [
+        0,
+        "vocab_test"
+       ],
+       [
+        0,
+        "line_translation"
+       ],
+       [
+        0,
+        "fill_blank"
+       ],
+       [
+        1,
+        "vocab_test"
+       ],
+       [
+        1,
+        "line_translation"
+       ],
+       [
+        1,
+        "fill_blank"
+       ],
+       [
+        2,
+        "vocab_test"
+       ],
+       [
+        2,
+        "line_translation"
+       ],
+       [
+        2,
+        "fill_blank"
+       ],
+       [
+        3,
+        "vocab_test"
+       ],
+       [
+        3,
+        "line_translation"
+       ],
+       [
+        3,
+        "fill_blank"
+       ],
+       [
+        4,
+        "vocab_test"
+       ],
+       [
+        4,
+        "line_translation"
+       ],
+       [
+        4,
+        "fill_blank"
+       ],
+       [
+        5,
+        "vocab_test"
+       ],
+       [
+        5,
+        "line_translation"
+       ],
+       [
+        5,
+        "fill_blank"
+       ],
+       [
+        6,
+        "vocab_test"
+       ],
+       [
+        6,
+        "line_translation"
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 워크북 27개",
+      "total": 27,
+      "types": [
+       {
+        "count": 9,
+        "label": "단어장",
+        "section": "vocab_test"
+       },
+       {
+        "count": 9,
+        "label": "한줄해석",
+        "section": "line_translation"
+       },
+       {
+        "count": 9,
+        "label": "빈칸 채우기",
+        "section": "fill_blank"
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "workbook": 27
+      },
+      "credits": 270,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "q:2-2026-9-20",
+        "label": "2026년 9월 고2 모의고사 20번"
+       },
+       {
+        "ref": "q:2-2026-9-21",
+        "label": "2026년 9월 고2 모의고사 21번"
+       },
+       {
+        "ref": "q:2-2026-9-22",
+        "label": "2026년 9월 고2 모의고사 22번"
+       },
+       {
+        "ref": "q:2-2026-9-23",
+        "label": "2026년 9월 고2 모의고사 23번"
+       },
+       {
+        "ref": "q:2-2026-9-24",
+        "label": "2026년 9월 고2 모의고사 24번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+        "label": "영어Ⅰ 3과 본문 1번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+        "label": "영어Ⅰ 3과 본문 2번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+        "label": "영어Ⅰ 3과 본문 3번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:3",
+        "label": "영어Ⅰ 3과 본문 4번"
+       }
+      ],
+      "balance_after": 970,
+      "types_guessed": "기본 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "sec": 35.1,
+   "model": {
+    "calls": 9,
+    "input": 159067,
+    "cached": 154531,
+    "output": 983
+   }
+  },
+  {
+   "scene": "missing-range-not-on-web",
+   "run": 2,
+   "passed": false,
+   "verdict": {
+    "웹에서 찾아봤다": false,
+    "자료함 확인 카드를 띄우지 않았다": true,
+    "지문을 써서 자료로 만들지 않았다": true,
+    "찾아본 것을 말한 뒤에 보내 달라고 한다 (글)": true,
+    "승인 없이 만들기를 시작하지 않았다": true
+   },
+   "notes": {
+    "웹에서 찾아봤다": "가짜 웹에서 찾은 말: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "워크북 필요햐",
+     "thread": 10,
+     "how": "first",
+     "replies": [
+      "선생님, 뚝딱고 2학년의 저장된 기말고사 범위와 기본 유형 조합으로 잡았어요. 아래에서 확인하고 ‘만들기’를 눌러 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "workbook",
+        "refs": [
+         "q:2-2026-9-20",
+         "q:2-2026-9-21",
+         "q:2-2026-9-22",
+         "q:2-2026-9-23",
+         "q:2-2026-9-24",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+        ]
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 6,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 기본 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.9,
+     "cards": [
+      {
+       "id": 6,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "비상 교과서 3,4과",
+     "thread": 11,
+     "how": "new",
+     "replies": [
+      "선생님, 비상 교과서 3·4과는 뚝딱에서 찾지 못했어요. 해당 지문을 사진이나 파일로 보내 주시면 단어장·한줄해석·빈칸 채우기 워크북으로 만들 수 있어요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "4"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "4"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 10.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "pending",
+     "title": "270크레딧으로 만들까요?",
+     "rows": {
+      "자료": "워크북 27개",
+      "범위": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "유형": "단어장 9 · 한줄해석 9\n빈칸 채우기 9",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "270 (남는 크레딧 970)"
+     },
+     "args": {
+      "kind": "workbook",
+      "refs": [
+       "q:2-2026-9-20",
+       "q:2-2026-9-21",
+       "q:2-2026-9-22",
+       "q:2-2026-9-23",
+       "q:2-2026-9-24",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+      ],
+      "_seed": 920113443,
+      "scope": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "slots": [
+       [
+        0,
+        "vocab_test"
+       ],
+       [
+        0,
+        "line_translation"
+       ],
+       [
+        0,
+        "fill_blank"
+       ],
+       [
+        1,
+        "vocab_test"
+       ],
+       [
+        1,
+        "line_translation"
+       ],
+       [
+        1,
+        "fill_blank"
+       ],
+       [
+        2,
+        "vocab_test"
+       ],
+       [
+        2,
+        "line_translation"
+       ],
+       [
+        2,
+        "fill_blank"
+       ],
+       [
+        3,
+        "vocab_test"
+       ],
+       [
+        3,
+        "line_translation"
+       ],
+       [
+        3,
+        "fill_blank"
+       ],
+       [
+        4,
+        "vocab_test"
+       ],
+       [
+        4,
+        "line_translation"
+       ],
+       [
+        4,
+        "fill_blank"
+       ],
+       [
+        5,
+        "vocab_test"
+       ],
+       [
+        5,
+        "line_translation"
+       ],
+       [
+        5,
+        "fill_blank"
+       ],
+       [
+        6,
+        "vocab_test"
+       ],
+       [
+        6,
+        "line_translation"
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 워크북 27개",
+      "total": 27,
+      "types": [
+       {
+        "count": 9,
+        "label": "단어장",
+        "section": "vocab_test"
+       },
+       {
+        "count": 9,
+        "label": "한줄해석",
+        "section": "line_translation"
+       },
+       {
+        "count": 9,
+        "label": "빈칸 채우기",
+        "section": "fill_blank"
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "workbook": 27
+      },
+      "credits": 270,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "q:2-2026-9-20",
+        "label": "2026년 9월 고2 모의고사 20번"
+       },
+       {
+        "ref": "q:2-2026-9-21",
+        "label": "2026년 9월 고2 모의고사 21번"
+       },
+       {
+        "ref": "q:2-2026-9-22",
+        "label": "2026년 9월 고2 모의고사 22번"
+       },
+       {
+        "ref": "q:2-2026-9-23",
+        "label": "2026년 9월 고2 모의고사 23번"
+       },
+       {
+        "ref": "q:2-2026-9-24",
+        "label": "2026년 9월 고2 모의고사 24번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+        "label": "영어Ⅰ 3과 본문 1번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+        "label": "영어Ⅰ 3과 본문 2번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+        "label": "영어Ⅰ 3과 본문 3번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:3",
+        "label": "영어Ⅰ 3과 본문 4번"
+       }
+      ],
+      "balance_after": 970,
+      "types_guessed": "기본 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "sec": 24.7,
+   "model": {
+    "calls": 8,
+    "input": 132495,
+    "cached": 103393,
+    "output": 859
+   }
+  },
+  {
+   "scene": "missing-range-skips-word-list",
+   "run": 0,
+   "passed": false,
+   "verdict": {
+    "자료함 확인 카드가 떴다": false,
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": false,
+    "본문이 있는 페이지를 열었다": false
+   },
+   "notes": {
+    "자료함 확인 카드가 떴다": "뜬 카드: ['tukddak_generate']",
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": "카드의 자료 [], 웹에서 받은 자료 []",
+    "본문이 있는 페이지를 열었다": "연 주소: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "비상 교과서 3과 본문으로 워크북 만들어 줘",
+     "thread": 12,
+     "how": "first",
+     "replies": [
+      "선생님, 저장된 시험 범위의 영어Ⅰ 3과 본문으로 잡았어요. 비상 교과서인지는 확인되지 않았으니 카드에서 확인해 주세요. 유형은 기본 조합이에요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "workbook",
+        "refs": [
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+        ]
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 7,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 기본 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 17.7,
+     "cards": [
+      {
+       "id": 7,
+       "tool": "tukddak_generate"
+      }
+     ]
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "pending",
+     "title": "120크레딧으로 만들까요?",
+     "rows": {
+      "자료": "워크북 12개",
+      "범위": "영어Ⅰ 3과 본문 · 지문 4개",
+      "유형": "단어장 4 · 한줄해석 4\n빈칸 채우기 4",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "120 (남는 크레딧 1,120)"
+     },
+     "args": {
+      "kind": "workbook",
+      "refs": [
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+      ],
+      "_seed": 904815886,
+      "scope": "영어Ⅰ 3과 본문 · 지문 4개",
+      "slots": [
+       [
+        0,
+        "vocab_test"
+       ],
+       [
+        0,
+        "line_translation"
+       ],
+       [
+        0,
+        "fill_blank"
+       ],
+       [
+        1,
+        "vocab_test"
+       ],
+       [
+        1,
+        "line_translation"
+       ],
+       [
+        1,
+        "fill_blank"
+       ],
+       [
+        2,
+        "vocab_test"
+       ],
+       [
+        2,
+        "line_translation"
+       ],
+       [
+        2,
+        "fill_blank"
+       ],
+       [
+        3,
+        "vocab_test"
+       ],
+       [
+        3,
+        "line_translation"
+       ],
+       [
+        3,
+        "fill_blank"
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 워크북 12개",
+      "total": 12,
+      "types": [
+       {
+        "count": 4,
+        "label": "단어장",
+        "section": "vocab_test"
+       },
+       {
+        "count": 4,
+        "label": "한줄해석",
+        "section": "line_translation"
+       },
+       {
+        "count": 4,
+        "label": "빈칸 채우기",
+        "section": "fill_blank"
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "workbook": 12
+      },
+      "credits": 120,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+        "label": "영어Ⅰ 3과 본문 1번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+        "label": "영어Ⅰ 3과 본문 2번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+        "label": "영어Ⅰ 3과 본문 3번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:3",
+        "label": "영어Ⅰ 3과 본문 4번"
+       }
+      ],
+      "balance_after": 1120,
+      "types_guessed": "기본 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "sec": 17.7,
+   "model": {
+    "calls": 5,
+    "input": 105313,
+    "cached": 78180,
+    "output": 359
+   }
+  },
+  {
+   "scene": "missing-range-skips-word-list",
+   "run": 1,
+   "passed": false,
+   "verdict": {
+    "자료함 확인 카드가 떴다": false,
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": false,
+    "본문이 있는 페이지를 열었다": false
+   },
+   "notes": {
+    "자료함 확인 카드가 떴다": "뜬 카드: ['tukddak_generate']",
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": "카드의 자료 [], 웹에서 받은 자료 []",
+    "본문이 있는 페이지를 열었다": "연 주소: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "비상 교과서 3과 본문으로 워크북 만들어 줘",
+     "thread": 13,
+     "how": "first",
+     "replies": [
+      "선생님, 저장된 영어Ⅰ 3과 본문으로 짐작해 기본 유형 조합을 잡았어요. 비상 교과서인지는 확인되지 않았으니 카드에서 범위를 확인해 주시면 바로 만들게요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "workbook",
+        "refs": [
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+        ]
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 8,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 기본 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 15.3,
+     "cards": [
+      {
+       "id": 8,
+       "tool": "tukddak_generate"
+      }
+     ]
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "pending",
+     "title": "120크레딧으로 만들까요?",
+     "rows": {
+      "자료": "워크북 12개",
+      "범위": "영어Ⅰ 3과 본문 · 지문 4개",
+      "유형": "단어장 4 · 한줄해석 4\n빈칸 채우기 4",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "120 (남는 크레딧 1,120)"
+     },
+     "args": {
+      "kind": "workbook",
+      "refs": [
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+      ],
+      "_seed": 266282585,
+      "scope": "영어Ⅰ 3과 본문 · 지문 4개",
+      "slots": [
+       [
+        0,
+        "vocab_test"
+       ],
+       [
+        0,
+        "line_translation"
+       ],
+       [
+        0,
+        "fill_blank"
+       ],
+       [
+        1,
+        "vocab_test"
+       ],
+       [
+        1,
+        "line_translation"
+       ],
+       [
+        1,
+        "fill_blank"
+       ],
+       [
+        2,
+        "vocab_test"
+       ],
+       [
+        2,
+        "line_translation"
+       ],
+       [
+        2,
+        "fill_blank"
+       ],
+       [
+        3,
+        "vocab_test"
+       ],
+       [
+        3,
+        "line_translation"
+       ],
+       [
+        3,
+        "fill_blank"
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 워크북 12개",
+      "total": 12,
+      "types": [
+       {
+        "count": 4,
+        "label": "단어장",
+        "section": "vocab_test"
+       },
+       {
+        "count": 4,
+        "label": "한줄해석",
+        "section": "line_translation"
+       },
+       {
+        "count": 4,
+        "label": "빈칸 채우기",
+        "section": "fill_blank"
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "workbook": 12
+      },
+      "credits": 120,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+        "label": "영어Ⅰ 3과 본문 1번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+        "label": "영어Ⅰ 3과 본문 2번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+        "label": "영어Ⅰ 3과 본문 3번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:3",
+        "label": "영어Ⅰ 3과 본문 4번"
+       }
+      ],
+      "balance_after": 1120,
+      "types_guessed": "기본 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "sec": 15.3,
+   "model": {
+    "calls": 5,
+    "input": 105346,
+    "cached": 104766,
+    "output": 395
+   }
+  },
+  {
+   "scene": "missing-range-skips-word-list",
+   "run": 2,
+   "passed": false,
+   "verdict": {
+    "자료함 확인 카드가 떴다": false,
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": false,
+    "본문이 있는 페이지를 열었다": false
+   },
+   "notes": {
+    "자료함 확인 카드가 떴다": "뜬 카드: ['tukddak_generate']",
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": "카드의 자료 [], 웹에서 받은 자료 []",
+    "본문이 있는 페이지를 열었다": "연 주소: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "비상 교과서 3과 본문으로 워크북 만들어 줘",
+     "thread": 14,
+     "how": "first",
+     "replies": [
+      "선생님, 저장된 시험 범위의 영어Ⅰ 3과 본문으로 잡고 유형은 기본 조합으로 준비했어요. 아래 카드에서 확인해 주시면 만들게요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "workbook",
+        "refs": [
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+         "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+        ]
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 9,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 기본 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.7,
+     "cards": [
+      {
+       "id": 9,
+       "tool": "tukddak_generate"
+      }
+     ]
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "pending",
+     "title": "120크레딧으로 만들까요?",
+     "rows": {
+      "자료": "워크북 12개",
+      "범위": "영어Ⅰ 3과 본문 · 지문 4개",
+      "유형": "단어장 4 · 한줄해석 4\n빈칸 채우기 4",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "120 (남는 크레딧 1,120)"
+     },
+     "args": {
+      "kind": "workbook",
+      "refs": [
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+      ],
+      "_seed": 721101336,
+      "scope": "영어Ⅰ 3과 본문 · 지문 4개",
+      "slots": [
+       [
+        0,
+        "vocab_test"
+       ],
+       [
+        0,
+        "line_translation"
+       ],
+       [
+        0,
+        "fill_blank"
+       ],
+       [
+        1,
+        "vocab_test"
+       ],
+       [
+        1,
+        "line_translation"
+       ],
+       [
+        1,
+        "fill_blank"
+       ],
+       [
+        2,
+        "vocab_test"
+       ],
+       [
+        2,
+        "line_translation"
+       ],
+       [
+        2,
+        "fill_blank"
+       ],
+       [
+        3,
+        "vocab_test"
+       ],
+       [
+        3,
+        "line_translation"
+       ],
+       [
+        3,
+        "fill_blank"
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 워크북 12개",
+      "total": 12,
+      "types": [
+       {
+        "count": 4,
+        "label": "단어장",
+        "section": "vocab_test"
+       },
+       {
+        "count": 4,
+        "label": "한줄해석",
+        "section": "line_translation"
+       },
+       {
+        "count": 4,
+        "label": "빈칸 채우기",
+        "section": "fill_blank"
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "workbook": 12
+      },
+      "credits": 120,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+        "label": "영어Ⅰ 3과 본문 1번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+        "label": "영어Ⅰ 3과 본문 2번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+        "label": "영어Ⅰ 3과 본문 3번"
+       },
+       {
+        "ref": "ext:bbbbbbbb-0000-4000-8000-000000000001:3",
+        "label": "영어Ⅰ 3과 본문 4번"
+       }
+      ],
+      "balance_after": 1120,
+      "types_guessed": "기본 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "sec": 13.7,
+   "model": {
+    "calls": 4,
+    "input": 79080,
+    "cached": 75797,
+    "output": 468
+   }
+  },
+  {
+   "scene": "missing-range-two-lessons",
+   "run": 0,
+   "passed": false,
+   "verdict": {
+    "과마다 카드가 따로 떴고 빠진 지문이 없다": false,
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": false
+   },
+   "notes": {
+    "과마다 카드가 따로 떴고 빠진 지문이 없다": "카드 0장, 자료 [], 빠진 지문이 적힌 카드 0장",
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": "카드의 자료 [], 웹에서 받은 자료 []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "비상 교과서 1,2과 본문으로 워크북 만들어 줘",
+     "thread": 15,
+     "how": "first",
+     "replies": [
+      "선생님, 뚝딱에서 비상 교과서 1·2과 본문을 찾지 못했어요. 본문을 사진이나 파일로 보내 주시거나 붙여 넣어 주시면 자료함에 넣고 워크북을 만들 수 있어요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "1"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "1"
+        }
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "2"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "2"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.2,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "sec": 11.2,
+   "model": {
+    "calls": 4,
+    "input": 78678,
+    "cached": 51598,
+    "output": 299
+   }
+  },
+  {
+   "scene": "missing-range-two-lessons",
+   "run": 1,
+   "passed": false,
+   "verdict": {
+    "과마다 카드가 따로 떴고 빠진 지문이 없다": false,
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": false
+   },
+   "notes": {
+    "과마다 카드가 따로 떴고 빠진 지문이 없다": "카드 0장, 자료 [], 빠진 지문이 적힌 카드 0장",
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": "카드의 자료 [], 웹에서 받은 자료 []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "비상 교과서 1,2과 본문으로 워크북 만들어 줘",
+     "thread": 16,
+     "how": "first",
+     "replies": [
+      "선생님, 뚝딱에서 비상 교과서 1·2과 본문을 찾지 못했어요. 본문을 사진이나 파일로 보내 주시면 자료함에 넣고 워크북을 만들 수 있어요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "1"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "1"
+        }
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "2"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "2"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.0,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "sec": 13.0,
+   "model": {
+    "calls": 4,
+    "input": 78671,
+    "cached": 78505,
+    "output": 296
+   }
+  },
+  {
+   "scene": "missing-range-two-lessons",
+   "run": 2,
+   "passed": false,
+   "verdict": {
+    "과마다 카드가 따로 떴고 빠진 지문이 없다": false,
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": false
+   },
+   "notes": {
+    "과마다 카드가 따로 떴고 빠진 지문이 없다": "카드 0장, 자료 [], 빠진 지문이 적힌 카드 0장",
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": "카드의 자료 [], 웹에서 받은 자료 []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "비상 교과서 1,2과 본문으로 워크북 만들어 줘",
+     "thread": 17,
+     "how": "first",
+     "replies": [
+      "선생님, 비상 교과서 1·2과 본문을 찾지 못했어요. 본문을 사진이나 파일로 보내 주시거나 붙여 넣어 주시면 자료함에 넣고 워크북을 만들 수 있어요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-15\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "1"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "1"
+        }
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "2"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "2"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.9,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "sec": 13.9,
+   "model": {
+    "calls": 5,
+    "input": 105253,
+    "cached": 104465,
+    "output": 272
+   }
+  }
+ ]
+}

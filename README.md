@@ -159,6 +159,10 @@ cd backend
 .venv/bin/python -m evals.context_eval --label try  # 맥락 전환 평가: 이야기가 바뀌고 돌아오는 장면 열네 가지를 실제 모델로 돌려 되묻지 않는지, 다른 이야기를 끌어오지 않는지, 신뢰 표시와 잊기가 맞는지 본다
                                                     # (--group base 는 2026-12-03 의 네 가지, --group recent 는 2026-12-05 에 더한 열 가지: 바로잡는 말, 가리키는 말, 값 하나만 바꾸기, 틀리게 가렸을 때, 순서로 묻는 말)
 .venv/bin/python -m evals.context_eval --compare before after   # 두 결과의 검사별 '몇 번 가운데 몇 번', 모델 입력의 크기, 답까지 걸린 시간을 나란히 놓는다(여러 번에 나눠 돌렸으면 이름을 쉼표로 잇는다)
+.venv/bin/python -m evals.regress --label try --runs 3 --jobs 5   # 회귀 평가: 고쳐 둔 행동이 지금도 되는지 장면 25개를 실제 모델로 세 번씩 돌린다. 뚝딱은 흉내 서버, 웹은 장면마다 정해 둔 가짜 웹이다
+                                                    # 지시문(agent.py 의 SYSTEM), 도구 설명(tools.py), 모델 설정을 고쳤으면 돌리고 결과를 PR 에 붙인다. 한 장면은 세 번 모두 통과해야 통과이고, 떨어진 장면이 있으면 종료 코드 1 로 끝난다
+                                                    # 다섯 프로세스로 8분쯤, 모델 호출 570번쯤(입력 990만 토큰, 그 가운데 900만은 캐시). 대화 기록은 evals/runs/regress-<label>/summary.md
+.venv/bin/python -m evals.regress --list             # 장면 목록과 어느 사고에서 온 장면인지(모델을 부르지 않는다). 장면은 evals/regress_scenes.py 에 있다
 .venv/bin/python -m evals.route_eval --label try    # 구간 가리기 평가: 새 메시지가 어느 이야기에 이어지는지 장면 30개로 정확도와 걸린 시간을 잰다(모델과 추론 강도를 견줄 수 있다)
 .venv/bin/python scripts/recent_context_check.py --mock   # 한 채팅에서 여러 이야기를 오가는 대화(바로잡는 말, '아까 그거', 가리키는 말, 순서로 묻는 말)를 실제 화면과 실제 모델로(--stage 는 stage 테스트 계정. 화면은 docs/demo/recent-context/)
 .venv/bin/python -m evals.lookup --label try              # 조회 질문 16개를 실제 웹에서 돌려 사실·주소·시간을 잰다(docs/lookup-report.md)
