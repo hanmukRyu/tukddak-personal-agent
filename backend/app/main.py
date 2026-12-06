@@ -820,6 +820,19 @@ def approvals() -> list[dict]:
     return [gateway.approval_view(r) for r in db.q("select * from approvals where user_id=:u order by id desc limit 30", u=db.uid())]
 
 
+@app.get("/api/approvals/{aid}/detail")
+def approval_detail(aid: int) -> dict:
+    """확인 카드에서 펼쳐 보는 것(자료함에 넣을 지문 전체). 카드에는 싣지 않고 선생님이 펼칠 때 지금 있는 자료에서 만든다."""
+    row = db.one("select tool, args, status from approvals where id=:i and user_id=:u", i=aid, u=db.uid())
+    spec = gateway.REGISTRY.get(row["tool"]) if row else None
+    if not row or not spec or not spec.detail_body:
+        raise HTTPException(404)
+    try:
+        return {"items": spec.detail_body(row["args"])}
+    except Exception as e:  # noqa: BLE001  (자료를 지웠거나 바꿨다)
+        raise HTTPException(410, "자료가 지워졌거나 바뀌어서 보여 드릴 수 없어요.") from e
+
+
 @app.post("/api/approvals/{aid}/approve")
 def approve(aid: int) -> dict:
     gateway.expire_approvals()

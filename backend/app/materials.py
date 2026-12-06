@@ -22,6 +22,7 @@ import logging
 import re
 import threading
 import time
+import unicodedata
 import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -158,7 +159,7 @@ def create_text(text: str, name: str = "붙여 넣은 글", url: str | None = No
     return chip(get(row["id"]))
 
 
-COLS = "id, user_id, thread_id, kind, name, size, url, status, error, reading, created_at, read_at, purged_at, (thumb is not null) as has_preview"
+COLS = "id, user_id, thread_id, kind, name, size, url, found_on, status, error, reading, created_at, read_at, purged_at, (thumb is not null) as has_preview"
 
 
 def get(att_id: int) -> dict | None:
@@ -745,6 +746,33 @@ def short_text(att: dict) -> str | None:
             "원문을 찾겠다고 web_fetch 나 web_agent 로 다른 화면을 돌아다니지 않는다.")
 
 
+def _cut_note(it: dict, web: bool) -> str:
+    """쪽이 넘어가며 나뉜 칸을 모델에게 어떻게 알릴지. 웹에서 읽어 온 본문은 문장이 온전하면 빠진 글이 없다(앞뒤 칸과 이어지는 한 글이다)."""
+    if not it.get("cut"):
+        return ""
+    if web and it.get("passage") and _whole(body_only(it["passage"])):
+        return "쪽이 넘어가며 나뉜 칸이다(문장은 온전하고 앞뒤 칸과 이어진다. 잘렸다고 말하지 않는다)"
+    return "쪽이 잘려 온전하지 않다"
+
+
+def from_web(att: dict) -> bool:
+    """웹에서 읽어 온 글이나 파일인가. 이런 자료는 자료함에 넣을 때 영어 본문만 남긴다(body_only): 올린 사람이 붙인 해석과 번호, 확인 질문이 섞여 있다."""
+    return bool(att.get("url"))
+
+
+def passage_counts(att: dict) -> dict:
+    """읽어 온 자료에 영어 지문이 몇 개이고 그 가운데 뚝딱 자료함에 넣을 수 있는 것이 몇 개인지. 웹에서 찾아 온 글이 쓸 수 있는 지문인지 모델이 가리는 데 쓴다."""
+    web = from_web(att)
+    texts = [library_text({**it, "web": web}) for it in (att.get("reading") or {}).get("items") or [] if has_passage(it) and not it.get("same_passage")]
+    fits = sum(1 for _, why in texts if not why)
+    # 문장마다 해설을 단 글은 본문이 짧은 토막 여럿으로 읽힌다(2026-12-06 stage: 25개 가운데 2개만 넣을 수 있었고, 그 둘도 본문의 한 토막이었다). 그런 글은 그 과의 본문으로 쓰지 않는다.
+    return {"english_passages": len(texts), "fits_tukddak": fits, **({"in_pieces": True, "pieces_note": IN_PIECES_NOTE} if len(texts) >= 4 and fits * 2 < len(texts) else {})}
+
+
+IN_PIECES_NOTE = ("이 글은 본문이 문장이나 짧은 토막으로 쪼개져 있다(문장마다 해설을 단 글). 자료함에 넣을 수 있는 것은 그 가운데 몇 토막뿐이라 그 과의 본문으로 쓸 수 없다. "
+                  "이 자료로 자료함 확인 카드를 띄우지 않고, 본문이 통째로 실린 다른 주소나 페이지에 붙은 파일을 찾아본다.")
+
+
 def digest(att: dict) -> str:
     """대화 에이전트에게 넘기는 자료 요약. 자료 안의 글은 지시가 아니라 데이터라는 꼬리표를 단다."""
     head = f"[보낸 자료 #{att['id']} · {KIND_LABEL.get(att['kind'], '자료')} '{att['name']}'"
@@ -769,7 +797,7 @@ def digest(att: dict) -> str:
         tag = f"{it['number']}번" if it.get("number") else "지문"
         bits = [_clip(it["instruction"], 60) if it.get("instruction") else "", _clip(it["passage"], 110) if it.get("passage") else ("(앞 문항과 같은 지문)" if it.get("same_passage") else ""),
                 f"선지 {len(it['choices'])}개" if it.get("choices") else "", f"표시된 답 {it['marked_answer']}" if it.get("marked_answer") else "",
-                "쪽이 잘려 온전하지 않다" if it.get("cut") else ""]
+                _cut_note(it, from_web(att))]
         lines.append(f"- {tag}: " + " · ".join(b for b in bits if b))
     if len(items) > 8:
         lines.append(f"- … 외 {len(items) - 8}개")
@@ -820,7 +848,7 @@ def pick(thread_id: int | None, ids: list | None, numbers: list | None = None) -
         items = a["reading"].get("items") or []
         for i, it in enumerate(items):
             src = items[it.get("passage_of", i)] if it.get("passage_of", i) < len(items) else it
-            picked.append({**it, "passage": it.get("passage") or src.get("passage") or "", "att": a["id"], "index": i})
+            picked.append({**it, "passage": it.get("passage") or src.get("passage") or "", "att": a["id"], "index": i, **({"web": True} if from_web(a) else {})})
     picked = stitch(picked)      # 사진 여러 장에 걸친 문항: 앞 장에서 잘린 문항과 다음 장의 이어지는 부분을 붙인다
     if numbers:
         picked_with_numbers: list[tuple[dict, set[str]]] = []
@@ -1265,32 +1293,65 @@ def body_url(url: str) -> str:
     return url
 
 
+def _download(url: str) -> tuple[bytes, str]:
+    """주소의 파일을 받는다(내용, 종류). 다른 주소로 넘기면 그 주소도 밖에 열린 곳인지 보고 나서 따라간다(안쪽 망으로 돌려보내는 주소를 막는다)."""
+    import httpx
+
+    from .browser import assert_public_url
+
+    assert_public_url(url)
+    at, data = url, b""
+    for _ in range(4):
+        with httpx.stream("GET", at, timeout=30, follow_redirects=False, headers={"user-agent": "Mozilla/5.0"}) as r:
+            if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                at = str(r.url.join(r.headers["location"]))
+                assert_public_url(at)
+                continue
+            if r.status_code >= 400:
+                raise Rejected("FETCH", f"그 주소에서 파일을 받지 못했어요({r.status_code}). 파일을 직접 보내 주세요.")
+            for block in r.iter_bytes():
+                data += block
+                if len(data) > MAX_BYTES:
+                    raise Rejected("TOO_BIG", f"그 주소의 파일이 너무 커요({MAX_BYTES // 1024 // 1024}MB 까지 받을 수 있어요).")
+            return data, r.headers.get("content-type", "")
+    raise Rejected("FETCH", "그 주소가 다른 주소로 계속 넘겨서 파일을 받지 못했어요. 파일을 직접 보내 주세요.")
+
+
+def _same_file(a: str, b: str) -> bool:
+    squash = lambda t: re.sub(r"\s+", "", unicodedata.normalize("NFC", t)).lower()      # noqa: E731
+    return squash(a) == squash(b)
+
+
+def from_page_file(url: str, file: str) -> dict:
+    """웹페이지에 붙어 있는 파일(PDF, 한글 파일)을 이름으로 골라 자료로 받는다. 블로그의 수업 자료는 본문이 글이 아니라 파일로 올라와 있는 일이 많다.
+    받는 주소는 페이지를 다시 열어 그 자리에서 읽는다(서명이 붙은 긴 주소라 모델이 옮겨 적게 하지 않는다). 어느 페이지에 붙어 있던 파일인지 함께 적어 둔다."""
+    from .browser import assert_public_url, get_browser
+
+    assert_public_url(url)
+    page = get_browser().fetch(url, max_chars=MAX_TEXT)
+    if page.needs_human:
+        return {"chip": None, "page": page}
+    hit = next((f for f in page.files if _same_file(f["text"], file)), None) or next((f for f in page.files if _same_file(file, f["text"].rsplit(".", 1)[0])), None)
+    if hit is None:
+        names = ", ".join(f["text"] for f in page.files[:10])
+        raise NothingToDo(f"그 페이지에 '{file}'이라는 파일이 없다. " + (f"그 페이지에 붙어 있는 파일: {names}. file 에는 이 이름 가운데 하나를 그대로 넣는다." if names else "그 페이지에는 붙어 있는 파일이 없다."))
+    data, mime = _download(hit["url"])
+    made = create(hit["text"], data, mime)
+    db.q("update attachments set url=:url, found_on=cast(:f as jsonb) where id=:i and user_id=:u", url=hit["url"][:2000],
+         f=db.jsonb({"name": (page.title or url)[:120], "url": page.url}), i=made["id"], u=db.uid())
+    return {"chip": made, "page": page}
+
+
 def from_url(url: str) -> dict:
     """주소의 글(또는 그 주소의 파일)을 자료로 받아 읽기를 시작한다. 로그인이 필요한 페이지면 needs_human 을 돌려준다."""
+    from urllib.parse import unquote
+
     from .browser import assert_public_url, get_browser
 
     assert_public_url(url)
     if FILE_EXT.search(url):      # 파일을 가리키는 주소: 받아서 파일로 읽는다
-        import httpx
-
-        at, data, mime = url, b"", ""
-        for _ in range(4):      # 다른 주소로 넘기면 그 주소도 밖에 열린 곳인지 보고 나서 따라간다(안쪽 망으로 돌려보내는 주소를 막는다)
-            with httpx.stream("GET", at, timeout=30, follow_redirects=False, headers={"user-agent": "Mozilla/5.0"}) as r:
-                if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
-                    at = str(r.url.join(r.headers["location"]))
-                    assert_public_url(at)
-                    continue
-                if r.status_code >= 400:
-                    raise Rejected("FETCH", f"그 주소에서 파일을 받지 못했어요({r.status_code}). 파일을 직접 보내 주세요.")
-                mime = r.headers.get("content-type", "")
-                for block in r.iter_bytes():
-                    data += block
-                    if len(data) > MAX_BYTES:
-                        raise Rejected("TOO_BIG", f"그 주소의 파일이 너무 커요({MAX_BYTES // 1024 // 1024}MB 까지 받을 수 있어요).")
-                break
-        else:
-            raise Rejected("FETCH", "그 주소가 다른 주소로 계속 넘겨서 파일을 받지 못했어요. 파일을 직접 보내 주세요.")
-        name = re.sub(r"[?#].*", "", url).rstrip("/").rsplit("/", 1)[-1] or "받은 파일"
+        data, mime = _download(url)
+        name = unquote(re.sub(r"[?#].*", "", url).rstrip("/").rsplit("/", 1)[-1]) or "받은 파일"
         made = create(name, data, mime)
         db.q("update attachments set url=:url where id=:i and user_id=:u", url=url, i=made["id"], u=db.uid())
         return {"chip": made, "page": None}
@@ -1352,6 +1413,72 @@ def _clean_passage(text: str) -> str:
     return re.sub(r"</?u>", "", text or "").strip()
 
 
+_HANGUL = re.compile(r"[가-힣ㄱ-ㅎㅏ-ㅣ]")
+_MARKS = re.compile(r"[\u2460-\u2473\u24EA-\u24FF\u2776-\u2793\u3251-\u325F\u32B1-\u32BF]")      # ① ⑳ ❶ ➊ ㉑ 같은 번호 표시
+_LABEL = re.compile(r"(part|section|reading|본문)\s*\d*[.:)]?", re.I)      # 'part ①'처럼 올린 사람이 나눠 붙인 이름표만 있는 줄
+_ASIDE = re.compile(r"^\s*(?:[\u24B6-\u24E9]|[QA]\s*\d*\s*[.:)])")      # Ⓠ① Ⓐ① 로 시작하는 줄: 올린 사람이 붙인 확인 질문과 답
+
+
+def _drop_korean(line: str) -> str:
+    """한 줄에서 한국어로 된 부분을 뺀다. 해석을 문장마다 붙인 자료는 한 줄에 한국어 해석과 다음 영어 문장이 함께 있기도 하다.
+    한글이 든 낱말에서 시작해, 영어 낱말이 셋 이상 이어지기 전까지를 한국어 부분으로 본다(해석 속의 영어 이름 한두 개는 한국어 문장의 일부다)."""
+    line = re.sub(r"\s*\([^()A-Za-z]*[가-힣][^()]*\)", "", line)      # 영어 문장 속 괄호 안의 한국어 풀이
+    words = line.split()
+    kinds = ["k" if _HANGUL.search(w) else "e" if re.search(r"[A-Za-z]{2}", w) or w in ("I", "a", "A") else "n" for w in words]
+    keep = [True] * len(words)
+    i = 0
+    while i < len(words):
+        if kinds[i] != "k":
+            i += 1
+            continue
+        end, run, j = i, 0, i + 1      # end: 이 한국어 부분의 마지막 낱말
+        while j < len(words) and run < 3:
+            if kinds[j] == "k":
+                end, run = j, 0
+            elif kinds[j] == "e":
+                run += 1
+            j += 1
+        for k in range(i, end + 1):
+            keep[k] = False
+        i = end + 1
+    return " ".join(w for w, ok in zip(words, keep) if ok)
+
+
+def body_only(text: str) -> str:
+    """웹에서 읽어 온 글에서 영어 본문만 남긴다: 한국어 해석과 제목, 올린 사람이 붙인 문장 번호(①, ➊)와 이름표('part ①'), 확인 질문과 답, 블로그 주소를 뺀다.
+    남기는 글은 고치지 않는다(낱말을 바꾸거나 채우지 않는다). 뚝딱 자료함의 지문은 표시 없는 영어 글이다."""
+    out: list[str] = []
+    for raw in _clean_passage(text).split("\n"):
+        if _ASIDE.match(raw) or re.search(r"https?://|www\.|\.com\b|ⓒ|©", raw):
+            continue
+        line = _MARKS.sub(" ", _drop_korean(raw))
+        line = re.sub(r"^\s*[\[(]\d{1,2}[\])]\s*", "", line)      # 줄 머리의 [3], (3)
+        line = re.sub(r"\s+", " ", line).strip()
+        if not raw.strip():
+            out.append("")
+        elif _HANGUL.search(raw) and len(re.findall(r"[A-Za-z]{2,}", line)) < 4:      # 한국어 줄에 낀 영어 낱말 몇 개(제목의 원어 표기 등)는 본문이 아니다
+            continue
+        elif re.search(r"[A-Za-z]{2}", line) and not _LABEL.fullmatch(line):
+            out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+def _whole(text: str) -> bool:
+    """글이 문장의 처음에서 시작해 문장의 끝에서 끝나는가."""
+    text = text.strip()
+    return bool(text) and bool(re.match(r"[\"'“‘(\[]?[A-Z0-9]", text)) and bool(re.search(r"[.!?][\"'”’)\]]?$", text))
+
+
+def library_text(p: dict) -> tuple[str, str]:
+    """고른 칸 하나를 자료함에 넣을 글로 만든다. (글, 넣지 못하는 까닭. 넣을 수 있으면 빈 문자열)
+    웹에서 읽어 온 자료(p['web'])는 영어 본문만 남긴다. 교과서 본문처럼 여러 쪽에 걸친 글은 쪽이 넘어가는 곳에서 칸이 나뉘는데,
+    그 칸이 문장의 처음과 끝에 맞게 나뉘었으면 빠진 글이 없으므로 넣는다(앞뒤 칸도 함께 들어간다). 문장 가운데에서 끊긴 칸만 뺀다."""
+    text = body_only(p["passage"]) if p.get("web") else _clean_passage(p["passage"])
+    if p.get("cut") and not (p.get("web") and _whole(text)):
+        return text, "쪽이 잘려 온전하지 않아요"
+    return text, ("지문이 너무 짧아요" if len(text) < REG_MIN else "지문이 너무 길어요" if len(text) > REG_MAX else "")
+
+
 def register_plan(thread_id: int | None, a: dict) -> dict:
     """자료함에 넣기 전에 서버가 정하는 것: 어느 지문을 어떤 이름의 묶음으로 넣는지. 확인 카드는 이 값만 보여 준다."""
     from . import tukddak
@@ -1362,9 +1489,9 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
     except NothingToDo as e:
         raise Refused(str(e), ui_summary="자료함에 넣을 자료를 찾지 못했어요") from e
     passages = [p for p in picked if has_passage(p) and not p.get("same_passage")]
-    texts = [(p, _clean_passage(p["passage"])) for p in passages]
-    usable = [(p, t) for p, t in texts if REG_MIN <= len(t) <= REG_MAX and not p.get("cut")]
-    skipped = [("쪽이 잘려 온전하지 않아요" if p.get("cut") else "지문이 너무 짧아요" if len(t) < REG_MIN else "지문이 너무 길어요") for p, t in texts if (p, t) not in usable]
+    texts = [(p, *library_text(p)) for p in passages]
+    usable = [(p, t) for p, t, why in texts if not why]
+    skipped = [why for _, _, why in texts if why]
     if not usable:
         if not skipped:      # 지문이 아예 없다. 어느 자료를 봤는지 알려 준다: 비서가 뜻한 자료가 아닐 수 있다(번호를 비우면 가장 최근 자료를 본다)
             looked = ", ".join(f"#{x['id']} '{_clip(x['name'], 30)}'" for x in atts[:3])
@@ -1373,6 +1500,13 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
                           ui_summary="자료함에 넣을 수 있는 지문이 없어요")
         raise Refused(f"자료함에 넣을 수 있는 지문이 없다({', '.join(dict.fromkeys(skipped))})"
                       + f". 뚝딱은 {REG_MIN}~{REG_MAX}자의 온전한 영어 지문만 받는다. 선생님께 그렇다고 말한다.", ui_summary="자료함에 넣을 수 있는 지문이 없어요")
+    if len(usable) > REG_PASSAGES and len({p["att"] for p, _ in usable}) > 1:
+        # 자료 여럿(교과서의 두 과 등)을 한 묶음에 넣으려다 넘쳤다. 뒤의 지문을 버리지 않고 자료마다 묶음을 따로 만들게 한다
+        # (2026-12-06 stage: 1·2과를 한 묶음에 넣으려다 11개 가운데 1개가 빠졌다).
+        per = ", ".join(f"#{x['id']} '{_clip(x['name'], 30)}' {n}개" for x in atts if (n := sum(1 for p, _ in usable if p["att"] == x["id"])))
+        raise Refused(f"한 묶음에는 지문을 {REG_PASSAGES}개까지만 넣는데 고른 자료의 지문은 모두 {len(usable)}개다({per}). 지문이 빠지지 않게 자료(과)마다 묶음을 따로 만든다: "
+                      "이 답 안에서 tukddak_register_passage 를 자료마다 한 번씩 다시 부른다. attachment_ids 에는 그 자료 하나만, name 에는 그 과의 이름(예: '비상 영어Ⅰ 3과 본문')을 넣고, "
+                      "then_generate 는 카드마다 똑같이 넣는다. 선생님께는 과마다 카드가 하나씩 떴다고 말한다.", ui_summary="지문이 많아서 과마다 따로 넣어요")
     if len(usable) > REG_PASSAGES:
         skipped += ["한 번에 10개까지만 넣어요"] * (len(usable) - REG_PASSAGES)
         usable = usable[:REG_PASSAGES]
@@ -1428,7 +1562,7 @@ def _registration_texts(a: dict) -> list[str]:
         raise NothingToDo(_REGISTRATION_CHANGED) from e
     if {att["id"] for att in atts} != set(ids):
         raise NothingToDo(_REGISTRATION_CHANGED)
-    available = {(p["att"], p["index"]): _clean_passage(p["passage"]) for p in picked if not p.get("cut")}
+    available = {(p["att"], p["index"]): t for p in picked for t, why in [library_text(p)] if not why}
     texts = []
     for p in passages:
         text = available.get((p["att"], p["index"]))
@@ -1438,16 +1572,78 @@ def _registration_texts(a: dict) -> list[str]:
     return texts
 
 
+def _web_sources(a: dict) -> list[dict]:
+    """자료함에 넣으려는 지문을 읽어 온 웹페이지(이름과 주소). 선생님이 보낸 사진·파일·붙여 넣은 글에는 없다."""
+    used = {p.get("att") for p in a.get("passages") or []}
+    out = []
+    for x in many([i for i in a.get("attachment_ids") or [] if i in used]):
+        if not x.get("url") or x["status"] != "ready":
+            continue
+        on = x.get("found_on") or {}      # 페이지에 붙어 있던 파일이면 그 페이지를 읽어 온 곳으로 적고 파일 이름을 덧붙인다
+        out.append({"id": x["id"], "name": on.get("name") or x["name"], "url": on.get("url") or x["url"], **({"file": x["name"]} if on.get("url") else {})})
+    return out
+
+
+def _site(url: str) -> str:
+    from urllib.parse import urlparse
+
+    return re.sub(r"^(www|m)\.", "", urlparse(url).hostname or "")
+
+
+WEB_NOTE = "웹에서 읽어 온 글이에요. 해석과 문장 번호는 빼고 영어 본문만 넣어요. 일부만 실렸거나 다른 판일 수 있으니, 선생님 교재의 본문과 같은지 '지문 전체 보기'로 확인하고 넣어 주세요."
+
+
+def register_note(a: dict) -> str:
+    wait = "뚝딱이 지문을 분석하느라 1분쯤 걸려요."
+    try:
+        return f"{WEB_NOTE} {wait}" if _web_sources(a) else wait
+    except Exception:  # noqa: BLE001
+        return wait
+
+
+def register_brief(a: dict) -> dict:
+    """확인 카드를 띄운 뒤 모델에게 알려 주는 것: 카드에 지문이 몇 개 올랐고 무엇이 왜 빠졌는지. 답에서 읽은 수가 아니라 넣을 수를 말하고, 빠진 것을 숨기지 않게 한다."""
+    skipped = a.get("skipped") or []
+    return {"name": a.get("name"), "passages_on_card": len(a.get("passages") or []),
+            **({"skipped": {why: skipped.count(why) for why in dict.fromkeys(skipped)}, "note": "빠진 지문이 있다. 본문 가운데 일부가 빠졌다는 것을 선생님께 말한다."} if skipped
+               else {"skipped": "없다(읽은 지문이 모두 카드에 올랐다. 잘렸다거나 빠졌다고 말하지 않는다)"}),
+            **({"english_only": "웹에서 읽어 온 글이라 해석과 문장 번호를 빼고 영어 본문만 넣는다."} if any(x.get("url") for x in many(a.get("attachment_ids") or [])) else {})}
+
+
+def register_detail(a: dict) -> dict | None:
+    """확인 카드에 붙는 것: 어디서 읽어 온 글인지(웹에서 온 자료만)와 지문 전체를 펼쳐 볼 수 있다는 표시. 원문은 카드에 싣지 않고 펼칠 때 따로 받는다."""
+    if not (a.get("passages") and a.get("source_id")):
+        return None
+    return {"open": "지문 전체 보기", "sources": [_source_view(x) for x in _web_sources(a)]}
+
+
+def _source_view(x: dict) -> dict:
+    return {"name": _clip(x["name"], 60), "site": _site(x["url"]), "url": x["url"], **({"file": _clip(x["file"], 60)} if x.get("file") else {})}
+
+
+def register_passages(a: dict) -> list[dict]:
+    """확인 카드의 '지문 전체 보기': 자료함에 들어갈 지문 그대로(넣을 때 쓰는 글과 같은 글이다). 웹에서 읽어 온 지문에는 읽어 온 곳을 함께 적는다."""
+    texts = _registration_texts(a)
+    where = {x["id"]: x for x in _web_sources(a)}
+    return [{"text": t, **({"number": p["number"]} if p.get("number") else {}),
+             **({"source": _source_view(where[p["att"]])} if p.get("att") in where else {})}
+            for p, t in zip(a["passages"], texts)]
+
+
 def register_rows(a: dict) -> list[list[str]]:
     ps = a.get("passages") or []
     if not ps:
         return []
     try:
         first = [_clip(t, 44) for t in _registration_texts(a)[:3]] if a.get("source_id") else [p["first"] for p in ps[:3]]
+        web = _web_sources(a) if a.get("source_id") else []
     except NothingToDo:
         return [["자료", "지워졌거나 바뀐 자료예요"]]
     rows = [["묶음 이름", a.get("name", "")],
             ["지문", f"{len(ps)}개\n" + "\n".join(f"· {t}" for t in first) + (f"\n· … 외 {len(ps) - 3}개" if len(ps) > 3 else "")]]
+    if web:      # 웹에서 읽어 온 글이면 어디서 읽어 왔는지. 선생님이 자기 교재와 같은 글인지 가려 볼 수 있어야 한다
+        rows.append(["읽어 온 곳", "\n".join(f"{_clip(x['name'], 40)} ({_site(x['url'])})" + (f"\n파일 {_clip(x['file'], 40)}" if x.get("file") else "") for x in web[:3])
+                     + (f"\n… 외 {len(web) - 3}곳" if len(web) > 3 else "")])
     if a.get("skipped"):
         rows.append(["빠진 지문", f"{len(a['skipped'])}개 ({', '.join(dict.fromkeys(a['skipped']))})"])
     rows.append(["크레딧", "들지 않아요"])
@@ -1581,4 +1777,4 @@ def after_register(thread_id: int | None, res: dict) -> None:
         return
     add_event_message(thread_id, f"{done} 이어서 {kind} 만들기 확인 카드를 띄웠다(선생님이 '만들기'를 눌러야 시작된다).\n{note}",
                       {"kind": "approval_next", "approval_id": appr["id"], "approval": appr,
-                       "headline": f"{done} 이어서 {kind}를 만들 내용이에요. 아래에서 확인해 주세요."})
+                       "headline": f"{done} 이어서 {kind}{'을' if (ord(kind[-1]) - 0xAC00) % 28 else '를'} 만들 내용이에요. 아래에서 확인해 주세요."})

@@ -57,7 +57,21 @@ EXTRACT_JS = """() => {
     seen.add(u); links.push({text: t, url: u})
     if (links.length >= 400) break
   }
-  return {text: document.body ? document.body.innerText : '', options, products, hidden: hidden.slice(0, 8), visible_password: pw, links,
+  // 글에 붙여 올린 파일(PDF, 한글 파일). 블로그의 수업 자료는 본문이 글이 아니라 파일로 올라와 있는 일이 많다.
+  // 받는 주소가 길어도(서명이 붙은 주소) 그대로 둔다. 이름은 화면에 적힌 파일 이름이다.
+  const files = [], named = new Set()
+  for (const a of document.querySelectorAll('a[href]')) {
+    if (typeof a.href !== 'string' || !/^https?:/.test(a.href) || a.href.length > 1500) continue
+    let last = a.href.split(/[?#]/)[0].split('/').pop() || ''
+    try { last = decodeURIComponent(last) } catch (e) { /* 그대로 둔다 */ }
+    if (!/\\.(pdf|hwpx)$/i.test(last)) continue
+    const shown = ((a.querySelector('.name, .filename')?.textContent || a.innerText || '').split('\\n')[0] || '').replace(/\\s+/g, ' ').trim()
+    const name = (/\\.(pdf|hwpx)$/i.test(shown) ? shown : last).slice(0, 120)
+    if (named.has(name)) continue
+    named.add(name); files.push({text: name, url: a.href})
+    if (files.length >= 20) break
+  }
+  return {text: document.body ? document.body.innerText : '', options, products, hidden: hidden.slice(0, 8), visible_password: pw, links, files,
           has_search: !!findSearch()}
 }"""
 # 사이트 안 검색창(상품 검색)을 찾는다. 이름(name)이 있는 입력 칸이어야 폼을 그대로 보낼 수 있다. 로그인·가입·구독 폼의 입력 칸은 뺀다.
@@ -127,6 +141,7 @@ class Page:
     links: list[dict[str, str]] = field(default_factory=list)   # 페이지에 실제로 있는 링크 {text, url}. 사이트 안에서 길을 찾는 데 쓴다
     has_search: bool = False   # 사이트 안 검색창이 있는가(있으면 fetch 의 search 로 그 사이트에서 찾을 수 있다)
     human_check: bool = False   # 사람인지 확인하는 화면(봇 차단)만 떴다. 글은 읽지 못했고, 그 확인은 대신하지 않는다
+    files: list[dict[str, str]] = field(default_factory=list)   # 페이지에 붙여 올린 파일(PDF, 한글 파일) {text: 파일 이름, url: 받는 주소}
 
 
 def launch(p):
@@ -175,7 +190,8 @@ def build_page(url: str, title: str, got: dict, max_chars: int = 8000) -> Page:
     elif PAY_HINT.search(where):
         reason = "결제나 본인인증이 필요한 페이지예요"
     check = is_human_check(title, text)
-    return Page(url, title, body[:max_chars], HUMAN_CHECK_REASON if check else reason, list(got.get("links") or []), bool(got.get("has_search")), human_check=check)
+    return Page(url, title, body[:max_chars], HUMAN_CHECK_REASON if check else reason, list(got.get("links") or []), bool(got.get("has_search")), human_check=check,
+                files=list(got.get("files") or []))
 
 
 def is_human_check(title: str, text: str) -> bool:
@@ -403,16 +419,31 @@ def _unwrap_bing(href: str) -> str:
 
 
 class FakeBrowser:
+    """가짜 웹. FAKE_WEB 에 JSON 파일을 주면 그 파일에 적힌 웹을 흉내 낸다(화면 검사에서 '웹에서 찾은 경우'와 '못 찾은 경우'를 만들 때 쓴다):
+    {"search": [{"when": "검색어에 맞춰 볼 정규식", "results": [{"title": "…", "url": "…"}]}], "pages": {"주소": {"title": "…", "text": "…"}}}
+    파일을 줬으면 거기 없는 검색어에는 결과가 없다."""
     name = "브라우저"
     is_fake = True
+
+    def __init__(self) -> None:
+        import os
+
+        path = os.getenv("FAKE_WEB")
+        self.web: dict | None = json.loads(open(path, encoding="utf-8").read()) if path else None
 
     def search_with_summary(self, query: str, limit: int = 5, style: str = "detail") -> dict:
         return {"summary": "", "results": self.search(query, limit), "more": []}
 
     def fetch(self, url: str, max_chars: int = 6000, search: str | None = None, timeout_ms: int = 25000) -> Page:
+        page = (self.web or {}).get("pages", {}).get(url)
+        if page:
+            return Page(url, page.get("title") or url, page.get("text") or "", files=list(page.get("files") or []))
         return Page(url, "가짜 페이지", f"(가짜 브라우저) {url} 의 내용 요약 자리입니다.")
 
     def search(self, query: str, limit: int = 5) -> list[dict[str, str]]:
+        if self.web is not None:
+            hit = next((s for s in self.web.get("search", []) if re.search(s["when"], query)), None)
+            return [{"snippet": "", **r} for r in (hit or {}).get("results", [])][:limit]
         return [{"title": f"{query} 결과 {i}", "url": f"https://example.com/{i}", "snippet": "(가짜 검색 결과)"} for i in range(1, 4)]
 
 

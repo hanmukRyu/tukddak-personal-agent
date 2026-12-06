@@ -300,6 +300,7 @@ create table if not exists attachments (
   read_at timestamptz,
   purged_at timestamptz               -- 원본을 지운 때
 );
+alter table attachments add column if not exists found_on jsonb;   -- 웹페이지에 붙어 있던 파일을 받았을 때 그 페이지(이름과 주소). 확인 카드의 '읽어 온 곳'에 쓴다
 create index if not exists attachments_user on attachments (user_id, id desc);
 create index if not exists attachments_thread on attachments (thread_id);
 

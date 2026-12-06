@@ -77,6 +77,10 @@ class ToolSpec:
     note_fn: Callable[[dict[str, Any]], str | None] | None = None   # 인자에 따라 달라지는 한마디(예: 문항 수에 따라 걸리는 시간)
     form: Callable[[dict[str, Any]], dict | None] | None = None     # 확인 카드 안에서 값을 고치는 칸에 쓸 것(예: 동형모의고사의 유형별 문항 수)
     above: Callable[[dict[str, Any]], dict | None] | None = None    # 확인 카드 위에 붙는 안내 카드(예: 크레딧이 모자라 줄인 구성일 때의 부족 안내와 충전)
+    # 확인 카드에서 펼쳐 볼 것이 있을 때(예: 자료함에 넣을 지문 전체). detail 은 카드에 싣는 표시(버튼 글자, 읽어 온 곳)이고,
+    # 내용은 카드에 싣지 않고 선생님이 펼칠 때 detail_body 로 따로 만든다(/api/approvals/{id}/detail).
+    detail: Callable[[dict[str, Any]], dict | None] | None = None
+    detail_body: Callable[[dict[str, Any]], Any] | None = None
     # 모델에게 내놓지 않는 도구. 앱의 코드만 확인 카드를 만들 수 있고(인자를 모델이 짓지 못한다), 실행은 여느 도구처럼 승인 버튼으로만 한다.
     internal: bool = False
     # 읽는 도구(그 결과를 봐야 다음 일을 할 수 있다). 확인 카드로 승인받아 실행됐으면 그 결과로 대화를 이어 간다(app/followup.py).
@@ -318,7 +322,7 @@ def approval_view(row: dict) -> dict[str, Any]:
             rows = [[k, str(v)] for k, v in spec.rows(row["args"]) if v]
         except Exception:  # noqa: BLE001
             rows = []
-    note, form, above = (spec.note() if spec and spec.note else None), None, None
+    note, form, above, detail = (spec.note() if spec and spec.note else None), None, None, None
     try:
         if spec and spec.note_fn:
             note = spec.note_fn(row["args"])
@@ -326,11 +330,13 @@ def approval_view(row: dict) -> dict[str, Any]:
             form = spec.form(row["args"])
         if spec and spec.above:
             above = spec.above(row["args"])
+        if spec and spec.detail and row["status"] == "pending":      # 아직 누르지 않은 카드에서만 펼쳐 본다
+            detail = spec.detail(row["args"])
     except Exception:  # noqa: BLE001
         pass
     return {
         "id": row["id"], "tool": row["tool"], "tier": row["tier"], "tier_label": TIER_LABEL[row["tier"]],
-        "title": _ask(spec, row["args"]), "rows": rows, "form": form, "above": above,
+        "title": _ask(spec, row["args"]), "rows": rows, "form": form, "above": above, "detail": detail,
         "labels": list(spec.labels) if spec and spec.labels else None,
         "done_text": (spec.done if spec and spec.done else "승인하신 일을 끝냈어요"),
         # 실행 중일 때 화면이 보일 것. doing: 하는 중이라는 말. long: 오래 걸리는 일이면 걸리는 시간과 하는 일.
