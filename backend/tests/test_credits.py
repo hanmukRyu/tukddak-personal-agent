@@ -25,9 +25,8 @@ def live(tk, monkeypatch):  # noqa: F811
 
 
 def short_card(tk, **gen) -> dict:  # noqa: F811
-    """100문항(1,500크레딧)을 부탁해 잔액 1,240 으로는 모자라게 한다. 도구 이벤트를 돌려준다."""
-    out = ask(tk, **{"types": [{"type_id": 12}], "count": 100, **gen})
-    return [e for e in out["events"] if e["type"] == "tool" and e["name"] == "tukddak_generate"][0]
+    """100문항(1,500크레딧)을 부탁해 잔액 1,240 으로는 모자라게 한다. 서버가 줄여 띄운 확인 카드를 돌려준다(위에 부족 카드가 붙는다: above)."""
+    return ask(tk, **{"types": [{"type_id": 12}], "count": 100, **gen})
 
 
 def paid(tk, pack: str = "pack3000") -> dict:  # noqa: F811
@@ -55,8 +54,9 @@ def pay_calls(tk) -> list[dict]:  # noqa: F811
 # ---------------------------------------------------------------- 꺼져 있을 때
 
 def test_without_a_key_nothing_changes(tk):  # noqa: F811
-    tool = short_card(tk)
-    assert "card" not in tool and "뚝딱 웹에서 크레딧을 채우면" in tool["summary"]
+    card = short_card(tk)
+    assert card["above"]["charge"] is False and card["above"]["short"] == 260
+    assert "PC 의 뚝딱 웹에서 크레딧을 채워 주세요" in json.loads(tk.fake.seen_inputs[-1][-1]["output"])["prepared"]
     assert tk.c.get("/api/credits/shop").json() == {"enabled": False}
     assert tk.c.post("/api/credits/orders", json={"pack_id": "pack3000"}).status_code == 409
 
@@ -71,13 +71,14 @@ def test_a_test_client_key_without_its_secret_is_off(tk, monkeypatch):  # noqa: 
 # ---------------------------------------------------------------- 크레딧이 모자랄 때
 
 def test_shortage_shows_a_charge_card_and_tells_the_model(live):
-    tool = short_card(live)
-    assert tool["status"] == "error"
-    assert tool["card"] == {"kind": "credit_short", "needed": 1500, "balance": 1240, "short": 260, "less": {"count": 82, "text": "82문항만 만들어 줘"}}
+    card = short_card(live)
+    assert card["above"] == {"kind": "credit_short", "needed": 1500, "balance": 1240, "short": 260, "charge": True, "asked": "변형문제 100문항"}
+    assert card["title"] == "1,230크레딧으로 줄여서 만들까요?" and dict(card["rows"])["줄인 곳"] == "100문항 가운데 82문항만"
     given = json.loads(live.fake.seen_inputs[-1][-1]["output"])
-    assert given["needed"] == 1500 and given["balance"] == 1240 and "ui_card" not in given
-    assert "아래 카드에서 바로 충전" in given["message"] and "뚝딱 웹" not in given["message"]
-    assert live.c.get("/api/approvals").json() == [] and live.world.balance() == 1240
+    assert given["status"] == "approval_required" and "ui_card" not in given and "above" not in given
+    assert "100문항을 다 만드시려면 크레딧을 충전해 주세요." in given["prepared"] and "뚝딱 웹" not in given["prepared"]
+    assert live.world.starts() == [] and live.world.balance() == 1240      # 줄인 카드도 '만들기'를 눌러야 시작된다
+    assert pending(live)["args"]["count"] == 100
 
 
 def test_shop_lists_the_packs_the_key_and_the_balance(live):
@@ -110,8 +111,9 @@ def test_charging_adds_credits_and_brings_the_request_back(live):
     assert len(done) == 1 and done[0]["credits"] == 3000 and done[0]["amount"] == 30000 and done[0]["balance"] == 4240 and done[0]["granted"] is True
     nxt = events(live, "approval_next")
     assert len(nxt) == 1 and nxt[0]["approval"]["title"] == "1,500크레딧으로 만들까요?" and nxt[0]["headline"].endswith("이어서 만들까요?")
-    cards = live.c.get("/api/approvals").json()
-    assert len(cards) == 1 and cards[0]["status"] == "pending" and dict(cards[0]["rows"])["크레딧"] == "1,500 (남는 크레딧 2,740)"
+    cards = live.c.get("/api/approvals").json()      # 줄여 띄웠던 카드는 닫혔다: 부탁한 대로의 카드 한 장만 남는다
+    assert [c["status"] for c in cards] == ["pending", "rejected"] and dict(cards[0]["rows"])["크레딧"] == "1,500 (남는 크레딧 2,740)"
+    assert cards[0]["above"] is None and "줄인 곳" not in dict(cards[0]["rows"])
     assert live.world.starts() == []      # 만들기는 선생님이 '만들기'를 눌러야 시작된다
     assert [n["title"] for n in live.c.get("/api/notifications").json() if n["kind"] == "charge"] == ["크레딧을 충전했어요"]
 
@@ -207,11 +209,15 @@ def test_paid_but_credits_not_yet_in_is_not_called_a_charge(live):
 
 def test_still_short_after_charging_says_how_much(live):
     live.world.ledger.append({"id": "x", "user_id": live.world.ledger[0]["user_id"], "amount": -1200, "type": "use", "reference_id": None, "description": "시험용"})
-    tool = short_card(live, count=250)      # 250문항 × 15 = 3,750. 잔액 40
-    assert tool["card"]["short"] == 3710 and tool["card"]["less"] == {"count": 2, "text": "2문항만 만들어 줘"}
-    got = paid(live)                        # +3,000 → 3,040. 아직 710 모자라다
-    assert got["status"] == "done" and got["granted"] is True and "resumed" not in got
-    assert events(live, "approval_next") == [] and "아직 710크레딧이 모자라요" in events(live, "registered")[-1]["headline"]
+    card = short_card(live, count=250)      # 250문항 × 15 = 3,750. 잔액 40
+    assert card["above"]["short"] == 3710 and dict(card["rows"])["자료"] == "변형문제 2문항"
+    got = paid(live)                        # +3,000 → 3,040. 아직 710 모자라다: 이번 잔액으로 다시 줄인 카드가 뜬다
+    assert got["status"] == "done" and got["granted"] is True and got["resumed"] is True
+    [nxt] = events(live, "approval_next")
+    assert "710크레딧이 모자라요" in nxt["headline"] and "변형문제 202문항(3,030크레딧)을 만들 수 있어요" in nxt["headline"]
+    assert nxt["approval"]["above"]["short"] == 710 and nxt["approval"]["title"] == "3,030크레딧으로 줄여서 만들까요?"
+    assert [r["status"] for r in db.q("select status from approvals order by id")] == ["rejected", "pending"]
+    assert pending(live)["args"]["count"] == 250      # 더 충전하면 다시 이어 준다
 
 
 def test_a_cancelled_payment_closes_the_order(live):

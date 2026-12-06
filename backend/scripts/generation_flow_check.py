@@ -299,8 +299,12 @@ def main() -> None:
             page.get_by_text("바꿀 곳(범위, 유형, 문항 수, 난이도)을 말씀해 주시면").wait_for(timeout=10000)
             ok("'바꾸기'를 누르면 아무것도 만들지 않고 무엇을 바꿀지 묻는다", len(world.starts()) == n and pending.count() == 0 and "바꾸려고 닫았어요" in page.locator(".msgs").inner_text())
             say(page, "그럼 변형문제 200문제 만들어 줘")
-            body = reply(page, "크레딧이 모자라")
-            ok("크레딧이 모자라면 확인 카드 없이 필요한 크레딧과 잔액을 말한다", pending.count() == 0 and "크레딧이 모자라" in body and "크레딧이 필요하고 지금 잔액은" in body and len(world.starts()) == n, body)
+            body = reply(page, "크레딧이 모자라요")
+            pending.wait_for(timeout=20000)
+            ok("크레딧이 모자라면 얼마나 모자란지 말하고, 지금 잔액으로 만들 수 있게 줄인 확인 카드를 띄운다(자세한 것은 credit_short_check.py)",
+               "크레딧이 모자라요" in body and "크레딧이 필요한데 지금 잔액은" in body and "줄여서 만들까요?" in pending.inner_text() and len(world.starts()) == n, body)
+            pending.get_by_role("button", name="바꾸기").click()
+            pending.wait_for(state="detached", timeout=10000)
 
             # ---------------------------------------------------------------- 토큰 만료 → 갱신
             world.expire_tokens()

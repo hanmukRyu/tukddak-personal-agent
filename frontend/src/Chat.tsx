@@ -10,6 +10,7 @@ import { ExamSetupCard, SetupFixForm } from './ExamSetup'
 import { MockFixForm } from './MockExam'
 import { LiveView } from './Live'
 import { ChargeDone, CreditShopCard, CreditShortCard } from './Charge'
+import { useHold } from './fresh'
 
 export type Msg = { id?: number; key?: string; thread_id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
 /** 답을 이루는 조각. 말한 순서대로 놓인다: 문단(말풍선) 또는 도구 호출. */
@@ -141,6 +142,7 @@ export function Chat({ name, now, tainted, tukddak, note, hello, msgs, live, bus
   // 선택지는 “이 자료”를 보내므로, 서버가 가리키는 최신 첨부보다 오래된 카드는 실행하지 않는다.
   const latestAttachment = msgs.reduce((last, m, i) => m.role === 'user' && m.meta?.attachments?.length ? i : last, -1)
   const files = useAttachments()
+  useHold(files.items.length > 0)      // 붙여 두고 아직 보내지 않은 파일이 있으면 화면을 새로 고치지 않는다
   const typed = useRef(false)
   typed.current = !!input.trim()
   const starters = useStarters(true, typed)
@@ -647,7 +649,8 @@ function ToolLines({ tools }: { tools: Json[] }) {
     <div className="tool-lines">
       {lines.map((t, i) => {
         const steps: string[] = t.steps ?? []
-        const text = t.status === 'error' ? `잘 안 됐어요: ${t.summary}` : t.summary
+        // 못 한 일의 줄에는 도구가 선생님께 보일 말로 적어 준 한 줄만 붙는다(없으면 '잘 안 됐어요'만. 까닭은 답이 말한다). 모델에게 주는 안내는 서버가 싣지 않는다(gateway._failed)
+        const text = t.status === 'error' ? (t.summary ? `잘 안 됐어요: ${t.summary}` : '잘 안 됐어요') : t.summary
         if (!steps.length) return <div key={i} className={t.status === 'error' ? 'err' : ''}><Icon name={icon(t)} size={14} /><span>{text}</span></div>
         return (
           <Fragment key={i}>
@@ -691,7 +694,7 @@ function ToolCards({ tools, name, data, onChange, onPick }: { tools: Json[]; nam
         if (t.card.kind === 'file') return <FileCard key={i} c={t.card} />
         if (t.card.kind === 'choices') return <ChoicesCard key={i} c={t.card} onPick={onPick} />
         if (t.card.kind === 'work') return <WorkCard key={i} c={t.card} />
-        if (t.card.kind === 'credit_short') return <CreditShortCard key={i} c={t.card} onPick={onPick} />
+        if (t.card.kind === 'credit_short') return <CreditShortCard key={i} c={t.card} />
         if (t.card.kind === 'credit_shop') return <CreditShopCard key={i} c={t.card} />
         return <DoneCard key={i} t={t} notes={data.notes} onChange={onChange} undoneBefore={!!t.undo && !!data.undone?.includes(`${t.undo.kind}:${t.undo.id}`)} />
       })}
@@ -749,7 +752,7 @@ const APPROVAL_STATE: Record<string, [string, string]> = {
 /** 남에게 닿는 일은 이 카드의 버튼을 눌러야만 실행된다.
     승인한 일은 서버가 뒤에서 돌린다(그동안 선생님은 다른 것을 부탁할 수 있다). 도는 동안 이 카드가 무엇을 하고 있는지 보인다:
     오래 걸리는 일(서버가 그렇다고 적어 뒀거나 몇 초를 넘겼다)은 진행 줄로, 금방 끝나는 일은 상태 줄에 돌아가는 표시로. */
-export function ApprovalCard({ a, name, onChange }: { a: Json; name: string; onChange: () => void }) {
+export function ApprovalCard({ a, name, onChange, plain = false }: { a: Json; name: string; onChange: () => void; plain?: boolean }) {
   const [sent, setSent] = useState(false)
   const [pressed, setPressed] = useState(false)      // 승인을 눌렀다. 서버의 상태가 바뀌어 오기 전에도 곧바로 실행 중으로 보인다
   const [fixing, setFixing] = useState(false)
@@ -765,9 +768,13 @@ export function ApprovalCard({ a, name, onChange }: { a: Json; name: string; onC
   const running = status === 'executing' && (a.running || a.status === 'pending')
   const slow = running && (!!a.long || a.slow)
   // 왼쪽 버튼이 '바꾸기'인 카드(자료 만들기)는 닫은 것을 거절이라고 하지 않는다.
-  const state: [string, string] | undefined = a.status === 'rejected' && a.labels ? ['gray', setup || a.tool === 'tukddak_mock_exam' ? '닫았어요' : '바꾸려고 닫았어요']
+  const state: [string, string] | undefined = a.status === 'rejected' && a.labels ? ['gray', setup || a.tool === 'tukddak_mock_exam' || a.above ? '닫았어요' : '바꾸려고 닫았어요']
     : setup && a.status === 'done' ? ['green', '확인했어요'] : APPROVAL_STATE[status]
   return (
+    <>
+    {/* 크레딧이 모자라 줄인 구성의 확인 카드다. 그 위에 얼마나 모자란지와 충전하는 길을 먼저 보인다(대화 안에서만. 받은 일 목록에는 확인 카드만 둔다).
+        아직 누르지 않은 카드 위에만 둔다. 만들었거나 닫은 카드 위에 남기면 지난 잔액으로 충전을 권하게 된다. */}
+    {!plain && a.above?.kind === 'credit_short' && status === 'pending' && <CreditShortCard c={a.above} />}
     <div className={`card approval ${status} ${a.tool === 'web_submit' ? 'long' : ''}`}>
       <div className="card-title">
         <span className="q">?</span>
@@ -794,6 +801,7 @@ export function ApprovalCard({ a, name, onChange }: { a: Json; name: string; onC
         state && <div className={`state ${state[0]}`}>{state[0] === 'green' && <Icon name="check" size={14} />}{state[1]}</div>
       )}
     </div>
+    </>
   )
 }
 
@@ -920,7 +928,14 @@ function EventMessage({ m, data, onChange, name, onPick }: { m: Msg; data: ChatD
     )
   }
   if (kind === 'approval_changed') return <div className="msg assistant"><div className="bubble"><p>{m.content}</p></div></div>
-  if (kind === 'registered') return <div className="msg assistant"><div className="bubble"><p>{m.meta?.headline}</p></div></div>
+  if (kind === 'registered') {      // 뒤에서 끝난 일을 알리는 한마디. 크레딧이 모자라 이어 가지 못했으면 얼마나 모자란지와 충전하는 길이 카드로 붙는다
+    return (
+      <div className="msg assistant">
+        <div className="bubble"><p>{m.meta?.headline}</p></div>
+        {m.meta?.card?.kind === 'credit_short' && <div className="cards"><CreditShortCard c={m.meta.card} /></div>}
+      </div>
+    )
+  }
   if (kind === 'charge_done') return <ChargeDone meta={m.meta ?? {}} />
   if (kind === 'web_report') {      // 웹 담당이 멈췄다가(직접 하기, 승인) 이어서 한 일의 결과. 또 멈췄으면 그 카드가 함께 온다
     return (

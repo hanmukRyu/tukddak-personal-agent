@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import agent, auth, calendar as cal, credits, db, gateway, memory, segments, starter, tools, vault  # noqa: F401  (tools: 도구 등록)
-from . import loginbox, mocksite, sitelogins, webagent, websession, workflows
+from . import loginbox, mocksite, sitelogins, webagent, webbuild, websession, workflows
 from .browser import get_browser
 from .config import settings
 from .llm import get_llm
@@ -103,6 +103,29 @@ async def access_gate(request, call_next):
     return await call_next(request)
 
 _known_users: set[str] = set()   # 이 서버가 뜬 뒤 설정 행을 확인한 사용자
+
+
+class _TellWebBuild:
+    """API 응답마다 지금 내주는 화면의 빌드 번호를 싣는다. 문지기보다 바깥이라 로그인이 필요하다는 답(401)에도 실린다.
+    응답의 머리만 고치고 몸은 건드리지 않는다(대화처럼 조금씩 흘려보내는 답이 그대로 흐른다)."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        build = WEB_BUILD
+        if scope["type"] != "http" or not build or not scope["path"].startswith("/api/"):
+            return await self.inner(scope, receive, send)
+
+        async def tagged(message):
+            if message["type"] == "http.response.start":
+                message = {**message, "headers": [*message.get("headers", []), (webbuild.HEADER.encode(), build.encode())]}
+            await send(message)
+
+        await self.inner(scope, receive, tagged)
+
+
+app.add_middleware(_TellWebBuild)
 
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
@@ -1324,7 +1347,6 @@ def demo_booking() -> str:
 
 # ---------------------------------------------------------------- 화면(빌드된 프론트엔드)을 같은 포트로 서빙
 _DIST = __import__("pathlib").Path(__file__).resolve().parents[2] / "frontend" / "dist"
+WEB_BUILD = webbuild.build_id(_DIST)      # 지금 내주는 화면의 빌드 번호. 열어 둔 화면이 자기 번호와 견줘 다르면 새로 고친다
 if _DIST.exists():
-    from fastapi.staticfiles import StaticFiles
-
-    app.mount("/", StaticFiles(directory=str(_DIST), html=True), name="web")
+    webbuild.mount(app, _DIST)

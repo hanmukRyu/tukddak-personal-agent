@@ -1360,7 +1360,7 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
     try:
         atts, picked = pick(thread_id, a.get("attachment_ids"), a.get("numbers"))
     except NothingToDo as e:
-        raise Refused(str(e)) from e
+        raise Refused(str(e), ui_summary="자료함에 넣을 자료를 찾지 못했어요") from e
     passages = [p for p in picked if has_passage(p) and not p.get("same_passage")]
     texts = [(p, _clean_passage(p["passage"])) for p in passages]
     usable = [(p, t) for p, t in texts if REG_MIN <= len(t) <= REG_MAX and not p.get("cut")]
@@ -1369,9 +1369,10 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
         if not skipped:      # 지문이 아예 없다. 어느 자료를 봤는지 알려 준다: 비서가 뜻한 자료가 아닐 수 있다(번호를 비우면 가장 최근 자료를 본다)
             looked = ", ".join(f"#{x['id']} '{_clip(x['name'], 30)}'" for x in atts[:3])
             raise Refused(f"자료함에 넣을 수 있는 지문이 없다(살펴본 자료 {looked} 에 영어 지문이 없다). 넣으려던 글이 이 자료가 아니면 길이 때문이 아니다: "
-                          "그 글의 자료 번호를 attachment_ids 로 주거나, 비서가 쓴 글이면 material_from_text 로 먼저 자료로 만든다.")
+                          "그 글의 자료 번호를 attachment_ids 로 주거나, 비서가 쓴 글이면 material_from_text 로 먼저 자료로 만든다.",
+                          ui_summary="자료함에 넣을 수 있는 지문이 없어요")
         raise Refused(f"자료함에 넣을 수 있는 지문이 없다({', '.join(dict.fromkeys(skipped))})"
-                      + f". 뚝딱은 {REG_MIN}~{REG_MAX}자의 온전한 영어 지문만 받는다. 선생님께 그렇다고 말한다.")
+                      + f". 뚝딱은 {REG_MIN}~{REG_MAX}자의 온전한 영어 지문만 받는다. 선생님께 그렇다고 말한다.", ui_summary="자료함에 넣을 수 있는 지문이 없어요")
     if len(usable) > REG_PASSAGES:
         skipped += ["한 번에 10개까지만 넣어요"] * (len(usable) - REG_PASSAGES)
         usable = usable[:REG_PASSAGES]
@@ -1386,11 +1387,11 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
     except (tukddak.NotConnected, tukddak.LoginExpired, tukddak.TukddakError) as e:
         from . import generation
 
-        raise Refused(generation.explain(e).replace("차감된 크레딧은 없다. ", "")) from e
+        raise Refused(generation.explain(e).replace("차감된 크레딧은 없다. ", ""), ui_summary=generation.line(e)) from e
     if already and len(already) >= len(usable[:6]) == len(usable):
         names = {s["id"]: s["source_name"] for s in tukddak.ext_sources(ids=sorted({x["source_id"] for x in already}))}
         raise Refused("이 지문은 이미 뚝딱 자료함에 있다(" + ", ".join(f"'{n}'" for n in names.values()) + "). 다시 넣지 않았다. refs 로 바로 만들 수 있다.",
-                      refs=[f"ext:{x['source_id']}:{x['passage_index']}" for x in already])
+                      refs=[f"ext:{x['source_id']}:{x['passage_index']}" for x in already], ui_summary="이미 뚝딱 자료함에 있는 지문이에요")
     first = atts[0]["reading"]
     name = str(a.get("name") or "").strip() or first.get("source_hint") or first.get("title") or ""
     if not name:
@@ -1566,9 +1567,17 @@ def after_register(thread_id: int | None, res: dict) -> None:
         gateway.audit(spec.name, spec.version, "T3", planned, "approval_required", ctx, approval_id=appr["id"])
     except Exception as e:  # noqa: BLE001
         why = str(e) if isinstance(e, gateway.Refused) else ""
-        short = "크레딧이 모자라서" if "크레딧이 모자라" in why else "지금은"
+        lack = isinstance(e, gateway.Refused) and e.extra.get("ui_card")      # 크레딧이 모자라고 줄여서 만들 수 있는 것도 없다: 얼마나 모자란지와 충전하는 길을 카드로 보인다
+        if lack:      # 거절의 글은 답 아래의 카드를 가리킨다. 여기서는 사실만 적고, 카드는 이 알림에 붙인다
+            add_event_message(thread_id, f"{done} 이어서 {kind} 만들기 확인 카드는 띄우지 못했다(크레딧이 모자라다: 필요 {lack['needed']}, 잔액 {lack['balance']}).\n{note}",
+                              {"kind": "registered", "headline": f"{done} 그런데 크레딧이 모자라서 {kind} 만들기는 준비하지 못했어요.", "card": lack})
+            return
         add_event_message(thread_id, f"{done} 이어서 {kind} 만들기 확인 카드는 띄우지 못했다({why or e}).\n{note}",
-                          {"kind": "registered", "headline": f"{done} 그런데 {short} {kind} 만들기를 준비하지 못했어요. '방금 넣은 지문으로 {kind} 만들어 줘'라고 다시 말씀해 주세요."})
+                          {"kind": "registered", "headline": f"{done} 그런데 지금은 {kind} 만들기를 준비하지 못했어요. '방금 넣은 지문으로 {kind} 만들어 줘'라고 다시 말씀해 주세요."})
+        return
+    if planned.get("_fit"):      # 크레딧이 모자라서 서버가 지금 잔액에 맞게 줄였다. 카드 위에 얼마나 모자란지가 함께 보인다
+        add_event_message(thread_id, f"{done} 이어서 {kind}를 만들려는데 크레딧이 모자라서, 줄인 구성의 확인 카드를 띄웠다(선생님이 '만들기'를 눌러야 시작된다).\n{note}",
+                          {"kind": "approval_next", "approval_id": appr["id"], "approval": appr, "headline": f"{done} {planned['_fit']['say']}"})
         return
     add_event_message(thread_id, f"{done} 이어서 {kind} 만들기 확인 카드를 띄웠다(선생님이 '만들기'를 눌러야 시작된다).\n{note}",
                       {"kind": "approval_next", "approval_id": appr["id"], "approval": appr,

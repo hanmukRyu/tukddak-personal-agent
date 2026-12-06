@@ -69,6 +69,17 @@ def explain(e: Exception) -> str:
     return f"뚝딱 자료를 다루다 오류가 났다: {e}"
 
 
+def line(e: Exception) -> str:
+    """같은 문제를 화면의 도구 줄에 적을 짧은 한 줄로(explain 의 글은 모델에게 주는 안내라서 화면에 보이지 않는다)."""
+    if isinstance(e, (NotConnected, LoginExpired)):
+        return "뚝딱에 다시 로그인해야 해요"
+    if isinstance(e, TukddakError) and e.code == "INSUFFICIENT_CREDITS":
+        return "크레딧이 모자라요"
+    if isinstance(e, TukddakError) and (e.code == "UNREACHABLE" or e.status >= 500):
+        return "뚝딱 서버가 지금 답하지 않아요"
+    return "뚝딱이 요청을 받아 주지 않았어요"
+
+
 def tell(e: Exception) -> str:
     """같은 문제를 사용자에게 바로 보여 줄 말로(확인 카드의 버튼을 누른 뒤에는 모델을 거치지 않고 화면에 그대로 나간다)."""
     if isinstance(e, (NotConnected, LoginExpired)):
@@ -533,17 +544,25 @@ def interleave(counts: dict) -> list:
     return out
 
 
+def slot_passages(passage_count: int, n: int, seed: int) -> list[int]:
+    """문항(슬롯) n 개가 갈 지문: i 번째 슬롯은 지문 i % P 로 간다. 문항 수가 지문 수보다 적으면 지문을 골고루 섞어 그만큼만 쓴다.
+    어느 지문에서 몇 문항이 나오는지(차감되는 크레딧)는 이것만으로 정해진다. split() 이 그 뒤에 하는 일은 유형을 바꿔 끼우는 것뿐이다."""
+    if n <= 0 or passage_count <= 0:
+        return []
+    buckets = list(range(passage_count))
+    if n < passage_count:
+        buckets = sorted(random.Random(seed).sample(buckets, n))
+    return [buckets[i % len(buckets)] for i in range(n)]
+
+
 def split(passage_count: int, counts: dict, seed: int) -> list[tuple[int, Any]]:
     """문항(슬롯)을 지문에 나눈다: i 번째 슬롯은 지문 i % P 로 간다(뚝딱 웹의 distributeRoundRobin).
     문항 수가 지문 수보다 적으면 지문을 골고루 섞어 그만큼만 쓴다. 한 지문에 같은 유형이 겹치면 겹치지 않는 지문과 바꾼다."""
     seq = interleave(counts)
     if not seq or passage_count <= 0:
         return []
-    rnd = random.Random(seed)
-    buckets = list(range(passage_count))
-    if len(seq) < passage_count:
-        buckets = sorted(rnd.sample(buckets, len(seq)))
-    slots = [[buckets[i % len(buckets)], t] for i, t in enumerate(seq)]
+    where = slot_passages(passage_count, len(seq), seed)
+    slots = [[where[i], t] for i, t in enumerate(seq)]
     for i, (p, t) in enumerate(slots):      # 같은 지문에 같은 유형이 두 번이면 다른 슬롯과 유형을 바꿔 본다
         if sum(1 for q, u in slots[:i] if q == p and u == t) == 0:
             continue
@@ -594,11 +613,11 @@ def plan(a: dict) -> dict:
     refs = clean_refs(a.get("refs"))
     if not refs:
         raise Refused("재료가 없다. 먼저 tukddak_find_material 로 범위를 찾아 그 refs 를 넣는다. 뚝딱에서 찾지 못했으면 사용자에게 그 지문을 "
-                      "사진이나 파일로 보내 주거나 대화에 붙여 넣어 달라고 한다(자료함에 넣고 그 지문으로 만들 수 있다).")
+                      "사진이나 파일로 보내 주거나 대화에 붙여 넣어 달라고 한다(자료함에 넣고 그 지문으로 만들 수 있다).", ui_summary="만들 지문을 아직 찾지 못했어요")
     try:
         found = resolve(refs)
     except (NotConnected, LoginExpired, TukddakError) as e:
-        raise Refused(explain(e)) from e
+        raise Refused(explain(e), ui_summary=line(e)) from e
     lo, hi = (MIN_PASSAGE, MAX_PASSAGE) if kind == "variant" else (1, MAX_WORKBOOK_PASSAGE)
     text_key = "text" if kind == "variant" else "workbook_text"
     passages = [p for p in found if lo <= len(p[text_key]) <= hi]
@@ -607,7 +626,7 @@ def plan(a: dict) -> dict:
     skipped += [{"label": r, "reason": "뚝딱에서 찾지 못했어요"} for r in refs if r not in known]
     if not passages:
         raise Refused("그 범위에서 쓸 수 있는 지문을 뚝딱에서 찾지 못했다" + (f"({len(skipped)}개는 길이가 맞지 않는다)" if skipped else "")
-                      + ". 사용자에게 그렇다고 말하고, 지문을 사진이나 파일로 보내 주거나 다른 범위를 알려 달라고 한다.")
+                      + ". 사용자에게 그렇다고 말하고, 지문을 사진이나 파일로 보내 주거나 다른 범위를 알려 달라고 한다.", ui_summary="그 범위의 지문을 찾지 못했어요")
     try:
         folder = _pick_folder(a.get("folder"), passages)
         recent = last_types()
@@ -621,7 +640,7 @@ def plan(a: dict) -> dict:
         bal = tukddak.balance()
         owned = tukddak.owned_originals([p["original_question_id"] for p in passages if p["kind"] == "mock"]) if kind == "variant" else set()
     except (NotConnected, LoginExpired, TukddakError) as e:
-        raise Refused(explain(e)) from e
+        raise Refused(explain(e), ui_summary=line(e)) from e
     seed = int(a.get("_seed") or random.SystemRandom().randrange(1, 2**31 - 1))
     out: dict[str, Any] = {"kind": kind, "refs": [p["ref"] for p in passages],
                            "folder": {k: folder[k] for k in ("key", "label", "project_id")} | ({"pending": True} if folder.get("pending") else {}),
@@ -659,7 +678,7 @@ def plan(a: dict) -> dict:
         if total < 1:
             raise Refused("만들 문항이 0개다. 문항 수(count)나 유형별 개수를 다시 정한다.")
         if total > MAX_ITEMS:
-            raise Refused(f"한 번에 {MAX_ITEMS}문항까지만 만들 수 있다(요청 {total}문항). 사용자에게 그렇다고 말하고 나눠서 만들자고 한다.")
+            raise Refused(f"한 번에 {MAX_ITEMS}문항까지만 만들 수 있다(요청 {total}문항). 사용자에게 그렇다고 말하고 나눠서 만들자고 한다.", ui_summary=f"한 번에 {MAX_ITEMS}문항까지 만들 수 있어요")
         level = str(a.get("level") or usual.get("level") or "V5").upper()
         if level not in ("V1", "V2", "V3", "V4", "V5", "V6"):
             raise Refused("level 은 V1~V6 가운데 하나다(V1·V2 는 지문을 그대로 둔다. 기본은 V5).")
@@ -674,13 +693,7 @@ def plan(a: dict) -> dict:
             if len(mixed) > 1:
                 out["difficulties"] = mixed
         slots = split(len(passages), counts, seed)
-        charges: dict[str, int] = {}
-        for pi, _ in slots:
-            p = passages[pi]
-            if p["kind"] == "mock" and p["original_question_id"] in owned:
-                continue                                  # 이미 가진 원본에서 만든 변형은 차감하지 않는다
-            k = "mock" if p["kind"] == "mock" else "supplementary"      # 외부 지문도 뚝딱 웹의 묶음 경로와 같이 supplementary 단가(15)
-            charges[k] = charges.get(k, 0) + 1
+        charges = _variant_charges(passages, slots, owned)
         grade = next((p["exam"]["grade"] for p in passages if p["kind"] == "mock"), None) or folder["grade"] or 2      # 학년을 모르면 고2 로 둔다(문항의 학년 표시에만 쓰인다)
         out.update(total=total, slots=[[pi, t] for pi, t in slots], difficulty=difficulty, level=level, grade=f"고{grade}",
                    types=[{"type_id": i, "label": TYPES[i]["label"], "count": c} for i, c in counts.items()],
@@ -697,19 +710,137 @@ def plan(a: dict) -> dict:
         sections = list(dict.fromkeys(sections))
         total = len(passages) * len(sections)
         if total > MAX_ITEMS:
-            raise Refused(f"한 번에 {MAX_ITEMS}개까지만 만들 수 있다(지문 {len(passages)}개 × 유형 {len(sections)}개 = {total}개). 범위나 유형을 줄인다.")
+            raise Refused(f"한 번에 {MAX_ITEMS}개까지만 만들 수 있다(지문 {len(passages)}개 × 유형 {len(sections)}개 = {total}개). 범위나 유형을 줄인다.", ui_summary=f"한 번에 {MAX_ITEMS}개까지 만들 수 있어요")
         charges = {"workbook": total}
         out.update(total=total, slots=[[pi, s] for pi in range(len(passages)) for s in sections],
                    types=[{"section": s, "label": WORKBOOK[s][1], "count": len(passages)} for s in sections])
 
-    credits = 0 if bal["exempt"] else sum(RATE[k] * n for k, n in charges.items())
+    credits = 0 if bal["exempt"] else _cost(charges)
     out.update(charges=charges, credits=credits, balance=bal["balance"], balance_after=bal["balance"] - credits, exempt=bal["exempt"],
                title=f"{folder['label']} {KIND_LABEL[kind]} {out['total']}{UNIT[kind]}".strip())
     if credits > bal["balance"]:
+        # 모자란다. 지금 잔액으로 만들 수 있는 구성(fit)을 여기서 계산해 함께 싣는다: 지문과 단가를 아는 곳이 여기뿐이다. 쓰는 쪽은 short() 다.
         raise Refused(f"크레딧이 모자라다. 이 자료에는 {credits}크레딧이 필요하고 지금 잔액은 {bal['balance']}크레딧이다({credits - bal['balance']}크레딧 부족). "
                       "아무것도 만들지 않았고 차감된 것도 없다. 사용자에게 이 숫자를 그대로 말하고, 문항 수나 범위를 줄이거나 뚝딱 웹에서 크레딧을 채우면 된다고 한다.",
-                      needed=credits, balance=bal["balance"], kind=kind, charges=charges)
+                      ui_summary="크레딧이 모자라요", needed=credits, balance=bal["balance"], kind=kind, charges=charges,
+                      asked={"total": out["total"], "passages": len(passages), "types": len(out["types"]), "title": out["title"]},
+                      fit=_fit(a, out, passages, owned, bal["balance"]))
     return out
+
+
+def _variant_charges(passages: list[dict], slots: list, owned: set) -> dict[str, int]:
+    """변형문제의 문항(슬롯)마다 어느 단가로 차감되는지 센다."""
+    charges: dict[str, int] = {}
+    for pi, _ in slots:
+        p = passages[pi]
+        if p["kind"] == "mock" and p["original_question_id"] in owned:
+            continue                                  # 이미 가진 원본에서 만든 변형은 차감하지 않는다
+        k = "mock" if p["kind"] == "mock" else "supplementary"      # 외부 지문도 뚝딱 웹의 묶음 경로와 같이 supplementary 단가(15)
+        charges[k] = charges.get(k, 0) + 1
+    return charges
+
+
+def _cost(charges: dict[str, int]) -> int:
+    return sum(RATE[k] * n for k, n in charges.items())
+
+
+# ---------------------------------------------------------------- 크레딧이 모자랄 때: 지금 잔액으로 만들 수 있는 구성
+
+def _fit(a: dict, out: dict, passages: list[dict], owned: set, balance: int) -> dict | None:
+    """모자란 계획(out)을 지금 잔액으로 만들 수 있게 줄인 부탁을 계산한다. 하나도 만들 수 없으면 None.
+    돌려주는 것은 plan() 에 다시 넣을 인자다(args). 숫자는 그 plan() 이 다시 계산하므로 확인 카드와 실제 차감이 어긋나지 않는다.
+    - 워크북(지문 × 유형): 유형은 되도록 그대로 두고 지문을 앞에서부터 줄인다. 지문 하나에 유형을 다 넣을 수 없을 때만 유형을 앞에서부터 줄인다.
+    - 변형문제: 지문과 유형은 그대로 두고 문항 수를 줄인다. 유형별 개수는 부탁한 비율대로 줄인다(어느 유형도 부탁한 것보다 늘지 않는다).
+    rest 는 줄인 것을 만든 뒤 남는 부탁이다(충전한 뒤 이어서 만들 때 쓴다). 남는 것을 한 번의 부탁으로 적을 수 없으면 None.
+    변형문제의 rest: 유형마다 부탁한 수에서 줄여 만든 수를 뺀 것. 지문마다 한 문항씩도 못 채운 부탁이면 줄인 구성이 쓰지 않은 지문만 남긴다."""
+    keep = {k: a[k] for k in ("difficulty", "level", "folder", "_difficulties") if a.get(k)}
+    base = {"kind": out["kind"], "refs": out["refs"], **keep}
+    if out["kind"] == "workbook":
+        sections = [t["section"] for t in out["types"]]
+        can = balance // RATE["workbook"]
+        if can < 1:
+            return None
+        s = min(len(sections), can)
+        p = min(len(passages), can // s)
+        args = {**base, "refs": out["refs"][:p], "types": sections[:s], "_seed": out["_seed"]}
+        rest = {**base, "refs": out["refs"][p:], "types": sections} if s == len(sections) and p < len(passages) else None
+        return {"args": args, "rest": rest}
+    asked = {t["type_id"]: int(t["count"]) for t in out["types"]}
+    for count in range(out["total"] - 1, 0, -1):      # 문항 수를 하나씩 줄여 가며 잔액에 드는 가장 큰 수를 찾는다(지문마다 단가가 다르고, 가진 원본은 차감이 없다)
+        where = slot_passages(len(passages), count, out["_seed"])      # 차감은 어느 지문에서 몇 문항이 나오는지만으로 정해진다. split() 을 다 돌리면 문항이 많을 때 수십 초가 걸린다
+        if _cost(_variant_charges(passages, [(p, None) for p in where], owned)) > balance:
+            continue
+        made = {i: n for i, n in _shrink(asked, count).items() if n}
+        left = {i: asked[i] - made.get(i, 0) for i in asked if asked[i] > made.get(i, 0)}
+        unused = [r for i, r in enumerate(out["refs"]) if i not in set(where)]
+        rest_refs = unused if sum(left.values()) <= len(unused) else out["refs"]
+        return {"args": {**base, "types": [{"type_id": i, "count": n} for i, n in made.items()], "_seed": out["_seed"]},
+                "rest": {**base, "refs": rest_refs, "types": [{"type_id": i, "count": n} for i, n in left.items()]}}
+    return None
+
+
+def _shrink(counts: dict, n: int) -> dict:
+    """유형별 개수를 같은 비율로 줄여 합이 n 이 되게 한다. 어느 유형도 원래보다 늘지 않는다(남는 몫은 떼인 것이 큰 유형부터 하나씩)."""
+    total = sum(counts.values())
+    out = {k: v * n // total for k, v in counts.items()}
+    order = sorted(counts, key=lambda k: -(counts[k] * n % total))      # 같은 몫이면 앞 유형부터(sorted 는 순서를 지킨다)
+    for k in order[: n - sum(out.values())]:
+        out[k] += 1
+    return out
+
+
+def _cut_text(asked: dict, got: dict) -> str:
+    """줄인 구성이 원래 부탁과 어떻게 다른지 한 줄로(확인 카드의 '줄인 곳')."""
+    kind, parts = got["kind"], []
+    if kind == "workbook":
+        if len(got["passages"]) < asked["passages"]:
+            parts.append(f"지문 {asked['passages']}개 가운데 {len(got['passages'])}개만")
+        if len(got["types"]) < asked["types"]:
+            parts.append(f"유형 {asked['types']}가지 가운데 {len(got['types'])}가지만")
+    else:
+        parts.append(f"{asked['total']}문항 가운데 {got['total']}문항만")
+        if len(got["types"]) < asked["types"]:
+            parts.append(f"유형 {asked['types']}가지 가운데 {len(got['types'])}가지만")
+    return "\n".join(parts)
+
+
+def short(e: Refused, can_charge: bool, pending: str | None = None) -> dict:
+    """크레딧이 모자라 거절된 부탁(e 는 plan() 의 거절)을 받아, 지금 잔액으로 만들 수 있는 구성의 계획을 돌려준다. 이 계획이 확인 카드가 된다.
+    선생님이 그 카드의 '만들기'를 눌러야 만들어지고, 크레딧도 그때 차감된다. 만들 수 있는 것이 하나도 없으면 충전만 권하는 거절을 낸다.
+    can_charge: 이 앱에서 충전할 수 있는가(app/credits.py). 아니면 뚝딱 웹을 안내한다.
+    pending: 충전 뒤에 이어 주려고 적어 둔 원래 부탁의 표(credits.remember 가 준다). 충전한 뒤 이 카드를 찾아 닫거나, 이미 만들었으면 남은 것만 잇는 데 쓴다."""
+    x = e.extra
+    needed, balance, asked = int(x["needed"]), int(x["balance"]), x["asked"]
+    lack = {"needed": needed, "balance": balance, "short": needed - balance, "charge": can_charge,
+            "asked": f"{KIND_LABEL[x['kind']]} {asked['total']}{UNIT[x['kind']]}"}
+    how = "아래 카드의 '크레딧 충전'으로 바로 충전할 수 있다" if can_charge else "충전은 PC 의 뚝딱 웹에서 할 수 있다(이 앱에서는 아직 충전하지 못한다)"
+    head = f"{lack['asked']}에는 {needed:,}크레딧이 필요한데 지금 잔액은 {balance:,}크레딧이라 {needed - balance:,}크레딧이 모자라요."
+    fit = x.get("fit")
+    planned = None
+    if fit:
+        try:
+            planned = plan(fit["args"])
+        except Refused as again:
+            if "needed" not in again.extra:      # 뚝딱이 답하지 않거나 로그인이 끝났다. "만들 수 있는 자료가 없어요"라고 하면 틀린 말이 된다: 그 까닭 그대로 알린다
+                raise
+            planned = None      # 그 사이 잔액이 더 줄었다. 줄인 구성을 권하지 않는다
+    if not planned:
+        tail = "아래 카드에서 충전하시면 바로 이어서 준비할게요." if can_charge else "충전은 PC 의 뚝딱 웹에서 하실 수 있어요. 채우신 뒤에 다시 말씀해 주세요."
+        told = f"{head} 지금 잔액으로는 만들 수 있는 자료가 없어요. {tail}"
+        raise Refused(
+            f"크레딧이 모자라다. 필요한 크레딧은 {needed}, 지금 잔액은 {balance}이다({needed - balance} 부족). 지금 잔액으로는 줄여서 만들 수 있는 것도 없다. "
+            f"아무것도 만들지 않았고 차감된 것도 없다. {how}. 답에서는 이 문장을 그대로 말하고 더 설명하지 않는다: \"{told}\"",
+            ui_summary="크레딧이 모자라요", ui_card={"kind": "credit_short", **lack, "none": True}, needed=needed, balance=balance, say=told)
+    unit = UNIT[planned["kind"]]
+    made = (f"지문 {len(planned['passages'])}개에 유형 {len(planned['types'])}가지로 워크북 {planned['total']}{unit}" if planned["kind"] == "workbook"
+            else f"변형문제 {planned['total']}{unit}")
+    eul = "를" if planned["kind"] == "workbook" else "을"      # 워크북 2개'를', 변형문제 6문항'을'
+    credit = f"({planned['credits']:,}크레딧){eul}" if planned["credits"] else f"{eul} 크레딧 없이"      # 가진 원본으로만 만드는 구성이면 차감이 없다
+    whole = f"{asked['total']}{UNIT[x['kind']]}를 다 만드시려면" if x["kind"] == "workbook" else f"{asked['total']}{UNIT[x['kind']]}을 다 만드시려면"
+    tail = f"{whole} 크레딧을 충전해 주세요." if can_charge else f"{whole} PC 의 뚝딱 웹에서 크레딧을 채워 주세요."
+    planned["_fit"] = {**lack, "cut": _cut_text(asked, planned), "rest": fit["rest"], "pending": pending,
+                       "say": f"{head} 지금 잔액으로는 {made}{credit} 만들 수 있어요. 아래 카드에 그렇게 줄여 뒀어요. {tail}"}
+    return planned
 
 
 SHORT = {"빈칸 추론": "빈칸", "글의 순서": "순서", "문장 삽입": "삽입", "글의 주제": "주제", "글의 제목": "제목", "글의 목적": "목적", "글의 요지": "요지",
@@ -746,6 +877,8 @@ def rows_of(a: dict) -> list[list[str]]:
     credit = "0 (크레딧이 차감되지 않는 계정이에요)" if a.get("exempt") else f"{a.get('credits', 0):,} (남는 크레딧 {a.get('balance_after', 0):,})"
     from_setup = lambda key: f"\n{SETUP_SOURCE}" if a.get(key) == SETUP_SOURCE else ""      # noqa: E731  (기출로 정해 둔 값이면 그렇다고 적는다)
     out = [["자료", f"{KIND_LABEL[kind]} {a.get('total')}{UNIT[kind]}"], ["범위", a.get("scope", "")], ["유형", "\n".join(lines) + from_setup("types_guessed")]]
+    if a.get("_fit"):      # 크레딧이 모자라 줄인 구성이다. 원래 부탁과 어디가 다른지 적는다
+        out.insert(1, ["줄인 곳", a["_fit"]["cut"]])
     if kind == "variant":
         out.append(["난이도", " · ".join(a.get("difficulties") or [a.get("difficulty", "")]) + from_setup("difficulty_guessed")])
         lv = a.get("level") or "V5"
@@ -769,16 +902,29 @@ def brief_of(a: dict) -> str:
     if a.get("count_guessed"):
         parts.append(f"문항 수는 {a['count_guessed']}({a['total']}{UNIT[a['kind']]})")
     setup = SETUP_SOURCE in (a.get("types_guessed"), a.get("difficulty_guessed"))
+    if a.get("_fit"):      # 부탁한 대로는 크레딧이 모자라서, 서버가 지금 잔액에 맞게 줄인 구성으로 카드를 띄웠다
+        f = a["_fit"]
+        return (f"부탁한 대로는 크레딧이 모자라서 만들 수 없다(필요 {f['needed']}, 잔액 {f['balance']}, {f['short']} 부족). 그래서 서버가 지금 잔액으로 만들 수 있는 구성으로 줄여 "
+                f"확인 카드를 띄웠다(줄인 곳: {f['cut'].replace(chr(10), ', ')}). 아직 아무것도 만들지 않았고 차감된 것도 없다. 숫자와 구성은 서버가 계산한 이대로이니 바꾸거나 다른 구성을 지어내지 않는다. "
+                f"답에서는 이 문장을 그대로 말하고 더 설명하지 않는다: \"{f['say']}\"")
     return ("서버가 채운 것: " + ", ".join(parts) + ". 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
             + (" 지난번 기출로 정해 둔 세팅대로 잡았다고 말한다(예: \"지난번 기출로 정해 둔 세팅대로 잡았어요. 바꿀 곳이 없으면 바로 만들게요.\")." if setup else ""))
 
 
 def ask_of(a: dict) -> str:
+    if a.get("_fit"):
+        return f"{a.get('credits', 0):,}크레딧으로 줄여서 만들까요?" if a.get("credits") else "줄여서 만들까요?"
     return "크레딧 없이 만들까요?" if a.get("exempt") or not a.get("credits") else f"{a.get('credits', 0):,}크레딧으로 만들까요?"
 
 
 def note_of(a: dict | None = None) -> str:
     return "못 만든 문항은 끝난 뒤 자동으로 환불돼요."
+
+
+def lack_of(a: dict) -> dict | None:
+    """확인 카드 위에 붙는 부족 안내(필요한 크레딧, 잔액, 충전). 크레딧이 모자라 줄인 구성의 카드에만 있다."""
+    f = a.get("_fit")
+    return {"kind": "credit_short", **{k: f[k] for k in ("needed", "balance", "short", "charge", "asked")}} if f else None
 
 
 # ---------------------------------------------------------------- 접수 (확인 카드의 버튼을 누른 뒤에만 불린다)
@@ -1304,15 +1450,30 @@ def accept_card(card: dict) -> dict:
         db.q("insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n)", t=th, c=text,
              m={"tools": tools or [], "parts": [{"text": text}] + [{"tool": i} for i in range(len(tools or []))], "from_card": card["id"]}, n=db.now())
 
+    types = [{"type_id": t["type_id"], "count": t["count"]} for t in shown["types"]] if shown["kind"] == "variant" else [t["section"] for t in shown["types"]]
+    asked = {"kind": shown["kind"], "refs": shown["refs"], "types": types, "difficulty": shown.get("difficulty"), "level": shown.get("level"), "folder": shown["folder"]["key"]}
     try:
-        types = [{"type_id": t["type_id"], "count": t["count"]} for t in shown["types"]] if shown["kind"] == "variant" else [t["section"] for t in shown["types"]]
-        fresh = plan({"kind": shown["kind"], "refs": shown["refs"], "types": types, "difficulty": shown.get("difficulty"), "level": shown.get("level"),
-                      "folder": shown["folder"]["key"], "_seed": shown.get("_seed"), "_difficulties": shown.get("difficulties")})
+        fresh = plan({**asked, "_seed": shown.get("_seed"), "_difficulties": shown.get("difficulties")})
     except Refused as e:
         gateway.audit(spec.name, spec.version, spec.tier, shown, "refused", ctx, detail={"reason": str(e)[:200], "card_id": card["id"]})
-        say(f"크레딧이 모자라서 시작하지 못했어요. 필요한 크레딧은 {e.extra['needed']:,}, 지금 잔액은 {e.extra['balance']:,}이에요. 문항 수를 줄여서 다시 말씀해 주세요."
-            if "needed" in e.extra else "제안을 준비한 뒤로 뚝딱의 범위나 로그인 상태가 바뀌어서 지금은 시작하지 못했어요. 어떤 자료가 필요한지 다시 말씀해 주세요.")
-        return {"thread_id": th, "started": False}
+        if "needed" not in e.extra:
+            say("제안을 준비한 뒤로 뚝딱의 범위나 로그인 상태가 바뀌어서 지금은 시작하지 못했어요. 어떤 자료가 필요한지 다시 말씀해 주세요.")
+            return {"thread_id": th, "started": False}
+        # 제안을 준비한 뒤로 잔액이 줄어 모자라다. 대화에서 부탁했을 때와 같이, 지금 잔액으로 만들 수 있는 구성을 확인 카드로 권하고 충전을 함께 권한다.
+        from . import credits
+
+        can_charge = credits.enabled()
+        key = credits.remember(th, asked, int(e.extra["needed"])) if can_charge else None
+        try:
+            fit = short(e, can_charge, key)
+        except Refused as none:      # 줄여서 만들 수 있는 것도 없다: 얼마나 모자란지와 충전하는 길만 알린다
+            say(none.extra.get("say") or "크레딧이 모자라서 시작하지 못했어요.",
+                [{"type": "tool", "name": spec.name, "status": "error", "summary": "크레딧이 모자라요", "card": none.extra.get("ui_card")}])
+            return {"thread_id": th, "started": False}
+        appr = gateway.create_approval(ctx, spec, fit, "T3")
+        gateway.audit(spec.name, spec.version, "T3", fit, "approval_required", ctx, approval_id=appr["id"], detail={"card_id": card["id"], "fit": True})
+        say(fit["_fit"]["say"], [{"type": "approval", "name": spec.name, "approval": appr}])
+        return {"thread_id": th, "approval_id": appr["id"], "started": False}
     appr = gateway.create_approval(ctx, spec, fresh, "T3")
     gateway.audit(spec.name, spec.version, "T3", fresh, "approval_required", ctx, approval_id=appr["id"], detail={"card_id": card["id"]})
     same = fresh["credits"] == shown["credits"] and fresh["total"] == shown["total"]

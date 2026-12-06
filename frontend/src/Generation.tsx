@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { get, streamPost, type Json } from './api'
 import { Icon } from './ui'
+import { holdFor } from './fresh'
 import { SchoolPaperButton } from './MockExam'
 
 const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩'
@@ -79,6 +80,7 @@ export function FileButton({ taskId, format, className = 'pill white', label, op
           finished = true
           setNote(`${ev.pages ? `${ev.pages}쪽 · ` : ''}내려받기를 시작했어요`)
           setState('done')
+          holdFor(15_000)      // 내려받기가 시작될 때까지 화면을 새로 고치지 않는다(새로 고치면 막 시작한 내려받기가 끊긴다)
           window.location.assign(ev.url)
         }
       }, options)
