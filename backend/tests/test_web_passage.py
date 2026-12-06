@@ -293,6 +293,23 @@ def test_a_web_page_with_translations_and_sentence_numbers_is_offered_as_english
     assert [p["passage_text"] for p in tk.world.user_passages if p["source_id"] == src["id"]] == [P1, P2]
 
 
+def test_two_lessons_that_overflow_one_bundle_are_registered_lesson_by_lesson(tk, web):  # noqa: F811
+    """한 묶음에는 지문이 10개까지만 들어간다. 두 과를 한 묶음에 넣으려다 넘치면 뒤의 지문을 버리지 않고 과마다 따로 넣게 한다(2026-12-06 stage: 1·2과 11개 가운데 1개가 빠졌다)."""
+    lesson = lambda n, k: "\n\n".join(f"Lesson {n}, part {i + 1} begins here. {P1}" for i in range(k))      # noqa: E731
+    one, two = "https://blog.example.com/lesson1", "https://blog.example.com/lesson2"
+    web([], {one: ("비상 영어Ⅰ 1과 본문", lesson(1, 4)), two: ("비상 영어Ⅰ 2과 본문", lesson(2, 8))})
+    tk.thread = thread_of(say(tk.c, "워크북 필요햐"))
+    with db.acting_as(TEACHER):
+        ids = [call("material_open_url", {"url": u}, tk.thread)[0]["attachment_id"] for u in (one, two)]
+    out, shown = call("tukddak_register_passage", {"attachment_ids": ids, "name": "비상 영어Ⅰ 1·2과 본문", "then_generate": {"kind": "workbook"}}, tk.thread)
+    assert out["status"] == "error" and "자료(과)마다 묶음을 따로" in out["message"] and "모두 12개" in out["message"], out
+    assert shown["summary"] == "지문이 많아서 과마다 따로 넣어요"
+    cards = [call("tukddak_register_passage", {"attachment_ids": [i], "name": f"비상 영어Ⅰ {n}과 본문", "then_generate": {"kind": "workbook"}}, tk.thread)[1]["approval"]
+             for n, i in ((1, ids[0]), (2, ids[1]))]
+    assert [dict(c["rows"])["지문"].split("\n")[0] for c in cards] == ["4개", "8개"] and all("빠진 지문" not in dict(c["rows"]) for c in cards)      # 빠진 지문 없이 과마다 카드 하나
+    assert "과마다 따로 부른다" in agent.SYSTEM
+
+
 def test_the_model_is_told_to_look_on_the_web_before_asking_the_teacher():
     told = agent.SYSTEM if hasattr(agent, "SYSTEM") else ""
     with db.acting_as(TEACHER):

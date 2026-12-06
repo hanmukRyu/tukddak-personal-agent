@@ -1500,6 +1500,13 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
                           ui_summary="자료함에 넣을 수 있는 지문이 없어요")
         raise Refused(f"자료함에 넣을 수 있는 지문이 없다({', '.join(dict.fromkeys(skipped))})"
                       + f". 뚝딱은 {REG_MIN}~{REG_MAX}자의 온전한 영어 지문만 받는다. 선생님께 그렇다고 말한다.", ui_summary="자료함에 넣을 수 있는 지문이 없어요")
+    if len(usable) > REG_PASSAGES and len({p["att"] for p, _ in usable}) > 1:
+        # 자료 여럿(교과서의 두 과 등)을 한 묶음에 넣으려다 넘쳤다. 뒤의 지문을 버리지 않고 자료마다 묶음을 따로 만들게 한다
+        # (2026-12-06 stage: 1·2과를 한 묶음에 넣으려다 11개 가운데 1개가 빠졌다).
+        per = ", ".join(f"#{x['id']} '{_clip(x['name'], 30)}' {n}개" for x in atts if (n := sum(1 for p, _ in usable if p["att"] == x["id"])))
+        raise Refused(f"한 묶음에는 지문을 {REG_PASSAGES}개까지만 넣는데 고른 자료의 지문은 모두 {len(usable)}개다({per}). 지문이 빠지지 않게 자료(과)마다 묶음을 따로 만든다: "
+                      "이 답 안에서 tukddak_register_passage 를 자료마다 한 번씩 다시 부른다. attachment_ids 에는 그 자료 하나만, name 에는 그 과의 이름(예: '비상 영어Ⅰ 3과 본문')을 넣고, "
+                      "then_generate 는 카드마다 똑같이 넣는다. 선생님께는 과마다 카드가 하나씩 떴다고 말한다.", ui_summary="지문이 많아서 과마다 따로 넣어요")
     if len(usable) > REG_PASSAGES:
         skipped += ["한 번에 10개까지만 넣어요"] * (len(usable) - REG_PASSAGES)
         usable = usable[:REG_PASSAGES]
