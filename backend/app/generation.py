@@ -466,10 +466,20 @@ def overview() -> dict:
     }
 
 
+# 말한 범위가 뚝딱에 없을 때 모델에게 주는 말. "못 찾았어요, 지문을 보내 주세요"로 끝내면 선생님은 지문을 직접 구해 와야 해서 거기서 멈춘다
+# (2026-12-05 stage: "비상 교과서 3,4과"에 그렇게 답했고 선생님은 32분 뒤에야 모의고사로 바꿔 다시 부탁했다).
+WEB_FIRST = ("선생님께 지문을 보내 달라고 하기 전에 이 답 안에서 웹에서 그 지문을 찾아본다: web_lookup 으로 그 지문의 영어 원문이 실린 페이지를 찾고, "
+             "찾았으면 그 주소로 material_open_url 을 불러 자료로 받은 뒤 tukddak_register_passage 로 자료함 확인 카드를 띄운다(지시문의 '뚝딱에 없는 범위'). "
+             "웹에서도 찾지 못했을 때만, 무엇을 찾아봤는지 말하고 사진이나 파일로 보내 주거나 대화에 붙여 넣어 달라고 한다. 지문을 지어내지 않는다.")
+NOT_IN_TUKDDAK = ("말한 교재나 시험에 맞는 지문을 뚝딱에서 찾지 못했다(부교재, 등록한 지문, 모의고사 어디에도 없다). candidates 는 저장해 둔 시험 범위와 지난번에 쓴 범위이니, "
+                  "선생님이 말한 범위가 그 안에 있을 때만 쓴다(없는데 대신 쓰지 않는다). 뚝딱에 없는 지문이면 " + WEB_FIRST)
+
+
 def find_material(a: dict) -> dict:
     """말로 가리킨 범위를 뚝딱에서 찾는다. 후보마다 꼬리표(refs)를 돌려준다."""
     name, lesson = str(a.get("name") or "").strip(), str(a.get("lesson") or "").strip()
     out: list[dict] = []
+    named = False      # 말한 교재·시험에 맞는 것을 찾았는가(저장해 둔 범위와 지난번에 쓴 범위는 무엇을 말했든 늘 후보로 나간다)
     # 모의고사: 연·월·학년이 있으면 그 시험의 문항.
     if a.get("year") and a.get("month") and a.get("grade"):
         g, y, m = int(a["grade"]), int(a["year"]), int(a["month"])
@@ -482,6 +492,7 @@ def find_material(a: dict) -> dict:
             if nums:
                 out.append({"kind": "모의고사", "label": f"{y}년 {m}월 고{g} 모의고사 {_fmt_numbers(nums)}", "passages": len({_group_of(n)[0] for n in nums}),
                             "refs": [f"q:{g}-{y}-{m}-{n}" for n in nums], "missing_numbers": [n for n in want if n not in have]})
+                named = True
     # 저장해 둔 시험 범위와 지난번에 쓴 범위.
     for r in saved_ranges():
         out.append({"kind": "저장한 시험 범위", "label": f"{r['folder']} {r['season']} 시험 범위", "sources": r["sources"],
@@ -492,6 +503,7 @@ def find_material(a: dict) -> dict:
     # 등록한 외부 지문 묶음: 이름으로 찾고, 이름 없이 '3과'처럼 말했으면 묶음 이름에 그 과·강이 든 것을 앞세운다.
     sources = tukddak.ext_sources(name=name or None)
     num = re.sub(r"\D", "", lesson)
+    hit = sources if name and not num else []
     if num:
         hit = [s for s in sources if re.search(rf"(?<!\d){num}\s*(과|강|단원|회)|lesson\s*{num}(?!\d)", s["source_name"], re.I)]
         sources = hit or ([] if name else sources)
@@ -500,6 +512,7 @@ def find_material(a: dict) -> dict:
         for s in sources:
             ps = tukddak.ext_passages(s["id"], limit=80)
             if ps:
+                named = named or s in hit
                 out.append({"kind": "등록한 외부 지문", "label": s["source_name"], "passages": len(ps), "registered_on": str(s["created_at"])[:10],
                             "refs": [f"ext:{s['id']}:{p['passage_index']}" for p in ps][:80]})
     # 부교재(교재 이름이 있을 때): 강을 좁혀서.
@@ -518,9 +531,13 @@ def find_material(a: dict) -> dict:
         for x in lessons:
             ps = by_lesson.get(x["id"]) or []
             if ps:
+                named = True
                 out.append({"kind": "부교재", "label": f"{names.get(x['material_id'], '')} · {x.get('lesson_title') or ''}".strip(" ·"),
                             "passages": len(ps), "refs": [f"sup:{p['id']}" for p in ps][:80]})
-    return {"candidates": out[:14], "searched": {"name": name or None, "lesson": lesson or None}}
+    found = {"candidates": out[:14], "searched": {"name": name or None, "lesson": lesson or None}}
+    if (name or a.get("year")) and not named:      # 교재나 시험을 짚어 말했는데 없다. 이름 없이 '3과'만 말했으면 지금처럼 저장된 범위에서 짐작한다
+        found.update(in_tukddak=False, message=NOT_IN_TUKDDAK)
+    return found
 
 
 # ---------------------------------------------------------------- 문항 나누기 (뚝딱 웹과 같은 규칙)
@@ -612,8 +629,7 @@ def plan(a: dict) -> dict:
         raise Refused("kind 는 variant(변형문제) 또는 workbook(워크북)이다. 동형모의고사는 이 도구가 아니라 tukddak_mock_exam 으로 만든다.")
     refs = clean_refs(a.get("refs"))
     if not refs:
-        raise Refused("재료가 없다. 먼저 tukddak_find_material 로 범위를 찾아 그 refs 를 넣는다. 뚝딱에서 찾지 못했으면 사용자에게 그 지문을 "
-                      "사진이나 파일로 보내 주거나 대화에 붙여 넣어 달라고 한다(자료함에 넣고 그 지문으로 만들 수 있다).", ui_summary="만들 지문을 아직 찾지 못했어요")
+        raise Refused("재료가 없다. 먼저 tukddak_find_material 로 범위를 찾아 그 refs 를 넣는다. 뚝딱에 없는 지문이면 " + WEB_FIRST, ui_summary="만들 지문을 아직 찾지 못했어요")
     try:
         found = resolve(refs)
     except (NotConnected, LoginExpired, TukddakError) as e:
@@ -626,7 +642,7 @@ def plan(a: dict) -> dict:
     skipped += [{"label": r, "reason": "뚝딱에서 찾지 못했어요"} for r in refs if r not in known]
     if not passages:
         raise Refused("그 범위에서 쓸 수 있는 지문을 뚝딱에서 찾지 못했다" + (f"({len(skipped)}개는 길이가 맞지 않는다)" if skipped else "")
-                      + ". 사용자에게 그렇다고 말하고, 지문을 사진이나 파일로 보내 주거나 다른 범위를 알려 달라고 한다.", ui_summary="그 범위의 지문을 찾지 못했어요")
+                      + ". 선생님이 말한 범위가 뚝딱에 없는 지문이면 " + WEB_FIRST, ui_summary="그 범위의 지문을 찾지 못했어요")
     try:
         folder = _pick_folder(a.get("folder"), passages)
         recent = last_types()

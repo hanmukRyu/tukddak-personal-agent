@@ -741,6 +741,50 @@ function DoneCard({ t, notes, onChange, undoneBefore = false }: { t: Json; notes
   )
 }
 
+/** 확인 카드에서 펼쳐 보는 것: 자료함에 들어갈 지문 전체와, 웹에서 읽어 온 글이면 읽어 온 곳.
+    선생님이 누르기 전에 자기 교재의 글과 같은지 볼 수 있어야 한다(웹의 글은 일부만 실렸거나 다른 판일 수 있다). 지문은 펼칠 때 받아 온다. */
+function ApprovalDetail({ a }: { a: Json }) {
+  const [open, setOpen] = useState(false)
+  const [items, setItems] = useState<Json[] | null>(null)
+  const [state, setState] = useState<'' | 'loading' | 'error'>('')
+  const toggle = async () => {
+    if (open) return setOpen(false)
+    if (items === null) {
+      setState('loading')
+      try {
+        setItems((await get<Json>(`/api/approvals/${a.id}/detail`)).items)
+        setState('')
+      } catch {
+        return setState('error')
+      }
+    }
+    setOpen(true)
+  }
+  const sources: Json[] = a.detail.sources ?? []
+  return (
+    <div className="approval-detail">
+      {sources.map((s, i) => (
+        <a key={i} className="source-link" href={s.url} target="_blank" rel="noreferrer noopener">
+          <Icon name="globe" size={15} /><span>{sources.length > 1 ? s.name : '읽어 온 페이지 열기'}</span><small>{s.site}</small>
+        </a>
+      ))}
+      {open && items && (
+        <div className="card-detail work-text passages">
+          {items.map((it, i) => (
+            <section key={i}>
+              <small className="muted">{items.length > 1 ? `지문 ${i + 1}` : '지문'}{it.number ? ` · ${it.number}번` : ''}{it.source ? ` · ${it.source.site}` : ''} · {it.text.length.toLocaleString()}자</small>
+              <p>{it.text}</p>
+            </section>
+          ))}
+        </div>
+      )}
+      <button type="button" className="pill white block" onClick={toggle}>
+        {state === 'loading' ? '불러오는 중…' : state === 'error' ? '지문을 불러오지 못했어요. 다시 눌러 주세요' : open ? '지문 접기' : a.detail.open ?? '전체 보기'}
+      </button>
+    </div>
+  )
+}
+
 const APPROVAL_STATE: Record<string, [string, string]> = {
   executing: ['gray', '하고 있어요…'],      // 실행 중이라는 표시가 끝난 뒤에도(서버가 멈췄다) 남아 있는 승인. 돌고 있는 동안에는 아래 진행 줄과 상태 줄이 대신한다
   done: ['green', '승인했어요'],
@@ -781,6 +825,7 @@ export function ApprovalCard({ a, name, onChange, plain = false }: { a: Json; na
         <b>{a.title ?? '이대로 진행할까요?'}</b>
       </div>
       {a.rows?.length ? <Rows rows={a.rows} /> : <div className="card-body">{a.preview}</div>}
+      {a.detail && status === 'pending' && <ApprovalDetail a={a} />}
       {a.note && status === 'pending' && <small className="muted">{a.note}</small>}
       {a.tainted && status === 'pending' && <div className="warn-line">웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.</div>}
       {status === 'pending' && fixing ? (
