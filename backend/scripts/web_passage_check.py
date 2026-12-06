@@ -174,6 +174,9 @@ def found(page: Page, out: Path, tag: str, card, got: str, register: bool, had: 
     passages = card.locator(".passages section p").all_inner_texts()
     english = sum(len(re.findall(r"[A-Za-z]", p)) for p in passages)
     ok(f"[{tag}] '지문 전체 보기'로 자료함에 들어갈 지문 전체가 보인다", len(passages) >= 1 and english >= 200, f"{len(passages)}개, 영어 {english}자")
+    korean = [w for p in passages for w in re.findall(r"[가-힣]+", p)]
+    marks = [m for p in passages for m in re.findall(r"[\u2460-\u2473\u2776-\u2793\u24B6-\u24E9]|\bpart\s*\d*\s*$|https?://", p, flags=re.I | re.M)]
+    ok(f"[{tag}] 자료함에 들어갈 지문은 영어 본문뿐이다(해석, 문장 번호, 이름표, 주소가 없다)", korean == [] and marks == [], f"한글 {korean[:5]} 표시 {marks[:5]}")
     note(f"펼친 지문 {len(passages)}개:\n" + "\n".join(f"  [{i + 1}] {len(p)}자 · {p[:160]}…" for i, p in enumerate(passages)))
     card.scroll_into_view_if_needed()
     shot(page, out, f"{tag}-2-passages-open.png")
