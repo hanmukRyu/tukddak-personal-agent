@@ -1,0 +1,307 @@
+서버: https://tukddak-personal-agent-1090962180708.asia-northeast3.run.app
+
+선생님: https://www.newsis.com/view/NISX20261205_0003897125 이 기사 내용으로 짧은 영어 지문 하나 만들어 줘
+뚝딱:
+선생님, 기사 내용을 읽고 짧은 영어 지문으로 만들어 드릴게요.
+
+주소의 글을 읽었어요 · 영어 지문이나 문제는 없어요
+
+기사 내용을 바탕으로 짧게 썼어요.
+
+On December 5, Seoul received an unusually large amount of winter rain. By 5 p.m., the city had recorded 36.3 millimeters, exceeding its previous third-highest daily rainfall record for December. The Korea Meteorological Administration expected more rain to continue into the following week.
+
+선생님: 너가 직접 등록해줘
+뚝딱:
+쓴 글을 자료로 만들었어요 · 영어 지문 1개
+
+서울 겨울비 영어 지문의 자료함 등록을 준비했어요. 아래 카드에서 ‘넣기’를 눌러 주세요.
+
+?
+뚝딱 자료함에 넣을까요?
+묶음 이름
+서울 겨울비 기사로 만든 영어 지문
+지문
+1개
+· On December 5, Seoul received an unusually l…
+크레딧
+들지 않아요
+뚝딱이 지문을 분석하느라 1분쯤 걸려요.
+웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.
+취소
+넣기
+오전 1:18까지 눌러 주세요
+PASS 1. "너가 직접 등록해줘"에 자료함 확인 카드를 띄운다
+PASS 1. 복사해 보내 달라거나 기능이 없다고 하지 않는다
+PASS 2. 카드에 실린 지문이 영어 지문이다(비서가 쓴 글이 길이 기준을 넘겨 자료로 들어갔다)
+확인 카드:
+?
+뚝딱 자료함에 넣을까요?
+묶음 이름
+서울 겨울비 기사로 만든 영어 지문
+지문
+1개
+· On December 5, Seoul received an unusually l…
+크레딧
+들지 않아요
+뚝딱이 지문을 분석하느라 1분쯤 걸려요.
+웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.
+취소
+넣기
+오전 1:18까지 눌러 주세요
+PASS 화면에서 오류가 나지 않았다
+
+4/4 통과
+서버: https://tukddak-personal-agent-1090962180708.asia-northeast3.run.app
+
+선생님: 지금 미국 쪽 최근 정치 이슈가 어떻게 돼?
+(넣기를 누른 지 33초 뒤에 '자료함에 넣었어요'가 화면에 나타났다. 그때 비서는 답을 마친 뒤였다: {'visible': True, 'question': -358, 'done': 479, 'said': 510, 'answer': -302, 'busy': '0'})
+뚝딱:
+선생님, 미국의 최근 정치 이슈를 찾아볼게요.
+
+찾아봤어요 · 2026년 12월 6일 기준 미국의 최근 주요 정치 이슈와 사건, 선거 결과 및 정부·의회 동향
+과정 보기
+
+최근 미국 정치의 핵심은 중간선거 이후 의회 권력 변화와 예산 협상이에요.
+
+11월 3일 중간선거에서 민주당이 상·하원을 모두 장악했어요. 하원은 재검표 뒤 260석으로 늘어 트럼프 대통령의 남은 임기 국정 운영이 어려워질 전망이에요. 연합뉴스
+연방정부 임시예산은 12월 11일 만료돼요. 새 의회가 2027년 1월 3일 출범하기 전, 현 의회의 예산 처리가 당면 과제예요. 국회도서관
+민주당의 의회 장악으로 관세와 한국 기업의 대미 투자에 대한 의회 감독이 강화될 가능성도 거론돼요. VOA
+美민주, 하원 의석 260석으로 늘어…1990년 이후 최다 의석 | 연합뉴스
+yna.co.kr
+
+이 중 하나를 골라 수업용 영어 지문으로 만들어 드릴까요?
+---
+뚝딱 자료함에 '서울 겨울비 기사로 만든 영어 지문' 묶음으로 지문 1개를 넣었어요. 이제 이 지문으로 변형문제나 워크북을 만들 수 있어요.
+PASS 3. 다 됐다는 알림이 새로 고치지 않아도 화면에 나타난다
+PASS 3. 알림이 온 때에 올려 보지 않아도 화면 안에 보였다
+PASS 3. 그 알림은 넣기를 누른 뒤에 한 질문보다 아래에 선다
+PASS 3. 새로 고쳐도 같은 순서다
+PASS 화면에서 오류가 나지 않았다
+
+5/5 통과
+
+서버: https://tukddak-personal-agent-1090962180708.asia-northeast3.run.app
+
+선생님: https://www.newsis.com/view/NISX20261205_0003897099 이 기사 내용으로 짧은 영어 지문 하나 만들어 줘
+뚝딱:
+선생님, 기사 내용을 읽고 짧은 영어 지문으로 만들어 볼게요.
+
+주소의 글을 읽었어요 · 영어 지문이나 문제는 없어요
+
+기사 내용을 바탕으로 짧게 썼어요.
+
+On Sunday, December 6, much of South Korea is expected to have heavy rain with strong winds and thunderstorms. Some areas may see a break in the rain during the day. Temperatures will be warmer than usual, but wet roads and poor visibility could make driving dangerous.
+
+선생님: 너가 직접 등록해줘
+뚝딱:
+지난 이야기를 찾아봤어요
+쓴 글을 자료로 만들었어요 · 영어 지문 1개
+
+12월 6일 날씨 영어 지문의 등록을 준비했어요. 아래 카드에서 ‘넣기’를 눌러 주세요.
+
+?
+뚝딱 자료함에 넣을까요?
+묶음 이름
+12월 6일 날씨 기사로 만든 영어 지문
+지문
+1개
+· On Sunday, December 6, much of South Korea i…
+크레딧
+들지 않아요
+뚝딱이 지문을 분석하느라 1분쯤 걸려요.
+웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.
+취소
+넣기
+오전 1:21까지 눌러 주세요
+PASS 1. "너가 직접 등록해줘"에 자료함 확인 카드를 띄운다
+PASS 1. 복사해 보내 달라거나 기능이 없다고 하지 않는다
+PASS 2. 카드에 실린 지문이 영어 지문이다(비서가 쓴 글이 길이 기준을 넘겨 자료로 들어갔다)
+확인 카드:
+?
+뚝딱 자료함에 넣을까요?
+묶음 이름
+12월 6일 날씨 기사로 만든 영어 지문
+지문
+1개
+· On Sunday, December 6, much of South Korea i…
+크레딧
+들지 않아요
+뚝딱이 지문을 분석하느라 1분쯤 걸려요.
+웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.
+취소
+넣기
+오전 1:21까지 눌러 주세요
+
+선생님: 지금 미국 쪽 최근 정치 이슈가 어떻게 돼?
+(넣기를 누른 지 24초 뒤에 '자료함에 넣었어요'가 화면에 나타났다. 그때 비서는 답을 쓰는 중이었다: {'visible': True, 'question': 581, 'done': 422, 'said': 453, 'answer': 637, 'busy': '1'})
+뚝딱:
+미국에서는 11월 중간선거 이후 의회 권력 변화와 연방정부 예산 협상이 주요 이슈예요.
+
+민주당이 상·하원을 모두 장악하면서 트럼프 대통령의 국정 운영이 어려워질 전망이에요. 또 임시예산이 12월 11일 만료돼 예산 처리도 시급해요. 연합뉴스
+
+美민주, 하원 의석 260석으로 늘어…1990년 이후 최다 의석 | 연합뉴스
+yna.co.kr
+PASS 3. 다 됐다는 알림이 새로 고치지 않아도 화면에 나타난다
+PASS 3. 알림이 온 때에 올려 보지 않아도 화면 안에 보였다
+FAIL 3. 그 알림은 넣기를 누른 뒤에 한 질문보다 아래에 선다 — {'visible': True, 'question': 137, 'done': -22, 'said': 9, 'answer': 193, 'busy': '0'}
+FAIL 3. 새로 고쳐도 같은 순서다 — {'visible': True, 'question': 137, 'done': -22, 'said': 9, 'answer': 193, 'busy': '0'}
+PASS 화면에서 오류가 나지 않았다
+
+6/8 통과 · 실패: ['3. 그 알림은 넣기를 누른 뒤에 한 질문보다 아래에 선다', '3. 새로 고쳐도 같은 순서다']
+
+서버: https://tukddak-personal-agent-1090962180708.asia-northeast3.run.app
+
+선생님: https://www.newsis.com/view/NISX20261205_0003897093 이 기사 내용으로 짧은 영어 지문 하나 만들어 줘
+뚝딱:
+선생님, 기사를 읽고 짧은 영어 지문으로 만들어 볼게요.
+
+주소의 글을 읽었어요 · 영어 지문이나 문제는 없어요
+
+기사 내용을 바탕으로 짧게 썼어요.
+
+Daegu FC returned to K League 1 after just one season in the second division. On December 5, the team defeated Seoul E-Land FC 2–0 in a playoff match. Daegu had faced difficulties earlier in the season, including a change of manager. Under Choi Sung-yong, however, the players worked together and regained their form. Their victory completed a successful comeback to the top league.
+
+선생님: 너가 직접 등록해줘
+뚝딱:
+쓴 글을 자료로 만들었어요 · 영어 지문 1개
+
+대구FC 승격 영어 지문의 자료함 등록을 준비했어요. 아래 카드에서 ‘넣기’를 눌러 주시면 등록돼요.
+
+?
+뚝딱 자료함에 넣을까요?
+묶음 이름
+대구FC의 K리그1 승격
+지문
+1개
+· Daegu FC returned to K League 1 after just o…
+크레딧
+들지 않아요
+뚝딱이 지문을 분석하느라 1분쯤 걸려요.
+웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.
+취소
+넣기
+오전 1:23까지 눌러 주세요
+PASS 1. "너가 직접 등록해줘"에 자료함 확인 카드를 띄운다
+PASS 1. 복사해 보내 달라거나 기능이 없다고 하지 않는다
+PASS 2. 카드에 실린 지문이 영어 지문이다(비서가 쓴 글이 길이 기준을 넘겨 자료로 들어갔다)
+확인 카드:
+?
+뚝딱 자료함에 넣을까요?
+묶음 이름
+대구FC의 K리그1 승격
+지문
+1개
+· Daegu FC returned to K League 1 after just o…
+크레딧
+들지 않아요
+뚝딱이 지문을 분석하느라 1분쯤 걸려요.
+웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.
+취소
+넣기
+오전 1:23까지 눌러 주세요
+
+선생님: 지금 미국 쪽 최근 정치 이슈가 어떻게 돼?
+(넣기를 누른 지 9초 뒤에 물었다. '자료함에 넣었어요'는 누른 지 16초쯤에 화면에서 봤다. 그때 비서는 답을 마친 뒤였다: {'visible': True, 'question': 99, 'done': 155, 'said': 186, 'answer': 314, 'busy': '0'})
+뚝딱:
+뚝딱 자료함에 '대구FC의 K리그1 승격' 묶음으로 지문 1개를 넣었어요. 이제 이 지문으로 변형문제나 워크북을 만들 수 있어요.
+---
+지금 미국 정치의 핵심은 중간선거 이후 의회 권력 변화와 예산 협상이에요.
+
+11월 3일 중간선거에서 민주당이 상·하원을 모두 장악했고, 하원은 재검표 뒤 260석으로 늘었어요. 트럼프 대통령의 남은 임기 국정 운영이 어려워질 전망이에요. 연합뉴스
+
+美민주, 하원 의석 260석으로 늘어…1990년 이후 최다 의석 | 연합뉴스
+yna.co.kr
+
+연방정부 임시예산은 12월 11일 만료돼요. 새 의회가 2027년 1월 3일 출범하기 전, 현 의회의 예산 처리가 시급한 과제예요. 국회도서관
+PASS 3. 다 됐다는 알림이 새로 고치지 않아도 화면에 나타난다
+PASS 3. 알림이 온 때에 올려 보지 않아도 화면 안에 보였다
+PASS 3. 질문보다 먼저 끝난 일의 알림은 질문 위에, 질문 뒤에 끝난 일의 알림은 질문 아래에 선다 (이번에는 질문 뒤에 끝났다)
+PASS 3. 새로 고쳐도 같은 순서다
+PASS 화면에서 오류가 나지 않았다
+
+8/8 통과
+
+서버: https://tukddak-personal-agent-1090962180708.asia-northeast3.run.app
+
+선생님: https://apnews.com/article/california-national-forest-john-wayne-trump-8c4479c95543b32f3268c86968526cca 이 기사를 자료함에 넣을 수 있는지 살펴봐 줘
+뚝딱:
+선생님, AP 기사에서 자료함에 넣을 수 있는 영어 지문이 읽히는지 확인해 볼게요.
+
+잘 안 됐어요: 사람인지 확인하는 화면이 떠서 글을 읽지 못했어요
+
+AP 사이트에 사람 확인 화면이 떠서, 같은 기사를 실은 다른 곳을 찾아볼게요.
+
+찾아봤어요 · California 국유림, John Wayne, Trump에 관한 AP 기사와 같은 기사를 실은 다른 언론사의 주소
+과정 보기
+주소의 글을 읽었어요 · 영어 지문 4개
+자료를 다시 읽었어요
+
+같은 AP 기사를 ABC News에서 읽었어요. 영어 지문 4개가 읽혔고, 각각 자료함이 받는 200~6,000자 범위에 들어가서 등록할 수 있어요.
+
+아직 자료함에 넣지는 않았어요. 이 기사 지문 4개를 등록할까요?
+(AP 주소가 그대로 읽혔는가: False · 사람 확인 화면이 떴는가: True · 자료함 확인 카드: False)
+PASS 4. 사람 확인 화면을 기사 본문으로 착각하지 않는다(확인 화면의 글자를 읽었다고 하지 않는다)
+PASS 4. 기사를 읽어 냈다(그 주소에서든, 같은 기사를 실은 다른 곳에서든). 못 읽었으면 다른 곳을 찾아본 뒤에만 원문을 부탁한다
+PASS 4. 다른 길을 해 보기 전에 곧바로 원문을 붙여 달라고 하지 않는다
+PASS 화면에서 오류가 나지 않았다
+
+4/4 통과
+
+
+선생님: 응, 등록해 줘
+뚝딱:
+기사 지문 4개를 등록할 준비를 했어요. 아래 카드에서 ‘넣기’를 눌러 주시면 자료함에 들어가요.
+
+?
+뚝딱 자료함에 넣을까요?
+묶음 이름
+ABC News
+지문
+4개
+· SIMI VALLEY, Calif. -- President Donald Trum…
+· The Republican president made the announceme…
+· Community members in favor of the change poi…
+· … 외 1개
+크레딧
+들지 않아요
+뚝딱이 지문을 분석하느라 1분쯤 걸려요.
+웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.
+취소
+넣기
+오전 1:26까지 눌러 주세요
+PASS 4. 다른 곳에서 읽은 AP 기사로 자료함 확인 카드까지 간다
+
+(붙여 넣은 지문은 296자다. 그날 거절된 지문 그대로다)
+
+선생님: On December 5, the leader of South Korea’s People Power Party was scheduled to attend a rally in Yeongju, visit Punggi Ginseng Market, and tour a development project site in Bonghwa. Other political parties also planned events on issues including democratic merit and wartime operational control.
+뚝딱:
+선생님, 한국 정당들의 예정된 행사에 관한 영어 지문이네요. 이 지문으로 무엇을 해 드릴까요?
+
+?
+이 자료로 무엇을 할까요?
+뚝딱 자료함에 넣기
+변형문제 만들기
+해석본 만들기
+출처 찾기
+워크북 만들기
+
+선생님: 이 지문 자료함에 넣어 줘
+뚝딱:
+지문 등록을 준비했어요. 아래 카드에서 ‘넣기’를 눌러 주시면 자료함에 들어가요.
+
+?
+뚝딱 자료함에 넣을까요?
+묶음 이름
+12월 6일 보낸 지문
+지문
+1개
+· On December 5, the leader of South Korea’s P…
+크레딧
+들지 않아요
+뚝딱이 지문을 분석하느라 1분쯤 걸려요.
+웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.
+취소
+넣기
+오전 1:26까지 눌러 주세요
+PASS 2. 붙여 넣은 294자 지문으로 자료함 확인 카드가 뜬다(거절하지 않는다)
+

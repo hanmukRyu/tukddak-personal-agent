@@ -48,7 +48,7 @@ PART_TEXT = 7000                 # 긴 글은 이만큼씩 나눠 읽는다
 IMAGE_SIDE = 2000                # 모델에게 보여 줄 그림의 긴 변(px)
 READ_WAIT_SEC = 150
 MIN_PASSAGE = 80                 # 이보다 짧은 영어는 지문으로 치지 않는다
-KIND_LABEL = {"image": "사진", "pdf": "PDF", "hwpx": "한글 파일", "text": "붙여 넣은 글", "url": "웹페이지"}
+KIND_LABEL = {"image": "사진", "pdf": "PDF", "hwpx": "한글 파일", "text": "붙여 넣은 글", "url": "웹페이지", "draft": "비서가 쓴 글"}
 READ_KIND = {"exam": "시험 문제", "passage": "영어 지문", "worksheet": "학습지", "vocab": "단어 목록", "other": "그 밖의 글"}
 CIRCLED = "①②③④⑤⑥⑦⑧⑨"
 
@@ -215,12 +215,14 @@ def purge_old() -> int:
 
 
 def latest_ids(thread_id: int | None) -> list[int]:
-    """이 대화에서 가장 최근에 보낸 자료들('이 자료'라고 하면 이것이다)."""
+    """이 대화에서 가장 최근의 자료들('이 자료'라고 하면 이것이다): 선생님이 마지막으로 보낸 자료, 또는 그 뒤에 비서가 쓴 글로 만든 자료(from_text)."""
     if not thread_id:
         return []
     row = db.one("""select meta from messages where thread_id=:t and role='user' and meta ? 'attachments'
                     order by id desc limit 1""", t=thread_id)
-    return [int(a["id"]) for a in ((row or {}).get("meta") or {}).get("attachments") or []]
+    sent = [int(a["id"]) for a in ((row or {}).get("meta") or {}).get("attachments") or []]
+    draft = db.one("select id from attachments where thread_id=:t and user_id=:u and kind='draft' and status='ready' order by id desc limit 1", t=thread_id, u=db.uid())
+    return [draft["id"]] if draft and draft["id"] > max(sent, default=0) else sent
 
 
 # ---------------------------------------------------------------- 원본에서 글자와 그림 꺼내기
@@ -616,7 +618,7 @@ def _read_now(att: dict, data: bytes) -> dict:
             return _tidy(_join(_in_parallel([lambda b=b, i=i: _ask_reader(name, f"한글 문서에 들어 있는 그림 {i + 1}", images=[b]) for i, b in enumerate(images)])))
         what = "한글 문서(.hwpx)의 글"
     else:
-        text, what = _decode(data), ("웹페이지의 글" if kind == "url" else "선생님이 대화에 붙여 넣은 글")
+        text, what = _decode(data), {"url": "웹페이지의 글", "draft": "비서가 이 대화에서 선생님께 써 드린 글"}.get(kind, "선생님이 대화에 붙여 넣은 글")
     if not text.strip():
         raise Rejected("NO_TEXT", "글자가 들어 있지 않은 파일이에요. 화면을 찍어서 보내 주세요.")
     cut = len(text) > MAX_TEXT
@@ -1311,11 +1313,32 @@ def from_url(url: str) -> dict:
 # ---------------------------------------------------------------- 대화에 붙여 넣은 지문
 
 def pasted_passage(text: str) -> str | None:
-    """선생님이 대화에 영어 지문을 통째로 붙여 넣었으면 그 글을 돌려준다(자료로 받아 읽는다). 보통의 말이면 None."""
+    """선생님이 대화에 영어 지문을 통째로 붙여 넣었으면 그 글을 돌려준다(자료로 받아 읽는다). 보통의 말이면 None.
+    뚝딱이 받는 가장 짧은 지문(REG_MIN)부터 자료로 본다. 예전에는 400자부터였는데, 그 사이의 지문은 붙여도 자료가 되지 않아
+    "자료함에 넣어 줘"가 그 대화의 앞선 자료를 집었다(2026-12-05 stage: 294자 지문을 붙였는데 "영어 지문이 없다"로 거절)."""
     plain = re.sub(r"https?://\S+", " ", text)
-    if len(plain) < 400 or english(plain) < 320 or len(re.findall(r"[A-Za-z]{2,}", plain)) < 60:
+    if len(plain) < REG_MIN or english(plain) < REG_MIN * 0.7 or len(re.findall(r"[A-Za-z]{2,}", plain)) < 25:
         return None
     return text if english(plain) / max(1, len(re.sub(r"\s", "", plain))) > 0.6 else None
+
+
+# ---------------------------------------------------------------- 비서가 대화에서 쓴 글
+
+def from_text(thread_id: int | None, text: str, title: str = "", emit: Callable[[str], None] | None = None) -> dict:
+    """비서가 이 대화에서 쓴 글(기사를 바탕으로 만든 지문, 번역하거나 고쳐 쓴 지문)을 자료로 만든다. 만든 뒤에는 보낸 자료와 똑같이 다룬다.
+
+    자료 도구는 자료 번호만 받는다. 그래서 비서가 답에 쓴 글은 자료함에 넣을 길이 없었고, 비서는 선생님께 "복사해 보내 주세요"라고 했다(2026-12-05 stage).
+    여기서 그 글을 자료로 만들어 주면 '이 자료'가 되고(latest_ids), 자료함에 넣기·해석본·문제 만들기가 보낸 자료와 같은 길로 간다.
+    뚝딱 자료함에 넣을 수 있는 길이인지도 함께 알려 준다(확인 카드를 띄우기 전에 알 수 있게)."""
+    body = _clean_passage(text)
+    if english(body) < MIN_PASSAGE:
+        raise NothingToDo(f"자료로 만들 영어 글이 없다(영어가 {MIN_PASSAGE}자보다 적다). text 에는 영어 지문 전체를 그대로 넣는다.")
+    made = create_text(body, name=title.strip() or KIND_LABEL["draft"], kind="draft")
+    att = wait_ready([made["id"]], emit=emit)[0]
+    if att["status"] != "ready":
+        raise NothingToDo(f"쓴 글을 자료로 만들지 못했다({att.get('error') or '읽는 중에 문제가 생겼다'}). 잠시 뒤에 다시 해 본다.")
+    attach([att["id"]], thread_id or 0)
+    return {"attachment": get(att["id"]), "chars": len(body), "registerable": REG_MIN <= len(body) <= REG_MAX}
 
 
 # ---------------------------------------------------------------- 뚝딱 자료함(외부 지문)에 넣기: 뚝딱 웹과 같은 길
@@ -1343,7 +1366,12 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
     usable = [(p, t) for p, t in texts if REG_MIN <= len(t) <= REG_MAX and not p.get("cut")]
     skipped = [("쪽이 잘려 온전하지 않아요" if p.get("cut") else "지문이 너무 짧아요" if len(t) < REG_MIN else "지문이 너무 길어요") for p, t in texts if (p, t) not in usable]
     if not usable:
-        raise Refused("자료함에 넣을 수 있는 지문이 없다" + (f"({', '.join(dict.fromkeys(skipped))})" if skipped else "(영어 지문이 없다)")
+        if not skipped:      # 지문이 아예 없다. 어느 자료를 봤는지 알려 준다: 비서가 뜻한 자료가 아닐 수 있다(번호를 비우면 가장 최근 자료를 본다)
+            looked = ", ".join(f"#{x['id']} '{_clip(x['name'], 30)}'" for x in atts[:3])
+            raise Refused(f"자료함에 넣을 수 있는 지문이 없다(살펴본 자료 {looked} 에 영어 지문이 없다). 넣으려던 글이 이 자료가 아니면 길이 때문이 아니다: "
+                          "그 글의 자료 번호를 attachment_ids 로 주거나, 비서가 쓴 글이면 material_from_text 로 먼저 자료로 만든다.",
+                          ui_summary="자료함에 넣을 수 있는 지문이 없어요")
+        raise Refused(f"자료함에 넣을 수 있는 지문이 없다({', '.join(dict.fromkeys(skipped))})"
                       + f". 뚝딱은 {REG_MIN}~{REG_MAX}자의 온전한 영어 지문만 받는다. 선생님께 그렇다고 말한다.", ui_summary="자료함에 넣을 수 있는 지문이 없어요")
     if len(usable) > REG_PASSAGES:
         skipped += ["한 번에 10개까지만 넣어요"] * (len(usable) - REG_PASSAGES)
@@ -1368,6 +1396,8 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
     name = str(a.get("name") or "").strip() or first.get("source_hint") or first.get("title") or ""
     if not name:
         base = atts[0]["name"].rsplit(".", 1)[0] if atts[0]["kind"] in ("pdf", "hwpx") else ""
+        if atts[0]["kind"] == "draft" and atts[0]["name"] != KIND_LABEL["draft"]:      # 비서가 쓴 글에는 비서가 붙인 제목이 있다
+            base = atts[0]["name"]
         name = base or f"{db.fmt(db.now_kst(), '%m월 %d일').lstrip('0').replace(' 0', ' ')} 보낸 지문"
     out = {"attachment_ids": [x["id"] for x in atts], "name": name[:60], "source_id": str(uuid.uuid4()),
            "passages": [{"id": str(uuid.uuid4()), "att": p["att"], "index": p["index"],

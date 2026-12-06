@@ -2,6 +2,11 @@
 
 조회만 한다. 로그인·본인인증·결제 화면을 만나면 멈추고 사람에게 넘긴다.
 반복 조회(폴링)와 CAPTCHA 풀기는 하지 않는다.
+
+글 앞을 막는 화면은 둘로 나눠 다룬다(arrive).
+- 쿠키 동의 창: 단추 하나를 누르면 넘어가는 화면이다. 스스로 눌러 넘기고 글을 읽는다(브라우저는 페이지마다 새로 띄우고 버리므로 남는 것이 없다).
+- 사람인지 확인하는 화면(봇 차단): 풀지 않는다. 스스로 지나가는 확인이면 잠깐 기다려 보고, 그래도 남아 있으면 그 화면을 글로 돌려주지 않고
+  사람 확인 화면이라고 표시한다(Page.human_check). 그 표시를 보고 비서는 같은 글을 읽을 다른 길을 찾는다.
 """
 
 from __future__ import annotations
@@ -63,6 +68,33 @@ FIND_SEARCH_JS = """const findSearch = () => {
   }"""
 EXTRACT_JS = EXTRACT_JS.replace("__FIND_SEARCH__", FIND_SEARCH_JS)
 SUBMIT_SEARCH_JS = "(kw) => { " + FIND_SEARCH_JS + "; const i = findSearch(); if (!i) return false; i.value = kw; i.form.submit(); return true }"
+# 쿠키 동의 창의 '동의' 단추를 찾아 누른다. 누른 단추의 이름을, 없으면 null 을 돌려준다.
+# 널리 쓰이는 동의 도구의 단추를 먼저 찾고, 없으면 쿠키·개인정보를 말하는 작은 상자 안의 '동의' 단추를 찾는다. 그런 상자 밖의 단추는 누르지 않는다.
+CONSENT_JS = """() => {
+  const vis = e => { const r = e.getBoundingClientRect(); const st = getComputedStyle(e); return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none' }
+  const known = ['#onetrust-accept-btn-handler', '#didomi-notice-agree-button', '#truste-consent-button', '.fc-cta-consent', '#sp-cc-accept', '.cc-allow',
+                 '#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll', 'button[data-testid="uc-accept-all-button"]', 'button[title="Accept all" i]', 'button[aria-label="Accept all" i]']
+  for (const s of known) { const b = document.querySelector(s); if (b && vis(b)) { b.click(); return s } }
+  const yes = /^(accept all( cookies)?|accept( cookies)?|allow all( cookies)?|agree( and continue| to all)?|i agree|i accept|got it|모두 ?(수락|동의|허용)(하기|합니다)?|(쿠키 ?)?(수락|동의|허용)(하기|합니다)?)$/i
+  const about = /cookie|consent|gdpr|쿠키|개인정보/i
+  for (const b of document.querySelectorAll('button, [role=button], input[type=button], input[type=submit]')) {
+    const t = (b.innerText || b.value || b.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim()
+    if (!t || t.length > 30 || !yes.test(t) || !vis(b)) continue
+    for (let box = b.parentElement, i = 0; i < 6 && box && box !== document.body; i++, box = box.parentElement) {
+      const named = /cookie|consent|gdpr|cmp/i.test((box.id || '') + ' ' + (typeof box.className === 'string' ? box.className : ''))
+      if (named || ((box.innerText || '').length < 1200 && about.test(box.innerText || ''))) { b.click(); return t }
+    }
+  }
+  return null
+}"""
+# 사람인지 확인하는 화면(봇 차단)의 제목과 글. 글은 화면에 그것밖에 없을 때만 본다(기사 본문에 같은 말이 나올 수 있다).
+CHECK_TITLE = re.compile(r"^\s*(just a moment|잠시만 기다리십시오|잠시만 기다려 ?주세요|attention required|access denied|are you a robot|robot or human|human verification|"
+                         r"verify(ing)? (that )?you are (a )?human|security check(point)?|pardon our interruption|사람인지 확인)", re.I)
+CHECK_TEXT = re.compile(r"verify(ing)? (that )?you are (a )?human|사람인지 확인|로봇이 아닙니다|checking (if the site connection is secure|your browser)|"
+                        r"needs to review the security of your connection|연결의 보안을 검토|enable javascript and cookies to continue|press (and|&) hold|unusual traffic from your", re.I)
+CHECK_TEXT_MAX = 1200
+HUMAN_CHECK_WAIT_MS = 8000      # 스스로 지나가는 확인을 기다리는 시간
+HUMAN_CHECK_REASON = "사이트가 사람인지 확인하는 화면을 띄워서 글을 읽지 못했어요"
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
 URL_RE = re.compile(r"https?://[^\s<>\"')\]]+")
 
@@ -94,6 +126,7 @@ class Page:
     needs_human: str | None = None   # 로그인·결제 등 사람이 해야 하는 이유
     links: list[dict[str, str]] = field(default_factory=list)   # 페이지에 실제로 있는 링크 {text, url}. 사이트 안에서 길을 찾는 데 쓴다
     has_search: bool = False   # 사이트 안 검색창이 있는가(있으면 fetch 의 search 로 그 사이트에서 찾을 수 있다)
+    human_check: bool = False   # 사람인지 확인하는 화면(봇 차단)만 떴다. 글은 읽지 못했고, 그 확인은 대신하지 않는다
 
 
 def launch(p):
@@ -141,7 +174,13 @@ def build_page(url: str, title: str, got: dict, max_chars: int = 8000) -> Page:
         reason = "로그인이 필요한 페이지예요"
     elif PAY_HINT.search(where):
         reason = "결제나 본인인증이 필요한 페이지예요"
-    return Page(url, title, body[:max_chars], reason, list(got.get("links") or []), bool(got.get("has_search")))
+    check = is_human_check(title, text)
+    return Page(url, title, body[:max_chars], HUMAN_CHECK_REASON if check else reason, list(got.get("links") or []), bool(got.get("has_search")), human_check=check)
+
+
+def is_human_check(title: str, text: str) -> bool:
+    """사람인지 확인하는 화면(봇 차단)인가. 제목이 그 화면의 것이거나, 화면에 그 안내밖에 없을 때다."""
+    return bool(CHECK_TITLE.search(title or "")) or (len(text or "") < CHECK_TEXT_MAX and bool(CHECK_TEXT.search(text or "")))
 
 
 def extract(page) -> dict:
@@ -169,6 +208,48 @@ def _settle(page) -> None:
             return
 
 
+def _pass_consent(page) -> bool:
+    """쿠키 동의 창이 있으면 '동의' 단추를 눌러 넘긴다(동의 도구는 따로 끼워 넣은 틀 안에 있기도 해서 틀마다 본다). 눌렀으면 True."""
+    for frame in page.frames:
+        try:
+            if frame.evaluate(CONSENT_JS):
+                return True
+        except Exception:  # noqa: BLE001  (이동 중이거나 닫힌 틀이면 다음 틀을 본다)
+            continue
+    return False
+
+
+def _looks_like_check(page, got: dict) -> bool:
+    try:
+        title = page.title()
+    except Exception:  # noqa: BLE001  (이동 중이면 아직 확인 화면으로 본다)
+        return True
+    return is_human_check(title, got.get("text") or "")
+
+
+def arrive(page) -> dict:
+    """막 연 페이지에서 글이 보이는 데까지 가서 읽은 것을 돌려준다: 화면이 다 뜨기를 기다리고, 쿠키 동의 창은 넘기고,
+    사람인지 확인하는 화면이면 스스로 지나가는지 잠깐 기다린다(단추를 누르거나 풀지 않는다. 남아 있으면 build_page 가 그 화면이라고 표시한다)."""
+    _settle(page)
+    if _pass_consent(page):
+        _settle(page)
+    got = extract(page)
+    waited = 0
+    while _looks_like_check(page, got) and waited < HUMAN_CHECK_WAIT_MS:
+        page.wait_for_timeout(500)
+        waited += 500
+        try:
+            got = extract(page)
+        except Exception:  # noqa: BLE001  (확인이 지나가며 페이지가 넘어가는 중이다)
+            continue
+    if waited and not _looks_like_check(page, got):      # 확인이 지나갔다. 글이 다 뜨기를 기다려 다시 읽는다
+        _settle(page)
+        if _pass_consent(page):
+            _settle(page)
+        got = extract(page)
+    return got
+
+
 class PlaywrightBrowser:
     name = "로컬 Playwright(Chromium) + OpenAI 웹 검색"
     is_fake = False
@@ -182,7 +263,7 @@ class PlaywrightBrowser:
                 ctx = b.new_context(user_agent=UA, locale="ko-KR")
                 page = ctx.new_page()
                 page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
-                _settle(page)
+                got = arrive(page)
                 if search:
                     # 사이트의 검색창에 넣고 보낸다. 주소를 지어내는 것이 아니라 그 페이지의 폼을 그대로 쓰는 것이다(글자 인코딩도 페이지가 정한 대로 간다).
                     try:
@@ -193,8 +274,8 @@ class PlaywrightBrowser:
                         raise
                     except Exception as e:  # noqa: BLE001
                         raise NoSearchBox(f"사이트 검색이 되지 않았어요({type(e).__name__}). links 에서 골라 여세요.") from e
-                    _settle(page)
-                return page.url, page.title(), extract(page)
+                    got = arrive(page)
+                return page.url, page.title(), got
             finally:
                 b.close()
 
