@@ -269,6 +269,8 @@ def test_web_passages_go_in_as_english_only_and_page_splits_do_not_drop_whole_se
     assert materials.library_text({"passage": long(P1), "cut": "end", "web": True})[1] == ""
     assert materials.library_text({"passage": long(P1).strip()[:-40], "cut": "end", "web": True})[1] == "쪽이 잘려 온전하지 않아요"
     assert materials.library_text({"passage": long(P1), "cut": "end"})[1] == "쪽이 잘려 온전하지 않아요"      # 선생님이 보낸 자료의 잘린 지문은 전처럼 뺀다
+    assert "잘렸다고 말하지 않는다" in materials._cut_note({"passage": long(P1), "cut": "end"}, True)      # 모델에게도 빠진 글이 없다고 알린다
+    assert materials._cut_note({"passage": long(P1), "cut": "end"}, False) == materials._cut_note({"passage": long(P1).strip()[:-40], "cut": "end"}, True) == "쪽이 잘려 온전하지 않다"
     assert materials.library_text({"passage": "② 그들이 보여주는 정확함과 힘은 마법과도 같습니다. " * 6, "web": True}) == ("", "지문이 너무 짧아요")      # 한국어뿐인 칸
 
 

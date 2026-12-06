@@ -746,6 +746,15 @@ def short_text(att: dict) -> str | None:
             "원문을 찾겠다고 web_fetch 나 web_agent 로 다른 화면을 돌아다니지 않는다.")
 
 
+def _cut_note(it: dict, web: bool) -> str:
+    """쪽이 넘어가며 나뉜 칸을 모델에게 어떻게 알릴지. 웹에서 읽어 온 본문은 문장이 온전하면 빠진 글이 없다(앞뒤 칸과 이어지는 한 글이다)."""
+    if not it.get("cut"):
+        return ""
+    if web and it.get("passage") and _whole(body_only(it["passage"])):
+        return "쪽이 넘어가며 나뉜 칸이다(문장은 온전하고 앞뒤 칸과 이어진다. 잘렸다고 말하지 않는다)"
+    return "쪽이 잘려 온전하지 않다"
+
+
 def from_web(att: dict) -> bool:
     """웹에서 읽어 온 글이나 파일인가. 이런 자료는 자료함에 넣을 때 영어 본문만 남긴다(body_only): 올린 사람이 붙인 해석과 번호, 확인 질문이 섞여 있다."""
     return bool(att.get("url"))
@@ -788,7 +797,7 @@ def digest(att: dict) -> str:
         tag = f"{it['number']}번" if it.get("number") else "지문"
         bits = [_clip(it["instruction"], 60) if it.get("instruction") else "", _clip(it["passage"], 110) if it.get("passage") else ("(앞 문항과 같은 지문)" if it.get("same_passage") else ""),
                 f"선지 {len(it['choices'])}개" if it.get("choices") else "", f"표시된 답 {it['marked_answer']}" if it.get("marked_answer") else "",
-                "쪽이 잘려 온전하지 않다" if it.get("cut") else ""]
+                _cut_note(it, from_web(att))]
         lines.append(f"- {tag}: " + " · ".join(b for b in bits if b))
     if len(items) > 8:
         lines.append(f"- … 외 {len(items) - 8}개")
