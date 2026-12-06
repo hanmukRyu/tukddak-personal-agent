@@ -39,7 +39,7 @@ example.com
 웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.
 취소
 넣기
-오전 11:32까지 눌러 주세요
+오후 12:11까지 눌러 주세요
 확인 카드:
 ?
 뚝딱 자료함에 넣을까요?
@@ -63,13 +63,13 @@ example.com
 웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.
 취소
 넣기
-오전 11:32까지 눌러 주세요
+오후 12:11까지 눌러 주세요
 읽어 온 곳의 주소: https://example.com/blog/visang-english1-lesson3-4
 펼친 지문 3개:
   [1] 383자 · Most people believe that big results require big actions, so they wait for a perfect moment to change everything at once. However, researchers who study behavio…
   [2] 407자 · Small habits also change how we see ourselves. Each time you keep a simple promise, such as making your bed or reviewing one page of notes, you collect a piece …
   [3] 367자 · Every city has a sound of its own, and people who have lived there for years can often recognize it with their eyes closed. The bells of an old market, the anno…
-'넣기'를 누른 뒤(4초):
+'넣기'를 누른 뒤(2초):
 '를 눌러 주세요.
 
 승인 카드를 띄웠어요. 승인하시면 진행할게요.
@@ -93,7 +93,7 @@ example.com
 ---
 네, 자료함에 넣을게요. 1분쯤 걸려요. 그동안 다른 것을 부탁하셔도 돼요. 다 되면 여기서 알려 드릴게요.
 ---
-뚝딱 자료함에 '비상 교과서 3·4과 본문' 묶음으로 지문 3개를 넣었어요. 이어서 워크북를 만들 내용이에요. 아래에서 확인해 주세요.
+뚝딱 자료함에 '비상 교과서 3·4과 본문' 묶음으로 지문 3개를 넣었어요. 이어서 워크북을 만들 내용이에요. 아래에서 확인해 주세요.
 
 ?
 90크레딧으로 만들까요?
@@ -112,7 +112,7 @@ example.com
 웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.
 바꾸기
 만들기
-오전 11:32까지 눌러 주세요
+오후 12:11까지 눌러 주세요
 자료함에 들어간 묶음: '비상 교과서 3·4과 본문' 지문 3개
 
 선생님: 워크북 필요햐

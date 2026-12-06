@@ -459,7 +459,13 @@ cd backend && TUKDDAK_DEV_TOKEN="$(cat /tmp/pa-stage-token.txt)" .venv/bin/uvico
 .venv/bin/python scripts/web_passage_check.py                # 가짜 모델과 가짜 웹으로 찾은 경우·못 찾은 경우를 휴대폰 크기 브라우저로 확인(화면은 docs/demo/web-passage/local/)
 .venv/bin/python scripts/web_passage_check.py --real-model   # 가짜 뚝딱 + 실제 모델 + 실제 웹으로 그날 말 그대로(docs/demo/web-passage/real/)
 .venv/bin/python scripts/web_passage_check.py --stage        # 배포된 서버에서(테스트 계정은 Doppler 에서). '넣기'까지 누르고 '만들기'는 누르지 않는다. 띄운 카드는 끝날 때 닫는다
+.venv/bin/python scripts/web_passage_check.py --stage --no-register --range "비상 교과서 5,6과"   # 한 번 넣은 범위는 그 뒤로 뚝딱에 있는 범위가 되어 웹까지 가지 않는다. 그럴 때 다른 과로, 넣지 않고 본다
 ```
+
+2026-12-06 에 실제 모델과 실제 웹으로 본 것(`docs/demo/web-passage/`): 로컬(가짜 뚝딱)과 stage 모두 "비상 교과서 3,4과"에서 블로그에 붙은 본문·해석 PDF 를 읽어 자료함 확인 카드까지 갔고, '넣기' 뒤에 워크북 확인 카드가 이어졌다.
+같은 말에도 실행마다 고르는 페이지가 달랐다(영어공방, 지이다영어교실). 쪽이 잘린 지문은 빠져서 그 과의 본문 가운데 일부만 들어가기도 한다(카드의 "빠진 지문"에 적힌다).
+stage 의 첫 실행에서는 3과로 문장별 해설 글의 토막 2개가 잡혔다. 그런 글을 넘기도록 고친 뒤(`in_pieces`)에는 5·6과로 다시 보았다(3·4과는 첫 실행이 테스트 계정 자료함에 넣어서 그 뒤로는 뚝딱에 있는 범위다).
+웹의 글이 선생님 교과서의 본문과 같은지는 앱이 가리지 못한다. 카드에서 선생님이 보고 누른다.
 
 ## 크레딧 충전 (이 앱에서 결제하기)
 
