@@ -1128,7 +1128,8 @@ HUMAN_CHECK_NOTE = ("이 사이트가 사람인지 확인하는 화면(봇 차�
 
 
 PAGE_FILES_NOTE = ("files 는 이 페이지에 붙어 있는 파일의 이름이다. 찾던 지문이 페이지의 글로 실려 있지 않으면(english_passages 가 0 이거나 소개글뿐이다) 본문이 든 파일을 골라 "
-                   "같은 url 에 file 로 그 이름을 그대로 넣어 다시 부른다. 본문과 해석이 함께 든 파일('본문', '해석', '한줄해석')을 고르고, 어휘·영작 연습·문제 파일은 고르지 않는다.")
+                   "같은 url 에 file 로 그 이름을 그대로 넣어 다시 부른다. 영어 본문이 처음부터 끝까지 든 파일을 고른다: '본문'만 든 파일이 있으면 그것을, 없으면 본문에 해석을 붙인 파일('본문 해석', '해석', '한줄해석')을. "
+                   "어휘·문법 분석·영작이나 해석 연습·변형 문제 파일은 고르지 않는다(본문을 고쳐 쓰거나 비워 둔 자료다). 해석과 문장 번호는 자료함에 넣을 때 앱이 뺀다.")
 
 
 def _mat_url(ctx: Ctx, a: dict) -> dict:
@@ -1264,7 +1265,7 @@ register(ToolSpec(
         "required": []},
     handler=_register, prepare=_register_prepare,
     preview=lambda a: f"뚝딱 자료함에 넣기: {a.get('name') or '보낸 지문'}",
-    ask="뚝딱 자료함에 넣을까요?", rows=_mat("register_rows"), note=lambda: "뚝딱이 지문을 분석하느라 1분쯤 걸려요.", note_fn=_mat("register_note"),
+    ask="뚝딱 자료함에 넣을까요?", rows=_mat("register_rows"), note=lambda: "뚝딱이 지문을 분석하느라 1분쯤 걸려요.", note_fn=_mat("register_note"), brief=_mat("register_brief"),
     detail=_mat("register_detail"), detail_body=_mat("register_passages"),
     done="자료함에 넣었어요", labels=("취소", "넣기"),
     doing="자료함에 넣는 중", long=Long(will="자료함에 넣을게요", takes="1분쯤 걸려요", detail="지문을 분석하고 있어요"),

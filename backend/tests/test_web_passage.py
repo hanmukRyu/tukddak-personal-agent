@@ -231,6 +231,66 @@ def test_a_page_that_chops_the_passage_into_pieces_is_not_taken_for_the_lesson()
     assert "in_pieces" in agent.SYSTEM and "넣지 않는다" in agent.SYSTEM[agent.SYSTEM.index("in_pieces"):][:200]
 
 
+# ---------------------------------------------------------------- 웹에서 받은 자료는 영어 본문만 넣는다
+# 2026-12-06 에 실제로 받은 블로그 PDF 의 모양: 문장마다 번호와 해석이 붙고, 한 줄에 앞 문장의 해석과 다음 영어 문장이 함께 있다.
+HANDOUT = """영어1 비상(홍민표) 03과 본문 해석 ①
+When Sports Meets Science
+스포츠가 과학을 만날 때
+part ①
+➊① Human beings are capable of doing amazing things through sports.
+① 인간은 스포츠를 통해서 놀라운 것들을 할 수 있습니다. ② Look at sprinters running through the field or baseballs flying into the catcher's glove.
+② 경기장을 관통해서 달리는 단거리 주자(sprinter) 또는 포수의 글러브 속으로 날아 들어가는 야구공들을 보세요. ③ The precision and power they show seem like magic.
+⑥ 자메이카의 단거리 선수, 우사인 볼트(Usain Bolt)는 2009년에 9.58초를 기록했다. ⑦ Usain Bolt broke the world record for the 100-meter sprint in 2009.
+Ⓠ① Underline the two factors that influence sprinters' running speed.
+Ⓐ① how hard they hit the ground with their feet, how many steps they take
+https://moruhaka.tistory.com
+[3] 평화로운 접근법: 나이로비의 사자들 (Lions in Nairobi)
+ⓒ 본문에 대한 저작권은 저자와 출판사에 있습니다."""
+BODY = """When Sports Meets Science
+Human beings are capable of doing amazing things through sports.
+Look at sprinters running through the field or baseballs flying into the catcher's glove.
+The precision and power they show seem like magic.
+Usain Bolt broke the world record for the 100-meter sprint in 2009."""
+
+
+def test_only_the_english_body_is_kept_from_a_web_handout():
+    assert materials.body_only(HANDOUT) == BODY      # 해석, 문장 번호, 이름표, 확인 질문과 답, 블로그 주소, 한국어 제목이 빠진다. 남은 글은 그대로다
+    assert materials.body_only(P1) == P1 and materials.body_only(f"{P1}\n\n{P2}") == f"{P1}\n\n{P2}"      # 영어뿐인 글은 건드리지 않는다
+    assert materials.body_only('He said, "I ran 100 meters (about 109 yards) in 9.58 seconds."') == 'He said, "I ran 100 meters (about 109 yards) in 9.58 seconds."'
+
+
+def test_web_passages_go_in_as_english_only_and_page_splits_do_not_drop_whole_sentences():
+    long = lambda t: (t + " ") * 3      # noqa: E731
+    marked = "part ①\n➊① " + P1 + "\n① 대부분의 사람들은 큰 결과에는 큰 행동이 필요하다고 믿습니다."
+    text, why = materials.library_text({"passage": marked, "web": True})
+    assert (text, why) == (P1, "")
+    assert materials.library_text({"passage": marked})[0] == marked      # 선생님이 보낸 자료는 전처럼 그대로 둔다
+    # 여러 쪽에 걸친 본문: 문장의 처음과 끝에 맞게 나뉜 칸은 넣고, 문장 가운데에서 끊긴 칸만 뺀다
+    assert materials.library_text({"passage": long(P1), "cut": "end", "web": True})[1] == ""
+    assert materials.library_text({"passage": long(P1).strip()[:-40], "cut": "end", "web": True})[1] == "쪽이 잘려 온전하지 않아요"
+    assert materials.library_text({"passage": long(P1), "cut": "end"})[1] == "쪽이 잘려 온전하지 않아요"      # 선생님이 보낸 자료의 잘린 지문은 전처럼 뺀다
+    assert materials.library_text({"passage": "② 그들이 보여주는 정확함과 힘은 마법과도 같습니다. " * 6, "web": True}) == ("", "지문이 너무 짧아요")      # 한국어뿐인 칸
+
+
+def test_a_web_page_with_translations_and_sentence_numbers_is_offered_as_english_only(tk, web):  # noqa: F811
+    """찾은 글에 해석과 문장 번호가 붙어 있어도 카드의 '지문 전체 보기'와 자료함에는 영어 본문만 들어간다."""
+    handout = (f"part ①\n➊① {P1}\n① 대부분의 사람들은 큰 결과에는 큰 행동이 필요하다고 믿습니다.\n\n"
+               f"part ②\n➋① {P2}\n① 작은 습관은 우리가 자신을 보는 방식도 바꿉니다.")
+    web([{"title": TITLE, "url": BLOG}], {BLOG: (TITLE, handout)})
+    events = that_night(tk)
+    card = next(e["approval"] for e in events if e["type"] == "approval")
+    assert "영어 본문만" in card["note"]
+    assert [it["text"] for it in tk.c.get(f"/api/approvals/{card['id']}/detail").json()["items"]] == [P1, P2]
+    with db.acting_as(TEACHER):      # 모델도 카드에 무엇이 올랐는지 안다(카드를 띄운 결과의 prepared)
+        told = materials.register_brief(db.one("select args from approvals where id=:i", i=card["id"])["args"])
+    assert told["passages_on_card"] == 2 and "english_only" in told and told["skipped"].startswith("없다")
+    before = len(tk.world.user_passage_sources)
+    assert tk.c.post(f"/api/approvals/{card['id']}/approve").status_code == 200
+    wait_for(lambda: len(tk.world.user_passage_sources) == before + 1, timeout=20)
+    src = tk.world.user_passage_sources[-1]
+    assert [p["passage_text"] for p in tk.world.user_passages if p["source_id"] == src["id"]] == [P1, P2]
+
+
 def test_the_model_is_told_to_look_on_the_web_before_asking_the_teacher():
     told = agent.SYSTEM if hasattr(agent, "SYSTEM") else ""
     with db.acting_as(TEACHER):

@@ -746,10 +746,16 @@ def short_text(att: dict) -> str | None:
             "원문을 찾겠다고 web_fetch 나 web_agent 로 다른 화면을 돌아다니지 않는다.")
 
 
+def from_web(att: dict) -> bool:
+    """웹에서 읽어 온 글이나 파일인가. 이런 자료는 자료함에 넣을 때 영어 본문만 남긴다(body_only): 올린 사람이 붙인 해석과 번호, 확인 질문이 섞여 있다."""
+    return bool(att.get("url"))
+
+
 def passage_counts(att: dict) -> dict:
     """읽어 온 자료에 영어 지문이 몇 개이고 그 가운데 뚝딱 자료함에 넣을 수 있는 것이 몇 개인지. 웹에서 찾아 온 글이 쓸 수 있는 지문인지 모델이 가리는 데 쓴다."""
-    texts = [_clean_passage(it["passage"]) for it in (att.get("reading") or {}).get("items") or [] if has_passage(it) and not it.get("same_passage")]
-    fits = sum(1 for t in texts if REG_MIN <= len(t) <= REG_MAX)
+    web = from_web(att)
+    texts = [library_text({**it, "web": web}) for it in (att.get("reading") or {}).get("items") or [] if has_passage(it) and not it.get("same_passage")]
+    fits = sum(1 for _, why in texts if not why)
     # 문장마다 해설을 단 글은 본문이 짧은 토막 여럿으로 읽힌다(2026-12-06 stage: 25개 가운데 2개만 넣을 수 있었고, 그 둘도 본문의 한 토막이었다). 그런 글은 그 과의 본문으로 쓰지 않는다.
     return {"english_passages": len(texts), "fits_tukddak": fits, **({"in_pieces": True, "pieces_note": IN_PIECES_NOTE} if len(texts) >= 4 and fits * 2 < len(texts) else {})}
 
@@ -833,7 +839,7 @@ def pick(thread_id: int | None, ids: list | None, numbers: list | None = None) -
         items = a["reading"].get("items") or []
         for i, it in enumerate(items):
             src = items[it.get("passage_of", i)] if it.get("passage_of", i) < len(items) else it
-            picked.append({**it, "passage": it.get("passage") or src.get("passage") or "", "att": a["id"], "index": i})
+            picked.append({**it, "passage": it.get("passage") or src.get("passage") or "", "att": a["id"], "index": i, **({"web": True} if from_web(a) else {})})
     picked = stitch(picked)      # 사진 여러 장에 걸친 문항: 앞 장에서 잘린 문항과 다음 장의 이어지는 부분을 붙인다
     if numbers:
         picked_with_numbers: list[tuple[dict, set[str]]] = []
@@ -1398,6 +1404,72 @@ def _clean_passage(text: str) -> str:
     return re.sub(r"</?u>", "", text or "").strip()
 
 
+_HANGUL = re.compile(r"[가-힣ㄱ-ㅎㅏ-ㅣ]")
+_MARKS = re.compile(r"[\u2460-\u2473\u24EA-\u24FF\u2776-\u2793\u3251-\u325F\u32B1-\u32BF]")      # ① ⑳ ❶ ➊ ㉑ 같은 번호 표시
+_LABEL = re.compile(r"(part|section|reading|본문)\s*\d*[.:)]?", re.I)      # 'part ①'처럼 올린 사람이 나눠 붙인 이름표만 있는 줄
+_ASIDE = re.compile(r"^\s*(?:[\u24B6-\u24E9]|[QA]\s*\d*\s*[.:)])")      # Ⓠ① Ⓐ① 로 시작하는 줄: 올린 사람이 붙인 확인 질문과 답
+
+
+def _drop_korean(line: str) -> str:
+    """한 줄에서 한국어로 된 부분을 뺀다. 해석을 문장마다 붙인 자료는 한 줄에 한국어 해석과 다음 영어 문장이 함께 있기도 하다.
+    한글이 든 낱말에서 시작해, 영어 낱말이 셋 이상 이어지기 전까지를 한국어 부분으로 본다(해석 속의 영어 이름 한두 개는 한국어 문장의 일부다)."""
+    line = re.sub(r"\s*\([^()A-Za-z]*[가-힣][^()]*\)", "", line)      # 영어 문장 속 괄호 안의 한국어 풀이
+    words = line.split()
+    kinds = ["k" if _HANGUL.search(w) else "e" if re.search(r"[A-Za-z]{2}", w) or w in ("I", "a", "A") else "n" for w in words]
+    keep = [True] * len(words)
+    i = 0
+    while i < len(words):
+        if kinds[i] != "k":
+            i += 1
+            continue
+        end, run, j = i, 0, i + 1      # end: 이 한국어 부분의 마지막 낱말
+        while j < len(words) and run < 3:
+            if kinds[j] == "k":
+                end, run = j, 0
+            elif kinds[j] == "e":
+                run += 1
+            j += 1
+        for k in range(i, end + 1):
+            keep[k] = False
+        i = end + 1
+    return " ".join(w for w, ok in zip(words, keep) if ok)
+
+
+def body_only(text: str) -> str:
+    """웹에서 읽어 온 글에서 영어 본문만 남긴다: 한국어 해석과 제목, 올린 사람이 붙인 문장 번호(①, ➊)와 이름표('part ①'), 확인 질문과 답, 블로그 주소를 뺀다.
+    남기는 글은 고치지 않는다(낱말을 바꾸거나 채우지 않는다). 뚝딱 자료함의 지문은 표시 없는 영어 글이다."""
+    out: list[str] = []
+    for raw in _clean_passage(text).split("\n"):
+        if _ASIDE.match(raw) or re.search(r"https?://|www\.|\.com\b|ⓒ|©", raw):
+            continue
+        line = _MARKS.sub(" ", _drop_korean(raw))
+        line = re.sub(r"^\s*[\[(]\d{1,2}[\])]\s*", "", line)      # 줄 머리의 [3], (3)
+        line = re.sub(r"\s+", " ", line).strip()
+        if not raw.strip():
+            out.append("")
+        elif _HANGUL.search(raw) and len(re.findall(r"[A-Za-z]{2,}", line)) < 4:      # 한국어 줄에 낀 영어 낱말 몇 개(제목의 원어 표기 등)는 본문이 아니다
+            continue
+        elif re.search(r"[A-Za-z]{2}", line) and not _LABEL.fullmatch(line):
+            out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+def _whole(text: str) -> bool:
+    """글이 문장의 처음에서 시작해 문장의 끝에서 끝나는가."""
+    text = text.strip()
+    return bool(text) and bool(re.match(r"[\"'“‘(\[]?[A-Z0-9]", text)) and bool(re.search(r"[.!?][\"'”’)\]]?$", text))
+
+
+def library_text(p: dict) -> tuple[str, str]:
+    """고른 칸 하나를 자료함에 넣을 글로 만든다. (글, 넣지 못하는 까닭. 넣을 수 있으면 빈 문자열)
+    웹에서 읽어 온 자료(p['web'])는 영어 본문만 남긴다. 교과서 본문처럼 여러 쪽에 걸친 글은 쪽이 넘어가는 곳에서 칸이 나뉘는데,
+    그 칸이 문장의 처음과 끝에 맞게 나뉘었으면 빠진 글이 없으므로 넣는다(앞뒤 칸도 함께 들어간다). 문장 가운데에서 끊긴 칸만 뺀다."""
+    text = body_only(p["passage"]) if p.get("web") else _clean_passage(p["passage"])
+    if p.get("cut") and not (p.get("web") and _whole(text)):
+        return text, "쪽이 잘려 온전하지 않아요"
+    return text, ("지문이 너무 짧아요" if len(text) < REG_MIN else "지문이 너무 길어요" if len(text) > REG_MAX else "")
+
+
 def register_plan(thread_id: int | None, a: dict) -> dict:
     """자료함에 넣기 전에 서버가 정하는 것: 어느 지문을 어떤 이름의 묶음으로 넣는지. 확인 카드는 이 값만 보여 준다."""
     from . import tukddak
@@ -1408,9 +1480,9 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
     except NothingToDo as e:
         raise Refused(str(e), ui_summary="자료함에 넣을 자료를 찾지 못했어요") from e
     passages = [p for p in picked if has_passage(p) and not p.get("same_passage")]
-    texts = [(p, _clean_passage(p["passage"])) for p in passages]
-    usable = [(p, t) for p, t in texts if REG_MIN <= len(t) <= REG_MAX and not p.get("cut")]
-    skipped = [("쪽이 잘려 온전하지 않아요" if p.get("cut") else "지문이 너무 짧아요" if len(t) < REG_MIN else "지문이 너무 길어요") for p, t in texts if (p, t) not in usable]
+    texts = [(p, *library_text(p)) for p in passages]
+    usable = [(p, t) for p, t, why in texts if not why]
+    skipped = [why for _, _, why in texts if why]
     if not usable:
         if not skipped:      # 지문이 아예 없다. 어느 자료를 봤는지 알려 준다: 비서가 뜻한 자료가 아닐 수 있다(번호를 비우면 가장 최근 자료를 본다)
             looked = ", ".join(f"#{x['id']} '{_clip(x['name'], 30)}'" for x in atts[:3])
@@ -1474,7 +1546,7 @@ def _registration_texts(a: dict) -> list[str]:
         raise NothingToDo(_REGISTRATION_CHANGED) from e
     if {att["id"] for att in atts} != set(ids):
         raise NothingToDo(_REGISTRATION_CHANGED)
-    available = {(p["att"], p["index"]): _clean_passage(p["passage"]) for p in picked if not p.get("cut")}
+    available = {(p["att"], p["index"]): t for p in picked for t, why in [library_text(p)] if not why}
     texts = []
     for p in passages:
         text = available.get((p["att"], p["index"]))
@@ -1502,7 +1574,7 @@ def _site(url: str) -> str:
     return re.sub(r"^(www|m)\.", "", urlparse(url).hostname or "")
 
 
-WEB_NOTE = "웹에서 읽어 온 글이에요. 일부만 실렸거나 다른 판일 수 있으니, 선생님 교재의 본문과 같은지 '지문 전체 보기'로 확인하고 넣어 주세요."
+WEB_NOTE = "웹에서 읽어 온 글이에요. 해석과 문장 번호는 빼고 영어 본문만 넣어요. 일부만 실렸거나 다른 판일 수 있으니, 선생님 교재의 본문과 같은지 '지문 전체 보기'로 확인하고 넣어 주세요."
 
 
 def register_note(a: dict) -> str:
@@ -1511,6 +1583,15 @@ def register_note(a: dict) -> str:
         return f"{WEB_NOTE} {wait}" if _web_sources(a) else wait
     except Exception:  # noqa: BLE001
         return wait
+
+
+def register_brief(a: dict) -> dict:
+    """확인 카드를 띄운 뒤 모델에게 알려 주는 것: 카드에 지문이 몇 개 올랐고 무엇이 왜 빠졌는지. 답에서 읽은 수가 아니라 넣을 수를 말하고, 빠진 것을 숨기지 않게 한다."""
+    skipped = a.get("skipped") or []
+    return {"name": a.get("name"), "passages_on_card": len(a.get("passages") or []),
+            **({"skipped": {why: skipped.count(why) for why in dict.fromkeys(skipped)}, "note": "빠진 지문이 있다. 본문 가운데 일부가 빠졌다는 것을 선생님께 말한다."} if skipped
+               else {"skipped": "없다(읽은 지문이 모두 카드에 올랐다. 잘렸다거나 빠졌다고 말하지 않는다)"}),
+            **({"english_only": "웹에서 읽어 온 글이라 해석과 문장 번호를 빼고 영어 본문만 넣는다."} if any(x.get("url") for x in many(a.get("attachment_ids") or [])) else {})}
 
 
 def register_detail(a: dict) -> dict | None:
