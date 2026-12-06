@@ -7,7 +7,7 @@
   그래서 여기서 보는 것은: 새 화면이 올라갔는지, 잔액이 넉넉할 때 확인 카드가 예전 그대로인지(부족 카드와 '줄인 곳'이 붙지 않는다),
   실제 모델이 도구를 불러 실패했을 때 빨간 도구 줄에 모델에게 주는 안내가 보이지 않는지다.
 - 부족 안내와 줄인 확인 카드, 충전 권유는 흉내 서버로 본다: scripts/credit_short_check.py (--real-model 을 주면 대화 모델만 진짜로).
-- '만들기'는 누르지 않는다(크레딧을 쓰지 않는다). 띄운 확인 카드는 '바꾸기'로 닫는다. 대화에는 말이 남는다.
+- '만들기'는 누르지 않는다(크레딧을 쓰지 않는다). 이 검사가 띄운 확인 카드는 '바꾸기'로 모두 닫는다(모델이 한 번에 여러 장을 띄우기도 한다). 대화에는 말이 남는다.
 """
 
 from __future__ import annotations
@@ -39,6 +39,17 @@ def send(page: Page, words: str) -> str:
     page.locator(".composer[data-busy='0']").wait_for(timeout=300000)
     page.wait_for_timeout(1500)
     return page.locator(".msg.assistant").last.inner_text()
+
+
+def close_cards(page: Page, keep: int) -> None:
+    """이 검사가 띄운 확인 카드를 만들지 않고 닫는다. 시작할 때 있던 카드(keep 장)는 건드리지 않는다."""
+    pending = page.locator(".card.approval.pending")
+    for _ in range(8):
+        if pending.count() <= keep:
+            return
+        pending.last.get_by_role("button", name="바꾸기").click()
+        page.locator(".composer[data-busy='0']").wait_for(timeout=120000)
+        page.wait_for_timeout(2000)
 
 
 def main() -> int:
@@ -73,22 +84,19 @@ def main() -> int:
         ok("배포된 서버는 충전이 꺼져 있다(토스 열쇠를 넣지 않았다)", shop == {"enabled": False}, str(shop))
 
         pending, lack = page.locator(".card.approval.pending"), page.locator(".card[data-card='credit_short']")
-        before = lack.count()
+        before, had = lack.count(), pending.count()      # 앞선 사람이 남긴 카드가 있을 수 있다
         answer = send(page, "모의고사 26년 9월 고2 30-36번 지문으로 워크북 만들어줘")
         print(f"  답: {answer!r}", flush=True)
-        try:
-            pending.wait_for(timeout=20000)
-        except Exception:  # noqa: BLE001
-            pass
-        card = pending.inner_text() if pending.count() else ""
+        for _ in range(40):
+            if pending.count() > had:
+                break
+            page.wait_for_timeout(500)
+        card = pending.last.inner_text() if pending.count() > had else ""
         ok("잔액이 넉넉하면 부탁한 대로의 확인 카드가 뜬다(워크북, 크레딧은 서버가 계산)", "크레딧으로 만들까요?" in card and "워크북" in card, card or answer)
         ok("그 카드에는 부족 카드와 '줄인 곳'이 붙지 않는다", bool(card) and "줄인 곳" not in card and "줄여서" not in card and lack.count() == before, card)
         page.wait_for_timeout(600)
         page.screenshot(path=str(out / "stage-1-enough-credits.png"))
-        if pending.count():
-            pending.get_by_role("button", name="바꾸기").click()      # 만들지 않고 닫는다
-            page.locator(".composer[data-busy='0']").wait_for(timeout=120000)
-            page.wait_for_timeout(1500)
+        close_cards(page, had)      # 만들지 않고 닫는다
 
         # 실제 모델이 도구를 불러 실패하게 한다: 없는 문항 번호
         answer = send(page, "모의고사 26년 9월 고2 90-95번 지문으로 워크북 만들어줘")
@@ -97,6 +105,7 @@ def main() -> int:
         print(f"  빨간 도구 줄: {lines}", flush=True)
         bad = [x for x in lines if len(x) > 40 or any(w in x for w in MODEL_WORDS)]
         ok("못 한 일의 빨간 도구 줄에 모델에게 주는 안내가 보이지 않는다(짧은 한 줄이거나 '잘 안 됐어요'만)", bad == [], str(bad))
+        close_cards(page, had)
         if not lines:      # 모델이 만들기 도구를 부르지 않고 스스로 못 찾았다고 답했다. 도구가 거절할 부탁으로 한 번 더 본다: 한 번에 만들 수 있는 수(250)를 넘긴다
             answer = send(page, "모의고사 26년 9월 고2 18-45번 지문으로 변형문제 300문제 만들어줘")
             print(f"  답: {answer!r}", flush=True)
@@ -104,13 +113,12 @@ def main() -> int:
             print(f"  빨간 도구 줄: {lines}", flush=True)
             bad = [x for x in lines if len(x) > 40 or any(w in x for w in MODEL_WORDS)]
             ok("도구가 거절했을 때의 빨간 줄도 짧은 한 줄이다", bad == [], str(bad))
-            if page.locator(".card.approval.pending").count():      # 모델이 수를 줄여 불렀으면 카드가 뜬다. 만들지 않고 닫는다
-                page.locator(".card.approval.pending").get_by_role("button", name="바꾸기").click()
-                page.locator(".composer[data-busy='0']").wait_for(timeout=120000)
+            close_cards(page, had)      # 모델이 수를 줄여 불렀으면 카드가 뜬다(여러 장일 수도 있다). 만들지 않고 닫는다
         if not lines:
             print("NOTE 이번에는 빨간 도구 줄이 나오지 않았다(모델이 도구를 실패 없이 썼거나 부르지 않았다). 이 항목은 이 서버에서 보지 못했다.", flush=True)
         page.wait_for_timeout(800)
         page.screenshot(path=str(out / "stage-2-tool-line.png"))
+        ok("이 검사가 띄운 확인 카드를 남기지 않았다", pending.count() <= had, str(pending.count()))
         ok("화면에 스크립트 오류가 없다", errors == [], str(errors[:3]))
         b.close()
 
