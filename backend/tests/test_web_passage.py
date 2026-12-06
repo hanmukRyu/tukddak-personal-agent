@@ -220,6 +220,17 @@ def test_the_card_names_the_web_page_only_for_web_materials_and_keeps_the_text_o
     assert tk.c.get(f"/api/approvals/{card['id']}/detail").status_code == 410
 
 
+def test_a_page_that_chops_the_passage_into_pieces_is_not_taken_for_the_lesson():
+    """문장마다 해설을 단 글은 본문이 짧은 토막 여럿으로 읽힌다(2026-12-06 stage: 25개 가운데 2개만 넣을 수 있었고 그 둘도 본문의 한 토막이었다)."""
+    item = lambda text: {"passage": text, "choices": [], "instruction": "", "number": ""}      # noqa: E731
+    whole = {"reading": {"items": [item(P1), item(P2)]}}
+    pieces = {"reading": {"items": [item("Nairobi, Kenya is unique because it is the world's only capital with a national park, which attracts many international visitors every year.")] * 23 + [item(P1), item(P2)]}}
+    assert materials.passage_counts(whole) == {"english_passages": 2, "fits_tukddak": 2}
+    got = materials.passage_counts(pieces)
+    assert got["english_passages"] == 25 and got["fits_tukddak"] == 2 and got["in_pieces"] and "확인 카드를 띄우지 않고" in got["pieces_note"]
+    assert "in_pieces" in agent.SYSTEM and "넣지 않는다" in agent.SYSTEM[agent.SYSTEM.index("in_pieces"):][:200]
+
+
 def test_the_model_is_told_to_look_on_the_web_before_asking_the_teacher():
     told = agent.SYSTEM if hasattr(agent, "SYSTEM") else ""
     with db.acting_as(TEACHER):

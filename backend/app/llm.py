@@ -536,7 +536,7 @@ def _chain_textbook(input: list[dict], out: dict) -> LLMResult | None:
     if "refined" in out and looked is not None:
         return next_page()
     if "attachment_id" in out and "english_passages" in out and looked is not None:
-        if not out.get("fits_tukddak"):
+        if not out.get("fits_tukddak") or out.get("in_pieces"):
             body = next((f for f in out.get("files") or [] if re.search(r"본문|해석", f)), None)
             if body and opened:      # 글에는 지문이 없고 본문이 든 파일이 붙어 있다. 그 파일을 읽는다
                 return LLMResult("", [ToolCall("", "material_open_url", {"url": opened[-1], "file": body})])
