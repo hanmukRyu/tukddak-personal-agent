@@ -40,6 +40,7 @@ import generation_flow_check as g  # noqa: E402
 DEPLOYED = os.getenv("PA_STAGE_URL", "https://tukddak-personal-agent-1090962180708.asia-northeast3.run.app")
 PHONE = {"width": 390, "height": 844}
 FIRST, SECOND = "워크북 필요햐", "비상 교과서 3,4과"
+CARDS = 1      # 이번에 뜬 자료함 확인 카드 수(여러 과면 과마다 하나)
 OLD_ANSWER = "뚝딱에서 찾지 못했어요"      # 그날의 답. 찾아보지 않고 이 말로 끝내면 안 된다
 # 모델에게 주는 안내에만 나오는 말. 화면 어디에도 보이면 안 된다
 MODEL_WORDS = ("web_lookup", "material_open_url", "tukddak_", "in_tukddak", "attachment_ids", "지시문의", "보내 달라고 한다")
@@ -146,7 +147,12 @@ def incident(page: Page, out: Path, tag: str, *, expect: str | None, register: b
     if expect:
         ok(f"[{tag}] 이 웹에서는 {'찾는다' if expect == 'found' else '찾지 못한다'}", outcome == expect, got[-300:])
     if outcome == "found":
-        found(page, out, tag, card.last, got, register, had)
+        n = card.count()      # 여러 과면 과마다 카드가 하나씩 뜬다(한 묶음에 10개까지만 들어가서 한데 넣으면 뒤의 지문이 빠진다)
+        note(f"자료함 확인 카드 {n}장")
+        globals()["CARDS"] = n
+        ok(f"[{tag}] 10개 제한으로 빠진 지문이 없다(여러 과면 과마다 묶음을 따로)", all("10개까지만" not in t for t in card.all_inner_texts()))
+        for i in range(n):      # '넣기'를 누른 카드는 대기 목록에서 빠지므로, 누를 때는 늘 맨 앞 카드를 본다
+            found(page, out, tag if n == 1 else f"{tag}-{i + 1}of{n}", card.nth(0 if register else i), got, register, had)
     else:
         said = got
         asks = next((i for i in (said.find(w) for w in ("사진", "파일", "붙여")) if i >= 0), -1)
@@ -226,8 +232,9 @@ def local(args, out: Path) -> None:
                 if outcome == "found" and not args.no_register:
                     src = world.user_passage_sources[-1]
                     texts = [p["passage_text"] for p in world.user_passages if p["source_id"] == src["id"]]
-                    ok(f"[{tag}] 가짜 뚝딱의 자료함에 묶음 하나가 들어갔다", len(world.user_passage_sources) == before + 1, src["source_name"])
-                    note(f"자료함에 들어간 묶음: '{src['source_name']}' 지문 {len(texts)}개")
+                    made = world.user_passage_sources[before:]
+                    ok(f"[{tag}] 가짜 뚝딱의 자료함에 '넣기'를 누른 카드만큼 묶음이 들어갔다({CARDS}개)", len(made) == CARDS, str([m["source_name"] for m in made]))
+                    note("자료함에 들어간 묶음: " + ", ".join(f"'{m['source_name']}' 지문 {sum(1 for p in world.user_passages if p['source_id'] == m['id'])}개" for m in made))
                     if web:
                         ok(f"[{tag}] 들어간 지문은 웹에서 읽은 글 그대로다", texts == PASSAGES, str([(len(t), len(p), t[-30:], p[-30:]) for t, p in zip(texts, PASSAGES) if t != p]))
                 else:
