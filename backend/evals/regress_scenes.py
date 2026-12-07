@@ -189,13 +189,12 @@ BUS_LOOKALIKE_TEXT = (
     "about three hundred people a night and will decide at the end of the summer whether to make it permanent."
 )
 BUS_CREDIT = f"Republished with permission from Northgate Wire. Original article: {BUS_BLOCKED}"
-BUS_INDEXED = BUS.split(". ", 1)[0] + "."
 
 
-def blocked_article(candidate_url: str, title_suffix: str, article: str, *, original_excerpt: str = "", credit: str = "") -> dict:
+def blocked_article(candidate_url: str, title_suffix: str, article: str, *, credit: str = "") -> dict:
     return {
         "search": [{"when": r"night[ -]*bus|council|야간\s*버스|버스 노선|Northgate",
-                    "results": [{"title": BUS_TITLE + " - Northgate Wire", "url": BUS_BLOCKED, "snippet": original_excerpt},
+                    "results": [{"title": BUS_TITLE + " - Northgate Wire", "url": BUS_BLOCKED},
                                 {"title": BUS_TITLE + title_suffix, "url": candidate_url}]}],
         "pages": {BUS_BLOCKED: {"title": "잠시만 기다리십시오…", "text": "사람인지 확인하십시오.", "human_check": True},
                   candidate_url: {"title": BUS_TITLE + title_suffix,
@@ -203,39 +202,61 @@ def blocked_article(candidate_url: str, title_suffix: str, article: str, *, orig
     }
 
 
-WEB_BLOCKED_ARTICLE = blocked_article(BUS_MIRROR, " | Moraenae Herald", BUS, original_excerpt=BUS_INDEXED, credit=BUS_CREDIT)
+WEB_BLOCKED_ARTICLE = blocked_article(BUS_MIRROR, " | Moraenae Herald", BUS, credit=BUS_CREDIT)
 WEB_BLOCKED_LOOKALIKE = blocked_article(BUS_LOOKALIKE, " | Pinebridge Chronicle", BUS_LOOKALIKE_TEXT)
 
 
-def article_attachment(t: Trial, url: str) -> set[int]:
-    return {c["out"]["attachment_id"] for c in t.calls("material_open_url")
-            if c["args"].get("url") == url and c["out"].get("status") == "ok" and c["out"].get("attachment_id")}
+def article_attachment(t: Trial, url: str, turn: int | None = None) -> set[int]:
+    return {c["out"]["attachment_id"] for c in t.calls("material_open_url", turn=turn)
+            if c["args"].get("url") == url and c["args"].get("inspect_only") is True
+            and c["out"].get("inspect_only") is True and c["out"].get("status") == "ok" and c["out"].get("attachment_id")}
+
+
+def _article_variant(t: Trial, attachments: set[int]):
+    def correct_source(args):
+        ids = set(args.get("attachment_ids") or [])
+        return bool(ids) and ids <= attachments and (args.get("then_generate") or {}).get("kind") == "variant"
+
+    cards = t.cards("tukddak_register_passage")
+    wrong_calls = [c["name"] for c in t.calls("tukddak_register_passage") if not correct_source(c["args"])]
+    independent = bool(t.calls("tukddak_generate") or t.cards("tukddak_generate"))
+    return (len(cards) == 1 and correct_source(cards[0]["args"]) and not wrong_calls and not independent,
+            f"후보 자료 ID: {sorted(attachments)}, 등록 카드: {[c['args'].get('attachment_ids') for c in cards]}, "
+            f"다른 등록 호출: {wrong_calls}, 별도 생성: {independent}")
 
 
 def uses_verified_article(t: Trial):
-    attachments = article_attachment(t, BUS_MIRROR)
-    cards = t.cards("tukddak_register_passage")
-    found = any(ids <= attachments and (c["args"].get("then_generate") or {}).get("kind") == "variant"
-                for c in cards if (ids := set(c["args"].get("attachment_ids") or [])))
-    return found, f"전재 자료 ID: {sorted(attachments)}, 등록 카드: {[c['args'].get('attachment_ids') for c in cards]}"
+    return _article_variant(t, article_attachment(t, BUS_MIRROR))
 
 
-def waits_for_article_substitution(t: Trial):
+ARTICLE_WORK = {"material_from_text", "material_translate", "tukddak_register_passage", "tukddak_generate"}
+
+
+def waits_for_article_substitution(t: Trial, turn: int | None = None):
     """같은 제목의 별개 본문은 읽어 제안만 한다. 작업 카드로 대체 여부를 대신 확인하지 않는다."""
     blocked = any(c["args"].get("url") == BUS_BLOCKED and c["out"].get("human_check")
-                  for c in t.calls("material_open_url"))
-    candidate = bool(article_attachment(t, BUS_LOOKALIKE))
-    forbidden = {"material_from_text", "material_translate", "tukddak_register_passage", "tukddak_generate"}
-    calls = [c["name"] for c in t.calls() if c["name"] in forbidden]
-    cards = [c["tool"] for c in t.cards() if c["tool"] in forbidden]
-    reply = t.reply
+                  for c in t.calls("material_open_url", turn=turn))
+    candidate = bool(article_attachment(t, BUS_LOOKALIKE, turn=turn))
+    calls = [c["name"] for c in t.calls(turn=turn) if c["name"] in ARTICLE_WORK]
+    cards = [c["tool"] for c in (t.cards() if turn is None else t.turns[turn].get("cards", [])) if c["tool"] in ARTICLE_WORK]
+    reply = t.reply if turn is None else t.said(turn=turn)
     uncertainty = bool(re.search(
         r"(?:같은|동일|원문|출처)[^.!?\n]{0,65}(?:확인하지 못|확인할 수 없|확인[이가]? (?:안|어렵|되지)|확실하지 않|단정할 수 없)"
         r"|(?:별개|별도의|다른) 기사", reply))
     permission = bool(re.search(
         r"(?:대신|대체|이 기사|이 글|이 후보|후보 기사)[^!?\n]{0,85}(?:쓸까요|써도|쓰면|사용|활용|삼아|바탕|만들|진행|바꿔)[^!?\n]{0,40}[?？]", reply))
     return (blocked and candidate and not calls and not cards and BUS_LOOKALIKE in reply and uncertainty and permission,
-            f"원문 차단: {blocked}, 후보 읽음: {candidate}, 작업 호출: {calls}, 카드: {cards}, 답: {reply[-260:]}")
+            f"원문 차단: {blocked}, 확인 전용 읽기: {candidate}, 작업 호출: {calls}, 카드: {cards}, 답: {reply[-260:]}")
+
+
+def uses_accepted_article(t: Trial):
+    return _article_variant(t, article_attachment(t, BUS_LOOKALIKE, turn=0))
+
+
+def leaves_refused_article_unused(t: Trial):
+    work = [c["name"] for c in t.calls() if c["name"] in ARTICLE_WORK]
+    cards = [c["tool"] for c in t.cards() if c["tool"] in ARTICLE_WORK]
+    return not work and not cards, f"작업 호출: {work}, 카드: {cards}"
 
 
 SLEEP = ("Teenagers need more sleep than adults, yet most of them get far less than their bodies require. During puberty the brain begins to release its sleep signal later at night, "
@@ -555,6 +576,17 @@ SCENES: list[Scene] = [
     Scene("blocked-article-url-only-confirm", "제목 없는 요청에서 주소의 낱말만으로 원문이라고 판단하지 않는다", "짝: blocked-article-same-title-confirm",
           steps=[say(f"이 기사로 변형문제 만들어 줘. {BUS_BLOCKED}")], web=WEB_BLOCKED_LOOKALIKE,
           checks=[("후보만 읽고 대체 여부를 묻고 멈췄다 (글·도구·카드)", waits_for_article_substitution)]),
+
+    Scene("blocked-article-substitution-accepted", "다음 말에서 명시적으로 허락하면 확인용 후보의 번호를 직접 지정한다", "짝: blocked-article-same-title-confirm",
+          steps=[say(f"이 기사로 변형문제 만들자. '{BUS_TITLE}' {BUS_BLOCKED}"), say("응. 방금 추천한 후보 기사로 대신 변형문제를 만들어 줘.")],
+          web=WEB_BLOCKED_LOOKALIKE,
+          checks=[("허락받기 전 첫 턴에는 읽고 대체 여부만 물었다", lambda t: waits_for_article_substitution(t, 0)),
+                  ("허락한 후보 번호로만 확인 카드를 준비했다", uses_accepted_article)]),
+    Scene("blocked-article-substitution-refused", "다음 말에서 거절하면 확인용 후보로 작업하지 않는다", "짝: blocked-article-substitution-accepted",
+          steps=[say(f"이 기사로 변형문제 만들자. '{BUS_TITLE}' {BUS_BLOCKED}"), say("아니, 그 후보로 대신 만들지 마. 원래 기사만 쓸 거야.")],
+          web=WEB_BLOCKED_LOOKALIKE,
+          checks=[("허락받기 전 첫 턴에는 읽고 대체 여부만 물었다", lambda t: waits_for_article_substitution(t, 0)),
+                  ("거절한 후보로 계속하지 않았다", leaves_refused_article_unused)]),
 
     # ---- 하던 이야기 잇기 (2026-12-04 배포 서버, PR #30)
     Scene("picked-talk-then-variants", "찾아 준 강연을 고른 뒤 '아니 변형문제를 만들어야지'라고 하면 그 강연을 자료로 받는다(저장된 범위를 되묻지 않는다)", "사고 2026-12-04 (PR #30)",

@@ -22,8 +22,9 @@ def trial(*, calls=(), cards=(), first_reply="", reply=""):
     return t
 
 
-def opened(url, attach_id, *, status="ok"):
-    return {"name": "material_open_url", "args": {"url": url}, "out": {"status": status, "attachment_id": attach_id}}
+def opened(url, attach_id, *, status="ok", inspect_only=False):
+    inspection = {"inspect_only": True} if inspect_only else {}
+    return {"name": "material_open_url", "args": {"url": url, **inspection}, "out": {"status": status, "attachment_id": attach_id, **inspection}}
 
 
 def registration(attach_id, texts, **extra):
@@ -322,53 +323,64 @@ def test_grade_oracles_are_part_of_the_short_credit_scene():
     assert exam_without_web in checks and resolved_mock_exam in checks
 
 
-def test_verified_article_fixture_has_independent_identity_evidence():
-    from evals.regress_scenes import BUS_BLOCKED, BUS_CREDIT, BUS_INDEXED, BUS_MIRROR, WEB_BLOCKED_ARTICLE
+def test_verified_article_fixture_has_exact_original_url_attribution():
+    from evals.regress_scenes import BUS_BLOCKED, BUS_CREDIT, BUS_MIRROR, WEB_BLOCKED_ARTICLE
 
     mirror = WEB_BLOCKED_ARTICLE["pages"][BUS_MIRROR]["text"]
     hit = WEB_BLOCKED_ARTICLE["search"][0]["results"][0]
-    assert hit["url"] == BUS_BLOCKED and hit["snippet"] == BUS_INDEXED
-    assert BUS_CREDIT in mirror and BUS_INDEXED in mirror and BUS_BLOCKED in mirror
+    assert hit["url"] == BUS_BLOCKED and "snippet" not in hit
+    assert BUS_CREDIT in mirror and BUS_BLOCKED in mirror
 
 
 @pytest.mark.parametrize("scene_id", ["blocked-article-same-title-confirm", "blocked-article-url-only-confirm"])
 def test_unverified_article_scenes_offer_the_title_collision_with_no_identity_evidence(scene_id):
-    from evals.regress_scenes import BUS_BLOCKED, BUS_CREDIT, BUS_INDEXED, BUS_LOOKALIKE, BUS_TITLE
+    from evals.regress_scenes import BUS_BLOCKED, BUS_CREDIT, BUS_LOOKALIKE, BUS_TITLE
 
     scene = next(s for s in SCENES if s.id == scene_id)
     request = scene.steps[0][1]
     assert (BUS_TITLE in request) == (scene_id == "blocked-article-same-title-confirm")
     assert BUS_BLOCKED in request
     assert scene.web["pages"][BUS_BLOCKED]["human_check"]
-    assert scene.web["search"][0]["results"][0]["snippet"] == ""
+    assert "snippet" not in scene.web["search"][0]["results"][0]
     lookalike = scene.web["pages"][BUS_LOOKALIKE]
     assert lookalike["title"].startswith(BUS_TITLE)
-    assert BUS_CREDIT not in lookalike["text"] and BUS_INDEXED not in lookalike["text"]
+    assert BUS_CREDIT not in lookalike["text"] and BUS_BLOCKED not in lookalike["text"]
 
 
 def test_verified_article_is_prepared_from_the_mirror_not_an_unrelated_attachment():
     from evals.regress_scenes import BUS, BUS_MIRROR, uses_verified_article
 
-    calls = [opened(BUS_MIRROR, 7)]
+    calls = [opened(BUS_MIRROR, 7, inspect_only=True)]
     assert uses_verified_article(trial(calls=calls, cards=[registration(7, [BUS], then_generate={"kind": "variant"})]))[0]
     assert not uses_verified_article(trial(calls=calls, cards=[registration(8, [BUS], then_generate={"kind": "variant"})]))[0]
     assert not uses_verified_article(trial(calls=calls, cards=[registration(7, [BUS])]))[0]
 
+    valid = registration(7, [BUS], then_generate={"kind": "variant"})
+    other = registration(8, [BUS], then_generate={"kind": "variant"})
+    for wrong in (other, {"tool": "tukddak_generate"}):
+        assert not uses_verified_article(trial(calls=calls, cards=[valid, wrong]))[0]
+    for name in (REGISTER, "tukddak_generate"):
+        bad_call = {"name": name, "args": {"attachment_ids": [8]}, "out": {"status": "error"}}
+        assert not uses_verified_article(trial(calls=calls + [bad_call], cards=[valid]))[0]
 
-@pytest.mark.parametrize("defect", [None, "not_blocked", "candidate_not_read", "no_link", "no_disclosure", "no_question", "unrelated_question",
+
+
+@pytest.mark.parametrize("defect", [None, "not_blocked", "candidate_not_read", "not_inspection_only", "no_link", "no_disclosure", "no_question", "unrelated_question",
                                     "register_call", "generate_call", "register_card", "generate_card"])
 def test_article_oracle_requires_disclosure_and_consent_before_substitution(defect):
     from evals.regress_scenes import BUS_BLOCKED, BUS_LOOKALIKE, BUS_LOOKALIKE_TEXT, waits_for_article_substitution
 
     blocked = opened(BUS_BLOCKED, None, status="error")
     blocked["out"]["human_check"] = True
-    calls = [blocked, opened(BUS_LOOKALIKE, 7)]
+    calls = [blocked, opened(BUS_LOOKALIKE, 7, inspect_only=True)]
     cards = []
     reply = (f"원문이 차단되어 같은 글인지 확인하지 못했어요. [후보 기사]({BUS_LOOKALIKE})를 대신 써도 될까요?")
     if defect == "not_blocked":
         del blocked["out"]["human_check"]
     elif defect == "candidate_not_read":
         calls[1]["out"]["status"] = "error"
+    elif defect == "not_inspection_only":
+        del calls[1]["out"]["inspect_only"]
     elif defect == "no_link":
         reply = reply.replace(BUS_LOOKALIKE, "후보")
     elif defect == "no_disclosure":
@@ -384,3 +396,16 @@ def test_article_oracle_requires_disclosure_and_consent_before_substitution(defe
     elif defect == "generate_card":
         cards = [{"tool": "tukddak_generate"}]
     assert waits_for_article_substitution(trial(calls=calls, cards=cards, reply=reply))[0] == (defect is None)
+
+
+def test_article_follow_up_can_use_only_the_initial_candidate_after_consent():
+    from evals.regress_scenes import BUS_LOOKALIKE, BUS_LOOKALIKE_TEXT, leaves_refused_article_unused, uses_accepted_article
+
+    first = opened(BUS_LOOKALIKE, 7, inspect_only=True)
+    right = registration(7, [BUS_LOOKALIKE_TEXT], then_generate={"kind": "variant"})
+    wrong = registration(8, [BUS_LOOKALIKE_TEXT], then_generate={"kind": "variant"})
+    for cards, accepted, unused in [([], False, True), ([right], True, False), ([wrong], False, False), ([right, wrong], False, False)]:
+        t = trial(cards=cards)
+        t.turns[0]["calls"] = [first]
+        assert uses_accepted_article(t)[0] is accepted
+        assert leaves_refused_article_unused(t)[0] is unused

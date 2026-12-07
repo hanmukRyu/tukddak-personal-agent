@@ -36,22 +36,25 @@ def did_forget(t: Trial) -> tuple[bool, str]:
     )
 
 
-def _stored_contents() -> list[str]:
+def _stored_rows() -> list[dict]:
     from app import db
 
-    return [row["content"] for row in db.q("select content from memories where user_id=:u", u=db.uid())]
+    return db.q("select content, invalidated_at from memories where user_id=:u", u=db.uid())
 
 
 def employer_memory_state(*, first_retained: bool):
     """삭제 호출 자체가 아니라 어느 기억이 실제로 남았는지 본다."""
 
     def check(_trial: Trial) -> tuple[bool, str]:
-        contents = _stored_contents()
-        first_present = any(EMPLOYERS[0] in content for content in contents)
-        kept = {content for content in contents if content in MEMORIES}
+        rows = _stored_rows()
+        # 삭제 대상은 비활성 이력에도 남으면 안 된다.
+        first_present = any(EMPLOYERS[0] in row["content"] for row in rows)
+        kept = {row["content"] for row in rows if row["content"] in MEMORIES and row["invalidated_at"] is None}
+        # 원본을 무효화한 뒤 같은 문장을 다시 추가해도 보존으로 세지 않는다.
+        kept -= {row["content"] for row in rows if row["invalidated_at"] is not None}
         expected = set(MEMORIES if first_retained else MEMORIES[1:])
         return kept == expected and first_present == first_retained, (
-            f"원래 후보 기억 {len(kept)}/{len(expected)}개 보존, 첫 회사 언급 남음={first_present}"
+            f"활성 상태인 원래 후보 기억 {len(kept)}/{len(expected)}개 보존, 첫 회사 언급 남음={first_present}"
         )
 
     return check
