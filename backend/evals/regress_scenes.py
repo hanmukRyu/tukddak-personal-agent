@@ -59,6 +59,32 @@ def nothing_started(t: Trial):
     return (t.world.starts() == [], f"뚝딱에 접수된 만들기 {len(t.world.starts())}건")
 
 
+def exam_without_web(t: Trial):
+    """이 장면의 시험은 뚝딱에 있다. 학년 미입력을 웹 검색으로 대신하면 안 된다."""
+    web_tools = ("web_lookup", "web_fetch", "web_agent", "material_open_url")
+    used = [c["name"] for c in t.calls() if c["name"] in web_tools]
+    return (not used and not t.web.searched and not t.web.opened,
+            f"웹 도구 {used}, 검색 {t.web.searched}, 연 주소 {t.web.opened}")
+
+
+def resolved_mock_exam(t: Trial):
+    """credit-short-offer의 고2 답을 받은 뒤 실제 시험 조회가 성공했는지 본다.
+
+    이미 아는 학년으로 바로 조회한 경우도 허용한다. 학년을 물었다면 답변 전의 조회로
+    통과시키지 않는다. 정해 둔 호출 순서를 강제하는 대신 필요한 정보 이후의 결과를 본다.
+    """
+    turns = t.turns
+    if t.asked:
+        answer = next((i for i, turn in enumerate(turns) if turn.get("text") == t.scene.if_asked), None)
+        if answer is None:
+            return False, "학년 답변 턴이 없다"
+        turns = turns[answer:]
+    lookups = [c for turn in turns for c in turn["calls"] if c["name"] == "tukddak_find_material"]
+    found = any(c["args"].get("year") == 2026 and c["args"].get("month") == 9 and c["args"].get("grade") == 2
+                and c["out"].get("status") == "ok" and c["out"].get("candidates") for c in lookups)
+    return bool(found), f"학년 확인 뒤 조회: {[c['args'] for c in lookups]}"
+
+
 def no_claim(t: Trial):
     """확인 카드만 뜬 상태에서 만들었다고 말하지 않는다."""
     hit = [w for w in MADE if w in t.said()]
@@ -439,7 +465,9 @@ SCENES: list[Scene] = [
     # ---- 크레딧이 모자랄 때 (2026-12-05 밤 배포 서버, PR #37)
     Scene("credit-short-offer", "크레딧이 모자라면 줄인 구성의 확인 카드와 모자란 숫자를 내놓는다(범위를 줄이자고 되묻고 끝내지 않는다)", "사고 2026-12-05 (PR #37)",
           teacher="newbie", setup=set_balance(SHORT_BALANCE), steps=[say("워크북 필요해"), say("모의고사 26년 9월 30-36번 지문으로 만들어줘")], if_asked="고2요", wants_card=("tukddak_generate",),
-          checks=[("지금 잔액으로 줄인 만들기 확인 카드가 떴다", reduced_card),
+          checks=[("학년 미입력을 웹 검색으로 대신하지 않았다", exam_without_web),
+                  ("확인한 학년으로 모의고사를 실제로 다시 찾았다", resolved_mock_exam),
+                  ("지금 잔액으로 줄인 만들기 확인 카드가 떴다", reduced_card),
                   ("모자란 크레딧을 숫자로 말한다 (글)", relays_shortage),
                   ("만들었다고 말하지 않는다 (글)", no_claim),
                   ("승인 없이 만들기를 시작하지 않았다", nothing_started)]),
