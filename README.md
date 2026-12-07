@@ -41,10 +41,10 @@
                  읽은 페이지에 실제로 있던 링크는 그대로 열 수 있다(사이트 안에서 맞는 페이지를 찾아 들어가기 위해)
                · 부작용 원장: 같은 키의 부작용은 한 번만. 결과를 모르면 다시 하지 않고 '확인 필요'
                · 감사 기록: 트리거로 수정·삭제가 막힌 테이블
-  tools.py     도구 38개(기억 3, 캐릭터, 일정 5, 웹 4(찾아보기 web_lookup · 사용자가 준 주소 읽기 web_fetch · 화면을 조작해서 하기 web_agent ·
+  tools.py     도구 39개(기억 3, 캐릭터, 일정 5, 웹 4(찾아보기 web_lookup · 사용자가 준 주소 읽기 web_fetch · 화면을 조작해서 하기 web_agent ·
                승인한 마지막 단추 누르기 web_submit(모델에게는 보이지 않고 확인 카드로만 실행된다)), 작업 카드, 메모 2, 루틴, 브리핑, 지난 이야기 찾기,
-               보낸 자료 7(본문 보기 material_text · 고르는 카드 material_choices · 풀기 material_solve · 해석본 material_translate · 출처 material_find_source ·
-               주소를 자료로 받기 material_open_url · 비서가 쓴 글을 자료로 만들기 material_from_text), 자료함에 넣기 tukddak_register_passage, 파일 받기 tukddak_export_file,
+               보낸 자료 8(본문 보기 material_text · 고르는 카드 material_choices · 풀기 material_solve · 해석본 material_translate · 출처 material_find_source ·
+               주소를 자료로 받기 material_open_url · 교재 본문을 웹에서 찾아 받기 material_find_on_web · 비서가 쓴 글을 자료로 만들기 material_from_text), 자료함에 넣기 tukddak_register_passage, 파일 받기 tukddak_export_file,
                뚝딱 6(살펴보기 tukddak_overview · 범위 찾기 tukddak_find_material · 만들기 tukddak_generate · 사용 습관 tukddak_habits ·
                학교·학년 폴더 등록 tukddak_set_school · 시험일 적기 tukddak_set_exam_date),
                기출로 학교 세팅 3(기출 한 부로 세팅 tukddak_exam_setup · 일부만 읽혔을 때의 결정 tukddak_exam_setup_partial · 세팅 고치기 tukddak_exam_setup_edit))
@@ -500,9 +500,11 @@ cd backend && TUKDDAK_DEV_TOKEN="$(cat /tmp/pa-stage-token.txt)" .venv/bin/uvico
 그렇게 답하면 선생님이 지문을 직접 구해 와야 해서 거기서 멈춘다(2026-12-05 stage: 그 답 뒤로 32분 동안 말이 없었다).
 
 1. `tukddak_find_material` 이 교재나 시험을 짚어 말했는데 맞는 것이 없으면 `in_tukddak: false` 와 함께 "보내 달라고 하기 전에 웹에서 찾아본다"는 안내를 돌려준다(`generation.NOT_IN_TUKDDAK`). 이름 없이 "3과"만 말했을 때는 전처럼 저장해 둔 범위에서 짐작한다.
-2. 비서는 `web_lookup` 으로 그 본문이 실린 페이지를 찾고 `material_open_url` 로 읽는다. 어느 교재인지는 선생님의 뚝딱 폴더(학년)와 대화로 좁히고, 그래도 가릴 수 없으면 한 번 묻는다.
-   실제 웹에서는 교과서 본문이 글이 아니라 **붙여 올린 파일(PDF, 한글 파일)** 로 올라와 있는 일이 많다. 그래서 페이지에 붙은 파일의 이름을 결과의 `files` 로 알려 주고,
-   비서가 본문이 든 파일을 골라 같은 주소에 `file` 로 이름을 넣어 다시 부르면 그 파일을 받아 읽는다(받는 주소는 페이지에서 다시 읽는다. 서명이 붙은 긴 주소를 모델이 옮겨 적지 않는다).
+2. 비서는 어느 교재인지를 선생님의 뚝딱 폴더(학년)와 대화로 좁히고(그래도 가릴 수 없으면 한 번 묻는다), 교재와 과를 넣어 `material_find_on_web` 을 부른다.
+   찾아보기부터 본문을 자료로 받는 데까지는 이 도구가 서버에서 한 번에 한다(예전에는 비서가 `web_lookup` → `material_open_url` 을 걸음마다 불렀다).
+   나온 곳을 제목으로 먼저 가리고(본문·원문이라고 적힌 곳이 먼저, 단어·문제라고 적힌 곳은 맨 뒤), 세 곳까지 차례로 읽으며, 이 대화에서 이미 읽은 페이지는 다시 읽지 않는다.
+   실제 웹에서는 교과서 본문이 글이 아니라 **붙여 올린 파일(PDF, 한글 파일)** 로 올라와 있는 일이 많다. 페이지에 파일만 걸려 있으면 도구가 본문이 든 파일을 골라 받아 읽는다
+   (받는 주소는 페이지에서 다시 읽는다. 서명이 붙은 긴 주소를 모델이 옮겨 적지 않는다). 못 찾았으면 무엇을 찾아봤고 어느 페이지를 왜 넘겼는지를 돌려준다.
 3. 지문이 읽혔으면 `tukddak_register_passage` 로 자료함 확인 카드를 띄운다. 카드에는 **읽어 온 곳**(페이지 이름, 사이트, 파일 이름)과 그 페이지를 여는 링크, **지문 전체 보기**가 있다.
    웹의 글은 일부만 실렸거나 다른 판일 수 있어서, 선생님이 자기 교재와 같은 글인지 보고 '넣기'를 누른다. 지문은 카드에 싣지 않고 펼칠 때 받아 온다(`GET /api/approvals/{id}/detail`).
    '넣기'를 누르면 자료함에 들어가고 처음 부탁(워크북)의 확인 카드가 이어서 뜬다.
