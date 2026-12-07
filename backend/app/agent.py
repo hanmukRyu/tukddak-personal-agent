@@ -839,10 +839,10 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
             final_text += "\n\n(도구를 너무 많이 불러서 여기서 멈췄어요.)"
             parts.append({"text": "(도구를 너무 많이 불러서 여기서 멈췄어요.)"})
     except Exception as e:  # noqa: BLE001
-        # 오류의 글은 선생님 화면과 대화 기록에 싣지 않는다(전에는 예외의 글이 그대로 보였다). 정해 둔 말을 보이고,
-        # 원문은 턴 기록의 error 칸과 서버 로그에 남긴다.
-        log.exception("turn failed (thread %s)", thread_id)
-        stat.error = f"{type(e).__name__}: {e}"
+        # 예외에는 SQL 파라미터·도구 인자가 섞일 수 있다. 화면에는 정해 둔 말,
+        # 일반 로그와 턴 기록에는 같은 비식별 진단 코드만 남긴다.
+        stat.error = turnlog.error_code(e)
+        log.error("turn failed (thread %s): %s", thread_id, stat.error)
         shown = turnlog.shown_error(e)
         yield {"type": "error", "message": shown}
         final_text += ("\n\n" if final_text else "") + shown

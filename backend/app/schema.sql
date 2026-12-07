@@ -138,12 +138,12 @@ create table if not exists turn_log (
   input_tokens integer,                      -- 대화 모델의 토큰. 모델이 알려 주지 않으면 비어 있다
   cached_tokens integer,                     -- 입력 가운데 캐시에서 읽은 것
   output_tokens integer,
-  side jsonb not null default '{}',          -- 도구 안에서 부른 모델: {도구 이름: {calls, input, cached, output, ms}}
+  side jsonb not null default '{}',          -- 도구별 calls/input/cached/output/ms + usage_known/usage_unknown/pending_calls/pending_jobs
   tools jsonb not null default '[]',         -- [{name, status(ok|error|asked|approval), ms}]
   tool_errors integer not null default 0,
   approvals integer not null default 0,      -- 이 턴에 뜬 확인 카드 수
   hit_round_cap boolean not null default false,
-  error text,                                -- 답을 만들다 난 오류의 글(선생님 화면에는 정해 둔 말만 보인다)
+  error text,                                -- 비식별 오류 분류와 진단 번호. 예외 원문·SQL 파라미터는 남기지 않는다
   hands_back boolean not null default false,     -- 답이 선생님께 넘기는 말로 끝났다
   user_corrects boolean not null default false,  -- 선생님의 이 말이 바로잡는 말이었다("아니", "그게 아니라")
   created_at timestamptz not null default now()

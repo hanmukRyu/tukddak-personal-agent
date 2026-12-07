@@ -101,17 +101,46 @@ class Meter:
         self._lock = threading.Lock()
         self._by: dict[str, dict[str, int]] = {}
 
+    def _bucket(self, label: str) -> dict[str, int]:
+        return self._by.setdefault(label, {
+            "calls": 0, "input": 0, "cached": 0, "output": 0, "ms": 0,
+            "usage_known": 0, "usage_unknown": 0, "pending_calls": 0, "pending_jobs": 0,
+        })
+
+    @staticmethod
+    def _record(stats: dict[str, int], usage: dict[str, int] | None, ms: int) -> None:
+        stats["ms"] += ms
+        stats["usage_known" if usage is not None else "usage_unknown"] += 1
+        if usage is not None:
+            for k in ("input", "cached", "output"):
+                stats[k] += int(usage.get(k) or 0)
+
     def add(self, label: str, usage: dict[str, int] | None, ms: int) -> None:
         with self._lock:
-            s = self._by.setdefault(label, {"calls": 0, "input": 0, "cached": 0, "output": 0, "ms": 0})
+            s = self._bucket(label)
             s["calls"] += 1
-            s["ms"] += ms
-            for k in ("input", "cached", "output"):
-                s[k] += int((usage or {}).get(k) or 0)
+            self._record(s, usage, ms)
+
+    def begin_call(self, label: str) -> None:
+        with self._lock:
+            s = self._bucket(label)
+            s["calls"] += 1
+            s["pending_calls"] += 1
+
+    def finish_call(self, label: str, usage: dict[str, int] | None, ms: int) -> None:
+        with self._lock:
+            s = self._bucket(label)
+            s["pending_calls"] -= 1
+            self._record(s, usage, ms)
+
+    def change_pending_jobs(self, label: str, change: int) -> None:
+        with self._lock:
+            self._bucket(label)["pending_jobs"] += change
 
     def snapshot(self) -> dict[str, dict[str, int]]:
+        """지금까지 돌려받은 사용량과 아직 끝나지 않은 호출·검색을 함께 복사한다."""
         with self._lock:
-            return {k: dict(v) for k, v in self._by.items()}
+            return {k: dict(v) for k, v in self._by.items() if v["calls"] or v["pending_jobs"]}
 
 
 _meter: contextvars.ContextVar[tuple[Meter, str] | None] = contextvars.ContextVar("pa_llm_meter", default=None)
@@ -131,7 +160,10 @@ def usage_of(u: Any) -> dict[str, int] | None:
     """공급자가 돌려준 사용량을 한 모양으로 바꾼다. Responses 는 input_tokens, Chat Completions 는 prompt_tokens 로 준다."""
     if u is None:
         return None
-    get = (lambda o, k: o.get(k) if isinstance(o, dict) else getattr(o, k, None))
+
+    def get(o: Any, k: str) -> Any:
+        return o.get(k) if isinstance(o, dict) else getattr(o, k, None)
+
     inp = get(u, "input_tokens") if get(u, "input_tokens") is not None else get(u, "prompt_tokens")
     out = get(u, "output_tokens") if get(u, "output_tokens") is not None else get(u, "completion_tokens")
     if inp is None and out is None:
@@ -145,6 +177,40 @@ def _note(usage: dict[str, int] | None, started: float) -> None:
     m = _meter.get()
     if m is not None:
         m[0].add(m[1], usage, int((time.monotonic() - started) * 1000))
+
+
+@contextmanager
+def _dispatch() -> Iterator[Callable[[Any], dict[str, int] | None]]:
+    """SDK 호출 시도를 하나 센다. 스트림이 사용량을 여러 번 보내도 마지막 값만 더한다."""
+    m = _meter.get()
+    started = time.monotonic()
+    usage = None
+
+    def observe(raw: Any) -> dict[str, int] | None:
+        nonlocal usage
+        usage = usage_of(raw) or usage
+        return usage
+
+    if m is not None:
+        m[0].begin_call(m[1])
+    try:
+        yield observe
+    finally:
+        if m is not None:
+            m[0].finish_call(m[1], usage, int((time.monotonic() - started) * 1000))
+
+
+def track_meter_job() -> Callable[[], None]:
+    """실행 대기 중인 검색도 기록한다. 작업을 마치거나 제출에 실패하면 돌려준 함수를 한 번 부른다."""
+    m = _meter.get()
+    if m is None:
+        return lambda: None
+    meter, label = m
+    meter.change_pending_jobs(label, 1)
+    return lambda: meter.change_pending_jobs(label, -1)
+
+
+_RESPONSE_TERMINAL_EVENTS = {"response.completed", "response.incomplete", "response.failed"}
 
 
 STREAM_GAP_SEC = float(os.getenv("LLM_STREAM_GAP_SEC", "45"))        # 이벤트와 이벤트 사이
@@ -218,28 +284,30 @@ def responses_final(gap: float = 90, attempts: int = 3, on_event: Callable[[Any]
         from openai import Timeout   # SDK 가 쓰는 HTTP 라이브러리의 것(httpx 의 Timeout 을 넘기면 환경에 따라 거절된다)
 
         _stream_client = openai_client(timeout=Timeout(180, read=75, connect=15), max_retries=0)
-    started = time.monotonic()
     for attempt in range(attempts):
-        events = watched(lambda: _stream_client.responses.stream(**kwargs), lambda s: s.get_final_response(),
-                         gap=gap, first=STREAM_FIRST_SEC)
-        cut = ""
-        try:
-            while True:
-                ev = next(events)
-                if ev.type == "response.incomplete":      # 답이 끊겼다. 이 뒤에 SDK 가 "끝난 응답이 없다"는 오류를 낸다
-                    cut = str(getattr(getattr(ev.response, "incomplete_details", None), "reason", "") or "incomplete")
-                if on_event is not None:
-                    on_event(ev)
-        except StopIteration as done:
-            _note(usage_of(getattr(done.value, "usage", None)), started)
-            return done.value
-        except TimeoutError:
-            if attempt == attempts - 1:
+        with _dispatch() as observe:
+            events = watched(lambda: _stream_client.responses.stream(**kwargs), lambda s: s.get_final_response(),
+                             gap=gap, first=STREAM_FIRST_SEC)
+            cut = ""
+            try:
+                while True:
+                    ev = next(events)
+                    if ev.type in _RESPONSE_TERMINAL_EVENTS:
+                        observe(getattr(getattr(ev, "response", None), "usage", None))
+                    if ev.type == "response.incomplete":      # 답이 끊겼다. 이 뒤에 SDK 가 "끝난 응답이 없다"는 오류를 낸다
+                        cut = str(getattr(getattr(ev.response, "incomplete_details", None), "reason", "") or "incomplete")
+                    if on_event is not None:
+                        on_event(ev)
+            except StopIteration as done:
+                observe(getattr(done.value, "usage", None))
+                return done.value
+            except TimeoutError:
+                if attempt == attempts - 1:
+                    raise
+            except RuntimeError:
+                if cut:
+                    raise OutputCut(cut) from None
                 raise
-        except RuntimeError:
-            if cut:
-                raise OutputCut(cut) from None
-            raise
 
 
 class OpenAILLM:
@@ -274,24 +342,25 @@ class OpenAILLM:
             kwargs["tools"] = tools
         if settings.llm_effort:
             kwargs["reasoning"] = {"effort": settings.llm_effort}
-        started = time.monotonic()
-        events = watched(lambda: self.stream_client.responses.stream(**kwargs), lambda s: s.get_final_response(),
-                         first=STREAM_FIRST_SEC)
-        while True:
-            try:
-                ev = next(events)
-            except StopIteration as done:
-                resp = done.value
-                break
-            if ev.type == "response.output_text.delta":
-                yield ("text", ev.delta)
+        with _dispatch() as observe:
+            events = watched(lambda: self.stream_client.responses.stream(**kwargs), lambda s: s.get_final_response(),
+                             first=STREAM_FIRST_SEC)
+            while True:
+                try:
+                    ev = next(events)
+                except StopIteration as done:
+                    resp = done.value
+                    usage = observe(getattr(resp, "usage", None))
+                    break
+                if ev.type in _RESPONSE_TERMINAL_EVENTS:
+                    observe(getattr(getattr(ev, "response", None), "usage", None))
+                if ev.type == "response.output_text.delta":
+                    yield ("text", ev.delta)
         calls = []
         for item in resp.output:
             if item.type == "function_call":
                 calls.append(ToolCall(item.call_id, item.name, _parse_args(item.arguments)))
         raw = [item.model_dump(exclude_none=True) for item in resp.output]
-        usage = usage_of(getattr(resp, "usage", None))
-        _note(usage, started)
         yield ("done", LLMResult(resp.output_text or "", calls, raw, usage))
 
     def _stream_chat(self, instructions: str, input: list[dict], tools: list[dict], model: str) -> Iterator[tuple[str, Any]]:
@@ -308,24 +377,25 @@ class OpenAILLM:
             kwargs["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                                  "parameters": t["parameters"]}} for t in tools]
         text, acc = "", {}
-        usage, started = None, time.monotonic()
-        for chunk in watched(lambda: self.stream_client.chat.completions.create(**kwargs)):
-            usage = usage_of(getattr(chunk, "usage", None)) or usage      # 사용량은 마지막 조각에 실려 온다(보내 주는 공급자만)
-            if not chunk.choices:
-                continue
-            d = chunk.choices[0].delta
-            if d.content:
-                text += d.content
-                yield ("text", d.content)
-            for tc in d.tool_calls or []:
-                # Gemini 를 직접 부르면 번호(index) 없이 호출 하나를 한 조각에 통째로 보낸다. id 가 붙은 조각을 새 호출로 본다.
-                key = tc.index if tc.index is not None else (len(acc) if tc.id or not acc else len(acc) - 1)
-                e = acc.setdefault(key, {"id": "", "name": "", "args": "", "extra": None})
-                e["id"] = tc.id or e["id"]
-                e["extra"] = (tc.model_extra or {}).get("extra_content") or e["extra"]
-                if tc.function:
-                    e["name"] = tc.function.name or e["name"]
-                    e["args"] += tc.function.arguments or ""
+        usage = None
+        with _dispatch() as observe:
+            for chunk in watched(lambda: self.stream_client.chat.completions.create(**kwargs)):
+                usage = observe(getattr(chunk, "usage", None))      # 사용량은 마지막 조각에 실려 온다(보내 주는 공급자만)
+                if not chunk.choices:
+                    continue
+                d = chunk.choices[0].delta
+                if d.content:
+                    text += d.content
+                    yield ("text", d.content)
+                for tc in d.tool_calls or []:
+                    # Gemini 를 직접 부르면 번호(index) 없이 호출 하나를 한 조각에 통째로 보낸다. id 가 붙은 조각을 새 호출로 본다.
+                    key = tc.index if tc.index is not None else (len(acc) if tc.id or not acc else len(acc) - 1)
+                    e = acc.setdefault(key, {"id": "", "name": "", "args": "", "extra": None})
+                    e["id"] = tc.id or e["id"]
+                    e["extra"] = (tc.model_extra or {}).get("extra_content") or e["extra"]
+                    if tc.function:
+                        e["name"] = tc.function.name or e["name"]
+                        e["args"] += tc.function.arguments or ""
         found = [e for _, e in sorted(acc.items())]
         calls = [ToolCall(e["id"], e["name"], _parse_args(e["args"])) for e in found]
         raw: list[dict] = []
@@ -333,7 +403,6 @@ class OpenAILLM:
             raw.append({"role": "assistant", "content": text})
         raw += [{"type": "function_call", "call_id": c.call_id, "name": c.name, "arguments": json.dumps(c.arguments, ensure_ascii=False),
                  **({"extra_content": e["extra"]} if e["extra"] else {})} for c, e in zip(calls, found)]
-        _note(usage, started)
         yield ("done", LLMResult(text, calls, raw, usage))
 
     # ---- 구조화 출력
@@ -343,20 +412,20 @@ class OpenAILLM:
         """on_text 를 주면 답이 써지는 동안 지금까지의 글자를 넘겨준다(앞쪽 칸이 채워지는 대로 다음 일을 먼저 시작할 때 쓴다).
         images 를 주면 그 그림(JPEG)들을 글과 함께 보여 준다."""
         model = model or (settings.llm_small_model if small else settings.llm_model)
-        started = time.monotonic()
         if images:
             import base64
 
             parts = [{"type": "input_text", "text": input}] + [
                 {"type": "input_image", "image_url": "data:image/jpeg;base64," + base64.b64encode(b).decode()} for b in images]
             if not _is_openai_model(model):      # 그 밖의 모델은 Chat Completions 의 그림 모양으로 넘긴다
-                r = self.client.chat.completions.create(
-                    model=model, max_tokens=8000,
-                    messages=[{"role": "system", "content": instructions + "\nJSON 만 출력한다."},
-                              {"role": "user", "content": [{"type": "text", "text": input}] + [
-                                  {"type": "image_url", "image_url": {"url": p["image_url"]}} for p in parts[1:]]}],
-                    response_format={"type": "json_schema", "json_schema": {"name": "out", "strict": True, "schema": schema}})
-                _note(usage_of(getattr(r, "usage", None)), started)
+                with _dispatch() as observe:
+                    r = self.client.chat.completions.create(
+                        model=model, max_tokens=8000,
+                        messages=[{"role": "system", "content": instructions + "\nJSON 만 출력한다."},
+                                  {"role": "user", "content": [{"type": "text", "text": input}] + [
+                                      {"type": "image_url", "image_url": {"url": p["image_url"]}} for p in parts[1:]]}],
+                        response_format={"type": "json_schema", "json_schema": {"name": "out", "strict": True, "schema": schema}})
+                    observe(getattr(r, "usage", None))
                 return json.loads(_strip_fence(r.choices[0].message.content or "{}"))
             input = [{"role": "user", "content": parts}]      # type: ignore[assignment]
         if _is_openai_model(model):
@@ -375,12 +444,13 @@ class OpenAILLM:
             resp = responses_final(model=wire_model(model), instructions=instructions, input=input, **extra,
                                    text={"format": {"type": "json_schema", "name": "out", "strict": True, "schema": schema}})
             return json.loads(resp.output_text)
-        r = self.client.chat.completions.create(
-            model=model, max_tokens=4000,
-            messages=[{"role": "system", "content": instructions + "\nJSON 만 출력한다."}, {"role": "user", "content": input}],
-            response_format={"type": "json_schema", "json_schema": {"name": "out", "strict": True, "schema": schema}},
-        )
-        _note(usage_of(getattr(r, "usage", None)), started)
+        with _dispatch() as observe:
+            r = self.client.chat.completions.create(
+                model=model, max_tokens=4000,
+                messages=[{"role": "system", "content": instructions + "\nJSON 만 출력한다."}, {"role": "user", "content": input}],
+                response_format={"type": "json_schema", "json_schema": {"name": "out", "strict": True, "schema": schema}},
+            )
+            observe(getattr(r, "usage", None))
         return json.loads(_strip_fence(r.choices[0].message.content or "{}"))
 
 

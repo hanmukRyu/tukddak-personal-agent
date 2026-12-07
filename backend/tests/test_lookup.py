@@ -2,6 +2,7 @@
 
 import json
 import os
+from threading import Event
 
 import pytest
 
@@ -68,11 +69,25 @@ def shop():
     browser.set_browser(browser.FakeBrowser())
 
 
-def test_news_is_searched_two_ways_and_both_summaries_are_handed_over(clean, shop):
+def test_news_is_searched_two_ways_and_both_summaries_are_handed_over(clean, shop, monkeypatch):
     """질의 다듬기: 소식·결과는 받은 말과, 공식 표기·시점을 넣어 다듬은 검색어 두 갈래로 찾아 둘 다 넘긴다(한쪽이 못 찾아도 다른 쪽이 메운다).
     페이지를 열지 않았으니 '확인한 사실'이라고 하지 않는다."""
     shop.results["손흥민 현재 소속팀 2026년 12월"] = ["https://news.example.com/son"]
     clean.json_responses = [{"kind": "fact", "query": "손흥민 현재 소속팀 2026년 12월", "restated": "손흥민의 현재 소속팀", "must": [], "site": ""}]
+    # 빈 원문 검색이 먼저 끝나는 분기를 검사한다. 반대 순서는 정상적인 조기 반환이므로
+    # 스레드 스케줄에 기대어 두 결과가 언제나 같이 있을 것이라고 가정하지 않는다.
+    raw_finished = Event()
+    search = lookup._search
+
+    def ordered_search(trail, queries, style, tag=""):
+        if tag == "refined":
+            assert raw_finished.wait(5)
+        result = search(trail, queries, style, tag)
+        if not tag:
+            raw_finished.set()
+        return result
+
+    monkeypatch.setattr(lookup, "_search", ordered_search)
     steps: list[str] = []
     res = lookup.run("쏘니 요새 어느 팀에서 뛰어", emit=steps.append)
     both = ["손흥민 현재 소속팀 2026년 12월", "쏘니 요새 어느 팀에서 뛰어"]      # 두 검색은 동시에 돌아서 어느 쪽이 먼저 적힐지는 정해져 있지 않다

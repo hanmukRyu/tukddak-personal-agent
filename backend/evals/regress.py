@@ -358,7 +358,7 @@ def _say(trial: Trial, text: str) -> dict:
                 trial.errors.append(str(ev.get("message"))[:300])
     except Exception as e:  # noqa: BLE001
         trial.errors.append(f"{type(e).__name__}: {e}"[:300])
-    if trial.errors:      # 화면 이벤트에는 정해 둔 말만 실린다. 오류의 원문은 앱의 턴 기록에 있다
+    if trial.errors:      # 화면 이벤트에는 정해 둔 말만 실린다. 앱의 비식별 진단 코드로 서버 로그와 연결한다
         trial.errors += [str(r["error"])[:300] for r in _turn_log() if r.get("message_id") == msg_id and r.get("error")]
     if not msg_id or trial.errors:
         raise RuntimeError(f"conversation turn in thread {tid} did not complete: {trial.errors or 'no done event'}")
