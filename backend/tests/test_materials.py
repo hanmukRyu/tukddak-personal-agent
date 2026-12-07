@@ -296,11 +296,53 @@ def test_making_from_a_new_passage_registers_first_then_asks_about_credits(tk): 
 
 
 def test_making_from_a_mock_exam_photo_uses_the_original_without_registering(tk):  # noqa: F811
+    """비서는 '넣고 만들기'를 한 번 부른다. 뚝딱에 같은 지문이 있는지는 서버가 가려서, 있으면 자료함 카드가 아니라 만들기 카드를 바로 띄운다."""
     events = say(tk.c, "이걸로 변형문제 3문제 만들어 줘", [photo(tk)])
-    assert tool(events, "material_find_source")["status"] == "ok"
     card = tool(events, "tukddak_generate")["approval"]
     assert dict(card["rows"])["범위"] == "2026년 9월 고2 모의고사 30번" and card["title"] == "15크레딧으로 만들까요?"      # 모의고사 단가 5 × 3
-    assert not [e for e in events if e.get("name") == "tukddak_register_passage"]
+    assert not [e for e in events if e["type"] in ("tool", "approval") and e["name"] in ("tukddak_register_passage", "material_find_source")]      # 출처 찾기를 따로 부르지 않았고 자료함 카드도 없다
+    with db.acting_as(TEACHER):
+        calls = [i for m in db.q("select meta from messages where thread_id=:t and role='assistant'", t=thread_of(events)) for i in (m["meta"].get("items") or [])]
+        called = [i["name"] for i in calls if i.get("type") == "function_call"]
+        told = next(json.loads(i["output"]) for i in calls if i.get("type") == "function_call_output")
+        assert [a["tool"] for a in db.q("select tool from approvals where thread_id=:t", t=thread_of(events))] == ["tukddak_generate"]
+    assert called == ["tukddak_register_passage"]                                    # 모델을 부른 것은 두 번이다(도구 한 번, 답 한 번)
+    assert told["status"] == "approval_required" and "이미 있어서 자료함에 넣지 않았다" in told["routed"]      # 왜 만들기 카드가 떴는지 비서가 안다
+
+
+def test_a_passage_that_is_only_similar_to_one_in_tukddak_is_still_registered(tk):  # noqa: F811
+    """일부를 바꾼 지문은 같은 지문이 아니다. 뚝딱의 원문으로 바꿔 만들지 않고 보낸 그대로 자료함에 넣는다."""
+    words = fake.SAMPLE_PASSAGE.split()      # 앞 절반만 같고 뒤는 다른 글이다(낱말 네 개짜리 토막의 절반쯤만 겹친다)
+    changed = " ".join(words[:len(words) // 2]) + (" The children visited the garden every spring and wrote down what they saw in a shared notebook."
+                                                  " Years later the notebook became a record of how the neighborhood itself had slowly changed.")
+    assert materials.SIMILAR <= materials.likeness(changed, fake.SAMPLE_PASSAGE) < materials.MATCH
+    with db.acting_as(TEACHER):
+        assert materials._all_in_tukddak([fake.SAMPLE_PASSAGE]) == ["q:2-2026-9-30"]
+        assert materials._all_in_tukddak([changed]) == [] and materials._all_in_tukddak([fake.SAMPLE_PASSAGE, changed]) == []      # 하나라도 없으면 넣는 길이다
+
+
+def test_passages_already_in_the_library_go_straight_to_the_make_card_however_many_there_are(tk, monkeypatch):  # noqa: F811
+    """자료함에 이미 있는 지문으로 만들자고 하면 '이미 있다'고 거절해 한 걸음 더 시키지 않고, 그 지문들로 만들기 카드를 띄운다. 넣지 않으니 한 묶음 10개 상한도 걸리지 않는다."""
+    from evals.tukddak_stub import EXT_SOURCE, passage
+
+    texts = [passage(f"Lesson 3 paragraph {i % 4 + 1}, part {i}") for i in range(12)]
+    with db.acting_as(TEACHER):
+        tid = db.one("insert into threads (user_id, title) values (:u, '자료') returning id", u=db.uid())["id"]
+        att = db.one("""insert into attachments (user_id, thread_id, kind, name, status, reading) values (:u,:t,'text','붙여 넣은 글','ready',cast(:r as jsonb)) returning id""",
+                     u=db.uid(), t=tid, r={"items": [{"number": str(i + 1), "passage": t} for i, t in enumerate(texts)]})["id"]
+    # 가짜 뚝딱의 지문은 모두 같은 문장으로 채워져 있어 글로는 서로 가릴 수 없다. 여기서는 맞춰 보기를 갈아 끼워, 지문마다 자료함의 제 자리를 돌려주게 한다
+    asked: list[str] = []
+    monkeypatch.setattr(materials, "match_tukddak", lambda t: (asked.append(t), {"same": True, "ref": f"ext:{EXT_SOURCE}:{(len(asked) - 1) % 4}"})[1])
+    out, ev = call("tukddak_register_passage", {"attachment_ids": [att], "then_generate": {"kind": "workbook"}}, tid)
+    assert out["status"] == "approval_required" and "routed" in out and ev["name"] == "tukddak_generate"
+    with db.acting_as(TEACHER):
+        plan = db.one("select tool, args from approvals where id=:i", i=out["approval_id"])
+    assert len(asked) == 12                                                                          # 앞의 10개만 보고 정하지 않았다
+    assert plan["tool"] == "tukddak_generate" and plan["args"]["kind"] == "workbook"
+    assert sorted(plan["args"]["refs"]) == [f"ext:{EXT_SOURCE}:{i}" for i in range(4)]
+    monkeypatch.setattr(materials, "match_tukddak", lambda t: {"same": len(asked) and False, "ref": ""})      # 하나라도 같지 않으면 전처럼 넣는 카드다(10개까지, 나머지는 건너뛴다고 알린다)
+    card, shown = call("tukddak_register_passage", {"attachment_ids": [att], "then_generate": {"kind": "workbook"}}, tid)
+    assert shown["name"] == "tukddak_register_passage" and "routed" not in card
 
 
 def test_expired_login_stops_registering_with_a_reason(tk):  # noqa: F811

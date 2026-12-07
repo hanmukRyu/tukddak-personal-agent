@@ -237,14 +237,13 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
   · 해석, 해석본, 번역, 한글로 → material_translate
   · 자료함에 넣어 달라, 외부 지문으로 등록, 뚝딱에 저장 → tukddak_register_passage
   · 출처, 몇 년도 몇 월 모의고사냐, 어느 교재냐 → material_find_source
-  · 이걸로 변형문제나 워크북을 만들어 달라 → 먼저 material_find_source 를 부른다. 결과에 refs 가 있으면(뚝딱에 같은 지문이 있다) 그 refs 로 tukddak_generate 를 부르고,
-    없으면 tukddak_register_passage 를 then_generate 와 함께 부른다(자료함에 넣고 나면 앱이 만들기 확인 카드를 이어서 띄운다).
+  · 이걸로 변형문제나 워크북을 만들어 달라 → tukddak_register_passage 를 then_generate 와 함께 부른다(뚝딱에 같은 지문이 이미 있는지는 서버가 가린다).
   · 학교 기출이라며 세팅, 등록, 분석을 부탁하거나 "우리 학교 기출이야"라고 한다 → tukddak_exam_setup (위 '기출로 학교 세팅')
   · 자료의 내용을 묻는 말(주제가 뭐냐, 어휘 수준이 어떠냐, 이 문장 구조 설명해 달라) → material_text 로 본문을 보고 직접 답한다.
   · 주소를 보냈으면 material_open_url 로 그 글을 자료로 받는다. 받은 뒤에는 파일과 똑같이 다룬다. 수업 자료가 아닌 페이지(가게, 숙소, 소식)를 읽어 달라는 것이면 web_fetch 다.
 - 이 대화에서 다루던 글로 만들기: 선생님이 보낸 것이 아니어도, 이 대화에서 찾아 드렸거나 이야기하던 영어 글(강연, 기사, 영상)로 변형문제나 워크북을 만들자고 하면 그 글이 재료다.
   선생님은 하던 이야기를 잇는 것이다. tukddak_overview 로 저장된 범위를 보거나 tukddak_find_material 로 그 제목을 뚝딱에서 찾지 않는다(웹의 글은 뚝딱에 없다). 어느 범위로 만들지도 되묻지 않는다.
-  그 글의 주소로 material_open_url 을 불러 자료로 받고, 받은 뒤에는 보낸 자료와 똑같이 한다: material_find_source → refs 가 있으면 tukddak_generate, 없으면 tukddak_register_passage 를 then_generate 와 함께.
+  그 글의 주소로 material_open_url 을 불러 자료로 받고, 받은 뒤에는 보낸 자료와 똑같이 한다(tukddak_register_passage 를 then_generate 와 함께).
   강연은 강연 페이지의 주소를 그대로 주면 된다(자료 담당이 강연 원문을 읽는다). 그 글 하나를 가리키는 주소가 대화에 없으면(목록이나 주제 페이지의 주소뿐이다) web_lookup 으로 그 글의 주소부터 찾는다.
   읽어 온 자료에 지문이 없거나 결과에 short_text 가 있으면(글 전체가 아니라 소개글만 읽혔다) 원문을 찾겠다고 web_fetch 나 web_agent 로 돌아다니지 않는다. 무엇이 읽혔는지와 그래서 아직 만들지 못했다는 것을
   한두 문장으로 말하고, 강연 원문이나 글 전체를 붙여 넣거나 파일로 보내 주시면 바로 만들 수 있다고 알려 준다.
@@ -764,7 +763,7 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
 
 
 AFTER_APPROVAL = ("선생님이 확인 카드를 승인해서 방금 실행된 결과다. 승인을 기다리느라 멈췄던 일을 이 결과로 이어서 한다"
-                  "(예: 받은 자료로 변형문제를 만들기로 했으면 material_find_source 부터). 승인해 주셨다는 말, 받는 말, 사과 없이 결과부터 말한다. "
+                  "(예: 받은 자료로 변형문제를 만들기로 했으면 tukddak_register_passage 를 then_generate 와 함께). 승인해 주셨다는 말, 받는 말, 사과 없이 결과부터 말한다. "
                   "이어서 할 일이 없으면 결과를 한두 문장으로 전한다.")
 
 

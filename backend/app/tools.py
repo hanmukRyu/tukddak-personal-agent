@@ -587,7 +587,7 @@ register(ToolSpec(
     description="선생님의 뚝딱 계정을 한눈에 본다(조회만): 크레딧 잔액, 담당 학교·학년 폴더, 적어 둔 시험 날짜, 저장해 둔 시험 범위(refs 포함), "
                 "지난번에 쓴 범위와 유형 조합, 최근에 만든 자료, 만드는 중인 것, 만들 수 있는 유형 목록(variant_types 의 type_id, workbook_types 의 section)과 단가. "
                 "뚝딱에 있는 범위로 변형문제나 워크북을 부탁받으면 가장 먼저 부른다. 잔액이나 최근 자료를 물을 때도 쓴다. "
-                "선생님이 보낸 자료나 이 대화에서 다루던 글(강연, 기사, 주소)로 만들자는 것이면 부르지 않는다. 그때는 그 글이 재료다(material_open_url, material_find_source).",
+                "선생님이 보낸 자료나 이 대화에서 다루던 글(강연, 기사, 주소)로 만들자는 것이면 부르지 않는다. 그때는 그 글이 재료다(material_open_url, tukddak_register_passage 의 then_generate).",
     parameters={"type": "object", "properties": {}, "required": []},
     handler=_tukddak_read("overview", "뚝딱에 저장된 범위와 지난 유형 조합을 봤어요"),
     preview=lambda a: "뚝딱 살펴보기",
@@ -1121,8 +1121,6 @@ register(ToolSpec(
     name="material_find_source", version="v1", tier="T0", untrusted_output=True,
     description="선생님이 보낸 자료 속 지문의 출처를 자료 담당에게 찾게 한다. 뚝딱이 가진 지문(모의고사, 부교재, 선생님이 자료함에 넣어 둔 지문)과 맞춰 보고, "
                 "거기 없으면 웹에서 찾아본다. \"출처가 어디야\", \"이거 몇 년도 모의고사야\", \"어느 교재 지문이야\"에 쓴다. "
-                "그리고 보낸 자료로 변형문제나 워크북을 만들어 달라고 할 때도 먼저 부른다: 뚝딱에 같은 지문이 있으면 결과의 refs 로 바로 만들 수 있어 "
-                "자료함에 넣을 필요가 없고(모의고사 지문이면 크레딧도 덜 든다), 없을 때만 tukddak_register_passage 로 넣는다. "
                 "결과의 status 가 confirmed 인 것만 출처로 말한다. similar 는 비슷한 지문이다. web 은 웹에서 같은 문장이 실린 페이지를 열어 본 결과다(못 봤으면 못 찾은 것이다).",
     parameters={"type": "object", "properties": {"attachment_ids": _ATT, "numbers": _NUMS}, "required": []},
     handler=_material(_mat_source), preview=lambda a: "자료의 출처 찾기",
@@ -1427,8 +1425,9 @@ register(ToolSpec(
                 "선생님이 카드의 '넣기'를 눌러야 들어간다. 크레딧은 들지 않는다. \"자료함에 넣어 줘\", \"외부 지문으로 등록해 줘\", \"저장해 둬\"에 쓴다. "
                 "name 은 묶음 이름이다. 선생님이 말한 이름이 있으면 그것을, 없으면 비운다(자료에 적힌 제목이나 날짜로 서버가 정한다). "
                 "웹에서 찾아 온 교재 지문이면 선생님이 부른 교재와 과로 이름을 짓는다(예: '비상 영어Ⅰ 3과 본문'). 여러 과면 과마다 따로 불러 과마다 묶음을 만든다(한 묶음에는 지문이 10개까지만 들어간다). 웹에서 읽어 온 자료는 카드에 읽어 온 곳과 '지문 전체 보기'가 함께 나온다. "
-                "보낸 자료로 변형문제나 워크북을 만들어 달라는 부탁이고 뚝딱에 같은 지문이 없으면(material_find_source 로 먼저 본다) then_generate 에 "
-                "만들 내용을 넣어 부른다: 자료함에 넣고 나면 앱이 이어서 만들기 확인 카드를 띄운다(크레딧은 그 카드에서 따로 확인받는다). "
+                "보낸 자료로 변형문제나 워크북을 만들어 달라는 부탁이면 then_generate 에 만들 내용을 넣어 부른다(출처를 먼저 찾아보지 않는다). "
+                "뚝딱에 같은 지문이 이미 있으면 서버가 자료함에 넣지 않고 그 지문으로 만들기 확인 카드를 바로 띄우고(결과의 routed), "
+                "없으면 자료함에 넣은 뒤 앱이 이어서 만들기 확인 카드를 띄운다(크레딧은 그 카드에서 따로 확인받는다). "
                 "선생님이 유형이나 문항 수를 말하지 않았으면 then_generate 에 kind 만 넣는다(평소 조합으로 잡힌다). "
                 "결과가 error 이고 refs 가 있으면 이미 자료함에 있는 지문이다. 다시 넣지 말고 그 refs 로 이어 간다.",
     parameters={"type": "object", "properties": {
