@@ -15,12 +15,25 @@ import pytest
 from app import agent, browser, db, materials
 from app.browser import Page, get_browser, set_browser
 from app.llm import LLMResult, ToolCall
+from app.tools import HUMAN_CHECK_NOTE
 from evals.tukddak_stub import TEACHER
 from tests.test_generation import tk  # noqa: F401
 from tests.test_materials import call, say, thread_of
 
 ARTICLE = ("Congress returned to Washington this week facing a deadline to fund the government, and lawmakers from both parties said the talks "
            "would turn on how much say the legislature keeps over military policy. ") * 6
+
+
+def test_blocked_article_guidance_distinguishes_a_candidate_from_the_original():
+    # 실제 모델의 양성/음성 행동은 blocked-article 회귀 평가에서 확인한다.
+    assert "제목이 같으면 같은 글로 보고" not in HUMAN_CHECK_NOTE
+    for rule in ("재게시", "원 출처", "확인하지 못했다고", "대신", "답을 받기 전에", "해석"):
+        assert rule in HUMAN_CHECK_NOTE
+    for tool in ("web_lookup", "material_open_url", "web_fetch"):
+        assert tool in HUMAN_CHECK_NOTE
+    assert "inspect_only=true" in HUMAN_CHECK_NOTE
+
+
 CONSENT = f"""<html><head><title>Budget talks resume | Wire News</title></head><body>
 <div id="wall" style="position:fixed;inset:0;background:#fff">
   <div class="cookie-banner"><p>We use cookies to improve your experience. Read our privacy policy.</p>
