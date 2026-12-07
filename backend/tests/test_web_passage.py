@@ -123,6 +123,11 @@ def test_a_page_without_the_passage_is_passed_over_for_the_next_result(tk, web):
     card = next(e["approval"] for e in events if e["type"] == "approval")
     assert dict(card["rows"])["읽어 온 곳"].endswith("(school.example.com)")
     assert [it["text"] for it in tk.c.get(f"/api/approvals/{card['id']}/detail").json()["items"]] == [P1, P2]
+    with db.acting_as(TEACHER):      # 단어장을 연 결과가 그 자리에서 다음 걸음을 알려 준다(지시문에 경우마다 적어 두지 않는다)
+        words, _ = call("material_open_url", {"url": WORDS}, tk.thread)
+        lesson, _ = call("material_open_url", {"url": OTHER}, tk.thread)
+    assert words["english_passages"] == 0 and "다른 주소를 두 곳까지" in words["passage_note"]
+    assert lesson["english_passages"] == 2 and "passage_note" not in lesson
 
 
 def test_a_passage_put_up_as_a_file_is_read_from_the_page_it_hangs_on(tk, web, monkeypatch):  # noqa: F811
@@ -188,6 +193,34 @@ def test_find_material_says_when_the_named_book_is_not_in_tukddak(tk):  # noqa: 
             assert "in_tukddak" not in generation.find_material(asked), asked      # 이름 없이 '3과'만 말하면 지금처럼 저장된 범위에서 짐작한다
 
 
+def test_mock_exam_without_a_grade_asks_without_searching_then_can_report_a_real_miss(tk, monkeypatch):  # noqa: F811
+    lookups = []
+
+    def missing_exam(grade, year, month):
+        lookups.append((grade, year, month))
+        return None
+
+    monkeypatch.setattr(generation.tukddak, "mock_exam", missing_exam)
+    tid = thread_of(say(tk.c, "지문 좀 봐 줘"))
+    args = {"year": 2026, "month": 9, "numbers": [30, 31]}
+    out, ui = call("tukddak_find_material", args, tid)
+    assert lookups == []
+    assert out["status"] == "error" and out["needs_grade"] is True
+    assert {"in_tukddak", "candidates", "searched"}.isdisjoint(out)
+    assert "다시 부른다" in out["message"] and "웹에서 찾지도 않는다" in out["message"] and "한 번만" in out["message"]
+    assert "web_lookup" not in out["message"]
+    assert ui["status"] == "asked" and ui["summary"] == "모의고사를 찾으려면 학년이 필요해요"
+
+    found, done = call("tukddak_find_material", {**args, "grade": 2}, tid)
+    assert lookups == [(2, 2026, 9)]
+    assert found["status"] == "ok" and found["in_tukddak"] is False and "web_lookup" in found["message"]
+    assert done["status"] == "ok" and done["summary"] == "뚝딱에서 범위를 찾아봤어요"
+    with db.acting_as(TEACHER):
+        rows = db.q("select outcome, detail from audit_log where thread_id=:t and tool='tukddak_find_material' order by id", t=tid)
+    assert [row["outcome"] for row in rows] == ["refused", "ok"]
+    assert "아직 찾아보지 않았다" in rows[0]["detail"]["reason"]
+
+
 def test_refusals_without_material_point_to_the_web_first(tk):  # noqa: F811
     for refs in ([], ["ext:00000000-0000-4000-8000-000000000000:0"]):
         out, _ = call("tukddak_generate", {"kind": "workbook", "refs": refs})
@@ -228,7 +261,9 @@ def test_a_page_that_chops_the_passage_into_pieces_is_not_taken_for_the_lesson()
     assert materials.passage_counts(whole) == {"english_passages": 2, "fits_tukddak": 2}
     got = materials.passage_counts(pieces)
     assert got["english_passages"] == 25 and got["fits_tukddak"] == 2 and got["in_pieces"] and "확인 카드를 띄우지 않고" in got["pieces_note"]
-    assert "in_pieces" in agent.SYSTEM and "넣지 않는다" in agent.SYSTEM[agent.SYSTEM.index("in_pieces"):][:200]
+    from app import gateway
+
+    assert "in_pieces 가 있으면 본문이 토막 난 글이라 본문으로 쓰지 않는다" in gateway.REGISTRY["material_open_url"].description      # 모델은 도구 설명과 결과의 pieces_note 로 안다
 
 
 # ---------------------------------------------------------------- 웹에서 받은 자료는 영어 본문만 넣는다
@@ -286,6 +321,8 @@ def test_a_web_page_with_translations_and_sentence_numbers_is_offered_as_english
     with db.acting_as(TEACHER):      # 모델도 카드에 무엇이 올랐는지 안다(카드를 띄운 결과의 prepared)
         told = materials.register_brief(db.one("select args from approvals where id=:i", i=card["id"])["args"])
     assert told["passages_on_card"] == 2 and "english_only" in told and told["skipped"].startswith("없다")
+    for must in ("어디서 찾았는지", "지문 전체 보기", "넣기", "이어서 뜬다"):      # 답에서 말할 것도 카드를 띄운 그 결과가 알려 준다
+        assert must in told["say"], must
     before = len(tk.world.user_passage_sources)
     assert tk.c.post(f"/api/approvals/{card['id']}/approve").status_code == 200
     wait_for(lambda: len(tk.world.user_passage_sources) == before + 1, timeout=20)
@@ -307,15 +344,19 @@ def test_two_lessons_that_overflow_one_bundle_are_registered_lesson_by_lesson(tk
     cards = [call("tukddak_register_passage", {"attachment_ids": [i], "name": f"비상 영어Ⅰ {n}과 본문", "then_generate": {"kind": "workbook"}}, tk.thread)[1]["approval"]
              for n, i in ((1, ids[0]), (2, ids[1]))]
     assert [dict(c["rows"])["지문"].split("\n")[0] for c in cards] == ["4개", "8개"] and all("빠진 지문" not in dict(c["rows"]) for c in cards)      # 빠진 지문 없이 과마다 카드 하나
-    assert "과마다 따로 부른다" in agent.SYSTEM
+    assert "과마다 따로" in agent.SYSTEM
 
 
 def test_the_model_is_told_to_look_on_the_web_before_asking_the_teacher():
     told = agent.SYSTEM if hasattr(agent, "SYSTEM") else ""
     with db.acting_as(TEACHER):
         told = told or agent.build_instructions(None, "비상 교과서 3,4과", None)[0]
-    rule = told[told.index("- 뚝딱에 없는 범위"):told.index("- 이미 만든 문항 고치기")]
-    for must in ("web_lookup", "material_open_url", "tukddak_register_passage", "then_generate", "지문 전체 보기", "폴더의 학년", "한 번", "무엇을 찾아봤는지", "지어내지 않는다"):
+    fallback = told.index("- 뚝딱에 없는 범위")
+    grade_rule = told[told.index("- 모의고사의 학년이 없어"):fallback]
+    assert "needs_grade" in grade_rule and "웹에서 찾지 않는다" in grade_rule and "grade 를 넣어 바로 다시 조회" in grade_rule
+    rule = told[fallback:told.index("- 이미 만든 문항 고치기")]
+    assert "실제 조회를 완료한 결과(status 가 ok)" in rule.splitlines()[0]
+    for must in ("web_lookup", "material_open_url", "tukddak_register_passage", "then_generate", "폴더의 학년", "한 번", "두 곳까지", "prepared", "무엇을 찾아봤는지", "지어내지 않는다"):
         assert must in rule, must
     assert rule.index("web_lookup") < rule.index("사진이나 파일")      # 보내 달라는 것은 찾아본 뒤에 남는 마지막 길이다
     assert "찾지 못했다고 말하고, 그 지문을 사진이나 파일로" not in told      # 예전 안내
