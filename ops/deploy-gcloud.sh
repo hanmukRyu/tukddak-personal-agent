@@ -3,6 +3,10 @@
 #   ops/deploy-gcloud.sh             # 이미지 빌드 → 배포
 #   ops/deploy-gcloud.sh setup       # 처음 한 번: DB 사용자·데이터베이스, 서비스 계정, 비밀값을 만들고 이어서 배포
 #   ops/deploy-gcloud.sh secrets     # 모델 키(뚝딱 에이전트의 비밀값)를 이 서비스 계정이 읽게 한다. 토큰 보관 키와 맡긴 비밀번호를 여는 키가 아직 없으면 이때 만든다
+#   ops/deploy-gcloud.sh check       # 배포 전 확인 두 가지만 돌린다(아무것도 올리지 않는다)
+#
+# 배포 전 확인(preflight): 커밋하지 않은 것이 이미지에 들어가지 않는지, 이 커밋의 자동 검사(.github/workflows/checks.yml)가 통과했는지 본다.
+# 어느 하나라도 아니면 멈춘다. 알고도 올려야 할 때만 ALLOW_DIRTY=1, SKIP_CHECKS=1 로 건너뛴다.
 #
 # 어디에: 뚝딱 에이전트와 같은 프로젝트·리전의 새 서비스 하나. 기존 서비스는 건드리지 않는다.
 # 무엇이 필요한가: gcloud 로그인, 이 폴더의 .env (LLM_MODEL, LLM_SMALL_MODEL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY),
@@ -89,9 +93,39 @@ secrets_only() {
   if [ -n "$(env_of TOSS_SECRET_KEY || true)" ]; then printf '%s' "$(env_of TOSS_SECRET_KEY)" | put_secret "$S_TOSS"; fi
 }
 
+# 이미지에 들어가는 것(Dockerfile 이 복사하는 것). 여기에 추적되지 않는 파일이 있으면 꼬리표의 커밋과 다른 것이 올라간다.
+IMAGE_PATHS=(Dockerfile backend/app backend/requirements.lock frontend)
+
+preflight() {
+  local sha repo dirty runs pending failed
+  sha="$(git rev-parse HEAD)"
+  # 1) 커밋하지 않은 것. 추적되는 파일의 변경은 어디에 있든, 추적되지 않는 파일은 이미지에 들어가는 자리에 있을 때 멈춘다.
+  dirty="$(git status --porcelain --untracked-files=no; git status --porcelain --untracked-files=all -- "${IMAGE_PATHS[@]}" | grep '^??' || true)"
+  if [ -n "$dirty" ]; then
+    echo "커밋하지 않은 것이 있어요. 이대로 올리면 꼬리표(${sha:0:7})의 커밋과 다른 것이 올라가요:"
+    echo "$dirty" | sort -u | head -20 | sed 's/^/  /'
+    if [ -n "${ALLOW_DIRTY:-}" ]; then echo "  ALLOW_DIRTY 가 있어서 그대로 갑니다."; else echo "커밋하거나 치운 뒤에 다시 돌려 주세요. (알고도 올리려면 ALLOW_DIRTY=1)"; exit 1; fi
+  fi
+  # 2) 이 커밋의 자동 검사. GitHub Actions 가 이 커밋에서 돌린 검사가 모두 끝났고 실패가 없어야 한다.
+  if [ -n "${SKIP_CHECKS:-}" ]; then echo "SKIP_CHECKS 가 있어서 자동 검사 결과를 보지 않습니다."; return 0; fi
+  command -v gh >/dev/null 2>&1 || { echo "gh 가 없어 이 커밋의 자동 검사 결과를 볼 수 없어요. (알고도 올리려면 SKIP_CHECKS=1)"; exit 1; }
+  repo="$(git remote get-url origin | sed -E 's#^(https://github.com/|git@github.com:)##; s#\.git$##')"
+  runs="$(gh api "repos/${repo}/commits/${sha}/check-runs?per_page=100" --jq '.check_runs[] | select(.app.slug == "github-actions") | [.name, .status, (.conclusion // "-")] | @tsv')" \
+    || { echo "이 커밋의 자동 검사 결과를 읽지 못했어요. (알고도 올리려면 SKIP_CHECKS=1)"; exit 1; }
+  if [ -z "$runs" ]; then
+    echo "이 커밋(${sha:0:7})에서 돈 자동 검사가 없어요. 푸시해서 PR 을 열었는지, main 이면 머지 뒤의 검사가 돌았는지 봐 주세요. (알고도 올리려면 SKIP_CHECKS=1)"; exit 1
+  fi
+  pending="$(echo "$runs" | awk -F'\t' '$2 != "completed"' || true)"
+  failed="$(echo "$runs" | awk -F'\t' '$2 == "completed" && $3 != "success" && $3 != "skipped" && $3 != "neutral"' || true)"
+  if [ -n "$failed" ]; then echo "이 커밋(${sha:0:7})의 자동 검사가 실패했어요:"; echo "$failed" | sed 's/^/  /'; echo "(알고도 올리려면 SKIP_CHECKS=1)"; exit 1; fi
+  if [ -n "$pending" ]; then echo "이 커밋(${sha:0:7})의 자동 검사가 아직 돌고 있어요:"; echo "$pending" | sed 's/^/  /'; echo "끝난 뒤에 다시 돌려 주세요."; exit 1; fi
+  echo "배포 전 확인: 커밋 ${sha:0:7}, 자동 검사 $(echo "$runs" | wc -l | tr -d ' ')개 통과"
+}
+
 deploy() {
   local tag number url secrets envs toss=""
-  tag="$(git rev-parse --short HEAD)$(git diff --quiet || echo -dirty)"
+  preflight
+  tag="$(git rev-parse --short HEAD)$([ -z "$(git status --porcelain --untracked-files=no)" ] || echo -dirty)"
   G secrets describe "$S_TOKEN" >/dev/null 2>&1 || { echo "토큰 보관 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
   G secrets describe "$S_SEAL" >/dev/null 2>&1 || { echo "맡긴 비밀번호를 여는 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
   # 크레딧 충전(app/credits.py): .env 에 TOSS_CLIENT_KEY 가 없으면 꺼진 채로 올라간다. 테스트 열쇠(test_…)면 비밀 열쇠도 있어야 켜진다.
@@ -128,5 +162,6 @@ case "${1:-deploy}" in
   setup) setup; deploy ;;
   secrets) secrets_only ;;
   deploy) deploy ;;
-  *) echo "쓰는 법: ops/deploy-gcloud.sh [setup|secrets|deploy]"; exit 1 ;;
+  check) preflight ;;
+  *) echo "쓰는 법: ops/deploy-gcloud.sh [setup|secrets|deploy|check]"; exit 1 ;;
 esac

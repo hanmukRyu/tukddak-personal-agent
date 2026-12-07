@@ -13,7 +13,7 @@
 """
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -63,6 +63,14 @@ def chat(clean, monkeypatch):
 
 def clock(minutes: float) -> None:
     db.q("update settings set time_offset_minutes=:m where user_id=:u", m=int(minutes), u=db.uid())
+
+
+NOON = datetime(2026, 12, 2, 12, 0, tzinfo=db.KST)
+
+
+def start_at_noon(monkeypatch) -> None:
+    """앱의 시계를 정오에서 시작하게 한다. 하루 뒤로 돌렸을 때 날짜가 하루만 넘어가게(밤 11시 30분 뒤에 돌리면 자정을 두 번 넘어 "2일 전"이 됐다)."""
+    monkeypatch.setattr(db, "now", lambda: NOON + timedelta(minutes=db.time_offset_minutes()))
 
 
 def call(name: str, **args) -> LLMResult:
@@ -225,7 +233,8 @@ def test_the_new_story_switch_is_used_up_by_the_very_first_message(chat):
 
 # ---------------------------------------------------------------- 맥락 전환: A → 관계없는 B → 다시 A
 
-def test_switching_topics_keeps_them_apart_and_coming_back_brings_the_details(chat):
+def test_switching_topics_keeps_them_apart_and_coming_back_brings_the_details(chat, monkeypatch):
+    start_at_noon(monkeypatch)
     digest(chat.fake, "한빛고 2학년 3과 변형문제를 만들기로 했다", "한빛고 2학년 3과 본문 지문 7개로 변형문제 27문항. 유형은 지난번 조합. 확인 카드까지 띄웠다.", ["3과", "변형문제", "한빛고"])
     chat.fake.script = [LLMResult("등록해 두신 3과 본문 지문 7개로 27문항 잡았어요.")]
     a = chat.say("한빛고 2학년 3과 본문으로 변형문제 27문항 만들어 줘")
