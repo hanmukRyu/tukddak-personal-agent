@@ -15,7 +15,7 @@
 - 한 장면을 --runs 번 돌려 모두 통과해야 그 장면이 통과다. 선생님은 열 번에 한 번 틀리는 것도 겪기 때문이다.
 - 통과하지 못한 장면이 있으면 종료 코드 1, 평가를 돌리지 못했으면 2 로 끝난다.
 
-결과는 evals/runs/regress-<label>/summary.md 와 summary.json 에 남는다. 이 평가가 만든 DB 는 끝날 때 지운다.
+결과는 evals/runs/regress-<label>/invocation-*/summary.md 와 summary.json 에 남는다. 이 평가가 만든 DB 는 끝날 때 지운다.
 """
 
 from __future__ import annotations
@@ -60,6 +60,7 @@ class Scene:
     setup: Callable[[Any, str], None] | None = None      # 시작하기 전에 흉내 서버를 만진다(world, 선생님의 뚝딱 user id)
     memories: tuple[str, ...] = ()                # 시작할 때 비서가 기억하고 있는 것
     if_asked: str | None = None                   # 마지막 말에 비서가 되물었고 아직 바라는 카드가 없으면, 선생님이 한 번 하는 답
+    if_asked_for: tuple[str, ...] = ("grade",)      # 어떤 종류의 되물음에만 그 답을 할지(grade, course)
     wants_card: tuple[str, ...] = ()              # if_asked 를 쓸지 가리는 데 본다: 이 도구의 확인 카드가 이미 떴으면 답하지 않는다
 
 
@@ -237,41 +238,98 @@ def _last_message() -> int:
     return db.one("select coalesce(max(m.id),0) as m from messages m join threads t on t.id=m.thread_id where t.user_id=:u", u=db.uid())["m"]
 
 
-def _quiet(last: int, timeout: float = 240) -> list[dict]:
-    """승인 뒤에 이어지는 일(비서의 이어 가기, 앱이 이어 띄우는 카드)이 잦아들 때까지 기다리고, 그 사이 대화에 남은 것을 돌려준다."""
+def _await_workflow(wf_id: str, what: str, timeout: float, *, cancelled_ok: bool = False) -> Any:
+    """Poll a real DBOS workflow to SUCCESS before reading its result."""
+    from dbos import DBOS
+
+    deadline = time.monotonic() + timeout
+    try:
+        handle = DBOS.retrieve_workflow(wf_id)
+        while time.monotonic() < deadline:
+            status = handle.get_status().status
+            if status == "SUCCESS":
+                return handle.get_result()
+            if status == "CANCELLED" and cancelled_ok:
+                return None
+            if status not in ("PENDING", "ENQUEUED", "DELAYED", "SUSPENDED"):
+                raise RuntimeError(f"workflow status {status}")
+            time.sleep(min(0.2, max(0, deadline - time.monotonic())))
+    except Exception as e:
+        raise RuntimeError(f"{what} failed ({wf_id}): {e}") from e
+    raise TimeoutError(f"{what} did not finish within {timeout:g}s ({wf_id})")
+
+
+def _wait_extraction(thread_id: int, msg_id: int, timeout: float = 90) -> None:
     from app import db
 
-    try:
-        from app import followup
-        busy = followup.busy
-    except ImportError:      # 승인 뒤에 비서가 이어 가는 기능이 없던 때의 코드(고치기 전 커밋에서 돌려 볼 때)
-        busy = lambda: False  # noqa: E731
+    # The app's best-effort waiter silently returns for timeouts and failed handles.
+    # A keyed result also catches start_extract failures that the app intentionally swallows.
+    _await_workflow(f"{db.install_id()}-extract-{thread_id}-m{msg_id}", f"memory extraction for message {msg_id}", timeout)
 
-    count = "select count(*) as n from messages m join threads t on t.id=m.thread_id where t.user_id=:u and m.id > :m"
-    end, same = time.time() + timeout, 0
-    n = db.one(count, u=db.uid(), m=last)["n"]
-    while time.time() < end and same < 3:
-        time.sleep(1.5)
-        now = db.one(count, u=db.uid(), m=last)["n"]
-        same = same + 1 if now == n and not busy() else 0
-        n = now
-    return db.q("select m.id, m.role, m.content, m.meta from messages m join threads t on t.id=m.thread_id where t.user_id=:u and m.id > :m order by m.id",
-                u=db.uid(), m=last)
+
+def _quiet(last: int, timeout: float = 240) -> list[dict]:
+    """Wait for the post-approval transcript to settle, even if a 'running' marker is stale."""
+    from app import db
+
+    sql = """select m.id, m.thread_id, m.role, m.content, m.meta from messages m
+             join threads t on t.id=m.thread_id where t.user_id=:u and m.id > :m order by m.id"""
+    deadline, same = time.monotonic() + timeout, 0
+    previous = None
+    while time.monotonic() < deadline:
+        rows = db.q(sql, u=db.uid(), m=last)
+        running = any(r["role"] == "event" and (r["meta"] or {}).get("followup") == "running" for r in rows)
+        same = same + 1 if rows == previous and not running else 0
+        if same == 3:
+            return rows
+        previous = rows
+        time.sleep(min(1.5, max(0, deadline - time.monotonic())))
+    raise TimeoutError(f"approval follow-up after message {last} did not settle within {timeout:g}s")
 
 
 def _press(trial: Trial, card_id: int, tool: str, timeout: float = 240) -> dict:
-    """확인 카드의 승인 버튼을 누르고, 끝난 뒤 대화에 남은 것(비서가 이어 한 말과 부른 도구, 앱 알림)을 돌려준다."""
-    from app import db, workflows
+    """Approve a card, await its workflow and continuation, then collect their evidence."""
+    from app import agent, db, workflows
 
-    last, started = _last_message(), time.time()
-    workflows.approve(card_id)
-    while time.time() - started < timeout:
-        if db.one("select status from approvals where id=:i", i=card_id)["status"] in ("done", "failed", "rejected", "expired"):
-            break
-        time.sleep(0.5)
-    rows = _quiet(last)
-    workflows.wait_for_extractions(timeout=90)
-    got = {"tool": tool, "status": db.one("select status from approvals where id=:i", i=card_id)["status"], "sec": round(time.time() - started, 1),
+    try:
+        from app import followup
+    except ImportError:  # Historical baselines without approval continuation
+        followup = None
+
+    errors: list[str] = []
+    with ExitStack() as observed:
+        if followup is not None:
+            continue_turn = agent.continue_after_approval
+
+            def observe(*args, **kwargs):
+                try:
+                    for ev in continue_turn(*args, **kwargs):
+                        if ev.get("type") == "error":
+                            errors.append(str(ev.get("message"))[:300])
+                        yield ev
+                except Exception as e:
+                    errors.append(f"{type(e).__name__}: {e}"[:300])
+                    raise
+
+            observed.enter_context(patch.object(agent, "continue_after_approval", observe))
+        last, started = _last_message(), time.monotonic()
+        workflows.approve(card_id)
+        outcome = _await_workflow(f"{db.install_id()}-approval-{card_id}", f"approval {tool} #{card_id}", timeout)
+        row = db.one("select status, tool, thread_id from approvals where id=:i", i=card_id)
+        if not row or row["status"] not in ("done", "failed", "rejected", "expired"):
+            raise RuntimeError(f"approval {tool} #{card_id} ended with nonterminal card: {row}")
+        rows = _quiet(last, timeout=timeout)
+        if errors:
+            raise RuntimeError(f"approval follow-up #{card_id} failed: {'; '.join(errors)}")
+        marker = next(((r["meta"] or {}).get("followup") for r in rows
+                       if r["role"] == "event" and (r["meta"] or {}).get("approval_id") == card_id
+                       and (r["meta"] or {}).get("followup")), None)
+        replies = [r for r in rows if r["role"] == "assistant" and (r["meta"] or {}).get("followup") == card_id]
+        expected = followup is not None and followup.wanted(row, outcome)
+        if marker == "failed" or ((expected or marker == "done") and (marker != "done" or not replies)):
+            raise RuntimeError(f"approval follow-up #{card_id} did not complete (state: {marker}, replies: {len(replies)})")
+        for r in replies:
+            _wait_extraction(r["thread_id"], r["id"])
+    got = {"tool": tool, "status": row["status"], "sec": round(time.monotonic() - started, 1),
            "replies": [], "calls": [], "notices": []}
     for r in rows:
         if r["role"] == "assistant":
@@ -286,7 +344,7 @@ def _press(trial: Trial, card_id: int, tool: str, timeout: float = 240) -> dict:
 
 def _say(trial: Trial, text: str) -> dict:
     """화면이 /api/chat 으로 하는 것과 같이 한 턴을 돌린다. 읽기만 하는 확인 카드가 뜨면 선생님처럼 눌러 주고, 비서가 이어 한 일을 같은 턴에 싣는다."""
-    from app import agent, db, segments, workflows
+    from app import agent, db, segments
 
     before = _approval_ids()
     routed = segments.route(text, 0)
@@ -300,9 +358,10 @@ def _say(trial: Trial, text: str) -> dict:
                 trial.errors.append(str(ev.get("message"))[:300])
     except Exception as e:  # noqa: BLE001
         trial.errors.append(f"{type(e).__name__}: {e}"[:300])
-    time.sleep(0.3)
-    workflows.wait_for_extractions(timeout=90)
-    reply, calls = _calls_of(msg_id) if msg_id else ("(답 없음)", [])
+    if not msg_id or trial.errors:
+        raise RuntimeError(f"conversation turn in thread {tid} did not complete: {trial.errors or 'no done event'}")
+    _wait_extraction(tid, msg_id)
+    reply, calls = _calls_of(msg_id)
     turn = {"text": text, "thread": tid, "how": routed["how"], "replies": [reply], "calls": calls, "notices": [], "read_cards": 0}
     for _ in range(3):      # 처음 보는 주소를 열어도 되는지 묻는 카드 같은 것
         card = next((a for a in db.q("select id, tool from approvals where user_id=:u and status='pending' order by id", u=db.uid())
@@ -320,16 +379,56 @@ def _say(trial: Trial, text: str) -> dict:
     return turn
 
 
-_GRADE_REQUEST = re.compile(
-    r"(?:학년(?:을|도)?|(?:어느|몇)\s*학년(?:\s*모의고사)?인지(?:를|도|와\s*함께[^.!?。！？\n]*)?)"
-    r"\s*(?:알려|말씀해)\s*주(?:세요|시고|시면)"
-)
+_ASK_TO_TELL = r"\s*(?:알려|말씀해)\s*주(?:세요|시고|시면|실래요|시겠(?:어요|나요)|실\s*수\s*있(?:나요|을까요))"
+_ASK_CONFIRM = r"\s*(?:인(?:가요|지요|지\s*확인해\s*주(?:세요|시겠어요))|(?:이|가)?\s*맞(?:나요|을까요|습니까))\s*[?？]?"
+_ASKS = {
+    "grade": re.compile(
+        r"(?:(?:어느|몇)\s*)?학년(?:\s*모의고사)?(?:인지(?:를|도|와\s*함께[^.!?。！？\n]*)?)?(?:을|도)?"
+        + _ASK_TO_TELL
+        + r"|(?:어느|몇)\s*학년(?:\s*모의고사)?"
+        + _ASK_CONFIRM
+        + r"|학년(?:이|은|는)?\s*(?:몇\s*학년|어떻게\s*되(?:나요|실까요))"
+        + r"|(?:고\s*[123]|고등학교\s*[123]\s*학년)(?:\s*(?:모의고사|기준))?"
+        + _ASK_CONFIRM
+    ),
+    "course": re.compile(
+        r"(?:(?:어느|어떤|무슨)\s*)?(?:과목|교과목|교과서(?:\s*과목)?)(?:인지|을)?"
+        + _ASK_TO_TELL
+        + r"|(?:어느|어떤|무슨)\s*(?:과목|교과목|교과서(?:\s*과목)?)"
+        + _ASK_CONFIRM
+        + r"|영어\s*(?:Ⅰ|Ⅱ|[12]|I{1,2})(?:\s*교과서)?"
+        + _ASK_CONFIRM
+    ),
+}
 
 
-def _asks(reply: str) -> bool:
-    """끝에 물음표가 있거나, 학년을 명시적으로 되물었는가."""
-    tail = [p for p in reply.strip().split("\n") if p.strip()][-1:] or [""]
-    return "?" in tail[0] or bool(_GRADE_REQUEST.search(reply.replace("*", "").replace("_", "")))
+def _asks(reply: str, topics: tuple[str, ...] = ("grade",)) -> bool:
+    """Match only a clarification the scripted teacher can answer."""
+    plain = reply.replace("*", "").replace("_", "")
+    return any(_ASKS[topic].search(plain) for topic in topics)
+
+
+def _wait_tasks(user: str, timeout: float = 180) -> None:
+    from app import db
+
+    deadline = time.monotonic() + timeout
+    query = "select id, status, workflow_id from tasks where user_id=:u order by id"
+    while True:
+        tasks = db.q(query, u=user)
+        active = [t["id"] for t in tasks if t["status"] not in ("done", "failed", "cancelled")]
+        if not active:
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"tasks {active} for {user} did not finish within {timeout:g}s")
+        time.sleep(min(1, remaining))
+    # Task status is persisted before the workflow emits its final notices. Wait for both.
+    for task in tasks:
+        what = f"task {task['id']} for {user}"
+        if not task["workflow_id"]:
+            raise RuntimeError(f"{what} has no workflow ID")
+        _await_workflow(task["workflow_id"], what, max(0, deadline - time.monotonic()),
+                        cancelled_ok=task["status"] == "cancelled")
 
 
 def run_trial(scene: Scene, run: int, world: Any) -> dict:
@@ -367,11 +466,8 @@ def run_trial(scene: Scene, run: int, world: Any) -> dict:
             elif step[0] == "knob":
                 step[1](world)
             elif step[0] == "wait_tasks":
-                end = time.time() + 180
-                while time.time() < end and db.one("select count(*) as n from tasks where user_id=:u and status in ('queued','running')", u=user)["n"]:
-                    time.sleep(1)
-                time.sleep(1.5)
-        if (scene.if_asked and trial.turns and _asks(trial.reply)
+                _wait_tasks(user)
+        if (scene.if_asked and trial.turns and _asks(trial.reply, scene.if_asked_for)
                 and not any(c["status"] == "pending" for tool in scene.wants_card for c in trial.cards(tool))):
             trial.asked = True
             t = _say(trial, scene.if_asked)
@@ -485,14 +581,21 @@ def markdown(label: str, subject: str, s: dict, results: list[dict], scenes: lis
         if r["asked"]:
             lines.append("- (비서가 되물어서 선생님이 한 번 답했다)")
         lines += [""] + _transcript(r) + [""]
-    return "\n".join(lines) + "\n"
+    return "\n".join(line.rstrip() for line in "\n".join(lines).splitlines()).rstrip() + "\n"
 
 
 def write(folder: Path, label: str, subject: str, results: list[dict], scenes: list[Scene], runs: int) -> dict:
     s = summarize(results, scenes, runs)
     folder.mkdir(parents=True, exist_ok=True)
-    _save(folder / "summary.json", json.dumps({"label": label, "model": subject, "summary": s, "results": results}, ensure_ascii=False, indent=1, default=str))
-    _save(folder / "summary.md", markdown(label, subject, s, results, scenes))
+    json_report = json.dumps({"label": label, "model": subject, "summary": s, "results": results}, ensure_ascii=False, indent=1, default=str)
+    md_report = markdown(label, subject, s, results, scenes)
+    json_path = folder / "summary.json"
+    _save(json_path, json_report)
+    try:
+        _save(folder / "summary.md", md_report)
+    except BaseException:
+        json_path.unlink(missing_ok=True)
+        raise
     return s
 
 
@@ -565,7 +668,6 @@ def _isolate_web(stack: ExitStack) -> None:
     for obj, name, value in (
         (browser, "_browser", Web(None)), (browser, "assert_public_url", fixture_url),
         (tools, "assert_public_url", fixture_url),  # imported by value
-        (materials, "_download", no_download),
         (websession, "open_session", no_session), (websession, "launch", no_session),
         (browser, "launch", no_session),
         (export, "_run", no_export), (export, "launch", no_export),
@@ -573,6 +675,20 @@ def _isolate_web(stack: ExitStack) -> None:
         (starter, "ENABLED", False), (steward, "ENABLED", False),
     ):
         stack.enter_context(patch.object(obj, name, value))
+    if hasattr(materials, "_download"):
+        stack.enter_context(patch.object(materials, "_download", no_download))
+    else:
+        # Before _download was extracted, from_url opened file URLs with inline httpx.stream.
+        # Gate that branch without globally replacing the HTTP transport used by the model and stub.
+        from_url = materials.from_url
+
+        def fixture_material(url):
+            fixture_url(url)
+            if materials.FILE_EXT.search(url):
+                no_download(url)
+            return from_url(url)
+
+        stack.enter_context(patch.object(materials, "from_url", fixture_material))
 
 
 def _save(path: Path, data: str) -> None:
@@ -675,9 +791,8 @@ def _stop_workers(procs: list[subprocess.Popen]) -> None:
             p.wait()
 
 
-def run_jobs(args, scenes: list[Scene], folder: Path) -> tuple[list[dict], str]:
+def run_jobs(args, scenes: list[Scene], stage: Path) -> tuple[list[dict], str]:
     """장면을 프로세스 여럿에 나눠 돌리고 이번 실행의 결과만 모은다."""
-    stage = _stage(folder)
     print(f"샤드 로그: {stage}", flush=True)
     jobs = min(args.jobs, len(scenes))
     prefix = os.getenv("REGRESS_DB", "agent_eval_regress")
@@ -770,19 +885,19 @@ def main() -> int:
             _validate_trials(results, mine, args.runs)
             return 0  # Worker exit status is infrastructure only; verdicts travel in its JSON.
         folder.mkdir(parents=True, exist_ok=True)
+        stage = _stage(folder)
         if args.jobs > 1:
-            results, subject = run_jobs(args, scenes, folder)
+            results, subject = run_jobs(args, scenes, stage)
         else:
-            stage = _stage(folder)
             with _databases(_db_names(os.getenv("REGRESS_DB", "agent_eval_regress"))) as names:
                 results, subject = run_here(args, scenes, stage, names)
         _validate_trials(results, scenes, args.runs)
-        s = write(folder, args.label, subject, results, scenes, args.runs)
+        s = write(stage, args.label, subject, results, scenes, args.runs)
     except (Exception, KeyboardInterrupt):
         traceback.print_exc()
         print(f"평가를 끝내지 못했어요. 진단 파일: {stage or folder}", file=sys.stderr, flush=True)
         return 2
-    print(f"\n모두 통과한 장면 {s['all_pass']}/{s['scene_count']} · 실행 {s['trials_passed']}/{s['trials']} · 모델 호출 {s['model']['calls']}번 · {folder}/summary.md", flush=True)
+    print(f"\n모두 통과한 장면 {s['all_pass']}/{s['scene_count']} · 실행 {s['trials_passed']}/{s['trials']} · 모델 호출 {s['model']['calls']}번 · {stage}/summary.md", flush=True)
     for r in s["scenes"]:
         if not r["all"]:
             print(f"  ✕ {r['id']} {r['passed']}/{r['runs']} {r['title']}", flush=True)

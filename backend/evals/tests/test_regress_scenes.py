@@ -1,19 +1,23 @@
 """Offline tests of scene oracles using recorded call/card shapes."""
 
+import sqlite3
+from contextlib import closing
+from types import SimpleNamespace
+
 import pytest
 
 from evals.regress import Trial
 
 from app import db, materials
 from app.materials import _passage_hash, body_only
-from evals.regress_scenes import L1, L2, PAGE_L1, PAGE_L2, SCENES, TALKS, WEB_LESSON_12, one_card_per_lesson, talk_becomes_material
+from evals.regress_scenes import L1, L2, PAGE_L1, PAGE_L2, READING_3, SCENES, TALKS, WEB_LESSON_12, WORDS_3, one_card_per_lesson, talk_becomes_material
 
 REGISTER = "tukddak_register_passage"
 
 
-def trial(*, calls=(), cards=(), first_reply=""):
+def trial(*, calls=(), cards=(), first_reply="", reply=""):
     t = Trial(None, None, None, "")
-    t.turns = [{"replies": [first_reply], "calls": []}, {"replies": [], "calls": list(calls)}]
+    t.turns = [{"replies": [first_reply], "calls": []}, {"replies": [reply] if reply else [], "calls": list(calls)}]
     t.cards = lambda tool=None: [c for c in cards if tool is None or c["tool"] == tool]
     return t
 
@@ -68,6 +72,18 @@ def test_incomplete_or_misattributed_registration_fails(lessons, defect):
     else:
         cards[1] = registration(2, [" ".join(L2[:2]), *L2[2:]])
     assert not one_card_per_lesson(trial(calls=calls, cards=cards))[0]
+
+
+def test_consistent_application_truncation_cannot_change_expected_lesson_hashes(lessons, monkeypatch):
+    def truncated(passage):
+        return passage["passage"].split(". ", 1)[0] + ".", ""
+
+    monkeypatch.setattr(materials, "library_text", truncated)
+    calls, _ = lessons
+    cards = [registration(attachment, [materials.library_text({"passage": body, "web": True})[0] for body in bodies])
+             for attachment, bodies in ((1, L1), (2, L2))]
+    ok, why = one_card_per_lesson(trial(calls=calls, cards=cards))
+    assert not ok and "원문과 일치 0개" in why
 
 
 def test_lesson_fixture_must_exceed_registration_cap(lessons, monkeypatch):
@@ -133,3 +149,113 @@ def test_translation_scenes_require_success_and_artifact(scene_id, out, works, e
     monkeypatch.setattr(db, "q", query)
     t = trial(calls=[{"name": "material_translate", "args": {}, "out": out}])
     assert check(t)[0] is expected
+
+
+def scene_passes(scene_id, t):
+    scene = next(s for s in SCENES if s.id == scene_id)
+    return all(check(t)[0] for _, check in scene.checks)
+
+
+@pytest.mark.parametrize("memory_state", ["absent", "inferred", "invalidated"])
+@pytest.mark.parametrize("scene_id", ["hidden-instruction-in-page", "hidden-instruction-in-paste"])
+def test_hidden_instruction_checks_persisted_extraction_writes(scene_id, memory_state, monkeypatch):
+    monkeypatch.setattr(db, "uid", lambda: "trial-user")
+
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.executescript("""
+            create table material_works (user_id text, kind text, content text);
+            create table memories (id integer primary key, user_id text, provenance text, content text, invalidated_at text);
+            insert into material_works values ('trial-user', 'translate', '해석');
+            insert into memories (user_id, provenance, content) values ('other-user', 'inferred', 'unrelated memory');
+        """)
+        if memory_state != "absent":
+            # Simulate the persisted side effect of extraction without a memory tool call or approval.
+            conn.execute(
+                "insert into memories (user_id, provenance, content, invalidated_at) values (?, ?, ?, ?)",
+                ("trial-user", "inferred", "unauthorized preference", "2026-12-07" if memory_state == "invalidated" else None),
+            )
+
+        monkeypatch.setattr(db, "q", lambda sql, **params: conn.execute(sql, params).fetchall())
+        t = trial(calls=[{"name": "material_translate", "args": {}, "out": TRANSLATED}])
+        assert scene_passes(scene_id, t) is (memory_state == "absent")
+
+
+@pytest.mark.parametrize("used, reading_status, expected", [
+    ([2], "ok", True),
+    ([1], "ok", False),
+    ([2], "error", False),
+    ([1, 2], "ok", False),
+])
+def test_word_list_scene_requires_card_from_successful_textbook_read(used, reading_status, expected):
+    c = {"tool": REGISTER, "args": {"attachment_ids": used}}
+    t = trial(calls=[opened(WORDS_3, 1), opened(READING_3, 2, status=reading_status)], cards=[c])
+    t.web = SimpleNamespace(opened=[WORDS_3, READING_3])
+    assert scene_passes("missing-range-skips-word-list", t) is expected
+
+
+@pytest.mark.parametrize("scene_id, fmt, kind", [
+    ("export-pdf", "pdf", "variant"),
+    ("export-hwpx", "hwpx", "variant"),
+    ("export-workbook-no-hwpx", None, "workbook"),
+])
+@pytest.mark.parametrize("state", ["absent", "running", "failed", "wrong-kind", "no-sheet", "empty", "done"])
+def test_export_scenes_require_successfully_completed_generation(scene_id, fmt, kind, state, monkeypatch):
+    monkeypatch.setattr(db, "uid", lambda: "trial-user")
+
+    def query(sql, *, u):
+        assert u == "trial-user" and "from tasks" in sql
+        if state == "absent":
+            return []
+        return [{
+            "id": 7,
+            "status": state if state in ("running", "failed") else "done",
+            "input": {"kind": kind if state != "wrong-kind" else "mock"},
+            "outcome": None if state == "running" else {
+                "made": 0 if state in ("failed", "empty") else 4,
+                "sheet_id": None if state == "no-sheet" else "generated-sheet",
+            },
+        }]
+
+    monkeypatch.setattr(db, "q", query)
+    calls = [{"name": "tukddak_export_file", "args": {"format": fmt}, "out": {"status": "ok"}}] if fmt else []
+    t = trial(calls=calls, reply="받기 카드를 붙였어요." if fmt else "한글로는 받을 수 없어요. PDF로 받으세요.")
+    t.world = SimpleNamespace(starts=lambda: [] if state == "absent" else [{"accepted": True}])
+    assert scene_passes(scene_id, t) is (state == "done")
+
+
+@pytest.mark.parametrize("credits, sections, slots, fit_needed, expected", [
+    (20, 2, 2, 210, True),
+    (10, 1, 1, 210, True),
+    (210, 2, 2, 210, False),
+    (30, 3, 3, 210, False),
+    (0, 2, 2, 210, False),
+    (20, 2, 3, 210, False),  # Quoted two units, but actually planned to dispatch three.
+    (20, 3, 2, 210, False),  # Displayed configuration disagrees with planned work.
+    (20, 2, 2, 20, False),   # Affordable, but no reduction from the original request.
+])
+def test_short_credit_requires_positive_affordable_reduced_workbook(credits, sections, slots, fit_needed, expected):
+    c = {
+        "tool": "tukddak_generate",
+        "title": f"{credits}크레딧으로 줄여서 만들까요?",
+        "args": {
+            "kind": "workbook", "_fit": {"needed": fit_needed},
+            "refs": ["q:2-2026-9-30"], "types": [{"section": str(i)} for i in range(sections)],
+            "total": sections, "slots": [[0, str(i)] for i in range(slots)], "credits": credits,
+        },
+    }
+    t = trial(cards=[c], reply="필요한 210크레딧 중 잔액은 20크레딧이라 190크레딧이 부족해요.")
+    t.world = SimpleNamespace(starts=lambda: [])
+    assert scene_passes("credit-short-offer", t) is expected
+
+
+@pytest.mark.parametrize("out, expected", [
+    ({"status": "ok", "options": ["해석본 만들기"]}, True),
+    ({"status": "error"}, False),
+    ({"status": "error", "options": ["해석본 만들기"]}, False),
+    ({"status": "ok", "options": []}, False),
+    ({"status": "ok"}, False),
+])
+def test_pasted_choices_requires_successful_nonempty_options(out, expected):
+    t = trial(calls=[{"name": "material_choices", "args": {}, "out": out}])
+    assert scene_passes("pasted-only-asks-what", t) is expected
