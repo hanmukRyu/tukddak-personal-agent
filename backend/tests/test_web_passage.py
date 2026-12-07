@@ -119,7 +119,7 @@ def test_a_page_without_the_passage_is_passed_over_for_the_next_result(tk, web):
     """처음 연 곳이 단어장뿐이면 찾아본 결과의 다른 주소를 열어 본다."""
     w = web([{"title": "비상 3과 단어", "url": WORDS}, {"title": TITLE, "url": OTHER}], {WORDS: ("비상 3과 단어", VOCAB * 3), OTHER: (TITLE, LESSON)})
     events = that_night(tk)
-    assert w.opened == [WORDS, OTHER]
+    assert w.opened == [OTHER]      # 제목에 단어라고 적힌 곳은 뒤로 미루고 본문이라고 적힌 곳부터 연다. 거기서 찾았으니 단어장은 열지 않았다
     card = next(e["approval"] for e in events if e["type"] == "approval")
     assert dict(card["rows"])["읽어 온 곳"].endswith("(school.example.com)")
     assert [it["text"] for it in tk.c.get(f"/api/approvals/{card['id']}/detail").json()["items"]] == [P1, P2]

@@ -47,11 +47,27 @@ def test_one_call_searches_opens_the_page_and_brings_the_passage_as_material(tk,
 
 
 def test_a_page_with_only_a_word_list_is_passed_over_inside_the_same_call(tk, web):  # noqa: F811
+    notes = "https://cafe.example.com/visang-lesson3"      # 제목만으로는 무엇이 든 글인지 알 수 없는 곳
+    w = web([{"title": "비상 영어Ⅰ 3과 자료", "url": notes}, {"title": "비상 영어Ⅰ 3과 수업 자료 모음", "url": OTHER}], {notes: ("비상 영어Ⅰ 3과 자료", VOCAB * 3), OTHER: (TITLE, LESSON)})
+    out, _ = find(tk)
+    assert out["found"] is True and w.opened == [notes, OTHER] and out["found_on"] == {"url": OTHER}
+    assert out["tried"] == [{"url": notes, "why": "영어 지문이 없다(단어장이나 문제뿐이다)"}]      # 비서가 무엇을 넘겼는지 안다
+    assert len(sent_with_the_message(tk)) == 1                                                  # 쓸 것이 없던 페이지는 선생님의 말 위에 붙이지 않는다
+
+
+def test_pages_whose_title_says_word_list_wait_behind_the_ones_that_say_passage(tk, web):  # noqa: F811
     w = web([{"title": "비상 3과 단어", "url": WORDS}, {"title": TITLE, "url": OTHER}], {WORDS: ("비상 3과 단어", VOCAB * 3), OTHER: (TITLE, LESSON)})
     out, _ = find(tk)
-    assert out["found"] is True and w.opened == [WORDS, OTHER]
-    assert out["tried"] == [{"url": WORDS, "why": "영어 지문이 없다(단어장이나 문제뿐이다)"}]      # 비서가 무엇을 넘겼는지 안다
-    assert len(sent_with_the_message(tk)) == 1                                                  # 쓸 것이 없던 페이지는 선생님의 말 위에 붙이지 않는다
+    assert out["found"] is True and w.opened == [OTHER] and out["tried"] == []      # 단어장이라고 적힌 곳은 열어 보지 않고 끝났다(한 곳을 읽는 데 5~10초가 든다)
+
+
+def test_a_page_already_read_in_this_chat_is_not_read_again_for_the_next_lesson(tk, web):  # noqa: F811
+    w = web([{"title": "비상 고2 영어Ⅰ 3과·4과 본문", "url": BLOG}], {BLOG: ("비상 고2 영어Ⅰ 3과·4과 본문", LESSON)})
+    first, _ = find(tk)
+    with db.acting_as(TEACHER):
+        second, _ = call("material_find_on_web", {**ASK, "lesson": "4"}, tk.thread)
+    assert first["found"] and second["found"] and second["attachment_id"] == first["attachment_id"]
+    assert w.opened == [BLOG] and len(w.searched) >= 2      # 찾아보기는 과마다 했지만 같은 페이지를 다시 열어 읽지는 않았다
 
 
 def test_a_passage_put_up_as_a_file_is_taken_from_the_body_file_not_the_word_file(tk, web, monkeypatch):  # noqa: F811

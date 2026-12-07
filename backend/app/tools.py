@@ -1263,6 +1263,20 @@ def _body_file(names: list[str]) -> str | None:
     return None
 
 
+def _read_before(thread_id: int | None, url: str) -> dict | None:
+    """이 대화에서 그 주소의 글을 이미 자료로 받아 읽었고 영어 지문이 온전히 있으면 그 자료."""
+    from . import materials
+
+    row = db.one("select id from attachments where user_id=:u and thread_id=:t and url=:url and status='ready' order by id desc limit 1",
+                 u=db.uid(), t=thread_id, url=url) if thread_id else None
+    att = materials.get(row["id"]) if row else None
+    if not att:
+        return None
+    counts = materials.passage_counts(att)
+    whole = counts.get("english_passages") and not counts.get("in_pieces") and counts.get("fits_tukddak", 0) >= counts["english_passages"]
+    return att if whole and not materials.short_text(att) else None
+
+
 def _mat_find_on_web(ctx: Ctx, a: dict) -> dict:
     from . import lookup, materials
     from .gateway import audit
@@ -1277,16 +1291,22 @@ def _mat_find_on_web(ctx: Ctx, a: dict) -> dict:
 
     res = lookup.run(question, allowed=allowed_urls(ctx.thread_id), emit=ctx.progress, log=log)
     _remember_urls(ctx.thread_id, res.get("seen_urls") or [])
-    urls: list[str] = []
-    for u in ([res.get("page_url")] + [o["url"] for o in res.get("opened") or []]
-              + [r["url"] for found in res.get("from_search") or [] for r in found.get("results") or []]):
-        if u and u not in urls:
-            urls.append(u)
+    titles: dict[str, str] = {}
+    for u, title in ([(res.get("page_url"), res.get("page_title"))] + [(o["url"], o.get("title")) for o in res.get("opened") or []]
+                     + [(r["url"], r.get("title")) for found in res.get("from_search") or [] for r in found.get("results") or []]):
+        if u and u not in titles:
+            titles[u] = str(title or "")
+    # 제목으로 먼저 가린다. 단어장이나 문제라고 적힌 곳은 맨 뒤로, 본문이라고 적힌 곳은 맨 앞으로(열어서 읽는 데 한 곳에 5~10초가 든다)
+    urls = sorted(titles, key=lambda u: 2 if any(w in titles[u].casefold() for w in _NOT_BODY) else 0 if "본문" in titles[u] or "원문" in titles[u] else 1)
 
     tried: list[dict] = []
     picked: tuple[dict, dict, str, str | None] | None = None      # (자료, 지문 수, 페이지 주소, 파일 이름)
     part: tuple[dict, dict, str, str | None] | None = None        # 일부만 쓸 수 있는 자료. 온전한 것이 끝내 없을 때만 쓴다
     for url in urls[:WEB_PASSAGE_PAGES]:
+        again = _read_before(ctx.thread_id, url)      # 이 대화에서 이미 받아 읽은 페이지다(한 페이지에 여러 과가 실린 글을 과마다 찾을 때). 다시 읽지 않는다
+        if again is not None:
+            picked = (again, materials.passage_counts(again), url, None)
+            break
         try:
             got = materials.from_url(url)
         except Exception as e:  # noqa: BLE001  (열리지 않는 주소 하나 때문에 나머지를 포기하지 않는다)
