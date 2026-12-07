@@ -73,6 +73,8 @@ def to_chat_messages(instructions: str, items: list[dict]) -> list[dict]:
             if msgs and msgs[-1]["role"] == "assistant":
                 msgs[-1]["_closed"] = True
             msgs.append({"role": "tool", "tool_call_id": it["call_id"], "content": it.get("output") or ""})
+        elif it.get("role") == "developer":      # 앱이 지시문 뒤에 붙이는 지금 상황(agent.SITUATION). 이 형식에는 그 역할이 없어 지시문에 이어 붙인다
+            msgs[0]["content"] += "\n\n" + (it.get("content") or "")
         elif it.get("role") in ("user", "assistant"):
             last = msgs[-1]
             if last["role"] == it["role"] and "tool_calls" not in last and last["role"] != "system":
@@ -310,6 +312,26 @@ def responses_final(gap: float = 90, attempts: int = 3, on_event: Callable[[Any]
                 raise
 
 
+def cache_layout(instructions: str, input: list[dict], model: str) -> dict[str, Any]:
+    """Responses API 에 지시문과 입력을 어떤 모양으로 보낼지. 입력이 앱의 '지금 상황'(developer 메시지)으로 시작할 때만 모양을 바꾼다.
+
+    GPT-5.6 부터는 캐시를 찾는 자리가 정해져 있다. 맨 앞에 연달아 놓인 developer 메시지는 그 묶음의 끝에서만 찾는다.
+    지시문을 instructions 칸에 두고 지금 상황을 바로 뒤에 붙이면 둘이 한 묶음이 되어, 시각이 바뀔 때마다 지시문과 도구 정의까지 캐시에서 빠진다
+    (2026-12-07 에 gpt-6.1-terra 를 불러 확인: 입력 25,634 토큰 가운데 캐시에서 읽은 것 0).
+    그래서 지시문을 입력 맨 앞의 developer 메시지로 보내고 그 끝에 캐시 자리 표시를 단다. instructions 칸에는 그 표시를 달 수 없다.
+    근거: https://developers.openai.com/api/docs/guides/prompt-caching.md 의 "Keep changing content after the breakpoint"."""
+    if not (input and input[0].get("role") == "developer" and instructions and marks_cache(model)):
+        return {"instructions": instructions, "input": input}
+    fixed = {"role": "developer", "content": [{"type": "input_text", "text": instructions, "prompt_cache_breakpoint": {"mode": "explicit"}}]}
+    return {"input": [fixed, *input]}
+
+
+def marks_cache(model: str) -> bool:
+    """캐시 자리 표시를 받는 모델인가: OpenAI 를 직접 부르고 GPT-5.6 이후일 때. 게이트웨이를 거칠 때와 그 앞 모델은 확인하지 못해 예전 모양으로 보낸다."""
+    m = re.match(r"gpt-(\d+)(?:\.(\d+))?", wire_model(model))
+    return bool(m) and not settings.llm_base_url and (int(m.group(1)), int(m.group(2) or 0)) >= (5, 6)
+
+
 class OpenAILLM:
     """실제 모델 어댑터. OpenAI 모델은 Responses API, 그 밖(Gemini, Claude 등)은 Chat Completions 로 부른다.
     게이트웨이 주소(LLM_BASE_URL)가 없으면 OpenAI 와 Gemini 를 각각 직접 부르고(config.DirectClient), 있으면 모두 게이트웨이로 보낸다.
@@ -337,7 +359,7 @@ class OpenAILLM:
 
     def _stream_responses(self, instructions: str, input: list[dict], tools: list[dict], model: str) -> Iterator[tuple[str, Any]]:
         input = [{k: v for k, v in it.items() if k != "extra_content"} for it in input]      # Gemini 의 서명은 OpenAI 가 받지 않는다
-        kwargs: dict[str, Any] = dict(model=wire_model(model), instructions=instructions, input=input)
+        kwargs: dict[str, Any] = dict(model=wire_model(model), **cache_layout(instructions, input, model))
         if tools:
             kwargs["tools"] = tools
         if settings.llm_effort:
