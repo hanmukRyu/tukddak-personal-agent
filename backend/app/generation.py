@@ -475,9 +475,18 @@ NOT_IN_TUKDDAK = ("말한 교재나 시험에 맞는 지문을 뚝딱에서 찾�
                   "선생님이 말한 범위가 그 안에 있을 때만 쓴다(없는데 대신 쓰지 않는다). 뚝딱에 없는 지문이면 " + WEB_FIRST)
 
 
+# 모의고사를 학년 없이 찾으면 예전에는 찾아보지도 않고 "뚝딱에 없으니 웹에서 찾아본다"고 답했다. 그래서 비서가 웹을 뒤지다 지문을 보내 달라며 멈췄고,
+# 선생님이 학년을 말해 준 뒤에도 뚝딱을 다시 찾지 않았다(회귀 평가 credit-short-offer, PR #43 의 기록).
+GRADE_FIRST = ("모의고사는 학년(grade)까지 있어야 찾는다. 아직 찾아보지 않았다. 뚝딱에 없다고 말하지 않고, 웹에서 찾지도 않는다. "
+               "선생님의 폴더, 기억, 이 대화에서 학년을 알 수 있으면 grade 를 넣어 이 도구를 바로 다시 부른다. "
+               "알 수 없으면 '몇 학년 모의고사인가요?'라고 한 번만 묻고, 답을 들으면 그 학년으로 이 도구를 다시 부른다.")
+
+
 def find_material(a: dict) -> dict:
     """말로 가리킨 범위를 뚝딱에서 찾는다. 후보마다 꼬리표(refs)를 돌려준다."""
     name, lesson = str(a.get("name") or "").strip(), str(a.get("lesson") or "").strip()
+    if a.get("year") and a.get("month") and not a.get("grade") and not name:
+        return {"candidates": [], "searched": {"year": a["year"], "month": a["month"]}, "needs_grade": True, "message": GRADE_FIRST}
     out: list[dict] = []
     named = False      # 말한 교재·시험에 맞는 것을 찾았는가(저장해 둔 범위와 지난번에 쓴 범위는 무엇을 말했든 늘 후보로 나간다)
     # 모의고사: 연·월·학년이 있으면 그 시험의 문항.

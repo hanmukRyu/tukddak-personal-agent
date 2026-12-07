@@ -1593,6 +1593,13 @@ def _site(url: str) -> str:
 WEB_NOTE = "웹에서 읽어 온 글이에요. 해석과 문장 번호는 빼고 영어 본문만 넣어요. 일부만 실렸거나 다른 판일 수 있으니, 선생님 교재의 본문과 같은지 '지문 전체 보기'로 확인하고 넣어 주세요."
 
 
+# 웹에서 읽어 온 지문의 확인 카드를 띄운 답에서 말할 것. 그 카드를 띄운 자리에서만 알려 준다(지시문에 두면 매 답마다 읽는다).
+WEB_SAY = ("답에서 말한다: 어디서 찾았는지(페이지 이름과 주소), 그 페이지가 어느 교재의 어느 과라고 적고 있는지, 카드에 오른 지문이 몇 개인지(passages_on_card). "
+           "웹의 글은 일부만 실렸거나 다른 판일 수 있으니 카드의 '지문 전체 보기'로 선생님 교재와 같은지 보고 '넣기'를 눌러 달라고 한다. '넣기'를 눌러야 자료함에 들어간다. "
+           "여러 과를 넣는 중이면 과마다 확인 카드가 하나씩 떴다고 말한다.")
+WEB_SAY_THEN = " 넣고 나면 처음 부탁한 것(워크북, 변형문제)의 확인 카드가 이어서 뜬다고 말한다."
+
+
 def register_note(a: dict) -> str:
     wait = "뚝딱이 지문을 분석하느라 1분쯤 걸려요."
     try:
@@ -1607,7 +1614,8 @@ def register_brief(a: dict) -> dict:
     return {"name": a.get("name"), "passages_on_card": len(a.get("passages") or []),
             **({"skipped": {why: skipped.count(why) for why in dict.fromkeys(skipped)}, "note": "빠진 지문이 있다. 본문 가운데 일부가 빠졌다는 것을 선생님께 말한다."} if skipped
                else {"skipped": "없다(읽은 지문이 모두 카드에 올랐다. 잘렸다거나 빠졌다고 말하지 않는다)"}),
-            **({"english_only": "웹에서 읽어 온 글이라 해석과 문장 번호를 빼고 영어 본문만 넣는다."} if any(x.get("url") for x in many(a.get("attachment_ids") or [])) else {})}
+            **({"english_only": "웹에서 읽어 온 글이라 해석과 문장 번호를 빼고 영어 본문만 넣는다.", "say": WEB_SAY + (WEB_SAY_THEN if a.get("then_generate") else "")}
+               if any(x.get("url") for x in many(a.get("attachment_ids") or [])) else {})}
 
 
 def register_detail(a: dict) -> dict | None:
