@@ -1,6 +1,6 @@
 .env
 .pgdata/
-backend/.venv/
+/backend/.venv
 __pycache__/
 .pytest_cache/
 frontend/node_modules/
@@ -9,3 +9,4 @@ frontend/dist/
 .DS_Store
 naver_id
 .local-keys/
+.worktrees/

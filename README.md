@@ -138,7 +138,10 @@ Homebrew `postgresql@17` 은 keg-only 라서 `initdb` 가 데이터 폴더를 �
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q             # 614개(뚝딱 저장소를 찾지 못하면 12개는 건너뛴다. worktree 에서는 WHIPUP_REPO 로 위치를 알려 준다). 가짜 모델, 테스트 DB(agent_test). 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다. 8분쯤 걸린다
+.venv/bin/python -m pytest -q -m "not slow"   # 빠른 테스트 803개. 7분쯤. PR 을 열면 GitHub 가 이것과 프런트의 린트·빌드를 돌린다(.github/workflows/checks.yml)
+.venv/bin/python -m pytest -q             # 전체 960개(느린 테스트 157개 포함). 20분쯤. 가짜 모델로 돌고, 뚝딱은 흉내 서버(evals/tukddak_stub.py)가 맡는다
+                                          # 테스트 DB 는 작업 폴더마다 따로 잡힌다(tests/conftest.py). 뚝딱 저장소를 찾지 못하면 12개는 건너뛴다(WHIPUP_REPO 로 위치를 알려 준다)
+                                          # 느린 테스트의 목록과 시계를 옮겨 돌려 보는 법(TEST_NOW_KST)은 tests/conftest.py 에, 일하는 규칙은 CLAUDE.md 에 있다
 .venv/bin/python scripts/login_flow_check.py   # 로그인 흐름 30가지를 실제 브라우저로 확인(뚝딱 Supabase 대신 흉내 서버를 띄운다). 로그인 화면의 인사 쓰기(건너뛰기, 다시 쓰지 않기, 낮은 화면)도 여기서 본다
 .venv/bin/python scripts/generation_flow_check.py   # 뚝딱 자료 만들기와 파일 받기 44가지를 실제 브라우저로 확인(흉내 서버 상대. 화면은 docs/demo/generation/)
 .venv/bin/python scripts/export_stage_check.py --compare   # 파일 받기를 실제 뚝딱 stage 에서 확인하고, 뚝딱 웹에서 직접 내보낸 파일과 견준다(테스트 계정은 Doppler 에서)
@@ -326,10 +329,16 @@ API_PORT=8788 WEB_PORT=5174 .venv/bin/python scripts/run_scenarios.py
 ## Cloud Run 배포
 
 ```bash
-ops/deploy-gcloud.sh          # 이미지 빌드(Cloud Build) → Cloud Run 배포. 6~7분
+ops/deploy-gcloud.sh          # 배포 전 확인 → 이미지 빌드(Cloud Build) → Cloud Run 배포. 6~7분
+ops/deploy-gcloud.sh check    # 배포 전 확인만 돌린다(올리지 않는다): 커밋하지 않은 것이 이미지에 들어가지 않는지, 이 커밋의 GitHub 검사가 통과했는지
 ops/deploy-gcloud.sh setup    # 처음 한 번: DB 사용자·데이터베이스, 서비스 계정, 비밀값을 만들고 이어서 배포
 ops/deploy-gcloud.sh secrets  # 모델 키를 이 서비스 계정이 읽게 한다(처음 한 번, 또는 DEPLOY_ENV 를 바꿀 때)
 ```
+
+- `setup` 도 클라우드 변경 전에 검사를 통과해야 한다. 이미지는 검사한 커밋의 고정 스냅샷으로 빌드하므로 ignored·미커밋 파일은 포함하지 않는다.
+- 배포 검사는 `checks.yml` 의 main push 또는 수동 실행에서 배포 SHA 의 `backend`/`frontend` 가 같은 실행의 현재 시도에서 모두 성공했는지 본다. PR merge 검사는 배포 승인으로 쓰지 않는다.
+- 미머지 브랜치의 검사는 `gh workflow run checks.yml --ref <브랜치>` 로 요청한다(수동 실행 선언이 기본 브랜치에 들어간 뒤 사용 가능). 완료 뒤 `check` 를 다시 돌린다.
+- `ALLOW_DIRTY=1` 은 변경 경고만 우회하며 이미지는 여전히 커밋 내용만 쓴다. `SKIP_CHECKS=1` 은 CI 검증 우회다. 둘 다 명시적인 사용자 지시가 있을 때만 사용한다.
 
 - 주소: https://tukddak-personal-agent-1090962180708.asia-northeast3.run.app (뚝딱 에이전트와 같은 프로젝트 `gen-lang-client-0669769536`, 서울). 뚝딱 계정 로그인이 켜져 있다.
 - DB 는 Cloud SQL `tukddak-personal-agent-db`(Postgres 16, db-f1-micro). 앱 DB `agent` 와 DBOS 시스템 DB `agent_dbos_sys` 를 쓴다. 인스턴스는 꺼 두지 않는 한 요금이 계속 나간다.

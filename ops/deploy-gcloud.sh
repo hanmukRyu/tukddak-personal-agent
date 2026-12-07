@@ -3,6 +3,10 @@
 #   ops/deploy-gcloud.sh             # 이미지 빌드 → 배포
 #   ops/deploy-gcloud.sh setup       # 처음 한 번: DB 사용자·데이터베이스, 서비스 계정, 비밀값을 만들고 이어서 배포
 #   ops/deploy-gcloud.sh secrets     # 모델 키(뚝딱 에이전트의 비밀값)를 이 서비스 계정이 읽게 한다. 토큰 보관 키와 맡긴 비밀번호를 여는 키가 아직 없으면 이때 만든다
+#   ops/deploy-gcloud.sh check       # 배포 전 확인 두 가지만 돌린다(아무것도 올리지 않는다)
+#
+# 배포 전 확인: 작업 트리 변경과 이 커밋의 checks.yml 성공을 확인한다(main 푸시 또는 수동 실행).
+# ALLOW_DIRTY=1 은 작업 트리 검사만, SKIP_CHECKS=1 은 CI 검사만 건너뛴다. 빌드는 항상 커밋 스냅샷으로 한다.
 #
 # 어디에: 뚝딱 에이전트와 같은 프로젝트·리전의 새 서비스 하나. 기존 서비스는 건드리지 않는다.
 # 무엇이 필요한가: gcloud 로그인, 이 폴더의 .env (LLM_MODEL, LLM_SMALL_MODEL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY),
@@ -89,9 +93,45 @@ secrets_only() {
   if [ -n "$(env_of TOSS_SECRET_KEY || true)" ]; then printf '%s' "$(env_of TOSS_SECRET_KEY)" | put_secret "$S_TOSS"; fi
 }
 
+# 추적되는 변경이나 새 이미지 파일이 있으면 기본적으로 멈춘다. 실제 업로드는 Git 스냅샷만 사용한다.
+IMAGE_PATHS=(Dockerfile backend/app backend/requirements.lock frontend)
+
+preflight() {
+  local repo tracked untracked
+  tracked="$(git status --porcelain --untracked-files=no)"
+  untracked="$(git ls-files --others --exclude-standard -- "${IMAGE_PATHS[@]}")"
+  if [ -n "$tracked$untracked" ]; then
+    echo "커밋하지 않은 변경은 커밋 ${sha:0:7}의 이미지에 들어가지 않아요:"
+    printf '%s\n' "$tracked" "$untracked" | sed -n '1,20{s/^/  /;p;}'
+    if [ "${ALLOW_DIRTY:-}" = 1 ]; then
+      echo "  ALLOW_DIRTY=1: 커밋에 저장된 내용만 올려요."
+    else
+      echo "커밋하거나 치운 뒤에 다시 돌려 주세요. (커밋만 올리려면 ALLOW_DIRTY=1)"
+      exit 1
+    fi
+  fi
+  if [ "${SKIP_CHECKS:-}" = 1 ]; then
+    echo "SKIP_CHECKS=1: 자동 검사 결과를 보지 않습니다."
+    return 0
+  fi
+  repo="$(git remote get-url origin | sed -E 's#^(https://github.com/|git@github.com:|ssh://git@github.com/)##; s#\.git$##')"
+  if [[ ! "$repo" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]; then
+    echo "origin 에서 GitHub 저장소를 찾지 못했어요. (알고도 올리려면 SKIP_CHECKS=1)"
+    exit 1
+  fi
+  python3 ops/check-deploy-ci.py "$repo" "$sha"
+}
+
+prepare_deployment() {
+  preflight
+  # 작업 폴더, ignored 파일(.env, .local 등), 이후의 HEAD 변경이 빌드에 섞이지 않게 한다.
+  snapshot="$(mktemp -d "${TMPDIR:-/tmp}/tukddak-deploy.XXXXXXXX")"
+  trap 'rm -rf -- "$snapshot"' EXIT
+  git archive --format=tar "$sha" | tar -xf - -C "$snapshot"
+}
+
 deploy() {
-  local tag number url secrets envs toss=""
-  tag="$(git rev-parse --short HEAD)$(git diff --quiet || echo -dirty)"
+  local tag="$sha" number url secrets envs toss=""
   G secrets describe "$S_TOKEN" >/dev/null 2>&1 || { echo "토큰 보관 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
   G secrets describe "$S_SEAL" >/dev/null 2>&1 || { echo "맡긴 비밀번호를 여는 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
   # 크레딧 충전(app/credits.py): .env 에 TOSS_CLIENT_KEY 가 없으면 꺼진 채로 올라간다. 테스트 열쇠(test_…)면 비밀 열쇠도 있어야 켜진다.
@@ -108,7 +148,7 @@ deploy() {
   # secrets="${secrets},LLM_API_KEY=${S_LLM}:latest"
   # envs="${envs}|LLM_BASE_URL=$(env_of LLM_BASE_URL)"
   echo "== 이미지 빌드 (${tag}) · 모델 키: ${DEPLOY_ENV} (${S_OPENAI}, ${S_GEMINI})"
-  G builds submit --tag "${IMAGE}:${tag}" --timeout=1800 . >/dev/null
+  G builds submit --tag "${IMAGE}:${tag}" --timeout=1800 "$snapshot" >/dev/null
   echo "== 배포"
   # --no-cpu-throttling: 답을 보낸 뒤에도 도는 일(기억 정리, 조사 카드, 아침 브리핑)이 멈추지 않게 인스턴스가 떠 있는 동안 CPU 를 준다.
   # --min-instances=0: 아무도 안 쓰면 내려가 비용이 나가지 않는다. --max-instances=1: 스케줄러가 둘이 돌지 않게.
@@ -125,8 +165,9 @@ deploy() {
 }
 
 case "${1:-deploy}" in
-  setup) setup; deploy ;;
+  setup) sha="$(git rev-parse --verify HEAD)"; prepare_deployment; setup; deploy ;;
   secrets) secrets_only ;;
-  deploy) deploy ;;
-  *) echo "쓰는 법: ops/deploy-gcloud.sh [setup|secrets|deploy]"; exit 1 ;;
+  deploy) sha="$(git rev-parse --verify HEAD)"; prepare_deployment; deploy ;;
+  check) sha="$(git rev-parse --verify HEAD)"; preflight ;;
+  *) echo "쓰는 법: ops/deploy-gcloud.sh [setup|secrets|deploy|check]"; exit 1 ;;
 esac
