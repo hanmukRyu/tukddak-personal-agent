@@ -179,3 +179,7 @@ def test_calendar_update_moves_event_and_needs_approval_when_shared():
     out, _ = gateway.call(gateway.Ctx(thread_id=tid, call_id="c3"), "calendar_update_event",
                           {"event_id": eid, "start": "2030-01-02T18:00:00+09:00"})
     assert out["status"] == "approval_required"
+
+
+def test_broken_on_purpose_to_see_the_pr_check_turn_red():
+    assert 1 + 1 == 3, "일부러 깨뜨린 테스트: PR 검사가 빨갛게 뜨는지 본다. 머지하지 않는다"
