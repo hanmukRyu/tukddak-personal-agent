@@ -191,10 +191,34 @@ def test_find_material_says_when_the_named_book_is_not_in_tukddak(tk):  # noqa: 
             assert "in_tukddak" not in generation.find_material(asked), asked      # 있는 것에는 붙지 않는다
         for asked in ({"lesson": "3"}, {"lesson": "9"}, {}):
             assert "in_tukddak" not in generation.find_material(asked), asked      # 이름 없이 '3과'만 말하면 지금처럼 저장된 범위에서 짐작한다
-        # 모의고사를 학년 없이 찾았으면 없다고 하지 않는다. 학년을 넣어 다시 부르라고(모르면 한 번 물으라고) 알려 준다
-        no_grade = generation.find_material({"year": 2026, "month": 9, "numbers": [30, 31]})
-        assert no_grade["needs_grade"] is True and "in_tukddak" not in no_grade and no_grade["candidates"] == []
-        assert "다시 부른다" in no_grade["message"] and "웹에서 찾지도 않는다" in no_grade["message"] and "한 번만" in no_grade["message"]
+
+
+def test_mock_exam_without_a_grade_asks_without_searching_then_can_report_a_real_miss(tk, monkeypatch):  # noqa: F811
+    lookups = []
+
+    def missing_exam(grade, year, month):
+        lookups.append((grade, year, month))
+        return None
+
+    monkeypatch.setattr(generation.tukddak, "mock_exam", missing_exam)
+    tid = thread_of(say(tk.c, "지문 좀 봐 줘"))
+    args = {"year": 2026, "month": 9, "numbers": [30, 31]}
+    out, ui = call("tukddak_find_material", args, tid)
+    assert lookups == []
+    assert out["status"] == "error" and out["needs_grade"] is True
+    assert {"in_tukddak", "candidates", "searched"}.isdisjoint(out)
+    assert "다시 부른다" in out["message"] and "웹에서 찾지도 않는다" in out["message"] and "한 번만" in out["message"]
+    assert "web_lookup" not in out["message"]
+    assert ui["status"] == "asked" and ui["summary"] == "모의고사를 찾으려면 학년이 필요해요"
+
+    found, done = call("tukddak_find_material", {**args, "grade": 2}, tid)
+    assert lookups == [(2, 2026, 9)]
+    assert found["status"] == "ok" and found["in_tukddak"] is False and "web_lookup" in found["message"]
+    assert done["status"] == "ok" and done["summary"] == "뚝딱에서 범위를 찾아봤어요"
+    with db.acting_as(TEACHER):
+        rows = db.q("select outcome, detail from audit_log where thread_id=:t and tool='tukddak_find_material' order by id", t=tid)
+    assert [row["outcome"] for row in rows] == ["refused", "ok"]
+    assert "아직 찾아보지 않았다" in rows[0]["detail"]["reason"]
 
 
 def test_refusals_without_material_point_to_the_web_first(tk):  # noqa: F811
@@ -327,7 +351,11 @@ def test_the_model_is_told_to_look_on_the_web_before_asking_the_teacher():
     told = agent.SYSTEM if hasattr(agent, "SYSTEM") else ""
     with db.acting_as(TEACHER):
         told = told or agent.build_instructions(None, "비상 교과서 3,4과", None)[0]
-    rule = told[told.index("- 뚝딱에 없는 범위"):told.index("- 이미 만든 문항 고치기")]
+    fallback = told.index("- 뚝딱에 없는 범위")
+    grade_rule = told[told.index("- 모의고사의 학년이 없어"):fallback]
+    assert "needs_grade" in grade_rule and "웹에서 찾지 않는다" in grade_rule and "grade 를 넣어 바로 다시 조회" in grade_rule
+    rule = told[fallback:told.index("- 이미 만든 문항 고치기")]
+    assert "실제 조회를 완료한 결과(status 가 ok)" in rule.splitlines()[0]
     for must in ("web_lookup", "material_open_url", "tukddak_register_passage", "then_generate", "폴더의 학년", "한 번", "두 곳까지", "prepared", "무엇을 찾아봤는지", "지어내지 않는다"):
         assert must in rule, must
     assert rule.index("web_lookup") < rule.index("사진이나 파일")      # 보내 달라는 것은 찾아본 뒤에 남는 마지막 길이다

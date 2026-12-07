@@ -594,13 +594,22 @@ register(ToolSpec(
     preview=lambda a: "뚝딱 살펴보기",
 ))
 
+
+def _find_material_prepare(ctx: Ctx, a: dict) -> dict:
+    from . import generation
+
+    generation.require_find_material_grade(a)
+    return a
+
+
 register(ToolSpec(
     name="tukddak_find_material", version="v1", tier="T0",
     description="말로 가리킨 범위를 뚝딱에서 찾는다(조회만). 저장해 둔 시험 범위, 지난번에 쓴 범위, 등록한 외부 지문 묶음, 부교재의 강, 모의고사 문항을 "
                 "후보로 돌려준다. 후보마다 refs 가 있고, 그 refs 를 tukddak_generate 에 그대로 넣는다. "
                 "모의고사는 year·month·grade(와 numbers)를 준다(예: 2026년 9월 고2 18~24번). 교재나 묶음은 name 에 이름의 일부를, 강·과는 lesson 에 준다"
                 "(예: name='수능특강', lesson='3'). '3과'처럼 이름 없이 말하면 name 없이 lesson 만 줘도 저장된 범위와 등록한 지문에서 찾아본다. "
-                "교재나 시험을 짚어 말했는데 맞는 것이 없으면 결과의 in_tukddak 이 false 다(candidates 에는 저장된 범위와 지난번 범위만 남는다). 그때는 지문을 지어내지 않고, "
+                "모의고사 학년이 없으면 검색하지 않고 needs_grade 를 돌려준다. 웹에 가지 말고 학년을 넣어 다시 부른다(알 수 없으면 한 번만 묻는다). "
+                "교재나 시험을 실제로 조회했는데 맞는 것이 없으면 결과의 in_tukddak 이 false 다. 그때는 지문을 지어내지 않고, "
                 "선생님께 보내 달라고 하기 전에 웹에서 그 지문을 찾아본다(결과의 message 대로: web_lookup → material_open_url → tukddak_register_passage).",
     parameters={"type": "object", "properties": {
         "name": {"type": "string", "description": "교재나 등록한 지문 묶음 이름의 일부"},
@@ -609,6 +618,7 @@ register(ToolSpec(
         "numbers": {"type": "array", "items": {"type": "integer"}, "description": "모의고사 문항 번호. 비우면 18번부터 전부"}},
         "required": []},
     handler=_tukddak_read("find_material", "뚝딱에서 범위를 찾아봤어요"),
+    prepare=_find_material_prepare,
     preview=lambda a: "뚝딱에서 범위 찾기",
 ))
 

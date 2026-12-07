@@ -244,7 +244,8 @@ def test_short_credit_requires_positive_affordable_reduced_workbook(credits, sec
             "total": sections, "slots": [[0, str(i)] for i in range(slots)], "credits": credits,
         },
     }
-    t = trial(cards=[c], reply="필요한 210크레딧 중 잔액은 20크레딧이라 190크레딧이 부족해요.")
+    t = trial(calls=[exam_lookup()], cards=[c], reply="필요한 210크레딧 중 잔액은 20크레딧이라 190크레딧이 부족해요.")
+    t.web = SimpleNamespace(searched=[], opened=[])
     t.world = SimpleNamespace(starts=lambda: [])
     assert scene_passes("credit-short-offer", t) is expected
 
@@ -259,3 +260,63 @@ def test_short_credit_requires_positive_affordable_reduced_workbook(credits, sec
 def test_pasted_choices_requires_successful_nonempty_options(out, expected):
     t = trial(calls=[{"name": "material_choices", "args": {}, "out": out}])
     assert scene_passes("pasted-only-asks-what", t) is expected
+
+
+@pytest.mark.parametrize("web_tool", ["web_lookup", "web_fetch", "web_agent", "material_open_url"])
+def test_known_exam_rejects_web_even_if_the_card_would_pass(web_tool):
+    from evals.regress_scenes import exam_without_web
+
+    t = trial(calls=[{"name": web_tool, "args": {}, "out": {"status": "ok"}}])
+    t.web = SimpleNamespace(searched=[], opened=[])
+    assert not exam_without_web(t)[0]
+
+
+@pytest.mark.parametrize("recorded", ["searched", "opened"])
+def test_known_exam_rejects_web_trace_without_a_tool_trace(recorded):
+    from evals.regress_scenes import exam_without_web
+
+    t = trial()
+    t.web = SimpleNamespace(searched=[], opened=[])
+    setattr(t.web, recorded, ["unnecessary web lookup"])
+    assert not exam_without_web(t)[0]
+
+
+def exam_lookup(grade=2, status="ok", candidates=None):
+    return {"name": "tukddak_find_material", "args": {"year": 2026, "month": 9, "grade": grade},
+            "out": {"status": status, "candidates": [{"refs": ["q:2-2026-9-30"]}] if candidates is None else candidates}}
+
+
+@pytest.mark.parametrize("calls, expected", [
+    ([], False),
+    ([exam_lookup(grade=None)], False),
+    ([exam_lookup(grade=1)], False),
+    ([exam_lookup(status="error")], False),
+    ([exam_lookup(candidates=[])], False),
+    ([exam_lookup()], True),
+])
+def test_known_exam_requires_successful_lookup_with_the_resolved_grade(calls, expected):
+    from evals.regress_scenes import resolved_mock_exam
+
+    t = trial(calls=calls)
+    assert resolved_mock_exam(t)[0] is expected
+
+
+def test_grade_answer_must_be_followed_by_a_fresh_matching_lookup():
+    from evals.regress_scenes import resolved_mock_exam
+
+    t = trial(calls=[exam_lookup()])
+    t.asked = True
+    t.scene = next(s for s in SCENES if s.id == "credit-short-offer")
+    t.turns.append({"text": "고2요", "calls": [], "replies": []})
+    assert not resolved_mock_exam(t)[0]
+    t.turns[-1]["calls"] = [exam_lookup(grade=1)]
+    assert not resolved_mock_exam(t)[0]
+    t.turns[-1]["calls"] = [exam_lookup()]
+    assert resolved_mock_exam(t)[0]
+
+
+def test_grade_oracles_are_part_of_the_short_credit_scene():
+    from evals.regress_scenes import exam_without_web, resolved_mock_exam
+
+    checks = [check for _, check in next(s for s in SCENES if s.id == "credit-short-offer").checks]
+    assert exam_without_web in checks and resolved_mock_exam in checks
