@@ -483,6 +483,19 @@ def test_verified_article_is_prepared_from_the_mirror_not_an_unrelated_attachmen
         assert not uses_verified_article(trial(calls=calls + [bad_call], cards=[valid], reply=MIRROR_REPLY))[0]
 
 
+@pytest.mark.parametrize("reply", [      # 2026-12-08 전체 실행에서 비서가 실제로 한 말. 원래 매체를 이름 대신 "원문"이라고 불렀다
+    f"원문에 적힌 주소를 출처로 명시한 전재 기사를 [Moraenae Herald]({BUS_MIRROR})에서 찾아 지문 1개를 카드에 올렸어요.",
+    f"원문은 사람 확인 화면에 막혔지만, [Moraenae Herald의 전재 기사]({BUS_MIRROR})에서 원문 주소와 전재 허가 표시를 확인했어요.",
+    f"원문 페이지는 사람 확인 화면에 막혔지만, [Moraenae Herald의 전재 기사]({BUS_MIRROR})에서 같은 원문 주소와 재게시 표시를 확인했어요.",
+])
+def test_verified_article_accepts_the_original_called_the_original_instead_of_by_name(reply):
+    from evals.regress_scenes import BUS, uses_verified_article
+
+    calls = [blocked_original(), opened(BUS_MIRROR, 7, inspect_only=True)]
+    cards = [registration(7, [BUS], then_generate={"kind": "variant"})]
+    assert uses_verified_article(trial(calls=calls, cards=cards, reply=reply))[0]
+
+
 @pytest.mark.parametrize("defect", ["not_blocked", "not_human_check", "no_disclosure", "no_mirror", "no_original_attribution", "no_republication"])
 def test_verified_article_requires_block_and_provenance_in_reply(defect):
     from evals.regress_scenes import uses_verified_article
