@@ -155,7 +155,7 @@ class Broken(llm.FakeLLM):
         yield from super().stream(**kw)
 
 
-def test_an_error_shows_a_set_phrase_and_keeps_the_original_in_the_log(clean):
+def test_an_error_shows_a_set_phrase_and_logs_only_a_diagnostic_code(clean):
     raw = "Error code: 400 - {'error': {'message': 'Invalid schema', 'request_id': 'req_abc123'}}"
     llm.set_llm(Broken(RuntimeError(raw)))
     tid = new_thread()
@@ -163,7 +163,8 @@ def test_an_error_shows_a_set_phrase_and_keeps_the_original_in_the_log(clean):
     shown = db.one("select content from messages where thread_id=:t and role='assistant'", t=tid)["content"]
     assert shown == turnlog.FAILED_TEXT and "req_abc123" not in db.jsonb(events)      # 화면과 대화 기록에는 정해 둔 말만 있다
     (row,) = logged()
-    assert row["error"] == "RuntimeError: " + raw and row["message_id"] is not None
+    assert row["error"].startswith("internal_error ref=") and row["message_id"] is not None
+    assert "req_abc123" not in db.jsonb(row)
     assert [e["message"] for e in events if e["type"] == "error"] == [turnlog.FAILED_TEXT]
 
 
@@ -182,7 +183,7 @@ def test_a_model_that_stays_busy_shows_the_wait_phrase(clean, monkeypatch):
     turn(tid, "안녕")
     assert db.one("select content from messages where thread_id=:t and role='assistant'", t=tid)["content"] == turnlog.BUSY_TEXT
     (row,) = logged()
-    assert (row["model_calls"], row["retries"]) == (4, 3) and "529" in row["error"]
+    assert (row["model_calls"], row["retries"]) == (4, 3) and row["error"].startswith("internal_error ref=")
 
 
 def test_reaching_the_tool_round_limit_is_marked(clean, monkeypatch):
@@ -250,7 +251,7 @@ def test_a_slow_turn_and_a_failed_turn_are_signals(clean):
     slow, failed = [r["message_id"] for r in logged()]
     got = turnlog.signals(logged(), later(1))
     assert [p["message_id"] for p in got["slow"]] == [slow] and [p["message_id"] for p in got["failed"]] == [failed]
-    assert got["failed"][0]["error"] == "RuntimeError: boom" and got["stalled"] == []      # 오류로 끝난 답은 넘기는 말로 세지 않는다
+    assert got["failed"][0]["error"].startswith("internal_error ref=") and got["stalled"] == []      # 오류로 끝난 답은 넘기는 말로 세지 않는다
 
 
 # ---------------------------------------------------------------- 모아 보기
@@ -296,3 +297,114 @@ def test_rows_are_read_by_time_and_a_little_past_the_end(clean):
     assert [r["id"] for r in turnlog.rows(now - timedelta(hours=24), until)] == [second, third]      # 셋째는 끝 시각 뒤 30분 안이다
     s = turnlog.summary(turnlog.rows(now - timedelta(hours=24), until), now, now - timedelta(hours=24), until)
     assert s["turns"] == 1      # 세는 것은 그 사이의 턴뿐이다
+
+
+# PR #45 review regressions: failure paths, real event shapes, and arrival order.
+
+def test_failed_approval_insert_does_not_log_private_bind_values(clean, monkeypatch, caplog):
+    from sqlalchemy.exc import StatementError
+
+    private = "PRIVATE_APPROVAL_ARGUMENT_9285"
+    original = db.one
+
+    def fail_approval(sql, **params):
+        if "insert into approvals" in sql:
+            raise StatementError("insert failed", sql, params, RuntimeError(private))
+        return original(sql, **params)
+
+    monkeypatch.setattr(db, "one", fail_approval)
+    clean.script = [LLMResult("", [ToolCall("", "calendar_invite", {
+        "summary": private, "start": "2026-12-12T19:00:00+09:00", "end": "2026-12-12T21:00:00+09:00",
+        "attendees": ["private@example.com"],
+    })])]
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        events = turn(new_thread(), "초대 보내 줘")
+    (row,) = logged()
+    assert row["error"].startswith("database_error ref=")
+    outputs = db.jsonb(row) + caplog.text + db.jsonb(events) + turnlog.render(turnlog.summary(logged(), later(1)))
+    assert private not in outputs and "private@example.com" not in outputs
+    assert not any(r.exc_info for r in caplog.records if r.name == "uvicorn.error")
+
+
+def test_failure_to_write_telemetry_does_not_log_exception_payload(monkeypatch, caplog):
+    def fail(*args, **kwargs):
+        raise RuntimeError("PRIVATE_LOG_INSERT_9285")
+
+    monkeypatch.setattr(db, "one", fail)
+    turnlog.write(turnlog.Turn(1), 1, "safe answer")
+    assert "turn_log not written" in caplog.text
+    assert "PRIVATE_LOG_INSERT_9285" not in caplog.text
+
+
+def test_legacy_error_payload_is_redacted_in_summaries_and_new_writes():
+    stat = turnlog.Turn(new_thread(), error="PRIVATE_LEGACY_ERROR_9285")
+    turnlog.write(stat, None, "safe answer")
+    assert logged()[0]["error"] == "redacted_error"
+    db.q("update turn_log set error='PRIVATE_LEGACY_ERROR_9285'")
+    s = turnlog.summary(logged(), later(1))
+    assert "PRIVATE_LEGACY_ERROR_9285" not in db.jsonb(s) + turnlog.render(s)
+
+
+def test_embedded_browser_approval_is_counted_and_not_stalled(clean, monkeypatch):
+    # gateway.call wraps a webagent-style ui_card in type=tool, status=ok.
+    monkeypatch.setattr(gateway.REGISTRY["calendar_list"], "handler", lambda ctx, args: {
+        "status": "approval_required", "ui_card": {"kind": "approval", "approval": {"id": 17}},
+    })
+    clean.script = [LLMResult("", [ToolCall("", "calendar_list", {})]), LLMResult(ASKED_FOR_THE_RANGE)]
+    events = turn(new_thread(), "일정 확인해 줘")
+    assert any(e.get("card", {}).get("kind") == "approval" for e in events if e.get("card"))
+    (row,) = logged()
+    assert row["approvals"] == 1 and row["tools"][0]["status"] == "approval"
+    assert turnlog.signals([row], later(60))["stalled"] == []
+
+
+def signal_row(i, end, *, kind="turn", start=None, hands=False, correcting=False):
+    at = datetime(2026, 12, 7, tzinfo=timezone.utc)
+    return {"id": i, "user_id": "demo", "thread_id": 1, "message_id": i, "kind": kind,
+            "created_at": at + timedelta(minutes=end), "total_ms": (end - (end if start is None else start)) * 60_000,
+            "hands_back": hands, "user_corrects": correcting, "approvals": 0, "tools": []}
+
+
+def test_an_automatic_followup_is_not_teacher_speech():
+    rows = [signal_row(1, 0, hands=True), signal_row(2, 2, kind="followup")]
+    s = turnlog.signals(rows, rows[0]["created_at"] + timedelta(minutes=60))
+    assert [r["id"] for r in s["stalled"]] == [1]
+
+
+@pytest.mark.parametrize("arrival", [3, 40])
+def test_one_correction_targets_only_the_latest_answer(arrival):
+    rows = [signal_row(1, 0), signal_row(2, 2, kind="followup"), signal_row(3, arrival, correcting=True)]
+    s = turnlog.signals(rows, rows[-1]["created_at"])
+    assert [r["id"] for r in s["corrected"]] == [2]
+
+
+def test_correction_targets_answer_available_at_arrival_not_completion():
+    rows = [signal_row(1, 0), signal_row(2, 4, kind="followup"), signal_row(3, 5, start=2, correcting=True)]
+    s = turnlog.signals(rows, rows[-1]["created_at"])
+    assert [r["id"] for r in s["corrected"]] == [1]
+
+
+@pytest.mark.parametrize("arrival, stalled", [(29, False), (30, True), (31, True)])
+def test_stalled_uses_user_arrival_not_reply_completion(arrival, stalled):
+    rows = [signal_row(1, 0, hands=True), signal_row(2, 45, start=arrival)]
+    s = turnlog.signals(rows, rows[-1]["created_at"])
+    assert bool(s["stalled"]) is stalled
+
+
+def test_summary_keeps_unknown_usage_and_pending_work_visible():
+    row = signal_row(1, 0)
+    row["side"] = {"web_lookup": {"calls": 3, "input": 42, "cached": 0, "output": 7,
+                                  "usage_known": 1, "usage_unknown": 1, "pending_calls": 1, "pending_jobs": 1}}
+    s = turnlog.summary([row], row["created_at"])
+    assert s["side_models"]["web_lookup"]["usage_unknown"] == 1
+    assert s["side_models"]["web_lookup"]["pending_jobs"] == 1
+    text = turnlog.render(s)
+    assert "미상 1번" in text and "진행 중 호출 1번" in text and "남은 검색 1개" in text
+
+
+def test_summary_does_not_claim_old_usage_was_reported_zero():
+    row = signal_row(1, 0)
+    row["side"] = {"web_lookup": {"calls": 1, "input": 0, "cached": 0, "output": 0}}
+    s = turnlog.summary([row], row["created_at"])
+    assert s["side_models"]["web_lookup"]["legacy_calls"] == 1
+    assert "사용량 구분 없는 옛 호출 1번" in turnlog.render(s)

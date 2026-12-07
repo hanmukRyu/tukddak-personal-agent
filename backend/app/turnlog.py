@@ -8,7 +8,7 @@
 무엇을 적지 않는가
 - 대화의 글은 적지 않는다. 선생님의 말도, 비서의 답도, 도구의 인자와 결과도 없다. 숫자와 도구 이름, 그리고 글에서 미리 뽑아 둔 표시 두 개
   (hands_back, user_corrects)만 있다. 걸린 대화를 읽으려면 message_id 로 messages 를 따로 찾아야 하고, 누가 읽어도 되는지는 따로 정한다.
-- 하나 예외가 error 다. 답을 만들다 난 오류의 글을 그대로 적는다(선생님 화면에는 정해 둔 말만 보인다). 모델 쪽 오류 글이 대부분이다.
+- error 에도 원문은 적지 않는다. 정해 둔 오류 분류와 임의 진단 번호만 남긴다. 예외의 글에는 도구 인자나 SQL 파라미터가 들어 있을 수 있다.
 
 신호(signals)는 사람이 읽어 볼 대화를 고르는 어림이다. 틀렸다는 판정이 아니다.
 - stalled: 답이 선생님께 넘기는 말로 끝났고(확인 카드는 없었다) 그 뒤 QUIET_MIN 분 동안 선생님의 말이 없었다.
@@ -29,9 +29,13 @@ import logging
 import re
 import sys
 import time
+import uuid
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
+
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import db
 from .llm import Meter
@@ -43,7 +47,7 @@ QUIET_MIN = 30        # 넘기는 말 뒤에 이만큼 말이 없으면 멈춘 �
 LOG_MARK = "turn_log "
 TAIL = 240            # 답의 끝부분 몇 글자에서 넘기는 말을 찾는가
 
-# 선생님 화면에 보이는 말. 오류의 글은 여기에 싣지 않는다(기록의 error 칸과 서버 로그에 남는다).
+# 선생님 화면에 보이는 말. 오류 원문은 화면·턴 기록·일반 서버 로그 어디에도 싣지 않는다.
 BUSY_TEXT = "(지금 답이 늦어지고 있어요. 잠시 뒤에 같은 말을 한 번 더 보내 주세요.)"
 FAILED_TEXT = "(답을 만들다가 문제가 생겼어요. 같은 말을 한 번 더 보내 주세요.)"
 TRANSIENT = ("overloaded", "rate limit", "timeout", "timed out", "429", "502", "503", "529")
@@ -56,6 +60,32 @@ def is_transient(e: BaseException) -> bool:
 
 def shown_error(e: BaseException) -> str:
     return BUSY_TEXT if is_transient(e) else FAILED_TEXT
+
+
+def error_code(e: BaseException) -> str:
+    """예외 내용·SQL 파라미터·임의 클래스 이름 없이 로그를 연결할 진단 코드만 만든다."""
+    status = getattr(e, "status_code", None)
+    if isinstance(e, SQLAlchemyError):
+        category = "database_error"
+    elif isinstance(e, TimeoutError):
+        category = "timeout"
+    elif type(status) is int and 400 <= status <= 599:
+        category = "rate_limited" if status == 429 else "provider_error"
+    elif isinstance(e, ConnectionError):
+        category = "connection_error"
+    else:
+        category = "internal_error"
+    return f"{category} ref={uuid.uuid4().hex}"
+
+
+_ERROR_CODE = re.compile(r"(?:database_error|timeout|rate_limited|provider_error|connection_error|internal_error) ref=[0-9a-f]{32}")
+
+
+def safe_error(value: str | None) -> str | None:
+    """옛 원문 오류나 잘못 들어온 값도 새 기록·요약으로 다시 내보내지 않는다."""
+    if not value:
+        return None
+    return value if _ERROR_CODE.fullmatch(value) else "redacted_error"
 
 
 # ---------------------------------------------------------------- 글에서 뽑는 표시 두 개
@@ -127,7 +157,8 @@ class Turn:
 
     def tool_done(self, ui: dict, ms: int | None) -> None:
         """화면 이벤트 하나를 도구 한 번의 결과로 적는다: ok, error, asked(선생님께 여쭤볼 것이 남았다), approval(확인 카드)."""
-        status = "approval" if ui.get("type") == "approval" else str(ui.get("status") or "ok")
+        approval = ui.get("type") == "approval" or (ui.get("card") or {}).get("kind") == "approval"
+        status = "approval" if approval else str(ui.get("status") or "ok")
         self.tools.append({"name": ui.get("name") or "", "status": status, "ms": ms})
 
 
@@ -143,7 +174,7 @@ def write(turn: Turn, message_id: int | None, answer: str) -> None:
             "side": turn.side.snapshot(), "tools": turn.tools,
             "tool_errors": sum(t["status"] == "error" for t in turn.tools),
             "approvals": sum(t["status"] == "approval" for t in turn.tools),
-            "hit_round_cap": turn.hit_round_cap, "error": (turn.error or "")[:2000] or None,
+            "hit_round_cap": turn.hit_round_cap, "error": safe_error(turn.error),
             "hands_back": hands_back(answer), "user_corrects": turn.kind == "turn" and corrects(turn.user_text),
         }
         saved = db.one(
@@ -156,8 +187,8 @@ def write(turn: Turn, message_id: int | None, answer: str) -> None:
                returning id, created_at""",
             **{**row, "side": db.jsonb(row["side"]), "tools": db.jsonb(row["tools"])})
         log.info(LOG_MARK + json.dumps({**row, **saved}, ensure_ascii=False, default=str))
-    except Exception:  # noqa: BLE001
-        log.exception("turn_log not written")
+    except Exception as e:  # noqa: BLE001
+        log.error("turn_log not written: %s", error_code(e))
 
 
 # ---------------------------------------------------------------- 모아 보기
@@ -205,26 +236,36 @@ def signals(log_rows: list[dict], now: datetime, since: datetime | None = None, 
     quiet = timedelta(minutes=quiet_min)
     out: dict[str, list[dict]] = {k: [] for k in ("stalled", "after_tool_error", "corrected", "slow", "failed", "round_cap")}
     by_user: dict[str, list[dict]] = {}
-    for r in sorted(log_rows, key=lambda r: r["id"]):
+    for r in sorted(log_rows, key=lambda r: (r["created_at"], r["id"])):
         by_user.setdefault(r["user_id"], []).append(r)
     for mine in by_user.values():
-        for i, r in enumerate(mine):
+        # 답의 완료 순서와 선생님의 발화 순서는 다르다. followup 은 발화가 아니고,
+        # 오래 걸린 턴의 입력은 나중에 끝난 다른 답보다 먼저 도착했을 수 있다.
+        answers = [(r["created_at"], r["id"]) for r in mine]
+        utterances = sorted((_started(r), r["id"]) for r in mine if r["kind"] == "turn")
+        corrected = set()
+        for said in mine:
+            if said["kind"] == "turn" and said.get("user_corrects"):
+                previous = bisect_left(answers, (_started(said), said["id"])) - 1
+                if previous >= 0:
+                    corrected.add(mine[previous]["id"])
+        for r in mine:
             if (since and r["created_at"] < since) or (until and r["created_at"] >= until):
                 continue
-            after = mine[i + 1] if i + 1 < len(mine) else None
-            said = next((x for x in mine[i + 1:] if x["kind"] == "turn"), None)      # 선생님의 다음 말
             if r.get("hands_back") and not r.get("approvals") and not r.get("error"):
-                gap = _started(after) - r["created_at"] if after else now - r["created_at"]
+                next_speech = bisect_right(utterances, (r["created_at"], r["id"]))
+                at = utterances[next_speech][0] if next_speech < len(utterances) else now
+                gap = at - r["created_at"]
                 if gap >= quiet:
                     out["stalled"].append(_point(r))
             if r.get("tool_errors"):
                 out["after_tool_error"].append(_point(r))
-            if said and said.get("user_corrects") and _started(said) - r["created_at"] < quiet:
+            if r["id"] in corrected:
                 out["corrected"].append(_point(r))
             if (r.get("total_ms") or 0) >= SLOW_MS:
                 out["slow"].append(_point(r))
             if r.get("error"):
-                out["failed"].append({**_point(r), "error": r["error"][:300]})
+                out["failed"].append({**_point(r), "error": safe_error(r["error"])})
             if r.get("hit_round_cap"):
                 out["round_cap"].append(_point(r))
     return out
@@ -256,9 +297,13 @@ def summary(log_rows: list[dict], now: datetime, since: datetime | None = None, 
             if t.get("ms") is not None:
                 s["ms"].append(t["ms"])
         for name, u in (r.get("side") or {}).items():
-            s = side.setdefault(name, {"calls": 0, "input": 0, "cached": 0, "output": 0})
+            s = side.setdefault(name, {"calls": 0, "input": 0, "cached": 0, "output": 0,
+                                       "usage_known": 0, "usage_unknown": 0, "pending_calls": 0, "pending_jobs": 0,
+                                       "legacy_calls": 0})
             for k in s:
                 s[k] += int(u.get(k) or 0)
+            if "usage_known" not in u:      # 예전 기록에는 토큰 미상과 실제 0을 가를 정보가 없다
+                s["legacy_calls"] += int(u.get("calls") or 0)
     total_in, total_cached = sum(r["input_tokens"] for r in told), sum(r["cached_tokens"] or 0 for r in told)
     return {
         "since": _kst(since) if since else None, "until": _kst(until or now),
@@ -308,7 +353,10 @@ def render(s: dict) -> str:
     lines += [f"  {n}: {v['calls']}번, 못 함 {v['error']}, 확인 카드 {v['approval']}, 평균 {sec(v['ms_avg'])}" for n, v in s["tools"].items()] or ["  (없음)"]
     if s["side_models"]:
         lines += ["", "도구 안에서 부른 모델"]
-        lines += [f"  {n}: {v['calls']}번, 입력 {num(v['input'])} (캐시 {num(v['cached'])}), 출력 {num(v['output'])}" for n, v in s["side_models"].items()]
+        lines += [f"  {n}: {v['calls']}번, 보고된 토큰 입력 {num(v['input'])} (캐시 {num(v['cached'])}), 출력 {num(v['output'])}"
+                  f" · 사용량 확인 {v['usage_known']}번, 미상 {v['usage_unknown']}번, 진행 중 호출 {v['pending_calls']}번,"
+                  f" 남은 검색 {v['pending_jobs']}개, 사용량 구분 없는 옛 호출 {v['legacy_calls']}번"
+                  for n, v in s["side_models"].items()]
     lines += ["", "읽어 볼 턴 (대화의 글은 messages 에서 message_id 로 찾는다)"]
     for key, name in SIGNAL_NAMES.items():
         hits = s["signals"][key]
