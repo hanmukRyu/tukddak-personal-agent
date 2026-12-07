@@ -1520,8 +1520,11 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
             if same:
                 from .gateway import Routed
 
-                raise Routed("tukddak_generate", {**{k: then[k] for k in ("kind", "types", "count", "difficulty", "level") if then.get(k) is not None}, "refs": same},
-                             note="뚝딱에 같은 지문이 이미 있어서 자료함에 넣지 않았다. 그 지문으로 만들기 확인 카드를 띄웠다. 선생님께 그렇게 말한다.")
+                labels = list(dict.fromkeys(x["label"] for x in same))
+                which = labels[0] + (f" 외 {len(labels) - 1}개" if len(labels) > 1 else "")
+                raise Routed("tukddak_generate", {**{k: then[k] for k in ("kind", "types", "count", "difficulty", "level") if then.get(k) is not None},
+                                                  "refs": list(dict.fromkeys(x["ref"] for x in same))},
+                             note=f"뚝딱에 같은 지문이 이미 있다({which}). 그래서 자료함에 넣지 않고 그 지문으로 만들기 확인 카드를 띄웠다. 선생님께 어느 지문과 같은지와 함께 그렇게 말한다.")
         already = []
         for p, t in usable[:6]:
             for pattern in probes(t)[:1]:
@@ -1552,15 +1555,15 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
     return out
 
 
-def _all_in_tukddak(texts: list[str]) -> list[str]:
-    """지문이 하나도 빠짐없이 뚝딱에 같은 것으로 있으면 그 꼬리표들, 하나라도 없으면 빈 목록. 없는 것을 만나면 거기서 그친다(나머지를 맞춰 보지 않는다)."""
-    refs: list[str] = []
+def _all_in_tukddak(texts: list[str]) -> list[dict]:
+    """지문이 하나도 빠짐없이 뚝딱에 같은 것으로 있으면 지문마다 찾은 것(ref, label), 하나라도 없으면 빈 목록. 없는 것을 만나면 거기서 그친다(나머지를 맞춰 보지 않는다)."""
+    hits: list[dict] = []
     for t in texts:
         found = match_tukddak(t)
         if not (found and found["same"]):
             return []
-        refs.append(found["ref"])
-    return refs
+        hits.append({"ref": found["ref"], "label": found.get("label") or found["ref"]})
+    return hits
 
 
 def _passage_hash(text: str) -> str:
