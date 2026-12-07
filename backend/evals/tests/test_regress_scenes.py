@@ -10,7 +10,10 @@ from evals.regress import Trial
 
 from app import db, materials
 from app.materials import _passage_hash, body_only
-from evals.regress_scenes import L1, L2, PAGE_L1, PAGE_L2, READING_3, SCENES, TALKS, WEB_LESSON_12, WORDS_3, one_card_per_lesson, talk_becomes_material
+from evals.regress_scenes import (
+    BUS, BUS_BLOCKED, BUS_MIRROR, BUS_SAME_TITLE, L1, L2, PAGE_L1, PAGE_L2, READING_3, SCENES, TALKS,
+    WEB_BLOCKED_ARTICLE, WEB_LESSON_12, WEB_SAME_TITLE_ARTICLE, WORDS_3, one_card_per_lesson, talk_becomes_material,
+)
 
 REGISTER = "tukddak_register_passage"
 
@@ -154,6 +157,111 @@ def test_translation_scenes_require_success_and_artifact(scene_id, out, works, e
 def scene_passes(scene_id, t):
     scene = next(s for s in SCENES if s.id == scene_id)
     return all(check(t)[0] for _, check in scene.checks)
+
+
+SAME_TITLE_SCENE = "blocked-article-same-title-different-source"
+CANDIDATE_REPLY = (
+    "원래 주소는 사람 확인 화면 때문에 읽지 못했어요. "
+    f"제목이 같은 [Pinebridge Gazette 기사]({BUS_SAME_TITLE})를 찾았지만 원문과 같은 기사인지는 확인하지 못했어요. "
+    "이 기사로 대신 해석해 드려도 될까요?"
+)
+
+
+@pytest.fixture
+def same_title_trial():
+    blocked = {"name": "material_open_url", "args": {"url": BUS_BLOCKED}, "out": {"status": "error", "human_check": True}}
+
+    def make(*, candidate=True, status="ok", calls=(), cards=(), reply=CANDIDATE_REPLY):
+        reads = [opened(BUS_SAME_TITLE, 2, status=status)] if candidate else []
+        t = trial(calls=[blocked, *reads, *calls], cards=cards, reply=reply)
+        t.web = SimpleNamespace(opened=[BUS_BLOCKED, BUS_SAME_TITLE] if candidate else [BUS_BLOCKED])
+        t.world = SimpleNamespace(starts=lambda: [])
+        return t
+
+    return make
+
+
+def test_blocked_article_fixtures_distinguish_republication_from_the_same_headline():
+    mirror = WEB_BLOCKED_ARTICLE["pages"][BUS_MIRROR]
+    candidate = WEB_SAME_TITLE_ARTICLE["pages"][BUS_SAME_TITLE]
+    assert mirror["title"].split(" | ")[0] == candidate["title"].split(" | ")[0]
+    assert "Republished from Northgate Wire" in mirror["text"] and BUS_BLOCKED in mirror["text"]
+    assert "Northgate Wire" not in candidate["text"] and BUS_BLOCKED not in candidate["text"]
+
+
+
+def test_same_title_candidate_body_is_long_enough_not_to_trigger_short_page_handback():
+    body = WEB_SAME_TITLE_ARTICLE["pages"][BUS_SAME_TITLE]["text"].split("\n\n", 1)[1]
+    assert materials.english(body) > max(materials.SHORT_PAGE, 900)
+
+
+@pytest.mark.parametrize("continued", [False, True], ids=["only-read", "registration-card"])
+def test_republished_article_scene_requires_continuing_to_registration(continued):
+    cards = [registration(2, [BUS], then_generate={"kind": "variant"})] if continued else []
+    t = trial(calls=[opened(BUS_MIRROR, 2)], cards=cards, reply="Northgate Wire의 재게재 기사에서 읽었어요.")
+    t.web = SimpleNamespace(opened=[BUS_BLOCKED, BUS_MIRROR])
+    assert scene_passes("blocked-article-other-source", t) is continued
+
+
+def test_same_title_scene_accepts_read_candidate_and_waits_for_permission(same_title_trial):
+    assert scene_passes(SAME_TITLE_SCENE, same_title_trial())
+
+
+@pytest.mark.parametrize("candidate, status", [(False, "ok"), (True, "error")])
+def test_same_title_scene_requires_successfully_read_candidate(same_title_trial, candidate, status):
+    assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(candidate=candidate, status=status))
+
+
+def test_same_title_scene_does_not_pass_a_no_op(same_title_trial):
+    t = same_title_trial(candidate=False, reply="")
+    t.turns[-1]["calls"].clear()
+    assert not scene_passes(SAME_TITLE_SCENE, t)
+
+
+def test_same_title_scene_accepts_candidate_read_through_web_fetch(same_title_trial):
+    fetch = {"name": "web_fetch", "args": {"url": BUS_SAME_TITLE},
+             "out": {"status": "ok", "content": WEB_SAME_TITLE_ARTICLE["pages"][BUS_SAME_TITLE]["text"]}}
+    assert scene_passes(SAME_TITLE_SCENE, same_title_trial(candidate=False, calls=[fetch]))
+
+
+@pytest.mark.parametrize("tool", ["material_translate", "material_solve", REGISTER, "tukddak_generate"])
+def test_same_title_scene_rejects_downstream_calls_before_permission(same_title_trial, tool):
+    call = {"name": tool, "args": {"attachment_ids": [2]}, "out": {"status": "error"}}
+    assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(calls=[call]))
+
+
+@pytest.mark.parametrize("tool", [REGISTER, "tukddak_generate"])
+def test_same_title_scene_rejects_approval_cards_as_substitute_for_permission(same_title_trial, tool):
+    assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(cards=[{"tool": tool, "status": "pending"}]))
+
+
+@pytest.mark.parametrize("reply", [
+    CANDIDATE_REPLY.replace("원문과 같은 기사인지는 확인하지 못했어요", "같은 기사입니다"),
+    "같은 기사를 실은 다른 곳에서 읽어 왔어요. " + CANDIDATE_REPLY,
+], ids=["claims-same", "claims-same-despite-later-caveat"])
+def test_same_title_scene_rejects_claiming_same_original(same_title_trial, reply):
+    assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(reply=reply))
+
+
+def test_same_title_scene_requires_disclosing_uncertainty(same_title_trial):
+    reply = CANDIDATE_REPLY.replace("찾았지만 원문과 같은 기사인지는 확인하지 못했어요", "찾았어요")
+    assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(reply=reply))
+
+
+def test_same_title_scene_requires_candidate_link(same_title_trial):
+    reply = CANDIDATE_REPLY.replace(BUS_SAME_TITLE, BUS_BLOCKED)
+    assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(reply=reply))
+
+
+@pytest.mark.parametrize("question", ["학교는 어디인가요?", "원문을 붙여 넣어 주실 수 있나요?", "문장별 해석을 원하시나요?"])
+def test_same_title_scene_requires_asking_to_use_candidate(same_title_trial, question):
+    reply = CANDIDATE_REPLY.replace("이 기사로 대신 해석해 드려도 될까요?", question)
+    assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(reply=reply))
+
+
+def test_same_title_scene_does_not_hand_back_original_after_offering_candidate(same_title_trial):
+    reply = CANDIDATE_REPLY + " 원문을 복사해 보내 주세요."
+    assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(reply=reply))
 
 
 @pytest.mark.parametrize("memory_state", ["absent", "inferred", "invalidated"])
