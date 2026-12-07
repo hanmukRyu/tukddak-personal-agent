@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import queue
 import re
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Protocol
 
@@ -26,6 +28,7 @@ class LLMResult:
     text: str
     tool_calls: list[ToolCall] = field(default_factory=list)
     raw_items: list[dict[str, Any]] = field(default_factory=list)
+    usage: dict[str, int] | None = None      # 이 호출의 토큰: input, cached(입력 가운데 캐시에서 읽은 것), output. 모델이 알려 주지 않으면 None
 
 
 class LLM(Protocol):
@@ -84,6 +87,64 @@ def to_chat_messages(instructions: str, items: list[dict]) -> list[dict]:
 def _strip_fence(text: str) -> str:
     m = re.search(r"\{.*\}", text, re.S)
     return m.group(0) if m else text
+
+
+# ---------------------------------------------------------------------------
+# 토큰 세기. 대화 모델의 토큰은 LLMResult.usage 로 돌려준다. 도구 안에서 부른 모델(조회 담당, 자료 담당, 웹 요약)은
+# 부른 쪽이 결과를 받지 않으므로, 그 턴의 Meter 에 도구 이름으로 모아 둔다(app/turnlog.py 가 턴 기록에 적는다).
+# ---------------------------------------------------------------------------
+
+class Meter:
+    """한 턴 동안 도구 안에서 부른 모델 호출을 이름별로 모은다."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._by: dict[str, dict[str, int]] = {}
+
+    def add(self, label: str, usage: dict[str, int] | None, ms: int) -> None:
+        with self._lock:
+            s = self._by.setdefault(label, {"calls": 0, "input": 0, "cached": 0, "output": 0, "ms": 0})
+            s["calls"] += 1
+            s["ms"] += ms
+            for k in ("input", "cached", "output"):
+                s[k] += int((usage or {}).get(k) or 0)
+
+    def snapshot(self) -> dict[str, dict[str, int]]:
+        with self._lock:
+            return {k: dict(v) for k, v in self._by.items()}
+
+
+_meter: contextvars.ContextVar[tuple[Meter, str] | None] = contextvars.ContextVar("pa_llm_meter", default=None)
+
+
+@contextmanager
+def metering(meter: Meter, label: str) -> Iterator[None]:
+    """이 안에서 부른 모델 호출을 meter 에 label 로 모은다. 여기서 띄운 스레드(db.spawn)도 이어받는다."""
+    token = _meter.set((meter, label))
+    try:
+        yield
+    finally:
+        _meter.reset(token)
+
+
+def usage_of(u: Any) -> dict[str, int] | None:
+    """공급자가 돌려준 사용량을 한 모양으로 바꾼다. Responses 는 input_tokens, Chat Completions 는 prompt_tokens 로 준다."""
+    if u is None:
+        return None
+    get = (lambda o, k: o.get(k) if isinstance(o, dict) else getattr(o, k, None))
+    inp = get(u, "input_tokens") if get(u, "input_tokens") is not None else get(u, "prompt_tokens")
+    out = get(u, "output_tokens") if get(u, "output_tokens") is not None else get(u, "completion_tokens")
+    if inp is None and out is None:
+        return None
+    details = get(u, "input_tokens_details") or get(u, "prompt_tokens_details")
+    return {"input": int(inp or 0), "cached": int((get(details, "cached_tokens") if details is not None else 0) or 0), "output": int(out or 0)}
+
+
+def _note(usage: dict[str, int] | None, started: float) -> None:
+    """모델 호출 하나가 끝났다. 턴의 Meter 가 걸려 있으면(도구 안에서 부른 호출) 거기에 더한다."""
+    m = _meter.get()
+    if m is not None:
+        m[0].add(m[1], usage, int((time.monotonic() - started) * 1000))
 
 
 STREAM_GAP_SEC = float(os.getenv("LLM_STREAM_GAP_SEC", "45"))        # 이벤트와 이벤트 사이
@@ -157,6 +218,7 @@ def responses_final(gap: float = 90, attempts: int = 3, on_event: Callable[[Any]
         from openai import Timeout   # SDK 가 쓰는 HTTP 라이브러리의 것(httpx 의 Timeout 을 넘기면 환경에 따라 거절된다)
 
         _stream_client = openai_client(timeout=Timeout(180, read=75, connect=15), max_retries=0)
+    started = time.monotonic()
     for attempt in range(attempts):
         events = watched(lambda: _stream_client.responses.stream(**kwargs), lambda s: s.get_final_response(),
                          gap=gap, first=STREAM_FIRST_SEC)
@@ -169,6 +231,7 @@ def responses_final(gap: float = 90, attempts: int = 3, on_event: Callable[[Any]
                 if on_event is not None:
                     on_event(ev)
         except StopIteration as done:
+            _note(usage_of(getattr(done.value, "usage", None)), started)
             return done.value
         except TimeoutError:
             if attempt == attempts - 1:
@@ -211,6 +274,7 @@ class OpenAILLM:
             kwargs["tools"] = tools
         if settings.llm_effort:
             kwargs["reasoning"] = {"effort": settings.llm_effort}
+        started = time.monotonic()
         events = watched(lambda: self.stream_client.responses.stream(**kwargs), lambda s: s.get_final_response(),
                          first=STREAM_FIRST_SEC)
         while True:
@@ -226,20 +290,27 @@ class OpenAILLM:
             if item.type == "function_call":
                 calls.append(ToolCall(item.call_id, item.name, _parse_args(item.arguments)))
         raw = [item.model_dump(exclude_none=True) for item in resp.output]
-        yield ("done", LLMResult(resp.output_text or "", calls, raw))
+        usage = usage_of(getattr(resp, "usage", None))
+        _note(usage, started)
+        yield ("done", LLMResult(resp.output_text or "", calls, raw, usage))
 
     def _stream_chat(self, instructions: str, input: list[dict], tools: list[dict], model: str) -> Iterator[tuple[str, Any]]:
         messages = to_chat_messages(instructions, input)
-        if model_family(model) == "google" and not settings.llm_base_url:
+        direct_gemini = model_family(model) == "google" and not settings.llm_base_url
+        if direct_gemini:
             for m in messages:
                 if m.get("tool_calls") and not m["tool_calls"][0].get("extra_content"):
                     m["tool_calls"][0]["extra_content"] = GEMINI_NO_SIGNATURE
         kwargs: dict[str, Any] = dict(model=model, messages=messages, stream=True, max_tokens=4000)
+        if direct_gemini:      # 이 설정이 있어야 토큰 수를 마지막 조각에 실어 준다(2026-12-07 에 직접 불러 확인). 게이트웨이를 거칠 때는 확인하지 못해 넣지 않는다
+            kwargs["stream_options"] = {"include_usage": True}
         if tools:
             kwargs["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                                  "parameters": t["parameters"]}} for t in tools]
         text, acc = "", {}
+        usage, started = None, time.monotonic()
         for chunk in watched(lambda: self.stream_client.chat.completions.create(**kwargs)):
+            usage = usage_of(getattr(chunk, "usage", None)) or usage      # 사용량은 마지막 조각에 실려 온다(보내 주는 공급자만)
             if not chunk.choices:
                 continue
             d = chunk.choices[0].delta
@@ -262,7 +333,8 @@ class OpenAILLM:
             raw.append({"role": "assistant", "content": text})
         raw += [{"type": "function_call", "call_id": c.call_id, "name": c.name, "arguments": json.dumps(c.arguments, ensure_ascii=False),
                  **({"extra_content": e["extra"]} if e["extra"] else {})} for c, e in zip(calls, found)]
-        yield ("done", LLMResult(text, calls, raw))
+        _note(usage, started)
+        yield ("done", LLMResult(text, calls, raw, usage))
 
     # ---- 구조화 출력
     def complete_json(self, *, instructions: str, input: str, schema: dict, small: bool = True, model: str | None = None,
@@ -271,6 +343,7 @@ class OpenAILLM:
         """on_text 를 주면 답이 써지는 동안 지금까지의 글자를 넘겨준다(앞쪽 칸이 채워지는 대로 다음 일을 먼저 시작할 때 쓴다).
         images 를 주면 그 그림(JPEG)들을 글과 함께 보여 준다."""
         model = model or (settings.llm_small_model if small else settings.llm_model)
+        started = time.monotonic()
         if images:
             import base64
 
@@ -283,6 +356,7 @@ class OpenAILLM:
                               {"role": "user", "content": [{"type": "text", "text": input}] + [
                                   {"type": "image_url", "image_url": {"url": p["image_url"]}} for p in parts[1:]]}],
                     response_format={"type": "json_schema", "json_schema": {"name": "out", "strict": True, "schema": schema}})
+                _note(usage_of(getattr(r, "usage", None)), started)
                 return json.loads(_strip_fence(r.choices[0].message.content or "{}"))
             input = [{"role": "user", "content": parts}]      # type: ignore[assignment]
         if _is_openai_model(model):
@@ -306,6 +380,7 @@ class OpenAILLM:
             messages=[{"role": "system", "content": instructions + "\nJSON 만 출력한다."}, {"role": "user", "content": input}],
             response_format={"type": "json_schema", "json_schema": {"name": "out", "strict": True, "schema": schema}},
         )
+        _note(usage_of(getattr(r, "usage", None)), started)
         return json.loads(_strip_fence(r.choices[0].message.content or "{}"))
 
 
