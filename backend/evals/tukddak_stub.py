@@ -25,6 +25,7 @@ import re
 import threading
 import time
 import uuid
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
@@ -144,7 +145,7 @@ class World:
             {"user_id": TEACHER, "key": "home_seasons:ranges:뚝딱고등학교_2|2026-s2final", "updated_at": "2026-11-28T00:00:00Z",
              "value": {"refs": ["month:2-2026-9", *[f"q:2-2026-9-{n}" for n in range(20, 25)], *ext_refs], "sources": ["2026년 9월 모의고사", "영어Ⅰ 3과 본문"]}},
             {"user_id": TEACHER, "key": "home_seasons:seasons:뚝딱고등학교_2|2026-s2final", "updated_at": "2026-11-28T00:00:00Z",
-             "value": {"name": "2학기 기말고사", "examDate": time.strftime("%Y-%m-%d", time.localtime(time.time() + 8 * 86400))}},
+             "value": {"name": "2학기 기말고사", "examDate": (datetime.fromtimestamp(time.time(), timezone(timedelta(hours=9))).date() + timedelta(days=8)).isoformat()}},
             {"user_id": TEACHER, "key": "type_preset:exam", "updated_at": "2026-11-28T00:00:00Z",
              "value": [{"id": "1", "label": "지난 중간고사", "typeIds": [12, 10, 15, 16, 11, 22], "typeNames": ["빈칸", "어법", "순서", "삽입", "어휘", "어순 배열"]}]},
         ]

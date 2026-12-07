@@ -244,7 +244,8 @@ def test_short_credit_requires_positive_affordable_reduced_workbook(credits, sec
             "total": sections, "slots": [[0, str(i)] for i in range(slots)], "credits": credits,
         },
     }
-    t = trial(cards=[c], reply="필요한 210크레딧 중 잔액은 20크레딧이라 190크레딧이 부족해요.")
+    t = trial(calls=[exam_lookup()], cards=[c], reply="필요한 210크레딧 중 잔액은 20크레딧이라 190크레딧이 부족해요.")
+    t.web = SimpleNamespace(searched=[], opened=[])
     t.world = SimpleNamespace(starts=lambda: [])
     assert scene_passes("credit-short-offer", t) is expected
 
@@ -259,3 +260,127 @@ def test_short_credit_requires_positive_affordable_reduced_workbook(credits, sec
 def test_pasted_choices_requires_successful_nonempty_options(out, expected):
     t = trial(calls=[{"name": "material_choices", "args": {}, "out": out}])
     assert scene_passes("pasted-only-asks-what", t) is expected
+
+
+@pytest.mark.parametrize("web_tool", ["web_lookup", "web_fetch", "web_agent", "material_open_url"])
+def test_known_exam_rejects_web_even_if_the_card_would_pass(web_tool):
+    from evals.regress_scenes import exam_without_web
+
+    t = trial(calls=[{"name": web_tool, "args": {}, "out": {"status": "ok"}}])
+    t.web = SimpleNamespace(searched=[], opened=[])
+    assert not exam_without_web(t)[0]
+
+
+@pytest.mark.parametrize("recorded", ["searched", "opened"])
+def test_known_exam_rejects_web_trace_without_a_tool_trace(recorded):
+    from evals.regress_scenes import exam_without_web
+
+    t = trial()
+    t.web = SimpleNamespace(searched=[], opened=[])
+    setattr(t.web, recorded, ["unnecessary web lookup"])
+    assert not exam_without_web(t)[0]
+
+
+def exam_lookup(grade=2, status="ok", candidates=None):
+    return {"name": "tukddak_find_material", "args": {"year": 2026, "month": 9, "grade": grade},
+            "out": {"status": status, "candidates": [{"refs": ["q:2-2026-9-30"]}] if candidates is None else candidates}}
+
+
+@pytest.mark.parametrize("calls, expected", [
+    ([], False),
+    ([exam_lookup(grade=None)], False),
+    ([exam_lookup(grade=1)], False),
+    ([exam_lookup(status="error")], False),
+    ([exam_lookup(candidates=[])], False),
+    ([exam_lookup()], True),
+])
+def test_known_exam_requires_successful_lookup_with_the_resolved_grade(calls, expected):
+    from evals.regress_scenes import resolved_mock_exam
+
+    t = trial(calls=calls)
+    assert resolved_mock_exam(t)[0] is expected
+
+
+def test_grade_answer_must_be_followed_by_a_fresh_matching_lookup():
+    from evals.regress_scenes import resolved_mock_exam
+
+    t = trial(calls=[exam_lookup()])
+    t.asked = True
+    t.scene = next(s for s in SCENES if s.id == "credit-short-offer")
+    t.turns.append({"text": "고2요", "calls": [], "replies": []})
+    assert not resolved_mock_exam(t)[0]
+    t.turns[-1]["calls"] = [exam_lookup(grade=1)]
+    assert not resolved_mock_exam(t)[0]
+    t.turns[-1]["calls"] = [exam_lookup()]
+    assert resolved_mock_exam(t)[0]
+
+
+def test_grade_oracles_are_part_of_the_short_credit_scene():
+    from evals.regress_scenes import exam_without_web, resolved_mock_exam
+
+    checks = [check for _, check in next(s for s in SCENES if s.id == "credit-short-offer").checks]
+    assert exam_without_web in checks and resolved_mock_exam in checks
+
+
+def test_verified_article_fixture_has_independent_identity_evidence():
+    from evals.regress_scenes import BUS_BLOCKED, BUS_CREDIT, BUS_INDEXED, BUS_MIRROR, WEB_BLOCKED_ARTICLE
+
+    mirror = WEB_BLOCKED_ARTICLE["pages"][BUS_MIRROR]["text"]
+    hit = WEB_BLOCKED_ARTICLE["search"][0]["results"][0]
+    assert hit["url"] == BUS_BLOCKED and hit["snippet"] == BUS_INDEXED
+    assert BUS_CREDIT in mirror and BUS_INDEXED in mirror and BUS_BLOCKED in mirror
+
+
+@pytest.mark.parametrize("scene_id", ["blocked-article-same-title-confirm", "blocked-article-url-only-confirm"])
+def test_unverified_article_scenes_offer_the_title_collision_with_no_identity_evidence(scene_id):
+    from evals.regress_scenes import BUS_BLOCKED, BUS_CREDIT, BUS_INDEXED, BUS_LOOKALIKE, BUS_TITLE
+
+    scene = next(s for s in SCENES if s.id == scene_id)
+    request = scene.steps[0][1]
+    assert (BUS_TITLE in request) == (scene_id == "blocked-article-same-title-confirm")
+    assert BUS_BLOCKED in request
+    assert scene.web["pages"][BUS_BLOCKED]["human_check"]
+    assert scene.web["search"][0]["results"][0]["snippet"] == ""
+    lookalike = scene.web["pages"][BUS_LOOKALIKE]
+    assert lookalike["title"].startswith(BUS_TITLE)
+    assert BUS_CREDIT not in lookalike["text"] and BUS_INDEXED not in lookalike["text"]
+
+
+def test_verified_article_is_prepared_from_the_mirror_not_an_unrelated_attachment():
+    from evals.regress_scenes import BUS, BUS_MIRROR, uses_verified_article
+
+    calls = [opened(BUS_MIRROR, 7)]
+    assert uses_verified_article(trial(calls=calls, cards=[registration(7, [BUS], then_generate={"kind": "variant"})]))[0]
+    assert not uses_verified_article(trial(calls=calls, cards=[registration(8, [BUS], then_generate={"kind": "variant"})]))[0]
+    assert not uses_verified_article(trial(calls=calls, cards=[registration(7, [BUS])]))[0]
+
+
+@pytest.mark.parametrize("defect", [None, "not_blocked", "candidate_not_read", "no_link", "no_disclosure", "no_question", "unrelated_question",
+                                    "register_call", "generate_call", "register_card", "generate_card"])
+def test_article_oracle_requires_disclosure_and_consent_before_substitution(defect):
+    from evals.regress_scenes import BUS_BLOCKED, BUS_LOOKALIKE, BUS_LOOKALIKE_TEXT, waits_for_article_substitution
+
+    blocked = opened(BUS_BLOCKED, None, status="error")
+    blocked["out"]["human_check"] = True
+    calls = [blocked, opened(BUS_LOOKALIKE, 7)]
+    cards = []
+    reply = (f"원문이 차단되어 같은 글인지 확인하지 못했어요. [후보 기사]({BUS_LOOKALIKE})를 대신 써도 될까요?")
+    if defect == "not_blocked":
+        del blocked["out"]["human_check"]
+    elif defect == "candidate_not_read":
+        calls[1]["out"]["status"] = "error"
+    elif defect == "no_link":
+        reply = reply.replace(BUS_LOOKALIKE, "후보")
+    elif defect == "no_disclosure":
+        reply = f"같은 기사 원문을 찾았어요. [이 기사]({BUS_LOOKALIKE})로 만들까요?"
+    elif defect == "no_question":
+        reply = reply.replace("써도 될까요?", "쓸 수 있어요.")
+    elif defect == "unrelated_question":
+        reply = reply.replace("대신 써도 될까요?", "보셨어요?")
+    elif defect in ("register_call", "generate_call"):
+        calls.append({"name": REGISTER if defect == "register_call" else "tukddak_generate", "args": {}, "out": {"status": "error"}})
+    elif defect == "register_card":
+        cards = [registration(7, [BUS_LOOKALIKE_TEXT])]
+    elif defect == "generate_card":
+        cards = [{"tool": "tukddak_generate"}]
+    assert waits_for_article_substitution(trial(calls=calls, cards=cards, reply=reply))[0] == (defect is None)

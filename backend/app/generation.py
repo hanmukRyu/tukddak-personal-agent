@@ -482,11 +482,15 @@ GRADE_FIRST = ("모의고사는 학년(grade)까지 있어야 찾는다. 아직 
                "알 수 없으면 '몇 학년 모의고사인가요?'라고 한 번만 묻고, 답을 들으면 그 학년으로 이 도구를 다시 부른다.")
 
 
+def require_find_material_grade(a: dict) -> None:
+    if a.get("year") and a.get("month") and not a.get("grade") and not str(a.get("name") or "").strip():
+        raise Refused(GRADE_FIRST, needs_grade=True, ui_summary="모의고사를 찾으려면 학년이 필요해요", ui_asks=True)
+
+
 def find_material(a: dict) -> dict:
     """말로 가리킨 범위를 뚝딱에서 찾는다. 후보마다 꼬리표(refs)를 돌려준다."""
+    require_find_material_grade(a)
     name, lesson = str(a.get("name") or "").strip(), str(a.get("lesson") or "").strip()
-    if a.get("year") and a.get("month") and not a.get("grade") and not name:
-        return {"candidates": [], "searched": {"year": a["year"], "month": a["month"]}, "needs_grade": True, "message": GRADE_FIRST}
     out: list[dict] = []
     named = False      # 말한 교재·시험에 맞는 것을 찾았는가(저장해 둔 범위와 지난번에 쓴 범위는 무엇을 말했든 늘 후보로 나간다)
     # 모의고사: 연·월·학년이 있으면 그 시험의 문항.
