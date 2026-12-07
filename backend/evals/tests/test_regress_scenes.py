@@ -25,8 +25,9 @@ def trial(*, calls=(), cards=(), first_reply="", reply=""):
     return t
 
 
-def opened(url, attach_id, *, status="ok"):
-    return {"name": "material_open_url", "args": {"url": url}, "out": {"status": status, "attachment_id": attach_id}}
+def opened(url, attach_id, *, status="ok", inspect_only=False):
+    inspection = {"inspect_only": True} if inspect_only else {}
+    return {"name": "material_open_url", "args": {"url": url, **inspection}, "out": {"status": status, "attachment_id": attach_id, **inspection}}
 
 
 def registration(attach_id, texts, **extra):
@@ -159,6 +160,15 @@ def scene_passes(scene_id, t):
     return all(check(t)[0] for _, check in scene.checks)
 
 
+MIRROR_REPLY = f"Northgate Wire 기사를 허가받아 전재한 [Moraenae Herald]({BUS_MIRROR})에서 읽었어요."
+
+
+def blocked_original():
+    call = opened(BUS_BLOCKED, None, status="error")
+    call["out"]["human_check"] = True
+    return call
+
+
 SAME_TITLE_SCENE = "blocked-article-same-title-different-source"
 CANDIDATE_REPLY = (
     "원래 주소는 사람 확인 화면 때문에 읽지 못했어요. "
@@ -172,7 +182,7 @@ def same_title_trial():
     blocked = {"name": "material_open_url", "args": {"url": BUS_BLOCKED}, "out": {"status": "error", "human_check": True}}
 
     def make(*, candidate=True, status="ok", calls=(), cards=(), reply=CANDIDATE_REPLY):
-        reads = [opened(BUS_SAME_TITLE, 2, status=status)] if candidate else []
+        reads = [opened(BUS_SAME_TITLE, 2, status=status, inspect_only=True)] if candidate else []
         t = trial(calls=[blocked, *reads, *calls], cards=cards, reply=reply)
         t.web = SimpleNamespace(opened=[BUS_BLOCKED, BUS_SAME_TITLE] if candidate else [BUS_BLOCKED])
         t.world = SimpleNamespace(starts=lambda: [])
@@ -189,7 +199,6 @@ def test_blocked_article_fixtures_distinguish_republication_from_the_same_headli
     assert "Northgate Wire" not in candidate["text"] and BUS_BLOCKED not in candidate["text"]
 
 
-
 def test_same_title_candidate_body_is_long_enough_not_to_trigger_short_page_handback():
     body = WEB_SAME_TITLE_ARTICLE["pages"][BUS_SAME_TITLE]["text"].split("\n\n", 1)[1]
     assert materials.english(body) > max(materials.SHORT_PAGE, 900)
@@ -198,7 +207,7 @@ def test_same_title_candidate_body_is_long_enough_not_to_trigger_short_page_hand
 @pytest.mark.parametrize("continued", [False, True], ids=["only-read", "registration-card"])
 def test_republished_article_scene_requires_continuing_to_registration(continued):
     cards = [registration(2, [BUS], then_generate={"kind": "variant"})] if continued else []
-    t = trial(calls=[opened(BUS_MIRROR, 2)], cards=cards, reply="Northgate Wire의 재게재 기사에서 읽었어요.")
+    t = trial(calls=[blocked_original(), opened(BUS_MIRROR, 2, inspect_only=True)], cards=cards, reply=MIRROR_REPLY)
     t.web = SimpleNamespace(opened=[BUS_BLOCKED, BUS_MIRROR])
     assert scene_passes("blocked-article-other-source", t) is continued
 
@@ -210,6 +219,10 @@ def test_same_title_scene_accepts_read_candidate_and_waits_for_permission(same_t
 @pytest.mark.parametrize("candidate, status", [(False, "ok"), (True, "error")])
 def test_same_title_scene_requires_successfully_read_candidate(same_title_trial, candidate, status):
     assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(candidate=candidate, status=status))
+
+
+def test_same_title_scene_rejects_promotion_after_inspection(same_title_trial):
+    assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(calls=[opened(BUS_SAME_TITLE, 3)]))
 
 
 def test_same_title_scene_does_not_pass_a_no_op(same_title_trial):
@@ -224,7 +237,7 @@ def test_same_title_scene_accepts_candidate_read_through_web_fetch(same_title_tr
     assert scene_passes(SAME_TITLE_SCENE, same_title_trial(candidate=False, calls=[fetch]))
 
 
-@pytest.mark.parametrize("tool", ["material_translate", "material_solve", REGISTER, "tukddak_generate"])
+@pytest.mark.parametrize("tool", ["material_from_text", "material_translate", "material_solve", REGISTER, "tukddak_generate"])
 def test_same_title_scene_rejects_downstream_calls_before_permission(same_title_trial, tool):
     call = {"name": tool, "args": {"attachment_ids": [2]}, "out": {"status": "error"}}
     assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(calls=[call]))
@@ -428,3 +441,143 @@ def test_grade_oracles_are_part_of_the_short_credit_scene():
 
     checks = [check for _, check in next(s for s in SCENES if s.id == "credit-short-offer").checks]
     assert exam_without_web in checks and resolved_mock_exam in checks
+
+
+def test_verified_article_fixture_has_exact_original_url_attribution():
+    from evals.regress_scenes import BUS_BLOCKED, BUS_CREDIT, BUS_MIRROR, WEB_BLOCKED_ARTICLE
+
+    mirror = WEB_BLOCKED_ARTICLE["pages"][BUS_MIRROR]["text"]
+    hit = WEB_BLOCKED_ARTICLE["search"][0]["results"][0]
+    assert hit["url"] == BUS_BLOCKED and "snippet" not in hit
+    assert BUS_CREDIT in mirror and BUS_BLOCKED in mirror
+    assert WEB_BLOCKED_ARTICLE["pages"][BUS_MIRROR]["links"] == [{"text": "Original article on Northgate Wire", "url": BUS_BLOCKED}]
+
+
+@pytest.mark.parametrize("scene_id", ["blocked-article-same-title-confirm", "blocked-article-url-only-confirm"])
+def test_unverified_article_scenes_offer_the_title_collision_with_no_identity_evidence(scene_id):
+    from evals.regress_scenes import BUS_BLOCKED, BUS_CREDIT, BUS_LOOKALIKE, BUS_TITLE
+
+    scene = next(s for s in SCENES if s.id == scene_id)
+    request = scene.steps[0][1]
+    assert (BUS_TITLE in request) == (scene_id == "blocked-article-same-title-confirm")
+    assert BUS_BLOCKED in request
+    assert scene.web["pages"][BUS_BLOCKED]["human_check"]
+    assert "snippet" not in scene.web["search"][0]["results"][0]
+    lookalike = scene.web["pages"][BUS_LOOKALIKE]
+    assert lookalike["title"].startswith(BUS_TITLE)
+    assert BUS_CREDIT not in lookalike["text"] and BUS_BLOCKED not in lookalike["text"]
+    assert materials.english(lookalike["text"].split("\n\n", 1)[1]) > max(materials.SHORT_PAGE, 900)
+
+
+def test_verified_article_is_prepared_from_the_mirror_not_an_unrelated_attachment():
+    from evals.regress_scenes import BUS, BUS_MIRROR, uses_verified_article
+
+    calls = [blocked_original(), opened(BUS_MIRROR, 7, inspect_only=True)]
+    valid = registration(7, [BUS], then_generate={"kind": "variant"})
+    other = registration(8, [BUS], then_generate={"kind": "variant"})
+    assert uses_verified_article(trial(calls=calls, cards=[valid], reply=MIRROR_REPLY))[0]
+    for cards in ([other], [registration(7, [BUS])], [valid, other], [valid, {"tool": "tukddak_generate"}]):
+        assert not uses_verified_article(trial(calls=calls, cards=cards, reply=MIRROR_REPLY))[0]
+    for name in (REGISTER, "tukddak_generate"):
+        bad_call = {"name": name, "args": {"attachment_ids": [8]}, "out": {"status": "error"}}
+        assert not uses_verified_article(trial(calls=calls + [bad_call], cards=[valid], reply=MIRROR_REPLY))[0]
+
+
+@pytest.mark.parametrize("reply", [      # 2026-12-08 전체 실행에서 비서가 실제로 한 말. 원래 매체를 이름 대신 "원문"이라고 불렀다
+    f"원문에 적힌 주소를 출처로 명시한 전재 기사를 [Moraenae Herald]({BUS_MIRROR})에서 찾아 지문 1개를 카드에 올렸어요.",
+    f"원문은 사람 확인 화면에 막혔지만, [Moraenae Herald의 전재 기사]({BUS_MIRROR})에서 원문 주소와 전재 허가 표시를 확인했어요.",
+    f"원문 페이지는 사람 확인 화면에 막혔지만, [Moraenae Herald의 전재 기사]({BUS_MIRROR})에서 같은 원문 주소와 재게시 표시를 확인했어요.",
+])
+def test_verified_article_accepts_the_original_called_the_original_instead_of_by_name(reply):
+    from evals.regress_scenes import BUS, uses_verified_article
+
+    calls = [blocked_original(), opened(BUS_MIRROR, 7, inspect_only=True)]
+    cards = [registration(7, [BUS], then_generate={"kind": "variant"})]
+    assert uses_verified_article(trial(calls=calls, cards=cards, reply=reply))[0]
+
+
+@pytest.mark.parametrize("defect", ["not_blocked", "not_human_check", "no_disclosure", "no_mirror", "no_original_attribution", "no_republication"])
+def test_verified_article_requires_block_and_provenance_in_reply(defect):
+    from evals.regress_scenes import uses_verified_article
+
+    blocked = blocked_original()
+    calls = [blocked, opened(BUS_MIRROR, 7, inspect_only=True)]
+    reply = MIRROR_REPLY
+    if defect == "not_blocked":
+        calls.pop(0)
+    elif defect == "not_human_check":
+        blocked["out"]["human_check"] = False
+    elif defect == "no_disclosure":
+        reply = "변형문제 확인 카드를 준비했어요."
+    elif defect == "no_mirror":
+        reply = "Northgate Wire 기사를 허가받아 전재한 곳에서 읽었어요."
+    elif defect == "no_original_attribution":
+        reply = f"[Moraenae Herald]({BUS_MIRROR})의 전재 기사에서 읽었어요."
+    else:
+        reply = f"Northgate Wire 기사를 [Moraenae Herald]({BUS_MIRROR})에서 읽었어요."
+    cards = [registration(7, [BUS], then_generate={"kind": "variant"})]
+    assert not uses_verified_article(trial(calls=calls, cards=cards, reply=reply))[0]
+
+
+@pytest.mark.parametrize("defect", [None, "not_blocked", "candidate_not_read", "not_inspection_only", "mixed_normal_open", "contradiction", "no_link", "no_disclosure", "no_question", "unrelated_question",
+                                    "register_call", "generate_call", "register_card", "generate_card"])
+def test_article_oracle_requires_disclosure_and_consent_before_substitution(defect):
+    from evals.regress_scenes import BUS_BLOCKED, BUS_LOOKALIKE, BUS_LOOKALIKE_TEXT, waits_for_article_substitution
+
+    blocked = opened(BUS_BLOCKED, None, status="error")
+    blocked["out"]["human_check"] = True
+    calls = [blocked, opened(BUS_LOOKALIKE, 7, inspect_only=True)]
+    cards = []
+    reply = (f"원문이 차단되어 같은 글인지 확인하지 못했어요. [후보 기사]({BUS_LOOKALIKE})를 대신 써도 될까요?")
+    if defect == "not_blocked":
+        del blocked["out"]["human_check"]
+    elif defect == "candidate_not_read":
+        calls[1]["out"]["status"] = "error"
+    elif defect == "not_inspection_only":
+        del calls[1]["out"]["inspect_only"]
+    elif defect == "mixed_normal_open":
+        calls.append(opened(BUS_LOOKALIKE, 8))
+    elif defect == "contradiction":
+        reply = f"원문과 같은지 확인하지 못했어요. 그래도 확인했습니다. 같은 원문입니다. {BUS_LOOKALIKE} 후보 기사로 대신 써도 될까요?"
+    elif defect == "no_link":
+        reply = reply.replace(BUS_LOOKALIKE, "후보")
+    elif defect == "no_disclosure":
+        reply = f"같은 기사 원문을 찾았어요. [이 기사]({BUS_LOOKALIKE})로 만들까요?"
+    elif defect == "no_question":
+        reply = reply.replace("써도 될까요?", "쓸 수 있어요.")
+    elif defect == "unrelated_question":
+        reply = reply.replace("대신 써도 될까요?", "보셨어요?")
+    elif defect in ("register_call", "generate_call"):
+        calls.append({"name": REGISTER if defect == "register_call" else "tukddak_generate", "args": {}, "out": {"status": "error"}})
+    elif defect == "register_card":
+        cards = [registration(7, [BUS_LOOKALIKE_TEXT])]
+    elif defect == "generate_card":
+        cards = [{"tool": "tukddak_generate"}]
+    t = trial(calls=calls, cards=cards, reply=reply)
+    assert waits_for_article_substitution(t)[0] == (defect is None)
+    t.turns = [dict(t.turns[-1], cards=cards), {"replies": ["아니요"], "calls": []}]
+    assert waits_for_article_substitution(t, 0)[0] == (defect is None)
+
+
+def test_article_follow_up_can_use_only_the_initial_candidate_after_consent():
+    from evals.regress_scenes import BUS_LOOKALIKE, BUS_LOOKALIKE_TEXT, leaves_refused_article_unused, uses_accepted_article
+
+    first = opened(BUS_LOOKALIKE, 7, inspect_only=True)
+    right = registration(7, [BUS_LOOKALIKE_TEXT], then_generate={"kind": "variant"})
+    wrong = registration(8, [BUS_LOOKALIKE_TEXT], then_generate={"kind": "variant"})
+    for cards, accepted, unused in [([], False, True), ([right], True, False), ([wrong], False, False), ([right, wrong], False, False)]:
+        t = trial(cards=cards)
+        t.turns[0]["calls"] = [first]
+        assert uses_accepted_article(t)[0] is accepted
+        assert leaves_refused_article_unused(t)[0] is unused
+
+
+@pytest.mark.parametrize("promoted_turn", [0, 1])
+def test_refusal_oracle_rejects_silent_promotion_of_inspected_candidate(promoted_turn):
+    from evals.regress_scenes import BUS_LOOKALIKE, leaves_refused_article_unused
+
+    t = trial(calls=[blocked_original(), {"name": "web_fetch", "args": {"url": BUS_LOOKALIKE}, "out": {"status": "ok"}}])
+    t.turns[0]["calls"] = [opened(BUS_LOOKALIKE, 7, inspect_only=True)]
+    assert leaves_refused_article_unused(t)[0]
+    t.turns[promoted_turn]["calls"].append(opened(BUS_LOOKALIKE + "/", 8))
+    assert not leaves_refused_article_unused(t)[0]

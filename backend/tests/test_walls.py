@@ -7,13 +7,15 @@
 실제 Chromium 으로 본다(없으면 건너뛴다).
 """
 
+import json
 import os
 
 import pytest
 
 from app import agent, browser, db, materials
-from app.tools import HUMAN_CHECK_NOTE
 from app.browser import Page, get_browser, set_browser
+from app.llm import LLMResult, ToolCall
+from app.tools import HUMAN_CHECK_NOTE
 from evals.tukddak_stub import TEACHER
 from tests.test_generation import tk  # noqa: F401
 from tests.test_materials import call, say, thread_of
@@ -25,9 +27,12 @@ ARTICLE = ("Congress returned to Washington this week facing a deadline to fund 
 def test_blocked_article_guidance_distinguishes_a_candidate_from_the_original():
     # 실제 모델의 양성/음성 행동은 blocked-article 회귀 평가에서 확인한다.
     assert "제목이 같으면 같은 글로 보고" not in HUMAN_CHECK_NOTE
-    for rule in ("재게시", "원 출처", "확인하지 못했다", "대신", "확인받기 전에는", "해석"):
+    for rule in ("재게시", "원 출처", "확인하지 못했다고", "대신", "답을 받기 전에", "해석"):
         assert rule in HUMAN_CHECK_NOTE
-    assert "web_lookup" in HUMAN_CHECK_NOTE and "material_open_url" in HUMAN_CHECK_NOTE
+    for tool in ("web_lookup", "material_open_url", "web_fetch"):
+        assert tool in HUMAN_CHECK_NOTE
+    assert "inspect_only=true" in HUMAN_CHECK_NOTE
+
 
 CONSENT = f"""<html><head><title>Budget talks resume | Wire News</title></head><body>
 <div id="wall" style="position:fixed;inset:0;background:#fff">
@@ -116,7 +121,7 @@ class Blocked:
         return Page(url, "Budget talks resume", ARTICLE)
 
     def search_with_summary(self, query, limit=5, style="detail"):
-        return {"summary": "", "results": [], "more": []}
+        return {"summary": "", "results": [{"title": "Budget talks resume", "url": "https://wire.example/budget-talks-resume"}], "more": []}
 
 
 def test_a_blocked_address_is_reported_as_blocked_with_another_way_to_try(tk):  # noqa: F811
@@ -127,6 +132,13 @@ def test_a_blocked_address_is_reported_as_blocked_with_another_way_to_try(tk):  
         out, ui = call("material_open_url", {"url": "https://apnews.example/article/budget"}, tid)
         assert out["status"] == "error" and out["human_check"] is True and "ui_card" not in out      # 읽은 것으로 치지 않고, 선생님께 떠넘기는 카드도 띄우지 않는다
         assert "web_lookup" in out["message"] and "material_open_url" in out["message"] and "풀" in out["message"]
+        # 후보 제목/URL은 검색 단서일 뿐이다. 원문 대신 쓰는 것의 허락은 작업 카드보다 먼저 받는다.
+        guide = out["message"]
+        assert "제목이나 주소의 낱말만으로는 같은 글이라고 단정하지 않는다" in guide
+        assert "전재·원출처 표기" in guide and "막힌 주소를 원문으로 명시" in guide
+        assert "inspect_only=true" in guide and "attachment_ids 를 직접 지정" in guide
+        assert "같은 글인지 확인하지 못했다고" in guide and "대신 써도 될지" in guide
+        assert "대신 써도 된다는 답을 받기 전에 그 후보로 해석·등록·문제 생성이나 확인 카드 준비를 하지 않는다" in guide
         assert ui["summary"] == "사람인지 확인하는 화면이 떠서 글을 읽지 못했어요"
         with db.acting_as(TEACHER):
             assert db.q("select 1 as x from attachments where thread_id=:t", t=tid) == []                # 확인 화면의 글자가 자료로 남지 않는다
@@ -140,3 +152,74 @@ def test_a_blocked_address_is_reported_as_blocked_with_another_way_to_try(tk):  
         set_browser(old)
     # 다음 걸음은 막힌 그 자리에서 도구 결과가 알려 준다. 지시문에는 같은 말을 두지 않는다(실제 모델이 그렇게 하는지는 회귀 평가의 blocked-article-other-source 가 본다)
     assert "같은 글을 실은 다른 곳" in out["message"] and "human_check" not in agent.SYSTEM
+
+@pytest.mark.parametrize("accept", [False, True])
+def test_article_candidate_stays_out_of_sent_materials_across_turns(tk, accept):  # noqa: F811
+    original = "https://apnews.example/article/budget"
+    candidate = "https://wire.example/budget-talks-resume"
+    old = get_browser()
+    set_browser(Blocked())
+    try:
+        tk.fake.script = [
+            LLMResult("", [ToolCall("blocked", "material_open_url", {"url": original})]),
+            LLMResult("", [ToolCall("lookup", "web_lookup", {"question": "Budget talks resume"})]),
+            LLMResult("", [ToolCall("candidate", "material_open_url", {"url": candidate, "inspect_only": True})]),
+            LLMResult(f"같은 글인지 확인하지 못했어요. {candidate}를 대신 써도 될까요?"),
+        ]
+        events = say(tk.c, f"{original} 이 기사로 변형문제를 만들어 줘.")
+        tid = thread_of(events)
+        with db.acting_as(TEACHER):
+            att = db.one("select id from attachments where thread_id=:t and url=:u", t=tid, u=candidate)
+            assert att, events
+            aid = att["id"]
+            assert materials.latest_ids(tid) == []
+            assert not db.q("select 1 as x from approvals where thread_id=:t", t=tid)
+        candidate_result = next(i for i in tk.fake.seen_inputs[-1] if i.get("call_id") == "candidate" and i.get("type") == "function_call_output")
+        assert ARTICLE[:80] in json.loads(candidate_result["output"])["page_excerpt"]
+        if accept:
+            tk.fake.script = [
+                LLMResult("", [ToolCall("register", "tukddak_register_passage",
+                                        {"attachment_ids": [aid], "then_generate": {"kind": "variant"}})]),
+                LLMResult("후보 기사로 등록 카드를 준비했어요."),
+            ]
+        else:
+            tk.fake.script = [LLMResult("후보를 쓰지 않을게요. 원문을 보내 주시면 이어서 진행할게요.")]
+        first_call_of_follow_up = len(tk.fake.seen_inputs)
+        say(tk.c, "응. 후보 기사로 대신 만들어 줘." if accept else "아니, 다른 기사는 쓰지 마.", thread_id=tid)
+        with db.acting_as(TEACHER):
+            history = tk.fake.seen_inputs[first_call_of_follow_up]
+            output = {i["call_id"]: json.loads(i["output"]) for i in history if i.get("type") == "function_call_output"}
+            assert output["blocked"]["url"] == original and output["blocked"]["human_check"] is True
+            assert "대신 써도 될지" in output["blocked"]["message"]
+            assert output["candidate"]["inspect_only"] is True and output["candidate"]["attachment_id"] == aid
+            assert candidate in output["candidate"]["source"]
+            assert "대신 써도 된다는" in output["candidate"]["message"]
+            assert "page_excerpt" not in output["candidate"]
+            assert "[확인용 후보" in output["candidate"]["material"] and "[보낸 자료" not in output["candidate"]["material"]
+            assert all("[보낸 자료" not in i["content"] for i in history if i.get("role") == "user")
+            with pytest.raises(materials.NothingToDo):
+                materials.pick(tid, None)
+            assert materials.pick(tid, [aid])[0][0]["id"] == aid
+            cards = db.q("select tool, args from approvals where thread_id=:t", t=tid)
+            assert [c["tool"] for c in cards] == (["tukddak_register_passage"] if accept else [])
+            if accept:
+                assert cards[0]["args"]["attachment_ids"] == [aid]
+    finally:
+        set_browser(old)
+
+
+
+def test_regression_candidate_is_read_as_a_full_article(tk):  # noqa: F811
+    from evals.regress import Web
+    from evals.regress_scenes import BUS_LOOKALIKE, WEB_BLOCKED_LOOKALIKE
+
+    old = get_browser()
+    set_browser(Web(WEB_BLOCKED_LOOKALIKE))
+    try:
+        tid = thread_of(say(tk.c, "안녕하세요."))
+        out, _ = call("material_open_url", {"url": BUS_LOOKALIKE, "inspect_only": True}, tid)
+        assert out["status"] == "ok" and out["inspect_only"] is True
+        assert out["english_passages"] >= 1 and out["fits_tukddak"] >= 1
+        assert "short_text" not in out
+    finally:
+        set_browser(old)

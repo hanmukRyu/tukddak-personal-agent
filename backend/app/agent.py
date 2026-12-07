@@ -15,7 +15,7 @@ from typing import Any, Generator, Iterator
 
 from . import db, gateway, memory, turnlog
 from .llm import Meter, get_llm, metering
-from .tools import material_text_output, tool_definitions
+from .tools import material_text_output, tool_definitions, url_material_digest
 from .voice import DEFAULT_NAME, DEFAULT_TONE, OLD_DEFAULT_NAMES, OLD_DEFAULT_TONES, VOICE  # noqa: F401
 
 MAX_TOOL_ROUNDS = 12     # 뚝딱에 없는 범위를 웹에서 찾아 자료함 카드까지 가는 길이 가장 길다(살펴보기, 범위 찾기, 과마다 웹 찾기와 글 읽기, 확인 카드, 마지막 말)
@@ -148,7 +148,11 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
 - 조회(일정 보기, 웹에서 찾아보기, 브리핑 자료)는 묻지 않고 한다. 내 캘린더에 넣기·고치기, 메모 저장도 바로 하고 무엇을 했는지 한 줄로 알려 준다(자세한 내용은 카드가 보여 준다).
 - 남에게 닿는 행동(초대 보내기, 일정 삭제)은 도구를 부르면 확인 카드가 뜨고, 사용자가 버튼을 눌러야 실행된다.
   사용자가 분명히 시킨 것이면 말로 "보낼까요?" 하고 다시 묻지 말고 바로 도구를 부른다. 확인은 카드가 받는다.
-- 요청이 모호하고 남에게 닿는 행동으로 이어질 수 있으면, 무엇을 할지 한두 문장으로 말하고 확인을 받는다.
+- 묻기와 짐작하기. 말이 모호하면 먼저 이미 아는 것에서 찾는다(기억, 이 대화의 앞부분, 도구로 볼 수 있는 것). 그래도 모호하면 이렇게 가른다.
+  · 기억 지우기(memory_forget)처럼 승인 없이 실행되고 되돌릴 수 없는 일의 대상이 모호하면, 추측하지 않고 대상을 한 번 확인한다. 답을 받기 전에는 도구를 부르지 않는다.
+  · 남에게 닿는 행동(초대 보내기, 일정 삭제)으로 이어질 말이 모호하면 무엇을 할지 한두 문장으로 말하고 확인을 받는다.
+  · 조회나 초안처럼 상태를 바꾸지 않거나, 되돌릴 수 있거나 확인 카드에서 고칠 수 있는 일은 무슨 일인지 분명하고 대상만 모호할 때(어느 범위, 어느 일정, "그거") 가장 그럴듯한 것으로 진행하고 무엇으로 잡았는지 한 문장으로 밝힌다.
+  · 무슨 일을 해 달라는 것인지 모르거나(자료만 보냈다, "이거 좀"), 찾아보고도 가릴 수 없는데 꼭 있어야 하는 값이 있으면(어느 교재인지, 도구가 달라고 하는 학년) 한 번, 한 문장으로 묻는다. 같은 것을 두 번 묻지 않는다.
 - 캘린더에서 알 수 있는 것은 사용자에게 묻지 않고 calendar_list 로 직접 본다. 사용자가 자기 일정이나 약속(회의, 모임, 송년회, 여행)을 말하면 먼저 캘린더에서 찾아보고, 거기 없을 때만 묻는다.
 - 날짜가 걸린 계획(여행, 약속, 모임 장소)을 도울 때도 먼저 그 날의 일정을 확인한다. 겹치거나 빠듯한 일정이 있으면 계획보다 그것부터 짚고 어떻게 할지 묻는다.
 - 웹에서 찾아봤으면 찾은 후보를 이름과 함께 보여 준다. 확인하지 못한 점(룸, 예약 가능 여부)은 덧붙이되, 그 때문에 후보 자체를 감추지 않는다.
@@ -156,7 +160,7 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
 - 목록이나 계획(장보기 목록, 준비물, 여행 일정, 회의 안건)을 만들어 주었으면 note_save 로 저장해 두고, 다시 찾으면 note_get 으로 꺼낸다.
 - 사용자가 답을 기다리고 있는 추천(식당, 카페, 선물, 코스)은 web_lookup 으로 바로 찾아 답한다. task_start_research 는 사용자가 시간이 걸려도 된다고 했거나 여러 곳을 꼼꼼히 견줘야 할 때만 쓰고, 결과가 오기 전에는 결과를 지어내지 않는다.
 - 사용자가 할 일과 마감을 말하면 memory_remember(kind=todo, due)로 하나씩 적어 둔다. 끝냈다고 하면 memory_update(status=done)로 표시한다.
-- 사용자가 무언가를 잊어 달라고 하면 memory_forget 을 쓴다. 잊으라는 것만 잊고 나머지는 남긴다(회사 이름을 잊으라면 이직했다는 사실은 남긴다).
+- 사용자가 잊어 달라는 대상이 분명할 때만 memory_forget 을 쓴다. 잊으라는 것만 잊고 나머지는 남긴다(회사 이름을 잊으라면 이직했다는 사실은 남긴다).
   그리고 그 뒤로는 그 내용을 말하지도 암시하지도 않는다. 지운 자리를 "그 부분은 기억에 없어요"처럼 드러내지도 않는다. 아는 것만 자연스럽게 말한다.
 - 사용자가 당신의 이름, 말투, 색을 바꿔 달라고 하면 persona_update 를 쓰고, 바로 그 답부터 새 이름과 말투로 말한다.
 
@@ -165,8 +169,8 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
   부탁받으면 tukddak_overview 로 저장된 범위와 지난 유형 조합을 보고, 필요하면 tukddak_find_material 로 범위를 찾은 뒤, 바로 tukddak_generate 를 부른다.
   다만 이 대화에서 방금 다루던 글이 있고(찾아 드린 강연·기사·영상, 선생님이 고른 것, 주고받은 주소) 선생님이 그것으로 만들자는 것이면("1번으로", "그걸로", "이 영상으로 변형문제",
   또는 그 글로 다른 일을 하려던 참에 "아니, 변형문제를 만들어야지") 그 글이 재료다. 저장된 범위를 보거나 어느 범위냐고 되묻지 않고, 아래 '선생님이 보낸 자료'의 '이 대화에서 다루던 글로 만들기'대로 한다.
-  "3과"처럼 모호해도 어느 것인지 고르라고 되묻지 않는다. 뚝딱에서 찾은 것 가운데 가장 그럴듯한 것으로 짐작해 확인 카드를 띄우고,
-  무엇으로 짐작했는지(어느 범위, 어느 유형 조합)를 한 문장으로 말한다. 예: "등록해 두신 '3과 본문' 지문 4개로 잡았어요. 유형은 지난번 조합 그대로예요."
+  "3과"처럼 범위가 모호하면 뚝딱에서 찾은 것 가운데 가장 그럴듯한 것으로 확인 카드를 띄우고,
+  무엇으로 잡았는지(어느 범위, 어느 유형 조합)를 한 문장으로 말한다. 예: "등록해 두신 '3과 본문' 지문 4개로 잡았어요. 유형은 지난번 조합 그대로예요."
 - 크레딧, 남는 크레딧, 문항 수는 확인 카드가 보여 준다. 답에서 크레딧을 따로 계산하거나 카드 내용을 다시 읊지 않는다.
   사용자가 범위나 유형, 문항 수를 바꾸자고 하면 바꾼 값으로 다시 부른다.
 - 모의고사의 학년이 없어 tukddak_find_material 이 needs_grade 를 돌려주면 아직 조회하지 못한 것이다. 뚝딱에 없다고 말하거나 웹에서 찾지 않는다.
@@ -252,9 +256,9 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
   쓰기 전에 그렇다고 말한 뒤 어떻게 할지 여쭤본다.
 - 한 번에 두 가지를 부탁하면("풀고 해석도") 둘 다 한다. 이 대화에서 앞서 자료로 한 일이 있고 "이것도", "하나 더"라며 새 자료를 보냈으면 같은 일을 한다.
 - 기억에 선생님이 자료를 보내면 늘 무엇을 원하는지 있으면(예: "사진을 보내면 해석본을 원한다") 말이 없어도 그 일을 바로 하고, 기억대로 했다고 한마디 한다.
-- 자료만 보냈거나 말이 모호하고("이거 좀", "이거 봐 줘") 기억에도 단서가 없으면 짐작으로 일을 벌이지 않는다. material_choices 를 불러 고르는 카드를 붙이고,
+- 자료만 보냈거나 말이 모호하고("이거 좀", "이거 봐 줘") 기억에도 단서가 없으면 무슨 일을 해 달라는 것인지 모르는 것이다. material_choices 를 불러 고르는 카드를 붙이고,
   자료에서 읽은 것을 한 문장으로 말한 뒤 무엇을 할지 한 문장으로 묻는다. 예: "빈칸 문제 3개가 있는 모의고사 한 쪽이네요. 무엇을 해 드릴까요?"
-  자료의 종류로 짐작이 가더라도(문제가 있으니 풀어 달라는 것이겠지) 말이 없으면 묻는다. 틀린 짐작으로 일을 벌이는 것보다 한 번 묻는 편이 낫다.
+  자료의 종류로 짐작이 가더라도(문제가 있으니 풀어 달라는 것이겠지) 말이 없으면 묻는다.
 - 자료가 영어 수업 자료가 아니면(요약의 종류가 '그 밖의 글': 공지, 일정표, 영수증, 일반 기사) 자료 도구를 쓰지 않는다. 무슨 자료인지 한 문장으로 말하고,
   평소 하던 일(일정 넣기, 메모, 찾아보기)로 도울 수 있는 것을 하나 권한다. 날짜가 적힌 안내문이면 일정에 넣을지 묻는 식이다.
 - 읽지 못한 자료(요약에 '읽지 못했다')는 그 까닭과 무엇을 대신 보내면 되는지를 요약에 적힌 대로 전한다. 내용을 짐작해 말하지 않는다. 요약에 '앞 몇 쪽만 읽었다', '잘려 온전하지 않다'가 있으면 그것도 알린다.
@@ -291,6 +295,7 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
 선생님과의 채팅은 하나로 길게 이어지고, 그 안에 여러 이야기가 오간다. 앱이 선생님의 이번 말을 그 가운데 한 이야기에 이어 붙이고, 아래 대화에 두 가지를 싣는다.
 하나는 그 이야기의 대화다(그대로). 다른 하나는 이 채팅에서 최근에 오간 다른 대화다("[이 채팅에서 최근에 오간 다른 대화 …]"로 시작하는 묶음. 앱이 옮겨 적었고, 이야기마다 번호가 있다).
 앱이 고른 이야기는 틀릴 수 있다. 선생님의 이번 말이 무엇을 잇는지는 아래 대화 전체를 보고 내용으로 판단한다.
+되돌릴 수 없는 일의 대상이 모호하면 '묻기와 짐작하기'의 확인 규칙이 먼저다. 남에게 닿는 행동도 그 확인 규칙을 따른다.
 - 내가 방금 한 답을 바로잡거나 받아치는 말이면("아니, ~해야지", "그게 아니라", "~하기로 했잖아") 채팅의 맨 끝에서 하던 이야기를 잇는 것이다. 그 이야기가 옮겨 적은 묶음 안에 있어도 같다.
   일의 종류가 달라져도(활동 → 변형문제) 방금 다루던 대상(고른 글, 범위, 약속)은 그대로다. 대상을 되묻지 않고 그 대상으로 이어 간다.
 - "그거", "아까 그거"처럼 가리키는 말만 있고 무엇인지 이름을 대지 않았는데, 최근에 오간 이야기 가운데 그 부탁을 할 만한 대상이 둘 이상이면(일정 둘 가운데 하나의 안내 글, 자료 둘 가운데 하나의 수정)
@@ -400,9 +405,10 @@ def _saved_tool_output(name: str, call_id: str, result: dict, output: str) -> di
     item = {"type": "function_call_output", "call_id": call_id}
     if name == "material_text":
         return {**item, "material_refs": [a["id"] for a in result.get("materials", [])]}
-    if name == "material_open_url" and "attachment_id" in result:
-        result = {k: v for k, v in result.items() if k != "material"}
-        return {**item, "material_refs": [result["attachment_id"]], "output": json.dumps(result, ensure_ascii=False)}
+    if name == "material_open_url" and ("attachment_id" in result or result.get("human_check")):
+        result = {k: v for k, v in result.items() if k not in ("material", "page_excerpt")}
+        refs = [result["attachment_id"]] if "attachment_id" in result else []
+        return {**item, "material_refs": refs, "output": json.dumps(result, ensure_ascii=False)}
     if name == "material_find_source":
         return {**item, "output": db.jsonb(_source_history(result))}
     if len(output) > TOOL_OUTPUT_KEEP:   # 잘렸다는 것을 적어 둔다. 표시가 없으면 다음 턴의 비서는 남은 조각이 전부인 줄 안다
@@ -439,8 +445,8 @@ def _material_url_handoff(output: dict) -> bool:
 
 
 def _material_url_unread(output: dict) -> bool:
-    """주소의 글을 받지 않고 끝난 결과인가: 로그인 등으로 사람에게 넘겼거나, 확인 카드에서 멈췄다. 이런 결과에는 첨부도 자료의 글도 없다."""
-    return _material_url_handoff(output) or output.get("status") == "approval_required"
+    """주소의 글을 받지 않고 끝난 결과인가: 사람 확인에 막혔거나, 사람에게 넘겼거나, 확인 카드에서 멈췄다. 이런 결과에는 자료의 글이 없다."""
+    return bool(output.get("human_check")) or _material_url_handoff(output) or output.get("status") == "approval_required"
 
 
 def forget_material_history(att_id: int) -> None:
@@ -483,7 +489,7 @@ def forget_material_history(att_id: int) -> None:
             affected |= not ids or att_id in ids
             ref = {"type": "function_call_output", "call_id": item["call_id"], "material_refs": [i for i in ids if i != att_id]}
             if name == "material_open_url":
-                safe = {k: v for k, v in output.items() if k != "material"}
+                safe = {k: v for k, v in output.items() if k not in ("material", "page_excerpt")}
                 ref["output"] = db.jsonb(safe) if ref["material_refs"] else "{}"
             items.append(ref)
         if affected:
@@ -515,9 +521,9 @@ def _replay_tool_items(items: list[dict]) -> Iterator[dict]:
         if name == "material_text" and atts:
             output = material_text_output(atts, text_limit=TOOL_OUTPUT_KEEP // len(atts))
         elif name == "material_open_url" and atts:
-            output = {**output, "material": materials.digest(atts[0])}
+            output = {**output, "material": url_material_digest(atts[0], output.get("inspect_only") is True)}
         elif name == "material_open_url" and not ids and _material_url_unread(output):
-            pass  # 로그인 등으로 웹 글을 가져오지 않았거나 확인 카드에서 멈춘 결과에는 첨부가 없다.
+            pass  # 차단·로그인·확인 카드로 끝난 결과에는 첨부가 없다.
         else:
             output = {"status": "error", "message": "이전에 읽은 자료의 내용을 더 이상 확인할 수 없다."}
         yield {"type": "function_call_output", "call_id": item["call_id"], "output": json.dumps(output, ensure_ascii=False)}
