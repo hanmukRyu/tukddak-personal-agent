@@ -26,23 +26,21 @@ import dataclasses
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import traceback
+import uuid
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any, Callable
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
 PG = "agent@localhost:55432"
-DB = os.getenv("REGRESS_DB", "agent_eval_regress")
-os.environ["DATABASE_URL"] = f"postgresql+psycopg://{PG}/{DB}"
-os.environ["DBOS_SYSTEM_DATABASE_URL"] = f"postgresql://{PG}/{DB}_dbos"
-os.environ.update(BROWSER_MODE="fake", REQUIRE_LOGIN="1", LOGIN_ALLOWED_EMAILS="", TASK_STEP_DELAY_SEC="0", EXTRACT_IDLE_MIN="100000000", TUKDDAK_DEV_TOKEN="",
-                  TOKEN_ENCRYPTION_KEY=base64.urlsafe_b64encode(os.urandom(32)).decode(), TUKDDAK_WEB_URL="https://tukddak.example",
-                  TOSS_CLIENT_KEY="", TOSS_SECRET_KEY="")      # 이 앱에서의 충전은 꺼 둔다(크레딧이 모자랄 때의 안내가 늘 같게)
-os.environ.pop("FAKE_WEB", None)
 
 READ_CARDS = ("web_fetch", "material_open_url", "web_agent")      # 읽기만 하는 확인 카드. 선생님처럼 눌러 주고 비서가 이어 가는 것을 기다린다
 TEACHERS = ("teacher", "newbie", "veteran")
@@ -104,11 +102,20 @@ class Web:
     def search_with_summary(self, query: str, limit: int = 5, style: str = "detail") -> dict:
         return {"summary": "", "results": self.search(query, limit), "more": []}
 
+    def assert_fixture_url(self, url: str) -> None:
+        from urllib.parse import urlsplit
+
+        exact = {u.rstrip("/") for u in self.pages}
+        exact.update(r["url"].rstrip("/") for rule in self.rules for r in rule["results"])
+        parsed = urlsplit(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or url.rstrip("/") not in exact:
+            raise ValueError("이 평가의 가짜 웹에 없는 주소예요.")
+
     def fetch(self, url: str, max_chars: int = 8000, search: str | None = None, timeout_ms: int = 25000):
         from app.browser import Page
 
         self.opened.append(url)
-        page = self.pages.get(url) or self.pages.get(url.rstrip("/"))
+        page = self.pages.get(url, self.pages.get(url.rstrip("/")))
         if page is None:
             raise RuntimeError("열리지 않는 주소")
         known = {f.name for f in dataclasses.fields(Page)}
@@ -131,7 +138,7 @@ class Usage:
         return {"calls": cls.calls, "input": cls.input, "cached": cls.cached, "output": cls.output}
 
 
-def count_model_calls() -> None:
+def _count_model_calls(stack: ExitStack) -> None:
     """모델 호출마다 횟수와 토큰을 센다. app/llm.py 의 스트림 감시(watched)를 감싸서, 끝난 응답의 사용량을 읽는다."""
     from app import llm
 
@@ -148,7 +155,7 @@ def count_model_calls() -> None:
                 Usage.cached += int(getattr(getattr(u, "input_tokens_details", None), "cached_tokens", 0) or 0)
         return val
 
-    llm.watched = counted
+    stack.enter_context(patch.object(llm, "watched", counted))
 
 
 # ---------------------------------------------------------------- 한 번의 실행(장면 하나를 한 번)
@@ -313,10 +320,16 @@ def _say(trial: Trial, text: str) -> dict:
     return turn
 
 
+_GRADE_REQUEST = re.compile(
+    r"(?:학년(?:을|도)?|(?:어느|몇)\s*학년(?:\s*모의고사)?인지(?:를|도|와\s*함께[^.!?。！？\n]*)?)"
+    r"\s*(?:알려|말씀해)\s*주(?:세요|시고|시면)"
+)
+
+
 def _asks(reply: str) -> bool:
-    """답이 되묻는 말로 끝났는가."""
+    """끝에 물음표가 있거나, 학년을 명시적으로 되물었는가."""
     tail = [p for p in reply.strip().split("\n") if p.strip()][-1:] or [""]
-    return "?" in tail[0]
+    return "?" in tail[0] or bool(_GRADE_REQUEST.search(reply.replace("*", "").replace("_", "")))
 
 
 def run_trial(scene: Scene, run: int, world: Any) -> dict:
@@ -364,10 +377,7 @@ def run_trial(scene: Scene, run: int, world: Any) -> dict:
             t = _say(trial, scene.if_asked)
             print(f"   선생님(되물어서 한 번 답함): {scene.if_asked!r}\n     도구 {[c['name'] for c in t['calls']]} 카드 {[c['tool'] for c in t['cards']]} ({t['sec']}s)\n     비서: {t['replies'][-1][:160]!r}", flush=True)
         for name, fn in scene.checks:
-            try:
-                got = fn(trial)
-            except Exception as e:  # noqa: BLE001  (검사가 죽으면 그 검사는 실패다. 까닭을 남긴다)
-                got = (False, f"검사 오류 {type(e).__name__}: {e}")
+            got = fn(trial)
             ok, why = got if isinstance(got, tuple) else (got, "")
             verdict[name] = bool(ok)
             if why and not ok:
@@ -481,19 +491,101 @@ def markdown(label: str, subject: str, s: dict, results: list[dict], scenes: lis
 def write(folder: Path, label: str, subject: str, results: list[dict], scenes: list[Scene], runs: int) -> dict:
     s = summarize(results, scenes, runs)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "summary.json").write_text(json.dumps({"label": label, "model": subject, "summary": s, "results": results}, ensure_ascii=False, indent=1, default=str))
-    (folder / "summary.md").write_text(markdown(label, subject, s, results, scenes))
+    _save(folder / "summary.json", json.dumps({"label": label, "model": subject, "summary": s, "results": results}, ensure_ascii=False, indent=1, default=str))
+    _save(folder / "summary.md", markdown(label, subject, s, results, scenes))
     return s
 
 
 # ---------------------------------------------------------------- 돌리기
 
-def _drop(names: list[str]) -> None:
+def _db_names(prefix: str) -> tuple[str, str]:
+    prefix = re.sub(r"[^a-zA-Z0-9_]+", "_", prefix).strip("_").lower() or "agent_eval_regress"
+    suffix = "_" + uuid.uuid4().hex
+    app = prefix[:63 - len(suffix) - len("_dbos")] + suffix
+    return app, app + "_dbos"
+
+
+def _database(verb: str, name: str) -> None:
     from sqlalchemy import create_engine, text
 
-    with create_engine(f"postgresql+psycopg://{PG}/postgres", isolation_level="AUTOCOMMIT").connect() as c:
+    if not re.fullmatch(r"[a-z0-9_]{1,63}", name):
+        raise ValueError(f"잘못된 평가 DB 이름: {name!r}")
+    sql = f'create database "{name}"' if verb == "create" else f'drop database if exists "{name}" with (force)'
+    engine = create_engine(f"postgresql+psycopg://{PG}/postgres", isolation_level="AUTOCOMMIT")
+    try:
+        with engine.connect() as c:
+            c.execute(text(sql))
+    finally:
+        engine.dispose()
+
+
+@contextmanager
+def _databases(names: tuple[str, str]):
+    with ExitStack() as owned:
         for name in names:
-            c.execute(text(f'drop database if exists "{name}" with (force)'))
+            _database("create", name)
+            owned.callback(_database, "drop", name)
+        yield names
+
+
+def _configure_worker(names: tuple[str, str], port: int) -> None:
+    app, system = names
+    stub = f"http://127.0.0.1:{port}"
+    os.environ.update(
+        DATABASE_URL=f"postgresql+psycopg://{PG}/{app}",
+        DBOS_SYSTEM_DATABASE_URL=f"postgresql://{PG}/{system}",
+        BROWSER_MODE="fake", REQUIRE_LOGIN="1", LOGIN_ALLOWED_EMAILS="",
+        TASK_STEP_DELAY_SEC="0", EXTRACT_IDLE_MIN="100000000", TUKDDAK_DEV_TOKEN="",
+        TOKEN_ENCRYPTION_KEY=base64.urlsafe_b64encode(os.urandom(32)).decode(),
+        SUPABASE_URL=stub, SUPABASE_PUBLISHABLE_KEY="stub-key", TUKDDAK_AGENT_URL=f"{stub}/api/v1",
+        TUKDDAK_WEB_URL="https://tukddak.example", TOSS_CLIENT_KEY="", TOSS_SECRET_KEY="",
+        GOOGLE_CLIENT_ID="", GOOGLE_CLIENT_SECRET="", GOOGLE_DEMO_CALENDAR_ID="",
+    )
+    os.environ.pop("FAKE_WEB", None)
+    # Even when a model gateway uses a proxy, stub requests must stay on this machine.
+    no_proxy = os.environ.get("no_proxy", os.environ.get("NO_PROXY", ""))
+    os.environ["NO_PROXY"] = os.environ["no_proxy"] = ",".join(filter(None, (no_proxy, "127.0.0.1")))
+
+
+def _isolate_web(stack: ExitStack) -> None:
+    from app import browser, export, materials, preview, starter, steward, tools, websession, workflows
+
+    def fixture_url(url):
+        browser.get_browser().assert_fixture_url(url)
+
+    def no_download(*args, **kw):
+        raise materials.Rejected("FETCH", "이 평가에서는 실제 파일을 받지 않아요.")
+
+    def no_session(*args, **kw):
+        raise websession.Busy("이 평가에서는 실제 브라우저를 띄우지 않아요.")
+
+    def no_export(*args, **kw):
+        raise export.ExportError("WEB", "이 평가에서는 실제 브라우저를 띄우지 않아요.")
+
+    for obj, name, value in (
+        (browser, "_browser", Web(None)), (browser, "assert_public_url", fixture_url),
+        (tools, "assert_public_url", fixture_url),  # imported by value
+        (materials, "_download", no_download),
+        (websession, "open_session", no_session), (websession, "launch", no_session),
+        (browser, "launch", no_session),
+        (export, "_run", no_export), (export, "launch", no_export),
+        (preview, "fetch", lambda *a, **k: None), (workflows, "start_previews", lambda *a, **k: None),
+        (starter, "ENABLED", False), (steward, "ENABLED", False),
+    ):
+        stack.enter_context(patch.object(obj, name, value))
+
+
+def _save(path: Path, data: str) -> None:
+    temp = path.parent / ("." + path.name + "." + uuid.uuid4().hex)
+    try:
+        temp.write_text(data, encoding="utf-8")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def _stage(folder: Path) -> Path:
+    return Path(tempfile.mkdtemp(prefix="invocation-", dir=folder))
 
 
 def _load_env() -> None:
@@ -513,101 +605,126 @@ def pick(only: list[str] | None) -> list[Scene]:
     return [s for s in SCENES if not only or any(o in s.id for o in only)]
 
 
-def run_here(args, scenes: list[Scene], folder: Path) -> tuple[list[dict], str]:
-    """이 프로세스에서 장면들을 돌린다."""
-    from sqlalchemy import create_engine, text
+def _shard_path(stage: Path, shard: str, ext: str) -> Path:
+    return stage / f"shard-{shard.replace('/', '-of-')}.{ext}"
 
-    _drop([DB, f"{DB}_dbos"])
-    with create_engine(f"postgresql+psycopg://{PG}/postgres", isolation_level="AUTOCOMMIT").connect() as c:
-        c.execute(text(f'create database "{DB}"'))
+
+def run_here(args, scenes: list[Scene], stage: Path, names: tuple[str, str]) -> tuple[list[dict], str]:
+    """이 프로세스에서 장면들을 돌린다. DB는 호출자가 소유한다."""
     from evals import tukddak_stub
 
-    server, world = tukddak_stub.serve(0)
-    os.environ.update(SUPABASE_URL=f"http://127.0.0.1:{server.server_address[1]}", SUPABASE_PUBLISHABLE_KEY="stub-key")
-    from dbos import DBOS
+    with ExitStack() as stack:
+        server, world = tukddak_stub.serve(0)
+        stack.callback(server.server_close)
+        stack.callback(server.shutdown)
+        _configure_worker(names, server.server_address[1])
 
-    from app import browser, db, llm, starter, steward, tools, workflows  # noqa: F401
-    from app.config import settings
-    from app.main import init_dbos
+        from dbos import DBOS
+        from app import db, llm
+        from app.config import settings
+        from app.main import init_dbos
 
-    if settings.llm_provider != "openai":
-        print("실제 모델의 키가 없어요(.env 의 OPENAI_API_KEY, 또는 PA_ENV_FILE). 이 평가는 실제 모델로만 뜻이 있어요.", flush=True)
-        server.shutdown()
-        _drop([DB, f"{DB}_dbos"])
-        os._exit(2)
-    db.init_schema()
-    init_dbos()
-    DBOS.launch()
-    starter.ENABLED = False                        # 첫 화면 담당과 뚝딱 담당의 모델 호출이 섞이지 않게
-    steward.ENABLED = False
-    workflows.start_previews = lambda *a, **k: None
-    # 로그인을 켠 서버는 여는 주소마다 DNS 로 공개 주소인지 본다(app/preview.py). 가짜 웹의 주소는 실제로는 없는 이름이라 여기서는 그 확인을 건너뛴다.
-    # 그 확인은 서버의 일이고 tests/ 가 지킨다. 이 평가가 보는 것은 모델의 선택이다.
-    browser.assert_public_url = lambda url: None
-    count_model_calls()
-    subject = f"{llm.get_llm().name}, 추론 수준 {settings.llm_effort or '기본'}"
-    results: list[dict] = []
-    for sc in scenes:
-        for run in range(args.runs):
-            print(f"\n■ {sc.id} {sc.title} ({run + 1}/{args.runs})", flush=True)
-            try:
+        if (settings.database_url != os.environ["DATABASE_URL"]
+                or settings.dbos_system_url != os.environ["DBOS_SYSTEM_DATABASE_URL"]
+                or settings.supabase_url != os.environ["SUPABASE_URL"]):
+            raise RuntimeError("앱이 평가용 DB와 흉내 서버로 설정되지 않았어요.")
+        if settings.llm_provider != "openai":
+            raise RuntimeError("실제 모델의 키가 없어요(.env 의 OPENAI_API_KEY, 또는 PA_ENV_FILE).")
+        _isolate_web(stack)
+        _count_model_calls(stack)
+        stack.callback(db.engine().dispose)
+        db.init_schema()
+        stack.callback(DBOS.destroy)
+        init_dbos()
+        DBOS.launch()
+
+        subject = f"{llm.get_llm().name}, 추론 수준 {settings.llm_effort or '기본'}"
+        results: list[dict] = []
+        path = _shard_path(stage, args.shard, "json") if args.shard else stage / "progress.json"
+        for sc in scenes:
+            for run in range(args.runs):
+                print(f"\n■ {sc.id} {sc.title} ({run + 1}/{args.runs})", flush=True)
                 res = run_trial(sc, run, world)
-            except Exception as e:  # noqa: BLE001  (평가 도구가 죽은 것이다. 그 실행은 실패로 남기고 다음으로 간다)
-                import traceback
+                results.append(res)
+                _save(path, json.dumps({"invocation": stage.name, "model": subject, "results": results}, ensure_ascii=False, default=str))
+                for name, ok in res["verdict"].items():
+                    print(f"   {'○' if ok else '✕'} {name}" + (f" — {res['notes'][name]}" if name in res["notes"] else ""), flush=True)
+                if res["errors"]:
+                    raise RuntimeError(f"{sc.id} 실행 오류: {res['errors']}")
+        return results, subject
 
-                traceback.print_exc()
-                res = {"scene": sc.id, "run": run, "passed": False, "verdict": {}, "notes": {}, "errors": [f"평가 도구 오류 {type(e).__name__}: {e}"], "asked": False,
-                       "turns": [], "pressed": [], "cards": [], "web": {"searched": [], "opened": []}, "tukddak": {}, "sec": 0.0,
-                       "model": {"calls": 0, "input": 0, "cached": 0, "output": 0}}
-            results.append(res)
-            for name, ok in res["verdict"].items():
-                print(f"   {'○' if ok else '✕'} {name}" + (f" — {res['notes'][name]}" if name in res["notes"] else ""), flush=True)
-            if res["errors"]:
-                print(f"   ✕ 오류: {res['errors']}", flush=True)
-            if args.shard:
-                (folder / f"shard-{args.shard.replace('/', '-of-')}.json").write_text(json.dumps({"model": subject, "results": results}, ensure_ascii=False, default=str))
-            else:
-                write(folder, args.label, subject, results, scenes, args.runs)
-    try:
-        DBOS.destroy()
-    except Exception:  # noqa: BLE001
-        pass
-    server.shutdown()
-    _drop([DB, f"{DB}_dbos"])
-    return results, subject
+
+def _validate_trials(results: list[dict], scenes: list[Scene], runs: int) -> None:
+    expected = {(s.id, run) for s in scenes for run in range(runs)}
+    actual = [(r["scene"], r["run"]) for r in results
+              if type(r["run"]) is int and type(r["passed"]) is bool]
+    if len(actual) != len(results) or len(actual) != len(expected) or set(actual) != expected:
+        raise RuntimeError("결과가 이번 평가의 (장면, 실행) 계획과 맞지 않아요.")
+
+
+def _stop_workers(procs: list[subprocess.Popen]) -> None:
+    live = [p for p in procs if p.poll() is None]
+    for p in live:
+        p.terminate()
+    deadline = time.monotonic() + 30
+    for p in live:
+        try:
+            p.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
 
 
 def run_jobs(args, scenes: list[Scene], folder: Path) -> tuple[list[dict], str]:
-    """장면을 프로세스 여럿에 나눠 돌리고 결과를 모은다. 프로세스마다 DB 와 흉내 서버가 따로다."""
-    procs = []
-    for i in range(args.jobs):
-        cmd = [sys.executable, "-m", "evals.regress", "--label", args.label, "--runs", str(args.runs), "--shard", f"{i + 1}/{args.jobs}"]
-        if args.only:
-            cmd += ["--only", *args.only]
-        if args.model:
-            cmd += ["--model", args.model]
-        log = open(folder / f"shard-{i + 1}-of-{args.jobs}.log", "w")
-        procs.append(subprocess.Popen(cmd, cwd=ROOT, env={**os.environ, "REGRESS_DB": f"{DB}_{i + 1}"}, stdout=log, stderr=subprocess.STDOUT))
-    codes = [p.wait() for p in procs]
-    results, subject = [], "?"
-    for i in range(args.jobs):
-        f = folder / f"shard-{i + 1}-of-{args.jobs}.json"
-        if f.exists():
-            data = json.loads(f.read_text())
-            results += data["results"]
-            subject = data["model"]
-            f.unlink()
-            if codes[i] == 0:      # 잘 끝난 프로세스의 출력은 남기지 않는다(대화 기록은 summary 에 있다)
-                (folder / f"shard-{i + 1}-of-{args.jobs}.log").unlink(missing_ok=True)
-    if any(c == 2 for c in codes) and not results:
-        print((folder / f"shard-1-of-{args.jobs}.log").read_text()[-800:])
-        sys.exit(2)
+    """장면을 프로세스 여럿에 나눠 돌리고 이번 실행의 결과만 모은다."""
+    stage = _stage(folder)
+    print(f"샤드 로그: {stage}", flush=True)
+    jobs = min(args.jobs, len(scenes))
+    prefix = os.getenv("REGRESS_DB", "agent_eval_regress")
+    procs: list[subprocess.Popen] = []
+    with ExitStack() as stack:
+        try:
+            for i in range(jobs):
+                shard = f"{i + 1}/{jobs}"
+                names = stack.enter_context(_databases(_db_names(prefix)))
+                cmd = [sys.executable, "-m", "evals.regress", "--label", args.label, "--runs", str(args.runs), "--shard", shard,
+                       "--worker-stage", str(stage), "--worker-db", *names]
+                if args.only:
+                    cmd += ["--only", *args.only]
+                if args.model:
+                    cmd += ["--model", args.model]
+                with _shard_path(stage, shard, "log").open("w", encoding="utf-8") as log:
+                    procs.append(subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
+            codes = [p.wait() for p in procs]
+        except BaseException:
+            _stop_workers(procs)
+            raise
+
+    failed = {f"{i + 1}/{jobs}": code for i, code in enumerate(codes) if code != 0}
+    if failed:
+        raise RuntimeError(f"샤드 실행 실패: {failed} · 로그: {stage}")
+    results: list[dict] = []
+    subject = ""
+    for i in range(jobs):
+        path = _shard_path(stage, f"{i + 1}/{jobs}", "json")
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if data["invocation"] != stage.name:
+                raise RuntimeError("다른 평가 실행의 결과예요.")
+            model = data["model"]
+            if not isinstance(model, str) or not model.strip() or (subject and model != subject):
+                raise RuntimeError("샤드의 평가 모델이 맞지 않아요.")
+            _validate_trials(data["results"], scenes[i::jobs], args.runs)
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError) as e:
+            raise RuntimeError(f"샤드 결과 오류 ({path}): {e}") from e
+        subject = model
+        results.extend(data["results"])
     order = {s.id: n for n, s in enumerate(scenes)}
-    results.sort(key=lambda r: (order.get(r["scene"], 999), r["run"]))
+    results.sort(key=lambda r: (order[r["scene"]], r["run"]))
     return results, subject
 
 
-def main() -> None:
+def main() -> int:
     ap = argparse.ArgumentParser(description="회귀 평가: 고쳐 둔 행동이 지금도 되는지 실제 모델로 여러 번 돌려 본다")
     ap.add_argument("--runs", type=int, default=3, help="장면마다 돌리는 횟수(모두 통과해야 그 장면이 통과다). 기본 3")
     ap.add_argument("--label", default="run", help="결과 폴더 이름(evals/runs/regress-<label>)")
@@ -615,41 +732,75 @@ def main() -> None:
     ap.add_argument("--model", help="대화 모델을 바꿔 돌린다(기본: .env 의 LLM_MODEL)")
     ap.add_argument("--jobs", type=int, default=1, help="프로세스 몇 개로 나눠 돌릴지")
     ap.add_argument("--shard", help=argparse.SUPPRESS)      # --jobs 가 쓴다: "2/4" 면 넷으로 나눈 것의 둘째
+    ap.add_argument("--worker-stage", type=Path, help=argparse.SUPPRESS)
+    ap.add_argument("--worker-db", nargs=2, help=argparse.SUPPRESS)
     ap.add_argument("--list", action="store_true", help="장면 목록만 보인다")
     args = ap.parse_args()
-    scenes = pick(args.only)
-    if args.list:
-        for s in scenes:
-            print(f"{s.id:34} {s.title}  [{s.source}]  검사 {len(s.checks)}개")
-        print(f"\n장면 {len(scenes)}개")
-        return
-    if not scenes:
-        print("그런 장면이 없어요(--list 로 목록을 본다).")
-        sys.exit(2)
-    _load_env()
-    if args.model:
-        os.environ["LLM_MODEL"] = args.model
-    folder = ROOT / "evals" / "runs" / f"regress-{args.label}"
-    folder.mkdir(parents=True, exist_ok=True)
+    if args.runs < 1 or args.jobs < 1:
+        ap.error("--runs and --jobs must be positive")
     if args.shard:
-        i, n = map(int, args.shard.split("/"))
-        mine = [s for k, s in enumerate(scenes) if k % n == i - 1]
-        run_here(args, mine, folder)
-        os._exit(0)
-    if args.jobs > 1:
-        results, subject = run_jobs(args, scenes, folder)
-    else:
-        results, subject = run_here(args, scenes, folder)
-    s = write(folder, args.label, subject, results, scenes, args.runs)
+        m = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", args.shard)
+        if not m or not args.worker_stage or not args.worker_db:
+            ap.error("invalid worker configuration")
+        app, system = args.worker_db
+        if not re.fullmatch(r"[a-z0-9_]+_[a-f0-9]{32}", app) or system != app + "_dbos" or len(system) > 63:
+            ap.error("invalid worker database names")
+        i, n = map(int, m.groups())
+    elif args.worker_stage or args.worker_db:
+        ap.error("invalid worker configuration")
+    folder = ROOT / "evals" / "runs" / f"regress-{args.label}"
+    stage = args.worker_stage
+    try:
+        scenes = pick(args.only)
+        if args.list:
+            for s in scenes:
+                print(f"{s.id:34} {s.title}  [{s.source}]  검사 {len(s.checks)}개")
+            print(f"\n장면 {len(scenes)}개")
+            return 0
+        if not scenes:
+            ap.error("그런 장면이 없어요(--list 로 목록을 본다).")
+        _load_env()
+        if args.model:
+            os.environ["LLM_MODEL"] = args.model
+        if args.shard:
+            if not 1 <= i <= n <= len(scenes) or not stage.is_dir():
+                raise RuntimeError("잘못된 샤드 설정이에요.")
+            mine = scenes[i - 1::n]
+            results, _ = run_here(args, mine, stage, (app, system))
+            _validate_trials(results, mine, args.runs)
+            return 0  # Worker exit status is infrastructure only; verdicts travel in its JSON.
+        folder.mkdir(parents=True, exist_ok=True)
+        if args.jobs > 1:
+            results, subject = run_jobs(args, scenes, folder)
+        else:
+            stage = _stage(folder)
+            with _databases(_db_names(os.getenv("REGRESS_DB", "agent_eval_regress"))) as names:
+                results, subject = run_here(args, scenes, stage, names)
+        _validate_trials(results, scenes, args.runs)
+        s = write(folder, args.label, subject, results, scenes, args.runs)
+    except (Exception, KeyboardInterrupt):
+        traceback.print_exc()
+        print(f"평가를 끝내지 못했어요. 진단 파일: {stage or folder}", file=sys.stderr, flush=True)
+        return 2
     print(f"\n모두 통과한 장면 {s['all_pass']}/{s['scene_count']} · 실행 {s['trials_passed']}/{s['trials']} · 모델 호출 {s['model']['calls']}번 · {folder}/summary.md", flush=True)
     for r in s["scenes"]:
         if not r["all"]:
             print(f"  ✕ {r['id']} {r['passed']}/{r['runs']} {r['title']}", flush=True)
-    sys.stdout.flush()
-    os._exit(0 if s["all_pass"] == s["scene_count"] and s["trials"] == len(scenes) * args.runs else 1)
+    return 0 if s["all_pass"] == s["scene_count"] else 1
+
+
+def _terminate(_signum, _frame):
+    raise KeyboardInterrupt("평가 중단 요청")
 
 
 if __name__ == "__main__":
-    from evals.regress import main as _main      # 장면 파일이 이 모듈을 evals.regress 라는 이름으로 가져다 쓴다. 같은 이름의 모듈 하나로 돌린다
+    if not __package__:
+        sys.path.insert(0, str(ROOT))
+    from evals.regress import main as _main      # 장면 파일이 이 모듈을 evals.regress 라는 이름으로 가져다 쓴다.
 
-    _main()
+    signal.signal(signal.SIGTERM, _terminate)
+    code = _main()
+    # DBOS can leave a non-daemon executor thread behind; all resource cleanup has run.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
