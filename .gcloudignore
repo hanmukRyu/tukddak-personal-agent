@@ -13,3 +13,4 @@ backend/scripts
 .gcloudignore
 naver_id
 .local-keys
+.worktrees
