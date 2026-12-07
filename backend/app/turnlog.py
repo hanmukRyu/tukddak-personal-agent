@@ -248,7 +248,9 @@ def signals(log_rows: list[dict], now: datetime, since: datetime | None = None, 
             if said["kind"] == "turn" and said.get("user_corrects"):
                 previous = bisect_left(answers, (_started(said), said["id"])) - 1
                 if previous >= 0:
-                    corrected.add(mine[previous]["id"])
+                    next_speech = bisect_right(utterances, answers[previous])
+                    if next_speech < len(utterances) and utterances[next_speech] == (_started(said), said["id"]):
+                        corrected.add(mine[previous]["id"])
         for r in mine:
             if (since and r["created_at"] < since) or (until and r["created_at"] >= until):
                 continue

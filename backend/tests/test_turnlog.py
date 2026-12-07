@@ -384,6 +384,12 @@ def test_correction_targets_answer_available_at_arrival_not_completion():
     assert [r["id"] for r in s["corrected"]] == [1]
 
 
+def test_a_normal_utterance_before_a_correction_breaks_the_link():
+    # 두 발화의 답이 모두 늦더라도, 첫 답 바로 다음 말은 정상 요청이지 바로잡는 말이 아니다.
+    rows = [signal_row(1, 0), signal_row(2, 3, start=1), signal_row(3, 4, start=2, correcting=True)]
+    assert turnlog.signals(rows, rows[-1]["created_at"])["corrected"] == []
+
+
 @pytest.mark.parametrize("arrival, stalled", [(29, False), (30, True), (31, True)])
 def test_stalled_uses_user_arrival_not_reply_completion(arrival, stalled):
     rows = [signal_row(1, 0, hands=True), signal_row(2, 45, start=arrival)]
