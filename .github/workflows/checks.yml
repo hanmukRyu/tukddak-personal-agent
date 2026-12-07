@@ -7,10 +7,11 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 # 같은 PR 에 다시 푸시하면 앞의 실행은 그만둔다. main 의 실행은 그만두지 않는다(그 커밋의 결과를 배포 스크립트가 본다).
 concurrency:
-  group: checks-${{ github.ref }}
+  group: checks-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -39,11 +40,18 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: backend/requirements.lock
+      - name: 배포와 작업 폴더 도구 검사 (외부 서비스 없음)
+        working-directory: .
+        run: |
+          python -m unittest discover -s ops/tests
+          python -m unittest discover -s scripts/tests
       - name: 패키지 깔기
         run: pip install -r requirements.lock
       # 느린 테스트(slow 표시)는 뺀다. 브라우저(Chromium)를 깔지 않으므로 브라우저가 필요한 테스트는 스스로 건너뛴다.
@@ -59,6 +67,8 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version: 20

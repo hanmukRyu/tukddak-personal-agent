@@ -335,6 +335,11 @@ ops/deploy-gcloud.sh setup    # 처음 한 번: DB 사용자·데이터베이스
 ops/deploy-gcloud.sh secrets  # 모델 키를 이 서비스 계정이 읽게 한다(처음 한 번, 또는 DEPLOY_ENV 를 바꿀 때)
 ```
 
+- `setup` 도 클라우드 변경 전에 검사를 통과해야 한다. 이미지는 검사한 커밋의 고정 스냅샷으로 빌드하므로 ignored·미커밋 파일은 포함하지 않는다.
+- 배포 검사는 `checks.yml` 의 main push 또는 수동 실행에서 배포 SHA 의 `backend`/`frontend` 가 같은 실행의 현재 시도에서 모두 성공했는지 본다. PR merge 검사는 배포 승인으로 쓰지 않는다.
+- 미머지 브랜치의 검사는 `gh workflow run checks.yml --ref <브랜치>` 로 요청한다(수동 실행 선언이 기본 브랜치에 들어간 뒤 사용 가능). 완료 뒤 `check` 를 다시 돌린다.
+- `ALLOW_DIRTY=1` 은 변경 경고만 우회하며 이미지는 여전히 커밋 내용만 쓴다. `SKIP_CHECKS=1` 은 CI 검증 우회다. 둘 다 명시적인 사용자 지시가 있을 때만 사용한다.
+
 - 주소: https://tukddak-personal-agent-1090962180708.asia-northeast3.run.app (뚝딱 에이전트와 같은 프로젝트 `gen-lang-client-0669769536`, 서울). 뚝딱 계정 로그인이 켜져 있다.
 - DB 는 Cloud SQL `tukddak-personal-agent-db`(Postgres 16, db-f1-micro). 앱 DB `agent` 와 DBOS 시스템 DB `agent_dbos_sys` 를 쓴다. 인스턴스는 꺼 두지 않는 한 요금이 계속 나간다.
 - 키와 암호(DB 접속 주소, 세션 서명 키, 토큰 보관 키, 맡긴 비밀번호를 여는 키)는 Secret Manager 에 있고, 전용 서비스 계정 `tukddak-personal-agent@…` 만 읽는다.
