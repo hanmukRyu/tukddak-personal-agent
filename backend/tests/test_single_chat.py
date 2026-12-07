@@ -34,7 +34,9 @@ def chat(clean, monkeypatch):
     stream = fake.stream
 
     def spy(*, instructions, input, tools, model=None):
-        seen.append({"instructions": instructions, "input": json.dumps(input, ensure_ascii=False)})
+        # 지금 상황(대화 맨 앞의 developer 메시지)은 모델이 지시문에 이어서 읽는다. 여기서도 지시문 쪽에 적는다
+        told = "\n\n".join([instructions] + [i["content"] for i in input if i.get("role") == "developer"])
+        seen.append({"instructions": told, "input": json.dumps([i for i in input if i.get("role") != "developer"], ensure_ascii=False)})
         return stream(instructions=instructions, input=input, tools=tools, model=model)
 
     monkeypatch.setattr(fake, "stream", spy)
@@ -251,7 +253,7 @@ def test_switching_topics_keeps_them_apart_and_coming_back_brings_the_details(ch
     assert (block["role"], said) == ("user", {"role": "user", "content": "주말에 갈 성수동 조용한 카페 추천해 줘"})
     assert block["content"].split("\n")[0] == segments.RECENT_HEAD and block["content"].split("\n")[1].startswith(f"· 이야기 #{a['thread']} (")
     assert "선생님: 한빛고 2학년 3과 본문으로 변형문제 27문항 만들어 줘" in block["content"] and "비서: 등록해 두신 3과 본문 지문 7개로 27문항 잡았어요." in block["content"]
-    story = b["instructions"].split("아래는 지난 이야기를 한 줄씩 적은 목록이다")[1]
+    story = b["instructions"].split("# 지금 상황: 지난 이야기 목록")[1]
     assert f"- #{a['thread']} · " in story and "한빛고 2학년 3과 변형문제를 만들기로 했다" in story and "27문항" not in story
 
     # 다시 A: "아까 그거". A 의 대화가 그대로 돌아와 범위와 문항 수를 되묻지 않아도 된다. 그 사이에 오간 B 의 말은 쓰인 자리(A 의 대화와 이번 말 사이)에 옮겨 적힌다
