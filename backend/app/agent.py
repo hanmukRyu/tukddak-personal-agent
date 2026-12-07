@@ -7,13 +7,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import queue
 import re
 import time
 from typing import Any, Generator, Iterator
 
-from . import db, gateway, memory
-from .llm import get_llm
+from . import db, gateway, memory, turnlog
+from .llm import Meter, get_llm, metering
 from .tools import material_text_output, tool_definitions
 from .voice import DEFAULT_NAME, DEFAULT_TONE, OLD_DEFAULT_NAMES, OLD_DEFAULT_TONES, VOICE  # noqa: F401
 
@@ -26,6 +27,7 @@ OLD_TOOL_OUTPUT = 600          # 글자 상한을 넘으면 오래된 턴의 도
 LONG_MESSAGE = 4000            # 이보다 긴 선생님의 말(붙여 넣은 긴 글)은 상한을 넘어도 통째로 빼지 않고 뒤쪽을 줄여 남긴다
 MATERIAL_REPLAY_TOOLS = ("material_text", "material_open_url")
 MEM_MARK = re.compile(r"\[\[mem:([\d,\s]+)\]\]")
+log = logging.getLogger("uvicorn.error")
 
 COLORS = ("green", "pink", "blue", "yellow", "purple", "orange")
 DEFAULT_COLOR = "green"
@@ -643,15 +645,17 @@ def ensure_thread(thread_id: int | None, first_text: str) -> int:
                   u=db.uid(), t=title, n=db.now())["id"]
 
 
-def _call_with_progress(ctx: gateway.Ctx, name: str, args: dict) -> Iterator[dict[str, Any]]:
-    """도구를 다른 스레드에서 돌리며, 도구가 알리는 진행 상황("찾는 중 · …")을 화면 이벤트로 낸다. 끝나면 (모델에게 줄 결과, 화면 이벤트)를 돌려준다."""
+def _call_with_progress(ctx: gateway.Ctx, name: str, args: dict, meter: Meter | None = None) -> Iterator[dict[str, Any]]:
+    """도구를 다른 스레드에서 돌리며, 도구가 알리는 진행 상황("찾는 중 · …")을 화면 이벤트로 낸다. 끝나면 (모델에게 줄 결과, 화면 이벤트)를 돌려준다.
+    meter 를 주면 도구 안에서 부른 모델 호출을 그 도구 이름으로 모은다(턴 기록)."""
     lines: queue.Queue[str] = queue.Queue()
     box: dict[str, Any] = {}
     ctx.progress = lines.put
 
     def work() -> None:
         try:
-            box["out"] = gateway.call(ctx, name, args)
+            with metering(meter or Meter(), name):
+                box["out"] = gateway.call(ctx, name, args)
         except Exception as e:  # noqa: BLE001  (gateway.call 은 도구 오류를 스스로 잡는다. 여기까지 오면 그 밖의 오류다)
             box["err"] = e
 
@@ -704,6 +708,10 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
     received 는 서버가 그 말을 받은 때에 잡아 둔 자리다({id, at}. main.chat). 주면 그 번호와 시각으로 적는다."""
     from . import materials, workflows
 
+    # 턴 기록의 시간은 서버가 이 말을 받은 때부터 잰다(구간 가리기, 아래의 기다림, 자료 읽기가 모두 선생님이 기다린 시간이다).
+    waited = max(0.0, (db.now() - received["at"]).total_seconds()) if received else ((routed or {}).get("ms") or 0) / 1000
+    stat = turnlog.Turn(thread_id, "turn", user_text, t0=time.monotonic() - waited)
+
     # 돌고 있는 기억 정리가 있으면 잠깐 기다린다. 새 이야기가 방금 한 말을 기억하고(구간의 요약과 메모도 이때 적힌다),
     # 같은 이야기에서도 직전에 한 말이 기억 목록에 보여야 "그건 잊어 줘" 같은 요청을 정확히 처리할 수 있다.
     workflows.wait_for_extractions(timeout=12)
@@ -728,7 +736,7 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
         yield {"type": "attachments", "items": meta["attachments"]}
 
     inp, cut = history_window(thread_id)
-    yield from _respond(thread_id, inp, user_text, cut)
+    yield from _respond(thread_id, inp, user_text, cut, stat=stat)
 
 
 AFTER_APPROVAL = ("선생님이 확인 카드를 승인해서 방금 실행된 결과다. 승인을 기다리느라 멈췄던 일을 이 결과로 이어서 한다"
@@ -755,20 +763,26 @@ def continue_after_approval(thread_id: int, approval_id: int, tool: str, args: d
     now = json.dumps({**model_out, "after_approval": AFTER_APPROVAL}, ensure_ascii=False, default=str)
     inp += [call, {"type": "function_call_output", "call_id": call_id, "output": now}]
     kept = _saved_tool_output(tool, call_id, model_out, json.dumps(model_out, ensure_ascii=False, default=str))
-    yield from _respond(thread_id, inp, "", cut, lead_items=[call, kept], lead_ui=[ui], meta={"followup": approval_id})
+    yield from _respond(thread_id, inp, "", cut, lead_items=[call, kept], lead_ui=[ui], meta={"followup": approval_id},
+                        stat=turnlog.Turn(thread_id, "followup"))
 
 
 def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: bool, lead_items: list[dict] | None = None,
-             lead_ui: list[dict] | None = None, meta: dict | None = None) -> Iterator[dict[str, Any]]:
+             lead_ui: list[dict] | None = None, meta: dict | None = None, stat: turnlog.Turn | None = None) -> Iterator[dict[str, Any]]:
     """모델과 도구를 번갈아 돌려 비서의 답 하나를 만들고 저장한다. lead_items 와 lead_ui 는 이 답에 앞서 이미 실행된 도구의 기록이다
-    (확인 카드로 승인받아 실행한 것). 답의 맨 앞에 함께 남겨, 다음 턴이 그 결과를 이어 쓸 수 있게 한다."""
+    (확인 카드로 승인받아 실행한 것). 답의 맨 앞에 함께 남겨, 다음 턴이 그 결과를 이어 쓸 수 있게 한다.
+    stat 은 이 답이 만들어지는 동안의 숫자를 모으는 자리다(모델 호출, 토큰, 시간, 도구 결과). 답을 적은 뒤 턴 기록 한 줄로 남긴다(app/turnlog.py)."""
     from . import workflows
 
+    stat = stat or turnlog.Turn(thread_id, "turn", user_text)
     instructions, injected_ids = build_instructions(thread_id, user_text, cut)
     th = db.one("select tainted from threads where id=:t", t=thread_id)
     ctx = gateway.Ctx(thread_id=thread_id, tainted=bool(th and th["tainted"]))
     tools = tool_definitions()
     llm = get_llm()
+    stat.model = llm.name
+    for ui in lead_ui or []:
+        stat.tool_done(ui, None)
     ui_events: list[dict] = list(lead_ui or [])
     turn_items: list[dict] = list(lead_items or [])
     # 화면에 보여 줄 순서: {"text": 문단} 또는 {"tool": ui_events 의 번호}. 말하고 → 찾아보고 → 다시 말하는 흐름을 그대로 남긴다
@@ -779,22 +793,25 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
             result = None
             for attempt in range(4):
                 sent = False
+                stat.calling_model()
                 try:
                     for kind, payload in llm.stream(instructions=instructions, input=inp, tools=tools):
                         if kind == "text":
                             sent = True
+                            stat.text_out()
                             yield {"type": "text", "delta": payload}
                         else:
                             result = payload
                     break
                 except Exception as e:  # noqa: BLE001
                     # 모델 쪽의 일시적인 과부하·시간 초과는 글자가 나가기 전이면 잠깐 쉬었다가 다시 시도한다.
-                    transient = any(w in str(e).lower() for w in ("overloaded", "rate limit", "timeout", "timed out", "429", "502", "503", "529"))
-                    if sent or not transient or attempt == 3:
+                    if sent or not turnlog.is_transient(e) or attempt == 3:
                         raise
+                    stat.retries += 1
                     # 응답이 멈춰서 끊은 경우는 이미 기다렸으니 바로 다시 시도한다.
                     time.sleep(1 if isinstance(e, TimeoutError) else (5, 15, 30)[attempt])
             assert result is not None
+            stat.model_done(result.usage)
             if result.text:
                 final_text += ("\n\n" if final_text else "") + result.text
                 parts.append({"text": result.text})
@@ -804,7 +821,9 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
             for tc in result.tool_calls:
                 ctx.call_id = tc.call_id
                 yield {"type": "tool_start", "name": tc.name}
-                model_out, ui = yield from _call_with_progress(ctx, tc.name, tc.arguments)
+                began = time.monotonic()
+                model_out, ui = yield from _call_with_progress(ctx, tc.name, tc.arguments, stat.side)
+                stat.tool_done(ui, int((time.monotonic() - began) * 1000))
                 ui_events.append(ui)
                 parts.append({"tool": len(ui_events) - 1})
                 yield ui
@@ -816,12 +835,18 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                 if tc.name == "persona_update" and model_out.get("status") == "ok":
                     instructions, _ = build_instructions(thread_id, user_text, cut)   # 바뀐 이름·말투를 이 답부터 쓴다
         else:
+            stat.hit_round_cap = True
             final_text += "\n\n(도구를 너무 많이 불러서 여기서 멈췄어요.)"
             parts.append({"text": "(도구를 너무 많이 불러서 여기서 멈췄어요.)"})
     except Exception as e:  # noqa: BLE001
-        yield {"type": "error", "message": str(e)}
-        final_text += f"\n\n(오류가 났어요: {e})"
-        parts.append({"text": f"(오류가 났어요: {e})"})
+        # 예외에는 SQL 파라미터·도구 인자가 섞일 수 있다. 화면에는 정해 둔 말,
+        # 일반 로그와 턴 기록에는 같은 비식별 진단 코드만 남긴다.
+        stat.error = turnlog.error_code(e)
+        log.error("turn failed (thread %s): %s", thread_id, stat.error)
+        shown = turnlog.shown_error(e)
+        yield {"type": "error", "message": shown}
+        final_text += ("\n\n" if final_text else "") + shown
+        parts.append({"text": shown})
 
     clean, used_ids = split_memory_marks(final_text)
     for p in parts:
@@ -836,6 +861,7 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
         t=thread_id, c=clean or "(응답 없음)", m={"tools": ui_events, "used_memories": used, "items": turn_items, "parts": parts, **(meta or {})}, n=db.now(),
     )
     db.q("update threads set updated_at=:n where id=:t", t=thread_id, n=db.now())
+    turnlog.write(stat, msg["id"], clean)
     yield {"type": "done", "message_id": msg["id"], "text": clean, "used_memories": used, "tainted": ctx.tainted}
     # 답을 보낸 뒤 백그라운드에서 링크 미리보기를 받아 오고, 이 대화의 기억을 정리한다.
     try:

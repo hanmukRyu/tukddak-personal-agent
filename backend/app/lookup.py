@@ -30,7 +30,8 @@ import json
 import re
 import threading
 import time
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, as_completed, wait
+from contextvars import copy_context
 from dataclasses import dataclass, field
 from typing import Any, Callable
 from urllib.parse import unquote, urlparse
@@ -38,7 +39,7 @@ from urllib.parse import unquote, urlparse
 from . import db
 from .browser import NoSearchBox, Page, get_browser, norm_url, pick_links, url_key
 from .config import settings
-from .llm import LLMResult, get_llm
+from .llm import LLMResult, get_llm, track_meter_job
 
 MAX_STEPS = 5          # 모델이 도구를 고르는 횟수
 BUDGET_SEC = 22        # 이 시간이 지나면 더 찾지 않고 지금까지 본 것으로 마무리한다(걸음 하나가 끝나기를 기다리므로 실제로는 30초쯤에 끝난다)
@@ -265,7 +266,7 @@ def _search(trail: Trail, queries: list[str], style: str, tag: str = "") -> list
         return {"query": q, "style": style, "summary": (res.get("summary") or "")[:2500], "results": res.get("results") or [], "more": res.get("more") or []}
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        out = list(pool.map(one, queries))
+        out = [f.result() for f in [pool.submit(copy_context().run, one, q) for q in queries]]
     for s in out:
         trail.searches.append(s)
         in_summary = [norm_url(u).replace("?utm_source=openai", "").replace("&utm_source=openai", "")
@@ -675,9 +676,26 @@ def run(question: str, *, allowed: set[str] | None = None, emit: Callable[[str],
     # 받은 말 그대로 먼저 찾기 시작하고, 질의 다듬기에서 검색어가 나오는 대로 그 검색어로도 찾는다.
     # 호스팅 검색은 같은 질문에도 네 번에 한두 번은 답을 못 찾는다(2026-12-01 측정). 말을 달리한 두 갈래가 서로를 메운다.
     pool = ThreadPoolExecutor(max_workers=4)
-    early = pool.submit(_search, trail, [question], "detail")
-    refined: list[Any] = []
-    p = plan(question, now, lambda kind, q: refined.append(pool.submit(_search, trail, [q], "official" if kind == "live" else "detail", "refined")))
+
+    def submit_search(query: str, style: str, tag: str = "") -> Future[list[dict]]:
+        # 먼저 끝난 결과를 바로 넘겨도 아직 대기하거나 실행 중인 검색은 턴 기록에 남긴다.
+        finished = track_meter_job()
+
+        def search() -> list[dict]:
+            try:
+                return _search(trail, [query], style, tag)
+            finally:
+                finished()
+
+        try:
+            return pool.submit(copy_context().run, search)
+        except BaseException:
+            finished()
+            raise
+
+    early = submit_search(question, "detail")
+    refined: list[Future[list[dict]]] = []
+    p = plan(question, now, lambda kind, q: refined.append(submit_search(q, "official" if kind == "live" else "detail", "refined")))
     base = {"status": "ok", "refined": p["restated"]}
 
     def pack(**kw: Any) -> dict:

@@ -358,6 +358,8 @@ def _say(trial: Trial, text: str) -> dict:
                 trial.errors.append(str(ev.get("message"))[:300])
     except Exception as e:  # noqa: BLE001
         trial.errors.append(f"{type(e).__name__}: {e}"[:300])
+    if trial.errors:      # 화면 이벤트에는 정해 둔 말만 실린다. 앱의 비식별 진단 코드로 서버 로그와 연결한다
+        trial.errors += [str(r["error"])[:300] for r in _turn_log() if r.get("message_id") == msg_id and r.get("error")]
     if not msg_id or trial.errors:
         raise RuntimeError(f"conversation turn in thread {tid} did not complete: {trial.errors or 'no done event'}")
     _wait_extraction(tid, msg_id)
@@ -479,13 +481,30 @@ def run_trial(scene: Scene, run: int, world: Any) -> dict:
             if why and not ok:
                 notes[name] = str(why)[:400]
         cards = trial.cards()
+        turn_log = _turn_log()
     after = Usage.snapshot()
     return {"scene": scene.id, "run": run, "passed": all(verdict.values()) and not trial.errors, "verdict": verdict, "notes": notes, "errors": trial.errors,
             "asked": trial.asked, "turns": trial.turns, "pressed": trial.pressed,
             "cards": [{k: c[k] for k in ("tool", "status", "title", "rows")} | {"args": _short(c["args"])} for c in cards],
             "web": {"searched": web.searched, "opened": web.opened},
             "tukddak": {"starts": len(world.starts()), "balance": world.balance(who)},
+            "turn_log": turn_log,
             "sec": round(time.time() - started, 1), "model": {k: after[k] - usage[k] for k in after}}
+
+
+TURN_LOG_KEYS = ("kind", "message_id", "total_ms", "first_text_ms", "prep_ms", "model_calls", "retries", "input_tokens", "cached_tokens", "output_tokens",
+                 "side", "tools", "tool_errors", "approvals", "hit_round_cap", "error", "hands_back", "user_corrects")
+
+
+def _turn_log() -> list[dict]:
+    """앱이 이 대화에 남긴 턴 기록(app/turnlog.py). 앱이 스스로 센 토큰과 시간이 실제 모델에서도 채워지는지 여기서 본다.
+    턴 기록이 생기기 전의 커밋에서 돌릴 때는 표가 없으니 빈 목록이다."""
+    from app import db
+
+    try:
+        return [{k: r.get(k) for k in TURN_LOG_KEYS} for r in db.q("select * from turn_log where user_id=:u order by id", u=db.uid())]
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def _short(v: Any, n: int = 300) -> Any:

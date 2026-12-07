@@ -122,6 +122,35 @@ $fn$;
 create or replace trigger audit_log_no_update before update or delete on audit_log
   for each row execute function audit_log_immutable();
 
+-- 턴마다 한 줄의 기록(app/turnlog.py). 대화의 글은 없다: 숫자, 도구 이름, 글에서 미리 뽑아 둔 표시 두 개뿐이다.
+create table if not exists turn_log (
+  id bigserial primary key,
+  user_id text not null,
+  thread_id bigint,
+  message_id bigint,                         -- 이 턴이 남긴 비서의 답
+  kind text not null default 'turn',         -- turn: 선생님의 말에 답했다. followup: 승인받은 읽기의 결과로 이어서 답했다
+  model text not null default '',
+  total_ms integer,                          -- 서버가 말을 받은 때부터 답을 적을 때까지
+  first_text_ms integer,                     -- 받은 때부터 첫 글자가 나가기까지
+  prep_ms integer,                           -- 받은 때부터 모델을 처음 부르기까지
+  model_calls integer not null default 0,    -- 대화 모델을 부른 횟수(다시 시도 포함)
+  retries integer not null default 0,
+  input_tokens integer,                      -- 대화 모델의 토큰. 모델이 알려 주지 않으면 비어 있다
+  cached_tokens integer,                     -- 입력 가운데 캐시에서 읽은 것
+  output_tokens integer,
+  side jsonb not null default '{}',          -- 도구별 calls/input/cached/output/ms + usage_known/usage_unknown/pending_calls/pending_jobs
+  tools jsonb not null default '[]',         -- [{name, status(ok|error|asked|approval), ms}]
+  tool_errors integer not null default 0,
+  approvals integer not null default 0,      -- 이 턴에 뜬 확인 카드 수
+  hit_round_cap boolean not null default false,
+  error text,                                -- 비식별 오류 분류와 진단 번호. 예외 원문·SQL 파라미터는 남기지 않는다
+  hands_back boolean not null default false,     -- 답이 선생님께 넘기는 말로 끝났다
+  user_corrects boolean not null default false,  -- 선생님의 이 말이 바로잡는 말이었다("아니", "그게 아니라")
+  created_at timestamptz not null default now()
+);
+create index if not exists turn_log_created on turn_log (created_at);
+create index if not exists turn_log_user on turn_log (user_id, id);
+
 create table if not exists routines (
   id bigserial primary key,
   user_id text not null,
