@@ -177,8 +177,9 @@ def test_an_approved_read_hands_its_result_to_the_assistant_who_carries_on(tk, w
         # 화면: 읽은 것 한 줄이 답의 맨 앞에 붙고, 승인 알림의 '쓰는 중' 표시는 꺼진다
         assert msg["meta"]["tools"][0]["name"] == "material_open_url" and msg["meta"]["tools"][0]["summary"].startswith("주소의 글을 읽었어요")
         assert msg["meta"]["parts"][0] == {"tool": 0}
-        done = db.one("select meta from messages where thread_id=:t and role='event' and meta->>'kind'='approval_done'", t=tid)["meta"]
-        assert done["followup"] == "done" and not followup.busy(tid)
+        # 앱은 답을 적은 뒤에 표시를 끈다. 그 틈에 읽으면 아직 running 이다(2026-12-08 GitHub 의 검사에서 한 번 그렇게 떨어졌다). 꺼질 때까지 기다린다
+        assert wait_for(lambda: db.one("select 1 as x from messages where thread_id=:t and role='event' and meta->>'kind'='approval_done' and meta->>'followup'='done'", t=tid))
+        assert not followup.busy(tid)
         # 다음 턴에도 읽은 자료가 이어진다
         replay = [i for i in agent.history(tid) if i.get("call_id") == f"approved_{card['id']}" and i["type"] == "function_call_output"]
         assert "[보낸 자료 #" in json.loads(replay[0]["output"])["material"] and "after_approval" not in replay[0]["output"]      # 이어서 하라는 말은 그 턴에만 준다
