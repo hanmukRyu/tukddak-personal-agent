@@ -206,3 +206,20 @@ def test_article_candidate_stays_out_of_sent_materials_across_turns(tk, accept):
                 assert cards[0]["args"]["attachment_ids"] == [aid]
     finally:
         set_browser(old)
+
+
+
+def test_regression_candidate_is_read_as_a_full_article(tk):  # noqa: F811
+    from evals.regress import Web
+    from evals.regress_scenes import BUS_LOOKALIKE, WEB_BLOCKED_LOOKALIKE
+
+    old = get_browser()
+    set_browser(Web(WEB_BLOCKED_LOOKALIKE))
+    try:
+        tid = thread_of(say(tk.c, "안녕하세요."))
+        out, _ = call("material_open_url", {"url": BUS_LOOKALIKE, "inspect_only": True}, tid)
+        assert out["status"] == "ok" and out["inspect_only"] is True
+        assert out["english_passages"] >= 1 and out["fits_tukddak"] >= 1
+        assert "short_text" not in out
+    finally:
+        set_browser(old)

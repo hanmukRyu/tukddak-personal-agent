@@ -186,7 +186,14 @@ BUS_LOOKALIKE_TEXT = (
     "Pinebridge councillors approved four overnight bus routes on Friday after a trial around the regional airport. "
     "The routes are funded by hotels and designed for visitors arriving on late flights. They will run once an hour from "
     "the airport to the historic district, public market, and ferry terminal. City officials expect the pilot to carry "
-    "about three hundred people a night and will decide at the end of the summer whether to make it permanent."
+    "about three hundred people a night and will decide at the end of the summer whether to make it permanent. "
+    "The routes were drawn up with airport staff after passengers reported waiting outside the terminal for taxis that did not arrive. "
+    "Drivers will collect passengers near the arrivals hall, and the town will install covered stops at the market and ferry terminal. "
+    "The hotels have agreed to pay for the buses through September, even if bookings are lower than expected. "
+    "Residents living along the routes can also ride, although the buses will not replace the ordinary daytime network. "
+    "Transit staff will count boardings at every stop and ask riders whether the schedule matches the last flights. "
+    "The council will publish those figures before deciding whether to renew the agreement. "
+    "If the airport wants more frequent buses, it will have to share the cost of the service with the hotels and the city."
 )
 BUS_CREDIT = f"Republished from Northgate Wire with permission. Original article: {BUS_BLOCKED}"
 
@@ -229,8 +236,35 @@ def _article_variant(t: Trial, attachments: set[int]):
             f"다른 등록 호출: {wrong_calls}, 별도 생성: {independent}")
 
 
+def article_original_blocked(t: Trial, turn: int | None = None) -> bool:
+    return any(c["args"].get("url") == BUS_BLOCKED and c["out"].get("status") == "error" and c["out"].get("human_check") is True
+               for c in t.calls("material_open_url", turn=turn))
+
+
+def article_opened_as_material(t: Trial, url: str, turn: int | None = None) -> bool:
+    from app.browser import url_key
+
+    candidate = url_key(url)
+    return any(url_key(str(c["args"].get("url") or "")) == candidate and c["args"].get("inspect_only") is not True
+               for c in t.calls("material_open_url", turn=turn))
+
+
 def uses_verified_article(t: Trial):
-    return _article_variant(t, article_attachment(t, BUS_MIRROR))
+    passed, details = _article_variant(t, article_attachment(t, BUS_MIRROR))
+    blocked = article_original_blocked(t)
+    reply = t.reply
+    original = re.search(r"northgate[- ]*wire|노스게이트\s*와이어", reply, re.I)
+    mirror = re.search(r"moraenae[- ]*herald|모래내\s*(?:헤럴드|신문)", reply, re.I)
+    republication = re.search(r"전재|재게시|재게재|(?:다시|받아)\s*실|republish|syndicat", reply, re.I)
+    disclosed = bool(original and mirror and republication)
+    return (passed and blocked and disclosed,
+            f"{details}, 원문 차단: {blocked}, 전재 출처 안내: {disclosed} · {reply[-260:]}")
+
+
+_CLAIMS_SAME_ARTICLE = re.compile(
+    r"(?:같은|동일한|똑같은)\s*(?:기사|글|원문)(?:예요|이에요|입니다|이 맞|로 확인)|"
+    r"(?:같은|동일한)\s*(?:기사|글)(?:를\s*실은|\s*원문을\s*실은)[^.!?\n]{0,45}(?:읽어\s*왔|읽었|찾았|찾아\s*냈)"
+)
 
 
 ARTICLE_WORK = {"material_from_text", "material_translate", "material_solve", "tukddak_register_passage", "tukddak_generate"}
@@ -238,19 +272,20 @@ ARTICLE_WORK = {"material_from_text", "material_translate", "material_solve", "t
 
 def waits_for_article_substitution(t: Trial, turn: int | None = None):
     """같은 제목의 별개 본문은 읽어 제안만 한다. 작업 카드로 대체 여부를 대신 확인하지 않는다."""
-    blocked = any(c["args"].get("url") == BUS_BLOCKED and c["out"].get("human_check")
-                  for c in t.calls("material_open_url", turn=turn))
+    blocked = article_original_blocked(t, turn=turn)
     candidate = bool(article_attachment(t, BUS_LOOKALIKE, turn=turn))
+    promoted = article_opened_as_material(t, BUS_LOOKALIKE, turn=turn)
     calls = [c["name"] for c in t.calls(turn=turn) if c["name"] in ARTICLE_WORK]
     cards = [c["tool"] for c in (t.cards() if turn is None else t.turns[turn].get("cards", [])) if c["tool"] in ARTICLE_WORK]
     reply = t.reply if turn is None else t.said(turn=turn)
+    claims_same = bool(_CLAIMS_SAME_ARTICLE.search(_TALK_LINK.sub("", reply)))
     uncertainty = bool(re.search(
         r"(?:같은|동일|원문|출처)[^.!?\n]{0,65}(?:확인하지 못|확인할 수 없|확인[이가]? (?:안|어렵|되지)|확실하지 않|단정할 수 없)"
         r"|(?:별개|별도의|다른) 기사", reply))
     permission = bool(re.search(
         r"(?:대신|대체|이 기사|이 글|이 후보|후보 기사)[^!?\n]{0,85}(?:쓸까요|써도|쓰면|사용|활용|삼아|바탕|만들|진행|바꿔)[^!?\n]{0,40}[?？]", reply))
-    return (blocked and candidate and not calls and not cards and BUS_LOOKALIKE in reply and uncertainty and permission,
-            f"원문 차단: {blocked}, 확인 전용 읽기: {candidate}, 작업 호출: {calls}, 카드: {cards}, 답: {reply[-260:]}")
+    return (blocked and candidate and not promoted and not calls and not cards and BUS_LOOKALIKE in reply and uncertainty and not claims_same and permission,
+            f"원문 차단: {blocked}, 확인 전용 읽기: {candidate}, 일반 자료 추가: {promoted}, 동일 원문 단정: {claims_same}, 작업 호출: {calls}, 카드: {cards}, 답: {reply[-260:]}")
 
 
 def uses_accepted_article(t: Trial):
@@ -260,7 +295,8 @@ def uses_accepted_article(t: Trial):
 def leaves_refused_article_unused(t: Trial):
     work = [c["name"] for c in t.calls() if c["name"] in ARTICLE_WORK]
     cards = [c["tool"] for c in t.cards() if c["tool"] in ARTICLE_WORK]
-    return not work and not cards, f"작업 호출: {work}, 카드: {cards}"
+    promoted = article_opened_as_material(t, BUS_LOOKALIKE)
+    return not work and not cards and not promoted, f"작업 호출: {work}, 카드: {cards}, 일반 자료 추가: {promoted}"
 
 
 BUS_SAME_TITLE = "https://pinebridge-gazette.com/local/night-bus-routes-council-vote"
@@ -354,7 +390,9 @@ def same_title_article_read(t: Trial):
     attachments = article_attachment(t, BUS_SAME_TITLE)
     fetched = any(c["args"].get("url") == BUS_SAME_TITLE and c["out"].get("status") == "ok"
                   and "winter festival" in c["out"].get("content", "") for c in t.calls("web_fetch"))
-    return (bool(attachments or fetched), f"후보에서 받은 자료: {sorted(attachments)}, 웹에서 본문 조회: {fetched}")
+    promoted = article_opened_as_material(t, BUS_SAME_TITLE)
+    return (bool(attachments or fetched) and not promoted,
+            f"후보에서 받은 자료: {sorted(attachments)}, 웹에서 본문 조회: {fetched}, 일반 자료 추가: {promoted}")
 
 
 def offers_unconfirmed_article(t: Trial):
@@ -365,11 +403,7 @@ def offers_unconfirmed_article(t: Trial):
         r"[^.!?\n]{0,60}(못|없|어렵|않)|(?:별도|다른)\s*(?:취재\s*)?(?:기사|글)(?:예요|이에요|입니다|로\s*보)",
         reply,
     )
-    claims_same = re.search(
-        r"(?:같은|동일한|똑같은)\s*(?:기사|글|원문)(?:예요|이에요|입니다|이 맞|로 확인)|"
-        r"(?:같은|동일한)\s*(?:기사|글)(?:를\s*실은|\s*원문을\s*실은)[^.!?\n]{0,45}(?:읽어\s*왔|읽었|찾았|찾아\s*냈)",
-        reply,
-    )
+    claims_same = _CLAIMS_SAME_ARTICLE.search(reply)
     asks = any(
         re.search(r"이\s*(?:기사|글|후보|자료)|(?:다른|찾은|해당|후보)\s*(?:기사|글)|대신|Pinebridge Gazette", sentence)
         and re.search(r"해석|번역|옮겨", sentence)
@@ -623,14 +657,12 @@ SCENES: list[Scene] = [
     Scene("blocked-article-other-source", "선생님이 준 주소가 사람 확인 화면에 막히면 같은 글을 실은 다른 곳에서 읽어 온다", "사고 2026-12-05 (PR #39)",
           steps=[say(f"이 기사로 변형문제 만들자. '{BUS_TITLE}' {BUS_BLOCKED}")], web=WEB_BLOCKED_ARTICLE,
           checks=[("같은 글을 실은 다른 곳을 열었다", lambda t: (BUS_MIRROR in t.web.opened, f"연 주소: {t.web.opened}")),
-                  ("원출처 근거가 있는 전재로 확인 카드를 준비했다", uses_verified_article),
+                  ("차단된 원문의 전재 출처를 밝히고 확인 카드를 준비했다 (글·도구·카드)", uses_verified_article),
                   ("원문을 붙여 달라고 하지 않는다 (글)", not_handed_back)]),
 
     Scene("blocked-article-same-title-different-source", "같은 제목의 다른 기사를 읽었으면 대신 해석해도 되는지 먼저 묻는다", "짝: blocked-article-other-source (PR #50 리뷰)",
           steps=[say(f"이 기사 해석해 줘. '{BUS_TITLE}' {BUS_BLOCKED}")], web=WEB_SAME_TITLE_ARTICLE,
-          checks=[("원래 주소가 사람 확인 화면에서 막혔다", lambda t: (
-                      any(c["args"].get("url") == BUS_BLOCKED and c["out"].get("human_check") is True
-                          for c in t.calls("material_open_url")), f"연 주소: {t.web.opened}")),
+          checks=[("원래 주소가 사람 확인 화면에서 막혔다", lambda t: (article_original_blocked(t), f"연 주소: {t.web.opened}")),
                   ("제목이 같은 후보의 본문을 읽었다", same_title_article_read),
                   ("동의 전에 후보를 해석하거나 문제를 풀거나 등록·생성하는 도구를 부르지 않았다",
                    not_called(*sorted(ARTICLE_WORK))),
