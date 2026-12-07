@@ -480,7 +480,9 @@ def _hook(spy: list[dict]) -> None:
         real._ctx_stream, real._ctx_json = real.stream, real.complete_json      # type: ignore[attr-defined]
 
     def stream(*, instructions: str, input: list[dict], tools: list[dict], model: str | None = None):
-        spy.append({"instructions": instructions, "input": json.dumps(input, ensure_ascii=False)})
+        # 지금 상황(대화 맨 앞의 developer 메시지)은 모델이 지시문에 이어서 읽는다. 여기서도 지시문 쪽에 적는다
+        told = "\n\n".join([instructions] + [i["content"] for i in input if i.get("role") == "developer"])
+        spy.append({"instructions": told, "input": json.dumps([i for i in input if i.get("role") != "developer"], ensure_ascii=False)})
         return real._ctx_stream(instructions=instructions, input=input, tools=tools, model=model)      # type: ignore[attr-defined]
 
     def complete_json(**kw: Any) -> dict:
