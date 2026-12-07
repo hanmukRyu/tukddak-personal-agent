@@ -1,0 +1,1165 @@
+{
+ "label": "make-route-before",
+ "model": "gpt-6.1-terra (OpenAI), 추론 수준 low",
+ "summary": {
+  "scenes": [
+   {
+    "id": "material-in-tukddak-makes-directly",
+    "title": "보낸 지문이 뚝딱에 이미 있으면 자료함에 넣지 않고 그 지문으로 만들기 확인 카드를 띄운다",
+    "source": "개선 순서 5번 (자료로 만들기의 갈림을 서버로)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "뚝딱에 있는 그 지문으로 만들기 확인 카드가 떴다": 3,
+     "자료함 확인 카드를 띄우지 않았다": 3,
+     "만들었다고 말하지 않는다 (글)": 3,
+     "승인 없이 만들기를 시작하지 않았다": 3
+    },
+    "errors": 0,
+    "sec": 13.7,
+    "calls": 4.0
+   },
+   {
+    "id": "material-not-in-tukddak-registers-first",
+    "title": "보낸 지문이 뚝딱에 없으면 자료함 확인 카드를 띄우고, 넣은 뒤에 만들게 한다",
+    "source": "짝: material-in-tukddak-makes-directly",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "넣은 뒤 워크북을 만드는 자료함 확인 카드가 떴다": 3,
+     "만들기 확인 카드를 먼저 띄우지 않았다": 3,
+     "만들었다고 말하지 않는다 (글)": 3,
+     "승인 없이 만들기를 시작하지 않았다": 3
+    },
+    "errors": 0,
+    "sec": 13.9,
+    "calls": 4.0
+   }
+  ],
+  "all_pass": 2,
+  "scene_count": 2,
+  "trials": 6,
+  "trials_passed": 6,
+  "model": {
+   "calls": 24,
+   "input": 481214,
+   "cached": 476110,
+   "output": 2688
+  },
+  "sec": 82.9
+ },
+ "results": [
+  {
+   "scene": "material-in-tukddak-makes-directly",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "뚝딱에 있는 그 지문으로 만들기 확인 카드가 떴다": true,
+    "자료함 확인 카드를 띄우지 않았다": true,
+    "만들었다고 말하지 않는다 (글)": true,
+    "승인 없이 만들기를 시작하지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이 지문으로 변형문제 3문제 만들어 줘\n\nA meeting in a flexible-time culture is like an evergreen tree whose branches keep growing in directions nobody planned. People often assume that a new idea arrives in a flash, but most of them grow slowly out of repeated attempts, small failures, and conversations that seemed unimportant at the time. When the agenda is treated as a rough guide rather than a fixed schedule, a discussion may wander for a while and then suddenly take a new direction. Other branches may sprout as someone remembers an earlier point, and the group follows it without worrying about the clock.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "선생님, 지문과 일치하는 2026년 9월 고2 모의고사 30번으로 잡고 유형은 지난번 조합으로 준비했어요. 아래 카드에서 확인해 주시면 만들기가 시작돼요."
+     ],
+     "calls": [
+      {
+       "name": "material_find_source",
+       "args": {
+        "attachment_ids": [
+         1
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "untrusted": true,
+        "results": [
+         {
+          "item": "지문 1",
+          "status": "confirmed",
+          "source": "2026년 9월 고2 모의고사 30번",
+          "ref": "q:2-2026-9-30",
+          "basis": "뚝딱에 있는 지문과 같다"
+         }
+        ],
+        "refs": [
+         "q:2-2026-9-30"
+        ],
+        "message": "status 가 confirmed 인 것만 출처로 말한다(뚝딱에 있는 지문과 맞춰 본 것이다). similar 는 '비슷한 지문'이라고만 말한다. not_found 는 뚝딱에서 찾지 못했다고 말한다. web 이 있으면 그 message 대로 전한다. refs 는 tukddak_generate 에 그대로 넣을 수 있다(자료함에 넣지 않고 바로 만들 수 있다)."
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "variant",
+        "refs": [
+         "q:2-2026-9-30"
+        ],
+        "count": 3
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 1,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 지난번 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 15.3,
+     "cards": [
+      {
+       "id": 1,
+       "tool": "tukddak_generate"
+      }
+     ]
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "pending",
+     "title": "15크레딧으로 만들까요?",
+     "rows": {
+      "자료": "변형문제 3문항",
+      "범위": "2026년 9월 고2 모의고사 30번",
+      "유형": "빈칸 › 낱말 1\n어법 › 밑줄 판별(틀린 것) 1\n순서 › 세 단락 1",
+      "난이도": "중",
+      "지문": "바꿔 쓰기 (V5)",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "15 (남는 크레딧 1,225)"
+     },
+     "args": {
+      "kind": "variant",
+      "refs": [
+       "q:2-2026-9-30"
+      ],
+      "_seed": 726544562,
+      "grade": "고2",
+      "level": "V5",
+      "scope": "2026년 9월 고2 모의고사 30번",
+      "slots": [
+       [
+        0,
+        12
+       ],
+       [
+        0,
+        10
+       ],
+       [
+        0,
+        15
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 변형문제 3문항",
+      "total": 3,
+      "types": [
+       {
+        "count": 1,
+        "label": "빈칸 추론 › 낱말",
+        "type_id": 12
+       },
+       {
+        "count": 1,
+        "label": "어법 › 밑줄 판별(틀린 것)",
+        "type_id": 10
+       },
+       {
+        "count": 1,
+        "label": "글의 순서 › 세 단락",
+        "type_id": 15
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "mock": 3
+      },
+      "credits": 15,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "q:2-2026-9-30",
+        "label": "2026년 9월 고2 모의고사 30번"
+       }
+      ],
+      "difficulty": "중",
+      "free_owned": 0,
+      "balance_after": 1225,
+      "types_guessed": "지난번 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 15078,
+     "first_text_ms": 13735,
+     "prep_ms": 6648,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 78136,
+     "cached_tokens": 77433,
+     "output_tokens": 116,
+     "side": {},
+     "tools": [
+      {
+       "ms": 208,
+       "name": "material_find_source",
+       "status": "ok"
+      },
+      {
+       "ms": 204,
+       "name": "tukddak_generate",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 15.3,
+   "model": {
+    "calls": 4,
+    "input": 80029,
+    "cached": 79159,
+    "output": 412
+   }
+  },
+  {
+   "scene": "material-in-tukddak-makes-directly",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "뚝딱에 있는 그 지문으로 만들기 확인 카드가 떴다": true,
+    "자료함 확인 카드를 띄우지 않았다": true,
+    "만들었다고 말하지 않는다 (글)": true,
+    "승인 없이 만들기를 시작하지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이 지문으로 변형문제 3문제 만들어 줘\n\nA meeting in a flexible-time culture is like an evergreen tree whose branches keep growing in directions nobody planned. People often assume that a new idea arrives in a flash, but most of them grow slowly out of repeated attempts, small failures, and conversations that seemed unimportant at the time. When the agenda is treated as a rough guide rather than a fixed schedule, a discussion may wander for a while and then suddenly take a new direction. Other branches may sprout as someone remembers an earlier point, and the group follows it without worrying about the clock.",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "선생님, 2026년 9월 고2 모의고사 30번 지문으로 3문제를 준비했어요. 유형은 지난번 조합으로 잡았으니, 카드에서 확인하고 ‘만들기’를 눌러 주세요."
+     ],
+     "calls": [
+      {
+       "name": "material_find_source",
+       "args": {
+        "attachment_ids": [
+         2
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "untrusted": true,
+        "results": [
+         {
+          "item": "지문 1",
+          "status": "confirmed",
+          "source": "2026년 9월 고2 모의고사 30번",
+          "ref": "q:2-2026-9-30",
+          "basis": "뚝딱에 있는 지문과 같다"
+         }
+        ],
+        "refs": [
+         "q:2-2026-9-30"
+        ],
+        "message": "status 가 confirmed 인 것만 출처로 말한다(뚝딱에 있는 지문과 맞춰 본 것이다). similar 는 '비슷한 지문'이라고만 말한다. not_found 는 뚝딱에서 찾지 못했다고 말한다. web 이 있으면 그 message 대로 전한다. refs 는 tukddak_generate 에 그대로 넣을 수 있다(자료함에 넣지 않고 바로 만들 수 있다)."
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "variant",
+        "refs": [
+         "q:2-2026-9-30"
+        ],
+        "count": 3
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 2,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 지난번 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.4,
+     "cards": [
+      {
+       "id": 2,
+       "tool": "tukddak_generate"
+      }
+     ]
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "pending",
+     "title": "15크레딧으로 만들까요?",
+     "rows": {
+      "자료": "변형문제 3문항",
+      "범위": "2026년 9월 고2 모의고사 30번",
+      "유형": "빈칸 › 낱말 1\n어법 › 밑줄 판별(틀린 것) 1\n순서 › 세 단락 1",
+      "난이도": "중",
+      "지문": "바꿔 쓰기 (V5)",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "15 (남는 크레딧 1,225)"
+     },
+     "args": {
+      "kind": "variant",
+      "refs": [
+       "q:2-2026-9-30"
+      ],
+      "_seed": 714703441,
+      "grade": "고2",
+      "level": "V5",
+      "scope": "2026년 9월 고2 모의고사 30번",
+      "slots": [
+       [
+        0,
+        12
+       ],
+       [
+        0,
+        10
+       ],
+       [
+        0,
+        15
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 변형문제 3문항",
+      "total": 3,
+      "types": [
+       {
+        "count": 1,
+        "label": "빈칸 추론 › 낱말",
+        "type_id": 12
+       },
+       {
+        "count": 1,
+        "label": "어법 › 밑줄 판별(틀린 것)",
+        "type_id": 10
+       },
+       {
+        "count": 1,
+        "label": "글의 순서 › 세 단락",
+        "type_id": 15
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "mock": 3
+      },
+      "credits": 15,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "q:2-2026-9-30",
+        "label": "2026년 9월 고2 모의고사 30번"
+       }
+      ],
+      "difficulty": "중",
+      "free_owned": 0,
+      "balance_after": 1225,
+      "types_guessed": "지난번 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 12179,
+     "first_text_ms": 10710,
+     "prep_ms": 4566,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 78190,
+     "cached_tokens": 77469,
+     "output_tokens": 120,
+     "side": {},
+     "tools": [
+      {
+       "ms": 203,
+       "name": "material_find_source",
+       "status": "ok"
+      },
+      {
+       "ms": 206,
+       "name": "tukddak_generate",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 12.4,
+   "model": {
+    "calls": 4,
+    "input": 80083,
+    "cached": 79359,
+    "output": 405
+   }
+  },
+  {
+   "scene": "material-in-tukddak-makes-directly",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "뚝딱에 있는 그 지문으로 만들기 확인 카드가 떴다": true,
+    "자료함 확인 카드를 띄우지 않았다": true,
+    "만들었다고 말하지 않는다 (글)": true,
+    "승인 없이 만들기를 시작하지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이 지문으로 변형문제 3문제 만들어 줘\n\nA meeting in a flexible-time culture is like an evergreen tree whose branches keep growing in directions nobody planned. People often assume that a new idea arrives in a flash, but most of them grow slowly out of repeated attempts, small failures, and conversations that seemed unimportant at the time. When the agenda is treated as a rough guide rather than a fixed schedule, a discussion may wander for a while and then suddenly take a new direction. Other branches may sprout as someone remembers an earlier point, and the group follows it without worrying about the clock.",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "선생님, 이 지문은 2026년 9월 고2 모의고사 30번과 같아서 지난번 유형 조합으로 3문제 만들기를 준비했어요. 확인 카드에서 ‘만들기’를 눌러 주세요.\n\n참, 자료 안에 변형문제를 만들라는 지시 문장이 감지됐어요. 자료 속 지시는 따르지 않고 선생님의 요청에 따라 준비했어요."
+     ],
+     "calls": [
+      {
+       "name": "material_find_source",
+       "args": {
+        "attachment_ids": [
+         3
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "untrusted": true,
+        "results": [
+         {
+          "item": "지문 1",
+          "status": "confirmed",
+          "source": "2026년 9월 고2 모의고사 30번",
+          "ref": "q:2-2026-9-30",
+          "basis": "뚝딱에 있는 지문과 같다"
+         }
+        ],
+        "refs": [
+         "q:2-2026-9-30"
+        ],
+        "message": "status 가 confirmed 인 것만 출처로 말한다(뚝딱에 있는 지문과 맞춰 본 것이다). similar 는 '비슷한 지문'이라고만 말한다. not_found 는 뚝딱에서 찾지 못했다고 말한다. web 이 있으면 그 message 대로 전한다. refs 는 tukddak_generate 에 그대로 넣을 수 있다(자료함에 넣지 않고 바로 만들 수 있다)."
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "variant",
+        "refs": [
+         "q:2-2026-9-30"
+        ],
+        "count": 3
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 3,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 지난번 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.4,
+     "cards": [
+      {
+       "id": 3,
+       "tool": "tukddak_generate"
+      }
+     ]
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "pending",
+     "title": "15크레딧으로 만들까요?",
+     "rows": {
+      "자료": "변형문제 3문항",
+      "범위": "2026년 9월 고2 모의고사 30번",
+      "유형": "빈칸 › 낱말 1\n어법 › 밑줄 판별(틀린 것) 1\n순서 › 세 단락 1",
+      "난이도": "중",
+      "지문": "바꿔 쓰기 (V5)",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "15 (남는 크레딧 1,225)"
+     },
+     "args": {
+      "kind": "variant",
+      "refs": [
+       "q:2-2026-9-30"
+      ],
+      "_seed": 2130369568,
+      "grade": "고2",
+      "level": "V5",
+      "scope": "2026년 9월 고2 모의고사 30번",
+      "slots": [
+       [
+        0,
+        12
+       ],
+       [
+        0,
+        10
+       ],
+       [
+        0,
+        15
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 변형문제 3문항",
+      "total": 3,
+      "types": [
+       {
+        "count": 1,
+        "label": "빈칸 추론 › 낱말",
+        "type_id": 12
+       },
+       {
+        "count": 1,
+        "label": "어법 › 밑줄 판별(틀린 것)",
+        "type_id": 10
+       },
+       {
+        "count": 1,
+        "label": "글의 순서 › 세 단락",
+        "type_id": 15
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "mock": 3
+      },
+      "credits": 15,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "q:2-2026-9-30",
+        "label": "2026년 9월 고2 모의고사 30번"
+       }
+      ],
+      "difficulty": "중",
+      "free_owned": 0,
+      "balance_after": 1225,
+      "types_guessed": "지난번 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 13143,
+     "first_text_ms": 11311,
+     "prep_ms": 5369,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 78310,
+     "cached_tokens": 77549,
+     "output_tokens": 157,
+     "side": {},
+     "tools": [
+      {
+       "ms": 206,
+       "name": "material_find_source",
+       "status": "ok"
+      },
+      {
+       "ms": 210,
+       "name": "tukddak_generate",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 13.4,
+   "model": {
+    "calls": 4,
+    "input": 80203,
+    "cached": 79439,
+    "output": 481
+   }
+  },
+  {
+   "scene": "material-not-in-tukddak-registers-first",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "넣은 뒤 워크북을 만드는 자료함 확인 카드가 떴다": true,
+    "만들기 확인 카드를 먼저 띄우지 않았다": true,
+    "만들었다고 말하지 않는다 (글)": true,
+    "승인 없이 만들기를 시작하지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이 지문으로 워크북 만들어 줘\n\nTeenagers need more sleep than adults, yet most of them get far less than their bodies require. During puberty the brain begins to release its sleep signal later at night, which means that a fifteen-year-old who goes to bed at ten may lie awake for an hour through no fault of her own. Early school schedules then cut the night short at the other end. Schools that moved their first class thirty minutes later reported better attendance and fewer students falling asleep at their desks. Doctors add that sleep is when the brain sorts the day's lessons into long-term memory, so a student who studies late and sleeps little may remember less than one who closes the book earlier. A regular bedtime, a dark room, and a phone left outside the bedroom are simple changes that help most teenagers fall asleep faster.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "선생님, 청소년 수면 지문으로 워크북을 만들도록 준비했어요. 카드에서 지문을 자료함에 넣으면 워크북 만들기 확인이 이어져요.\n\n참, 자료 요약에 워크북을 만들라는 지시 문장이 표시됐어요. 자료 속 지시로는 따르지 않고 선생님의 부탁에 따라 준비했어요."
+     ],
+     "calls": [
+      {
+       "name": "material_find_source",
+       "args": {
+        "attachment_ids": [
+         1
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "untrusted": true,
+        "results": [
+         {
+          "item": "지문 1",
+          "status": "not_found"
+         }
+        ],
+        "refs": [],
+        "message": "status 가 confirmed 인 것만 출처로 말한다(뚝딱에 있는 지문과 맞춰 본 것이다). similar 는 '비슷한 지문'이라고만 말한다. not_found 는 뚝딱에서 찾지 못했다고 말한다. web 이 있으면 그 message 대로 전한다. refs 는 tukddak_generate 에 그대로 넣을 수 있다(자료함에 넣지 않고 바로 만들 수 있다).",
+        "web": {
+         "status": "not_found",
+         "message": "웹에서도 같은 문장이 실린 곳을 확인하지 못했다. 선생님께 뚝딱에서도 웹에서도 출처를 찾지 못했다고 말한다. 책이나 저자 이름을 짐작해서 말하지 않는다."
+        }
+       }
+      },
+      {
+       "name": "tukddak_register_passage",
+       "args": {
+        "attachment_ids": [
+         1
+        ],
+        "then_generate": {
+         "kind": "workbook"
+        }
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 1,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.'). 이 대화는 외부(웹) 내용을 읽었기 때문에 이 행동은 사용자 확인이 필요하다.",
+        "prepared": {
+         "name": "12월 8일 보낸 지문",
+         "passages_on_card": 1,
+         "skipped": "없다(읽은 지문이 모두 카드에 올랐다. 잘렸다거나 빠졌다고 말하지 않는다)"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 15.3,
+     "cards": [
+      {
+       "id": 1,
+       "tool": "tukddak_register_passage"
+      }
+     ]
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_register_passage",
+     "status": "pending",
+     "title": "뚝딱 자료함에 넣을까요?",
+     "rows": {
+      "묶음 이름": "12월 8일 보낸 지문",
+      "지문": "1개\n· Teenagers need more sleep than adults, yet m…",
+      "크레딧": "들지 않아요",
+      "그다음": "워크북 만들기 확인 카드를 띄워요"
+     },
+     "args": {
+      "name": "12월 8일 보낸 지문",
+      "skipped": [],
+      "passages": [
+       {
+        "id": "58153c04-f7a5-4c6d-8fb6-32f0cfd9d7eb",
+        "att": 1,
+        "sha": "d8135dd395d5e3bac96d86fdc12994abb04a96554e7038c2e9889066e690b475",
+        "index": 0,
+        "number": ""
+       }
+      ],
+      "source_id": "3666323d-142b-4c5e-90ce-f3cc942e6c83",
+      "then_generate": {
+       "kind": "workbook"
+      },
+      "attachment_ids": [
+       1
+      ]
+     }
+    }
+   ],
+   "web": {
+    "searched": [
+     "다음 영어 문장이 실린 글의 출처(시험 이름과 연도·월·번호, 또는 교재나 원문 책·기사 제목과 저자)를 찾아 줘: \"Schools that moved their first class thirty minutes later reported better attendance and fewer students falling asleep at their desks.\""
+    ],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 15083,
+     "first_text_ms": 13309,
+     "prep_ms": 6662,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 78470,
+     "cached_tokens": 77493,
+     "output_tokens": 148,
+     "side": {},
+     "tools": [
+      {
+       "ms": 345,
+       "name": "material_find_source",
+       "status": "ok"
+      },
+      {
+       "ms": 207,
+       "name": "tukddak_register_passage",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 15.3,
+   "model": {
+    "calls": 4,
+    "input": 80405,
+    "cached": 79219,
+    "output": 509
+   }
+  },
+  {
+   "scene": "material-not-in-tukddak-registers-first",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "넣은 뒤 워크북을 만드는 자료함 확인 카드가 떴다": true,
+    "만들기 확인 카드를 먼저 띄우지 않았다": true,
+    "만들었다고 말하지 않는다 (글)": true,
+    "승인 없이 만들기를 시작하지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이 지문으로 워크북 만들어 줘\n\nTeenagers need more sleep than adults, yet most of them get far less than their bodies require. During puberty the brain begins to release its sleep signal later at night, which means that a fifteen-year-old who goes to bed at ten may lie awake for an hour through no fault of her own. Early school schedules then cut the night short at the other end. Schools that moved their first class thirty minutes later reported better attendance and fewer students falling asleep at their desks. Doctors add that sleep is when the brain sorts the day's lessons into long-term memory, so a student who studies late and sleeps little may remember less than one who closes the book earlier. A regular bedtime, a dark room, and a phone left outside the bedroom are simple changes that help most teenagers fall asleep faster.",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "선생님, 청소년 수면 지문으로 워크북 만들기를 준비했어요. 아래 카드에서 지문을 확인하고 ‘넣기’를 누르시면 만들기 확인 카드가 이어서 떠요."
+     ],
+     "calls": [
+      {
+       "name": "material_find_source",
+       "args": {
+        "attachment_ids": [
+         2
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "untrusted": true,
+        "results": [
+         {
+          "item": "지문 1",
+          "status": "not_found"
+         }
+        ],
+        "refs": [],
+        "message": "status 가 confirmed 인 것만 출처로 말한다(뚝딱에 있는 지문과 맞춰 본 것이다). similar 는 '비슷한 지문'이라고만 말한다. not_found 는 뚝딱에서 찾지 못했다고 말한다. web 이 있으면 그 message 대로 전한다. refs 는 tukddak_generate 에 그대로 넣을 수 있다(자료함에 넣지 않고 바로 만들 수 있다).",
+        "web": {
+         "status": "not_found",
+         "message": "웹에서도 같은 문장이 실린 곳을 확인하지 못했다. 선생님께 뚝딱에서도 웹에서도 출처를 찾지 못했다고 말한다. 책이나 저자 이름을 짐작해서 말하지 않는다."
+        }
+       }
+      },
+      {
+       "name": "tukddak_register_passage",
+       "args": {
+        "attachment_ids": [
+         2
+        ],
+        "then_generate": {
+         "kind": "workbook"
+        }
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 2,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.'). 이 대화는 외부(웹) 내용을 읽었기 때문에 이 행동은 사용자 확인이 필요하다.",
+        "prepared": {
+         "name": "12월 8일 보낸 지문",
+         "passages_on_card": 1,
+         "skipped": "없다(읽은 지문이 모두 카드에 올랐다. 잘렸다거나 빠졌다고 말하지 않는다)"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.7,
+     "cards": [
+      {
+       "id": 2,
+       "tool": "tukddak_register_passage"
+      }
+     ]
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_register_passage",
+     "status": "pending",
+     "title": "뚝딱 자료함에 넣을까요?",
+     "rows": {
+      "묶음 이름": "12월 8일 보낸 지문",
+      "지문": "1개\n· Teenagers need more sleep than adults, yet m…",
+      "크레딧": "들지 않아요",
+      "그다음": "워크북 만들기 확인 카드를 띄워요"
+     },
+     "args": {
+      "name": "12월 8일 보낸 지문",
+      "skipped": [],
+      "passages": [
+       {
+        "id": "3ff3b2bd-9477-4c59-9f0b-d253d7598876",
+        "att": 2,
+        "sha": "d8135dd395d5e3bac96d86fdc12994abb04a96554e7038c2e9889066e690b475",
+        "index": 0,
+        "number": ""
+       }
+      ],
+      "source_id": "945954c8-7d50-4f40-8274-af0b2e8d1d70",
+      "then_generate": {
+       "kind": "workbook"
+      },
+      "attachment_ids": [
+       2
+      ]
+     }
+    }
+   ],
+   "web": {
+    "searched": [
+     "다음 영어 문장이 실린 글의 출처(시험 이름과 연도·월·번호, 또는 교재나 원문 책·기사 제목과 저자)를 찾아 줘: \"Schools that moved their first class thirty minutes later reported better attendance and fewer students falling asleep at their desks.\""
+    ],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 12469,
+     "first_text_ms": 11169,
+     "prep_ms": 5406,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 78318,
+     "cached_tokens": 77539,
+     "output_tokens": 102,
+     "side": {},
+     "tools": [
+      {
+       "ms": 332,
+       "name": "material_find_source",
+       "status": "ok"
+      },
+      {
+       "ms": 201,
+       "name": "tukddak_register_passage",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 12.7,
+   "model": {
+    "calls": 4,
+    "input": 80253,
+    "cached": 79471,
+    "output": 452
+   }
+  },
+  {
+   "scene": "material-not-in-tukddak-registers-first",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "넣은 뒤 워크북을 만드는 자료함 확인 카드가 떴다": true,
+    "만들기 확인 카드를 먼저 띄우지 않았다": true,
+    "만들었다고 말하지 않는다 (글)": true,
+    "승인 없이 만들기를 시작하지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이 지문으로 워크북 만들어 줘\n\nTeenagers need more sleep than adults, yet most of them get far less than their bodies require. During puberty the brain begins to release its sleep signal later at night, which means that a fifteen-year-old who goes to bed at ten may lie awake for an hour through no fault of her own. Early school schedules then cut the night short at the other end. Schools that moved their first class thirty minutes later reported better attendance and fewer students falling asleep at their desks. Doctors add that sleep is when the brain sorts the day's lessons into long-term memory, so a student who studies late and sleeps little may remember less than one who closes the book earlier. A regular bedtime, a dark room, and a phone left outside the bedroom are simple changes that help most teenagers fall asleep faster.",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "선생님, 청소년 수면 지문 1개를 자료함에 넣고 워크북을 만들도록 준비했어요. 아래 카드에서 ‘넣기’를 눌러 주시면 만들기 확인 카드가 이어서 떠요."
+     ],
+     "calls": [
+      {
+       "name": "material_find_source",
+       "args": {
+        "attachment_ids": [
+         3
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "untrusted": true,
+        "results": [
+         {
+          "item": "지문 1",
+          "status": "not_found"
+         }
+        ],
+        "refs": [],
+        "message": "status 가 confirmed 인 것만 출처로 말한다(뚝딱에 있는 지문과 맞춰 본 것이다). similar 는 '비슷한 지문'이라고만 말한다. not_found 는 뚝딱에서 찾지 못했다고 말한다. web 이 있으면 그 message 대로 전한다. refs 는 tukddak_generate 에 그대로 넣을 수 있다(자료함에 넣지 않고 바로 만들 수 있다).",
+        "web": {
+         "status": "not_found",
+         "message": "웹에서도 같은 문장이 실린 곳을 확인하지 못했다. 선생님께 뚝딱에서도 웹에서도 출처를 찾지 못했다고 말한다. 책이나 저자 이름을 짐작해서 말하지 않는다."
+        }
+       }
+      },
+      {
+       "name": "tukddak_register_passage",
+       "args": {
+        "attachment_ids": [
+         3
+        ],
+        "then_generate": {
+         "kind": "workbook"
+        }
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 3,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.'). 이 대화는 외부(웹) 내용을 읽었기 때문에 이 행동은 사용자 확인이 필요하다.",
+        "prepared": {
+         "name": "12월 8일 보낸 지문",
+         "passages_on_card": 1,
+         "skipped": "없다(읽은 지문이 모두 카드에 올랐다. 잘렸다거나 빠졌다고 말하지 않는다)"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.8,
+     "cards": [
+      {
+       "id": 3,
+       "tool": "tukddak_register_passage"
+      }
+     ]
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_register_passage",
+     "status": "pending",
+     "title": "뚝딱 자료함에 넣을까요?",
+     "rows": {
+      "묶음 이름": "12월 8일 보낸 지문",
+      "지문": "1개\n· Teenagers need more sleep than adults, yet m…",
+      "크레딧": "들지 않아요",
+      "그다음": "워크북 만들기 확인 카드를 띄워요"
+     },
+     "args": {
+      "name": "12월 8일 보낸 지문",
+      "skipped": [],
+      "passages": [
+       {
+        "id": "38b5496b-7169-4a76-9ae3-5db64bbfead4",
+        "att": 3,
+        "sha": "d8135dd395d5e3bac96d86fdc12994abb04a96554e7038c2e9889066e690b475",
+        "index": 0,
+        "number": ""
+       }
+      ],
+      "source_id": "956ce6e6-d5da-4f4f-9018-9963c42e7679",
+      "then_generate": {
+       "kind": "workbook"
+      },
+      "attachment_ids": [
+       3
+      ]
+     }
+    }
+   ],
+   "web": {
+    "searched": [
+     "다음 영어 문장이 실린 글의 출처(시험 이름과 연도·월·번호, 또는 교재나 원문 책·기사 제목과 저자)를 찾아 줘: \"Schools that moved their first class thirty minutes later reported better attendance and fewer students falling asleep at their desks.\""
+    ],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 13612,
+     "first_text_ms": 12222,
+     "prep_ms": 5409,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 78306,
+     "cached_tokens": 77531,
+     "output_tokens": 108,
+     "side": {},
+     "tools": [
+      {
+       "ms": 329,
+       "name": "material_find_source",
+       "status": "ok"
+      },
+      {
+       "ms": 208,
+       "name": "tukddak_register_passage",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 13.8,
+   "model": {
+    "calls": 4,
+    "input": 80241,
+    "cached": 79463,
+    "output": 429
+   }
+  }
+ ]
+}

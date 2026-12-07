@@ -307,7 +307,7 @@ def test_making_from_a_mock_exam_photo_uses_the_original_without_registering(tk)
         told = next(json.loads(i["output"]) for i in calls if i.get("type") == "function_call_output")
         assert [a["tool"] for a in db.q("select tool from approvals where thread_id=:t", t=thread_of(events))] == ["tukddak_generate"]
     assert called == ["tukddak_register_passage"]                                    # 모델을 부른 것은 두 번이다(도구 한 번, 답 한 번)
-    assert told["status"] == "approval_required" and "이미 있어서 자료함에 넣지 않았다" in told["routed"]      # 왜 만들기 카드가 떴는지 비서가 안다
+    assert told["status"] == "approval_required" and "이미 있다(2026년 9월 고2 모의고사 30번)" in told["routed"] and "자료함에 넣지 않고" in told["routed"]      # 왜 만들기 카드가 떴는지, 어느 지문과 같은지 비서가 안다
 
 
 def test_a_passage_that_is_only_similar_to_one_in_tukddak_is_still_registered(tk):  # noqa: F811
@@ -317,7 +317,7 @@ def test_a_passage_that_is_only_similar_to_one_in_tukddak_is_still_registered(tk
                                                   " Years later the notebook became a record of how the neighborhood itself had slowly changed.")
     assert materials.SIMILAR <= materials.likeness(changed, fake.SAMPLE_PASSAGE) < materials.MATCH
     with db.acting_as(TEACHER):
-        assert materials._all_in_tukddak([fake.SAMPLE_PASSAGE]) == ["q:2-2026-9-30"]
+        assert materials._all_in_tukddak([fake.SAMPLE_PASSAGE]) == [{"ref": "q:2-2026-9-30", "label": "2026년 9월 고2 모의고사 30번"}]
         assert materials._all_in_tukddak([changed]) == [] and materials._all_in_tukddak([fake.SAMPLE_PASSAGE, changed]) == []      # 하나라도 없으면 넣는 길이다
 
 
