@@ -47,6 +47,7 @@
 - **먼저 저장된 결과를 읽는다**(`backend/evals/runs/`). 새로 돌려야만 가릴 수 있는 것만, 장면과 횟수를 줄여서 돌린다.
 - **무엇을 몇 번 돌렸는지 PR 에 적는다.** 모델을 부른 횟수도 적는다.
 - 회귀 평가 전체(`python -m evals.regress --label <이름> --runs 3 --jobs 5`)는 모델을 570번쯤 부르고 8분쯤 걸린다. 장면을 골라 돌리는 법과 장면 목록은 `python -m evals.regress --help`, `--list` 에 있다(이 둘은 모델을 부르지 않는다).
+- 지시문의 앞머리나 모델에 보내는 모양(`app/llm.py` 의 `cache_layout`)을 고쳤으면 `python -m evals.cache_probe` 로 지시문과 도구 정의가 캐시에서 읽히는지 잰다(모델을 4번 부른다). 답마다 바뀌는 값은 지시문(`SYSTEM`)이 아니라 지금 상황(`SITUATION`)에 넣는다.
 - `python -m evals.run` 은 **포트를 주지 않으면 8787 의 서버를 끝내고 데모 DB 를 비운다.** 반드시 `--port` 로 다른 포트를 준다.
 
 ## 지시문과 도구 설명을 고칠 때
