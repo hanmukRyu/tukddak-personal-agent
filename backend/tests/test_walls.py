@@ -117,6 +117,12 @@ def test_a_blocked_address_is_reported_as_blocked_with_another_way_to_try(tk):  
         out, ui = call("material_open_url", {"url": "https://apnews.example/article/budget"}, tid)
         assert out["status"] == "error" and out["human_check"] is True and "ui_card" not in out      # 읽은 것으로 치지 않고, 선생님께 떠넘기는 카드도 띄우지 않는다
         assert "web_lookup" in out["message"] and "material_open_url" in out["message"] and "풀" in out["message"]
+        # 후보 제목/URL은 검색 단서일 뿐이다. 원문 대신 쓰는 것의 허락은 작업 카드보다 먼저 받는다.
+        guide = out["message"]
+        assert "제목이나 주소의 낱말만으로는 같은 글이라고 단정하지 않는다" in guide
+        assert "전재·원출처 표기" in guide and "검색에 남은 원문 발췌" in guide
+        assert "같은 글인지 확인하지 못했다고" in guide and "대신 써도 될지" in guide
+        assert "대신 써도 된다는 답을 받기 전에 그 후보로 해석·등록·문제 생성이나 확인 카드 준비를 하지 않는다" in guide
         assert ui["summary"] == "사람인지 확인하는 화면이 떠서 글을 읽지 못했어요"
         with db.acting_as(TEACHER):
             assert db.q("select 1 as x from attachments where thread_id=:t", t=tid) == []                # 확인 화면의 글자가 자료로 남지 않는다

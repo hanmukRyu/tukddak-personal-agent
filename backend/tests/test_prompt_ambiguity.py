@@ -1,0 +1,16 @@
+"""모호한 대상에 대한 지시문의 우선순위를 고정한다(실제 모델 행동은 별도 평가)."""
+
+from app.agent import SYSTEM
+
+
+def test_irreversible_writes_are_excluded_before_the_guess_rule():
+    policy = SYSTEM.split("- 묻기와 짐작하기.", 1)[1].split("- 캘린더에서 알 수 있는 것", 1)[0]
+    first = next(line for line in policy.splitlines() if line.lstrip().startswith("·"))
+    for phrase in ("되돌릴 수 없는 일", "memory_forget", "추측하지 않고", "대상을 한 번 확인"):
+        assert phrase in first
+    assert "되돌릴 수 있거나 확인 카드에서 고칠 수 있는" in policy
+
+
+def test_recent_story_guess_cannot_override_confirmation():
+    story = SYSTEM.split("# 이 채팅의 지난 이야기", 1)[1]
+    assert story.index("되돌릴 수 없는 일의 대상이 모호하면 '묻기와 짐작하기'의 확인 규칙이 먼저다") < story.index("대상을 되묻지 않고")
