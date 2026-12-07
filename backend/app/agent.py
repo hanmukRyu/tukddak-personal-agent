@@ -15,7 +15,7 @@ from typing import Any, Generator, Iterator
 
 from . import db, gateway, memory, turnlog
 from .llm import Meter, get_llm, metering
-from .tools import material_text_output, tool_definitions
+from .tools import material_text_output, tool_definitions, url_material_digest
 from .voice import DEFAULT_NAME, DEFAULT_TONE, OLD_DEFAULT_NAMES, OLD_DEFAULT_TONES, VOICE  # noqa: F401
 
 MAX_TOOL_ROUNDS = 12     # 뚝딱에 없는 범위를 웹에서 찾아 자료함 카드까지 가는 길이 가장 길다(살펴보기, 범위 찾기, 과마다 웹 찾기와 글 읽기, 확인 카드, 마지막 말)
@@ -405,9 +405,10 @@ def _saved_tool_output(name: str, call_id: str, result: dict, output: str) -> di
     item = {"type": "function_call_output", "call_id": call_id}
     if name == "material_text":
         return {**item, "material_refs": [a["id"] for a in result.get("materials", [])]}
-    if name == "material_open_url" and "attachment_id" in result:
-        result = {k: v for k, v in result.items() if k != "material"}
-        return {**item, "material_refs": [result["attachment_id"]], "output": json.dumps(result, ensure_ascii=False)}
+    if name == "material_open_url" and ("attachment_id" in result or result.get("human_check")):
+        result = {k: v for k, v in result.items() if k not in ("material", "page_excerpt")}
+        refs = [result["attachment_id"]] if "attachment_id" in result else []
+        return {**item, "material_refs": refs, "output": json.dumps(result, ensure_ascii=False)}
     if name == "material_find_source":
         return {**item, "output": db.jsonb(_source_history(result))}
     if len(output) > TOOL_OUTPUT_KEEP:   # 잘렸다는 것을 적어 둔다. 표시가 없으면 다음 턴의 비서는 남은 조각이 전부인 줄 안다
@@ -444,8 +445,8 @@ def _material_url_handoff(output: dict) -> bool:
 
 
 def _material_url_unread(output: dict) -> bool:
-    """주소의 글을 받지 않고 끝난 결과인가: 로그인 등으로 사람에게 넘겼거나, 확인 카드에서 멈췄다. 이런 결과에는 첨부도 자료의 글도 없다."""
-    return _material_url_handoff(output) or output.get("status") == "approval_required"
+    """주소의 글을 받지 않고 끝난 결과인가: 사람 확인에 막혔거나, 사람에게 넘겼거나, 확인 카드에서 멈췄다. 이런 결과에는 자료의 글이 없다."""
+    return bool(output.get("human_check")) or _material_url_handoff(output) or output.get("status") == "approval_required"
 
 
 def forget_material_history(att_id: int) -> None:
@@ -488,7 +489,7 @@ def forget_material_history(att_id: int) -> None:
             affected |= not ids or att_id in ids
             ref = {"type": "function_call_output", "call_id": item["call_id"], "material_refs": [i for i in ids if i != att_id]}
             if name == "material_open_url":
-                safe = {k: v for k, v in output.items() if k != "material"}
+                safe = {k: v for k, v in output.items() if k not in ("material", "page_excerpt")}
                 ref["output"] = db.jsonb(safe) if ref["material_refs"] else "{}"
             items.append(ref)
         if affected:
@@ -520,9 +521,9 @@ def _replay_tool_items(items: list[dict]) -> Iterator[dict]:
         if name == "material_text" and atts:
             output = material_text_output(atts, text_limit=TOOL_OUTPUT_KEEP // len(atts))
         elif name == "material_open_url" and atts:
-            output = {**output, "material": materials.digest(atts[0])}
+            output = {**output, "material": url_material_digest(atts[0], output.get("inspect_only") is True)}
         elif name == "material_open_url" and not ids and _material_url_unread(output):
-            pass  # 로그인 등으로 웹 글을 가져오지 않았거나 확인 카드에서 멈춘 결과에는 첨부가 없다.
+            pass  # 차단·로그인·확인 카드로 끝난 결과에는 첨부가 없다.
         else:
             output = {"status": "error", "message": "이전에 읽은 자료의 내용을 더 이상 확인할 수 없다."}
         yield {"type": "function_call_output", "call_id": item["call_id"], "output": json.dumps(output, ensure_ascii=False)}
