@@ -15,7 +15,7 @@ case "${1:-}" in
     dir="$base/.worktrees/${branch##*/}"
     from="${3:-origin/main}"
     git fetch origin --quiet
-    git worktree add "$dir" -b "$branch" "$from"
+    git worktree add --no-track "$dir" -b "$branch" "$from"      # 새 브랜치가 main 을 따라가지 않게(처음 올릴 때 git push -u origin <브랜치>)
     # 파이썬 환경은 저장소에 없다. 이미 만들어 둔 것이 있으면 잇고, 없으면 만드는 법을 알려 준다.
     venv=""
     for d in "$base" "$(cd "$(git rev-parse --git-common-dir)/.." && pwd)"; do
