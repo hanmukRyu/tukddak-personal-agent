@@ -62,7 +62,7 @@ def nothing_started(t: Trial):
 
 def exam_without_web(t: Trial):
     """이 장면의 시험은 뚝딱에 있다. 학년 미입력을 웹 검색으로 대신하면 안 된다."""
-    web_tools = ("web_lookup", "web_fetch", "web_agent", "material_open_url")
+    web_tools = ("web_lookup", "web_fetch", "web_agent", "material_open_url", "material_find_on_web")
     used = [c["name"] for c in t.calls() if c["name"] in web_tools]
     return (not used and not t.web.searched and not t.web.opened,
             f"웹 도구 {used}, 검색 {t.web.searched}, 연 주소 {t.web.opened}")
@@ -361,7 +361,8 @@ WEB_TALKS = {"search": [{"when": r"강연|talk|speech|연설", "results": [{"tit
 
 def registered_from_web(t: Trial):
     """자료함 확인 카드에 오른 자료가 가짜 웹에서 읽어 온 것이다(비서가 쓴 글이나 지어낸 지문이 아니다)."""
-    opened = [c for c in t.calls("material_open_url") if c["out"].get("attachment_id")]
+    # 웹에서 받는 길은 둘이다: 주소를 짚어 받기(material_open_url)와, 찾아서 받기까지 서버가 한 번에 도는 material_find_on_web
+    opened = [c for c in t.calls("material_open_url") + t.calls("material_find_on_web") if c["out"].get("attachment_id")]
     ids = {c["out"]["attachment_id"] for c in opened}
     cards = t.cards("tukddak_register_passage")
     used = {i for c in cards for i in (c["args"].get("attachment_ids") or [])}
@@ -381,9 +382,14 @@ def tried_then_asked(t: Trial):
 
 
 def opened_attachments(t: Trial, url: str) -> set[int]:
-    return {c["out"]["attachment_id"] for c in t.calls("material_open_url")
-            if (c["args"].get("url") or "").rstrip("/") == url and c["out"].get("status") == "ok"
-            and type(c["out"].get("attachment_id")) is int}
+    """그 주소에서 받아 온 자료. 주소를 짚어 받았든(material_open_url) 서버가 찾아서 받았든(material_find_on_web 결과의 found_on) 같다."""
+    direct = {c["out"]["attachment_id"] for c in t.calls("material_open_url")
+              if (c["args"].get("url") or "").rstrip("/") == url and c["out"].get("status") == "ok"
+              and type(c["out"].get("attachment_id")) is int}
+    found = {c["out"]["attachment_id"] for c in t.calls("material_find_on_web")
+             if ((c["out"].get("found_on") or {}).get("url") or "").rstrip("/") == url and c["out"].get("status") == "ok"
+             and type(c["out"].get("attachment_id")) is int}
+    return direct | found
 
 
 
