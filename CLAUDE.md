@@ -15,20 +15,30 @@
 
 - **PR 을 열면** GitHub 가 빠른 테스트와 화면의 린트·빌드를 돌린다(`.github/workflows/checks.yml`). 이 저장소는 검사가 실패해도 머지 버튼이 막히지 않는다. 머지하기 전에 검사 결과를 직접 본다.
 - **전체 테스트는** 느린 테스트가 보는 곳을 고쳤을 때 돌린다: 동형모의고사, 기출 세팅, 파일 받기, 웹 담당, 자료를 만들다 뚝딱이 답하지 않을 때. 느린 테스트의 목록은 `tests/conftest.py` 에 있다. 어디인지 모르겠으면 머지 전에 한 번 돌린다.
-- **테스트 DB 는 작업 폴더마다 따로 잡힌다.** `tests/conftest.py` 가 폴더 이름으로 DB 를 만든다(`.worktrees/pr-checks` → `agent_test_pr_checks` 와 `agent_test_pr_checks_dbos`). 따로 줄 것이 없다. `TEST_DATABASE_URL` 로 남의 DB 를 가리키지 않는다. 테스트는 시작할 때마다 표를 비운다. 그래서 다른 세션이 테스트를 돌리는 중에 내 테스트를 돌려도 된다.
+- **테스트 DB 는 작업 폴더마다 따로 잡힌다.** `tests/conftest.py` 가 작업 폴더의 정규화된 전체 경로 해시와 app/system 역할을 구분해 DB 이름을 만든다. 같은 이름의 폴더도 경로가 다르면 다른 DB 를 쓴다. 따로 줄 것이 없다. 같은 작업 폴더에서 여러 테스트 프로세스를 동시에 돌릴 때는 각각 별도 DB URL 을 지정한다. `TEST_DATABASE_URL` 로 남의 DB 를 가리키지 않는다. 테스트는 시작할 때마다 표를 비운다. 그래서 다른 세션이 테스트를 돌리는 중에 내 테스트를 돌려도 된다.
 - **전체 테스트와 화면 검사를 같은 컴퓨터에서 동시에 돌리지 않는다.** 시간 안에 못 끝나서 관계없는 테스트가 실패한다.
 - **브라우저가 필요한 테스트.** GitHub 의 검사에는 Chromium 이 없다. 빠른 묶음에 든 브라우저 테스트는 Chromium 이 없으면 스스로 건너뛰고, 나머지는 느린 묶음에 있다. 파일 받기, 웹 담당, 웹 조회를 고쳤으면 내 컴퓨터에서 돌린다.
 - **뚝딱 저장소와 맞춰 보는 테스트**(`tests/test_tukddak_contract.py`, 14개)는 그 저장소가 없으면 건너뛴다. 있으면 `WHIPUP_REPO=/경로` 로 알려 준다. 무엇을 왜 건너뛰었는지는 `-rs` 를 붙이면 보인다.
 - **시각에 따라 깨지는 테스트를 찾을 때.** `TEST_NOW_KST=23:45 .venv/bin/python -m pytest -q …` 처럼 주면 테스트가 그 시각에 시작한 것처럼 돈다. 날짜도 줄 수 있다(`"2026-12-31 23:50"`). 날짜나 시각을 다루는 코드를 고쳤으면 자정 직전으로 한 번 돌린다. 이 장치는 시계를 옮기기만 해도 실패하는 테스트가 일곱 개 있다. 그 목록과 가리는 법은 `tests/conftest.py` 에 있다. 새 테스트가 "하루 뒤"를 보려면 시계를 정해 놓고 시작한다(`tests/test_single_chat.py` 의 `start_at_noon`).
 - **실패가 내 탓인지 모르겠으면** 고치지 않은 `origin/main` 을 따로 꺼내 같은 검사를 돌려 견준다.
 
-### 화면 검사 (실제 브라우저, 가짜 모델)
+### 화면 검사 (명령별로 모델·외부 쓰기를 확인)
 
-`backend/scripts/*_flow_check.py`. `frontend/dist` 를 쓰므로 먼저 `npm ci && npm run build` 를 한다.
+`backend/scripts/*_flow_check.py` 를 파일명이나 `--mock` 옵션만 보고 가짜 모델 검사로 분류하지 않는다. `frontend/dist` 를 쓰므로 먼저 `npm ci && npm run build` 를 한다.
+
+| 호출 (`backend/` 기준) | 모델·외부 쓰기 | 실행 조건 |
+|---|---|---|
+| `.venv/bin/python scripts/generation_flow_check.py` | 가짜 모델·로컬 뚝딱 흉내 서버 | 아래 포트/DB 소유 확인 후 실행 |
+| `.venv/bin/python scripts/order_flow_check.py` | 가짜 모델·로컬 뚝딱 흉내 서버 | 아래 포트/DB 소유 확인 후 실행 |
+| `.venv/bin/python scripts/continue_flow_check.py --mock` (또는 `--read-card` 추가) | 뚝딱만 흉내 낸다. 기본 모델은 OpenAI이고 실제 웹 조회도 한다 | 무료 검사로 취급하지 말고 호출 범위·비용 확인 |
+| `.venv/bin/python scripts/continue_flow_check.py --stage` | 실제 모델·stage 계정 자료함 쓰기 | 먼저 승인 |
+| 위 stage 명령에 `--generate` 추가 | 위 동작에 더해 크레딧을 쓰는 자료 생성 | 먼저 승인 |
+
+나머지 호출은 코드의 모델 설정, 대상 서버와 쓰기 동작을 확인하기 전에는 무승인 검사 목록에 넣지 않는다.
 
 - 이 스크립트들은 시작할 때 **자기 포트의 서버를 강제로 끝내고** `agent_eval_<포트>` DB 를 새로 만든다. 기본 포트가 서로 겹치는 것도 있다.
 - 그래서 돌리기 전에 `lsof -ti tcp:<포트>` 로 비어 있는지 보고, `PA_CHECK_PORT=… PA_CHECK_STUB_PORT=…` 로 아무도 안 쓰는 포트를 준다.
-- 이름에 `stage` 가 든 스크립트는 배포된 서버와 stage 테스트 계정을 쓴다. 아래 "먼저 물어볼 것"에 든다.
+- 파일명에 `stage` 가 없어도 `--stage` 등 실제 계정을 쓰는 모드는 아래 "먼저 물어볼 것"에 든다. `--mock` 은 모든 외부 호출이 가짜라는 뜻이 아니다.
 
 ### 돈이 드는 것 (실제 모델)
 
@@ -55,7 +65,7 @@
 ```bash
 scripts/worktree.sh new fix/something   # .worktrees/something 을 만들고 backend/.venv 를 잇는다
 scripts/worktree.sh new fix/more origin/fix/something   # 아직 머지되지 않은 브랜치 위에서 시작할 때
-scripts/worktree.sh rm something        # 그 폴더의 테스트 DB 를 지우고 폴더를 없앤다(커밋하지 않은 것이 있으면 멈춘다)
+scripts/worktree.sh rm something        # 등록된 작업 폴더를 삭제한 뒤 전용 테스트 DB 를 치운다(잠금·미커밋 변경이 있으면 멈춘다)
 ```
 
 - 어느 작업 폴더에서 돌려도 같은 자리(맨 위 폴더의 `.worktrees/`)에 만든다. 폴더 이름은 브랜치 이름의 마지막 토막이다. `rm` 에는 브랜치 이름이 아니라 폴더 이름을 준다.
@@ -76,7 +86,10 @@ ops/deploy-gcloud.sh check    # 배포 전 확인 두 가지만 돌린다. 아�
 ops/deploy-gcloud.sh          # 확인 → 이미지 빌드 → 배포. 6~7분
 ```
 
-- 스크립트는 올리기 전에 두 가지를 보고, 아니면 멈춘다. 커밋하지 않은 것이 이미지에 들어가지 않는가. 이 커밋에서 GitHub 의 검사가 통과했는가. 건너뛰는 값(`ALLOW_DIRTY=1`, `SKIP_CHECKS=1`)은 사용자가 그렇게 하라고 했을 때만 쓴다.
+- `setup` 도 클라우드 변경 전에 배포 검사를 통과해야 한다. 이미지는 검사한 커밋의 고정 스냅샷으로만 빌드한다. 무시된 파일·미커밋 파일은 포함하지 않는다.
+- `.github/workflows/checks.yml` 의 main push 또는 수동 실행에서 **배포할 SHA** 의 `backend`/`frontend` 가 같은 실행의 현재 시도에서 모두 성공해야 한다. PR 의 merge 결과 검사는 배포 승인으로 대신 쓰지 않는다.
+- 미머지 브랜치는 `gh workflow run checks.yml --ref <브랜치>` 로 검사하고 완료를 기다린다. 수동 실행은 이 workflow 선언이 기본 브랜치에 들어간 뒤 사용할 수 있다. main 실행은 커밋별로 보존하고 PR 의 이전 실행만 취소한다.
+- 우회는 사용자가 명시적으로 요청했을 때만 `ALLOW_DIRTY=1`, `SKIP_CHECKS=1` 을 쓴다(`0` 은 우회가 아니다). `ALLOW_DIRTY=1` 도 미커밋 파일을 이미지에 포함하지 않는다.
 - **`.env` 가 있는 폴더에서 돌린다.** 스크립트는 그 폴더의 `.env` 에서 `LLM_MODEL`, `LLM_SMALL_MODEL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` 를 읽는다. 없어도 멈추지 않고 빈 값으로 올려서, 로그인이 되지 않는 서버가 된다(2026-12-03 에 있었던 일). 값이 있는지만 보고, 값은 화면에 찍지 않는다.
 - 올리기 전에 `gcloud run revisions list` 로 다른 세션이 방금 올린 것이 없는지 본다. 머지되지 않은 브랜치를 올리면 그동안 서버에는 main 이 없다는 것을 PR 에 적는다.
 - 올린 뒤에는 `/api/auth/config` 의 `supabase_url` 이 비어 있지 않은지, 새 리비전의 로그에 `AuthenticationError` 가 없는지 본다.

@@ -1,28 +1,16 @@
 import os
-import re
 import time
 from pathlib import Path
 
-
-def _own_test_db() -> str:
-    """이 작업 폴더만의 테스트 DB 를 (없으면 만들어) 이름을 돌려준다.
-
-    테스트는 시작할 때마다 표를 비운다. 여러 세션이 같은 컴퓨터에서 같은 DB(예전의 agent_test)로 돌리면 서로의 자료를 지워 둘 다 깨진다.
-    그래서 이름을 폴더 이름에서 만든다(.worktrees/pr-checks → agent_test_pr_checks). 지울 때는 scripts/worktree.sh rm 이 함께 지운다.
-    """
-    import psycopg
-
-    name = "agent_test_" + re.sub(r"[^a-z0-9]+", "_", Path(__file__).resolve().parents[2].name.lower()).strip("_")[:40]
-    with psycopg.connect("postgresql://agent@localhost:55432/postgres", autocommit=True) as c:
-        if not c.execute("select 1 from pg_database where datname = %s", (name,)).fetchone():
-            c.execute(f'create database "{name}"')
-    return name
+from tests.worktree_db import test_urls
 
 
-# 따로 정해 주지 않으면(TEST_DATABASE_URL, TEST_DBOS_URL) 이 폴더만의 DB 를 쓴다.
-_db = os.getenv("TEST_DATABASE_URL") or f"postgresql+psycopg://agent@localhost:55432/{_own_test_db()}"
+# 명시 URL이 없으면 같은 컴퓨터의 다른 작업 폴더와 다른 DB를 사용한다.
+_db, _dbos = test_urls(
+    Path(__file__).resolve().parents[2], os.getenv("TEST_DATABASE_URL"), os.getenv("TEST_DBOS_URL"),
+)
 os.environ["DATABASE_URL"] = _db
-os.environ["DBOS_SYSTEM_DATABASE_URL"] = os.getenv("TEST_DBOS_URL") or _db.replace("postgresql+psycopg://", "postgresql://") + "_dbos"
+os.environ["DBOS_SYSTEM_DATABASE_URL"] = _dbos
 os.environ["LLM_PROVIDER"] = "fake"
 os.environ["BROWSER_MODE"] = "fake"
 os.environ["TASK_STEP_DELAY_SEC"] = "0"
