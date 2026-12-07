@@ -168,6 +168,8 @@ cd backend
                                                     # 가짜 웹에 없는 주소와 파일 다운로드·화면 조작은 차단한다. 실제 웹을 읽은 결과가 평가에 섞이지 않게 한다
                                                     # regress-main / regress-before-pr* 기록은 PR #43 최초 판정 기준의 과거 자료다. 강화한 지문 전체·선택 강연·해석 성공 검사를 통과했다는 증거가 아니다
                                                     # 리뷰 반영 검증과 실행 이력: evals/runs/PR43-review-fixes.md (후속 실제 모델 25개 × 1회 통과; 앞선 실패도 보존하며 3회 안정성을 주장하지 않는다)
+.venv/bin/python -m app.turnlog --hours 24          # 턴 기록 모아 보기: 지난 하루의 턴 수, 토큰과 캐시, 걸린 시간, 가장 느린 턴 열 개, 도구별 실패, 읽어 볼 턴(아래 '턴 기록과 신호')
+.venv/bin/python -m evals.signal_check              # 턴 기록의 신호가 실제 사고에서 뜨는지, 저장해 둔 회귀 평가 기록에 대어 센다(모델을 부르지 않는다. 결과는 evals/runs/turnlog-signals/summary.md)
 .venv/bin/python -m evals.route_eval --label try    # 구간 가리기 평가: 새 메시지가 어느 이야기에 이어지는지 장면 30개로 정확도와 걸린 시간을 잰다(모델과 추론 강도를 견줄 수 있다)
 .venv/bin/python scripts/recent_context_check.py --mock   # 한 채팅에서 여러 이야기를 오가는 대화(바로잡는 말, '아까 그거', 가리키는 말, 순서로 묻는 말)를 실제 화면과 실제 모델로(--stage 는 stage 테스트 계정. 화면은 docs/demo/recent-context/)
 .venv/bin/python -m evals.lookup --label try              # 조회 질문 16개를 실제 웹에서 돌려 사실·주소·시간을 잰다(docs/lookup-report.md)
@@ -343,6 +345,39 @@ ops/deploy-gcloud.sh secrets  # 모델 키를 이 서비스 계정이 읽게 한
   `index.html` 은 브라우저가 올 때마다 서버에 새것인지 묻고(`no-cache`), 이름에 해시가 든 `assets/` 는 오래 두고 쓴다.
 - 컨테이너는 `backend/requirements.lock`(시험을 통과한 환경 그대로의 버전)으로 깐다. 패키지를 바꾸면 `uv pip freeze --python .venv/bin/python > requirements.lock` 으로 다시 만든다.
 - 소셜 로그인이 이 주소로 돌아오려면 뚝딱 Supabase 의 Redirect URLs 에 위 주소가 들어 있어야 한다. 들어올 계정을 좁히려면 `LOGIN_ALLOWED_EMAILS="@tukddak.com" ops/deploy-gcloud.sh`.
+
+## 턴 기록과 신호 (틀렸을 때 먼저 알아채기)
+
+비서가 답 하나를 남길 때마다 `turn_log` 표에 한 줄을 적고, 같은 줄을 서버 로그에 `turn_log {…}` 로 남긴다(`backend/app/turnlog.py`, 적는 자리는 `agent.py` 의 `_respond`).
+전에는 모델을 몇 번 불렀는지, 토큰을 얼마나 썼는지, 첫 글자까지 몇 초였는지가 어디에도 남지 않았고, 사고는 선생님이 겪은 뒤에 누군가 대화를 읽어야 알았다(`docs/harness-review.md` 의 P7).
+
+- **적는 것.** 대화 모델을 부른 횟수와 다시 시도한 횟수, 입력·캐시·출력 토큰, 받은 때부터 첫 글자까지와 끝까지의 시간, 부른 도구와 결과(`ok`, `error`, `asked`, `approval`)와 걸린 시간,
+  도구 안에서 부른 모델(조회 담당, 자료 담당, 웹 요약)의 호출 시도 수와 보고된 토큰, 도구 차례 상한에 닿았는지, 비식별 오류 분류와 임의 진단 번호.
+  호출 시도는 앱이 SDK를 부른 횟수이며 SDK 내부 전송 재시도는 포함하지 않는다. 토큰을 모르는 완료 호출(`usage_unknown`)과 실제 0 토큰을 구분한다.
+  답이 나갈 때 아직 도는 모델 호출(`pending_calls`)과 제출했지만 끝나지 않은 검색(`pending_jobs`)도 함께 적는다. 둘은 겹칠 수 있다.
+  남은 검색 때문에 답을 늦추지 않으며, 턴 기록은 그 시점의 스냅샷이다. 뒤늦게 끝난 사용량이 자동으로 덧붙지는 않으므로 미완료 표시가 있으면 전체 비용으로 읽지 않는다.
+- **적지 않는 것.** 대화의 글은 없다. 선생님의 말, 비서의 답, 도구의 인자와 결과를 적지 않는다. 글에서 미리 뽑아 둔 표시 두 개만 있다:
+  답이 선생님께 넘기는 말로 끝났는가(`hands_back`), 선생님의 말이 바로잡는 말이었는가(`user_corrects`). 걸린 대화를 읽으려면 `message_id` 로 `messages` 를 따로 찾아야 한다.
+- **신호.** `python -m app.turnlog` 가 기록에서 읽어 볼 턴을 고른다. 틀렸다는 판정이 아니라 사람이 읽을 대화를 고르는 어림이다.
+
+| 신호 | 뜻 |
+|---|---|
+| `stalled` | 답이 선생님께 넘기는 말("보내 주시면", "알려 주세요", 되묻는 말)로 끝났고 확인 카드도 없었는데, 그 뒤 30분 동안 선생님의 말이 없었다 |
+| `after_tool_error` | 도구가 못 했다고 한 뒤에 나온 답 |
+| `corrected` | 바로 다음 말이 바로잡는 말이었다("아니", "그게 아니라", "말고") |
+| `slow` | 한 턴이 60초를 넘겼다 |
+| `failed`, `round_cap` | 답을 만들다 오류가 났다, 도구 차례 상한에 닿았다 |
+
+- **얼마나 맞는가.** 회귀 평가가 남긴 실제 모델의 대화에 대어 셌다(`python -m evals.signal_check`). 고치기 전 커밋에서 사고가 다시 난 대화 27번 가운데 21번에서 신호가 떴다.
+  놓친 6번은 틀린 범위로 확인 카드를 띄운 대화와, 지문을 써 주기만 하고 자료함에 넣지 않은 대화다. 둘 다 답이 멀쩡하게 끝나서, 선생님이 바로잡는 말을 해야 걸린다.
+  고친 뒤의 대화 75번 가운데 24번에서도 신호가 떴는데, 도구가 실제로 실패했거나 웹에서도 못 찾았거나 장면 자체에 바로잡는 말이 든 대화다. 곧게 끝난 장면 17개(51번)에서는 하나도 뜨지 않았다.
+- **오류 문구.** 답을 만들다 오류가 나면 선생님 화면과 대화 기록에는 정해 둔 말만 남는다(`turnlog.BUSY_TEXT`, `FAILED_TEXT`).
+  `turn_log.error`와 일반 서버 로그에는 같은 오류 분류·진단 번호만 남긴다. 예외 원문·SQL 파라미터·스택 트레이스는 이 경로에서 기록하지 않는다.
+  기존 기록에 남은 원문 오류도 요약에서는 `redacted_error`로 가린다(기존 DB·서버 로그 자체를 지우는 작업은 하지 않는다).
+- **배포 서버에서 보기.** DB 에 닿을 수 있으면 `DATABASE_URL=… python -m app.turnlog --hours 24`. 닿지 못하면 서버 로그를 넘긴다(배포 전이라 이 줄은 아직 돌려 보지 못했다):
+  `gcloud logging read 'resource.labels.service_name="tukddak-personal-agent" AND textPayload:"turn_log {"' --freshness=1d --limit=5000 --format='value(textPayload)' | python -m app.turnlog --stdin`
+- **아직 없는 것.** 이 요약을 날마다 누구에게 보낼지는 정하지 않았다(지금은 사람이 명령을 돌린다). 걸린 대화의 글을 누가 읽어도 되는지도 정하지 않았다.
+  턴 기록은 데이터 초기화(`/api/demo/reset`)로 지워지지 않는다(감사 기록과 같다).
 
 ## 뚝딱 자료 만들기 (변형문제, 워크북)
 
