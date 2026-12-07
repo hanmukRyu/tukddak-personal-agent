@@ -14,11 +14,11 @@
 | 화면 | `cd ../frontend && npm run lint && npm run build` | 1분 안쪽 |
 
 - **PR 을 열면** GitHub 가 빠른 테스트와 화면의 린트·빌드를 돌린다(`.github/workflows/checks.yml`). 이 저장소는 검사가 실패해도 머지 버튼이 막히지 않는다. 머지하기 전에 검사 결과를 직접 본다.
-- **전체 테스트는** 느린 테스트(`slow` 표시)가 보는 곳을 고쳤을 때 돌린다: 동형모의고사, 기출 세팅, 파일 받기, 웹 담당, 뒤에서 도는 일. 어디인지 모르겠으면 머지 전에 한 번 돌린다.
-- **테스트 DB 는 작업 폴더마다 따로 잡힌다.** `tests/conftest.py` 가 폴더 이름으로 DB 를 만든다(`.worktrees/pr-checks` → `agent_test_pr_checks`). 따로 줄 것이 없다. `TEST_DATABASE_URL` 로 남의 DB 를 가리키지 않는다. 테스트는 시작할 때마다 표를 비운다.
+- **전체 테스트는** 느린 테스트가 보는 곳을 고쳤을 때 돌린다: 동형모의고사, 기출 세팅, 파일 받기, 웹 담당, 자료를 만들다 뚝딱이 답하지 않을 때. 느린 테스트의 목록은 `tests/conftest.py` 에 있다. 어디인지 모르겠으면 머지 전에 한 번 돌린다.
+- **테스트 DB 는 작업 폴더마다 따로 잡힌다.** `tests/conftest.py` 가 폴더 이름으로 DB 를 만든다(`.worktrees/pr-checks` → `agent_test_pr_checks` 와 `agent_test_pr_checks_dbos`). 따로 줄 것이 없다. `TEST_DATABASE_URL` 로 남의 DB 를 가리키지 않는다. 테스트는 시작할 때마다 표를 비운다. 그래서 다른 세션이 테스트를 돌리는 중에 내 테스트를 돌려도 된다.
 - **전체 테스트와 화면 검사를 같은 컴퓨터에서 동시에 돌리지 않는다.** 시간 안에 못 끝나서 관계없는 테스트가 실패한다.
-- **브라우저가 필요한 테스트**는 Chromium 이 없으면 스스로 건너뛴다. GitHub 의 검사에는 Chromium 이 없다. 파일 받기나 웹 담당을 고쳤으면 내 컴퓨터에서 돌린다.
-- **뚝딱 저장소와 맞춰 보는 테스트**(`tests/test_tukddak_contract.py`)는 그 저장소가 없으면 건너뛴다. 있으면 `WHIPUP_REPO=/경로` 로 알려 준다.
+- **브라우저가 필요한 테스트.** GitHub 의 검사에는 Chromium 이 없다. 빠른 묶음에 든 브라우저 테스트는 Chromium 이 없으면 스스로 건너뛰고, 나머지는 느린 묶음에 있다. 파일 받기, 웹 담당, 웹 조회를 고쳤으면 내 컴퓨터에서 돌린다.
+- **뚝딱 저장소와 맞춰 보는 테스트**(`tests/test_tukddak_contract.py`, 14개)는 그 저장소가 없으면 건너뛴다. 있으면 `WHIPUP_REPO=/경로` 로 알려 준다. 무엇을 왜 건너뛰었는지는 `-rs` 를 붙이면 보인다.
 - **시각에 따라 깨지는 테스트를 찾을 때.** `TEST_NOW_KST=23:45 .venv/bin/python -m pytest -q …` 처럼 주면 테스트가 그 시각에 시작한 것처럼 돈다. 날짜도 줄 수 있다(`"2026-12-31 23:50"`). 날짜나 시각을 다루는 코드를 고쳤으면 자정 직전으로 한 번 돌린다. 새 테스트가 "하루 뒤"를 보려면 시계를 정해 놓고 시작한다(`tests/test_single_chat.py` 의 `start_at_noon`).
 - **실패가 내 탓인지 모르겠으면** 고치지 않은 `origin/main` 을 따로 꺼내 같은 검사를 돌려 견준다.
 
@@ -54,8 +54,12 @@
 
 ```bash
 scripts/worktree.sh new fix/something   # .worktrees/something 을 만들고 backend/.venv 를 잇는다
+scripts/worktree.sh new fix/more origin/fix/something   # 아직 머지되지 않은 브랜치 위에서 시작할 때
 scripts/worktree.sh rm something        # 그 폴더의 테스트 DB 를 지우고 폴더를 없앤다(커밋하지 않은 것이 있으면 멈춘다)
 ```
+
+- 어느 작업 폴더에서 돌려도 같은 자리(맨 위 폴더의 `.worktrees/`)에 만든다. 폴더 이름은 브랜치 이름의 마지막 토막이다. `rm` 에는 브랜치 이름이 아니라 폴더 이름을 준다.
+- `rm` 은 브랜치를 남긴다. 머지됐거나 버리는 브랜치는 `git branch -d <브랜치>` 로 따로 지운다.
 
 - 맨 위 폴더에서 고치지 않는다. 그 폴더의 `main` 은 `origin/main` 보다 뒤처져 있을 수 있고, 다른 세션의 추적되지 않는 파일이 놓여 있다.
 - 다른 세션의 폴더(`.worktrees/*`), 서버, DB 를 건드리지 않는다. 내가 띄운 서버와 내가 만든 DB 만 끝내고 지운다.

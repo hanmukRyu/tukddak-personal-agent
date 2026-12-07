@@ -37,8 +37,10 @@ from app.main import init_dbos  # noqa: E402
 
 # 시계를 옮겨 돌려 보기. TEST_NOW_KST=23:45 를 주면 테스트가 다음에 오는 그 시각에 시작한 것처럼 돈다("2027-01-05 12:00"처럼 날짜도 줄 수 있다).
 # 자정 가까이나 특정 날짜에만 깨지는 테스트를 낮에 찾는 데 쓴다. 앱의 시계(db.now)와 time.time() 을 같이 옮긴다.
-# DB 의 now() 는 옮기지 못한다. 그래서 줄을 DB 의 기본 시각으로 넣고 앱의 시계와 견주는 테스트는 실제로는 나지 않을 실패를 낸다(tests/test_memory_tasks.py 의 기억 정리 테스트 둘이 그렇다).
-# 여기서 실패가 나오면 시계를 조금만 옮겼을 때(한 시간 뒤)도 나는지 본다. 그때도 나면 이 장치 탓이다.
+# DB 의 now() 와 흉내 서버가 time.gmtime() 으로 찍는 시각은 옮기지 못한다. 그래서 그 시각을 앱의 시계와 견주는 테스트는 실제로는 나지 않을 실패를 낸다.
+# 2026-12-07 에 본 것: test_memory_tasks 의 기억 정리 둘, test_generation 의 "답이 끊긴 접수를 찾아 지켜본다"(조금만 옮겨도 난다),
+# test_starter_review 와 test_starters 의 카드 테스트 넷(이레 넘게 옮기면 난다).
+# 여기서 실패가 나오면 한 시간 뒤로만 옮겨서도(예: 지금이 19시면 20:00) 나는지 본다. 그때도 나면 이 장치 탓이고, 아니면 그 시각이나 날짜에 기대는 테스트다.
 if os.getenv("TEST_NOW_KST"):
     from datetime import datetime, timedelta, timezone
 
