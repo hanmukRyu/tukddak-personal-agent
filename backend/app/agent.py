@@ -18,7 +18,7 @@ from .llm import Meter, get_llm, metering
 from .tools import material_text_output, tool_definitions, url_material_digest
 from .voice import DEFAULT_NAME, DEFAULT_TONE, OLD_DEFAULT_NAMES, OLD_DEFAULT_TONES, VOICE  # noqa: F401
 
-MAX_TOOL_ROUNDS = 12     # 뚝딱에 없는 범위를 웹에서 찾아 자료함 카드까지 가는 길이 가장 길다(살펴보기, 범위 찾기, 과마다 웹 찾기와 글 읽기, 확인 카드, 마지막 말)
+MAX_TOOL_ROUNDS = 8      # 가장 긴 길이 여섯 차례다(막힌 기사를 다른 곳에서 읽어 자료함 카드까지). 웹에서 본문을 찾는 걸음을 도구 하나(material_find_on_web)로 묶기 전에는 12였다
 HISTORY_MESSAGES = 30          # 모델에 그대로 넣는 지금 구간의 최근 메시지 수
 HISTORY_CHARS = 24000          # 그 글자 수의 상한(도구 결과 포함). 넘으면 오래된 메시지부터 뺀다. 가장 최근 메시지 하나는 길어도 넣는다
 REPLAY_TOOL_TURNS = 8          # 최근 몇 개의 비서 턴까지 도구 호출·결과를 다시 보여 줄지
