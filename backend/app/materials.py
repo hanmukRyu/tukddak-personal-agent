@@ -1507,11 +1507,21 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
         raise Refused(f"한 묶음에는 지문을 {REG_PASSAGES}개까지만 넣는데 고른 자료의 지문은 모두 {len(usable)}개다({per}). 지문이 빠지지 않게 자료(과)마다 묶음을 따로 만든다: "
                       "이 답 안에서 tukddak_register_passage 를 자료마다 한 번씩 다시 부른다. attachment_ids 에는 그 자료 하나만, name 에는 그 과의 이름(예: '비상 영어Ⅰ 3과 본문')을 넣고, "
                       "then_generate 는 카드마다 똑같이 넣는다. 선생님께는 과마다 카드가 하나씩 떴다고 말한다.", ui_summary="지문이 많아서 과마다 따로 넣어요")
+    whole = [t for _, t in usable]      # 묶음의 상한으로 자르기 전의 지문 모두(뚝딱에 이미 있어서 넣지 않고 만들 때는 상한이 없다)
     if len(usable) > REG_PASSAGES:
         skipped += ["한 번에 10개까지만 넣어요"] * (len(usable) - REG_PASSAGES)
         usable = usable[:REG_PASSAGES]
+    then = a.get("then_generate")
+    making = isinstance(then, dict) and then.get("kind") in ("variant", "workbook")
     try:
         tukddak.balance()      # 뚝딱에 이어져 있는지, 로그인이 살아 있는지 먼저 본다
+        if making:      # 만들려고 넣는 것이다. 지문이 모두 뚝딱에 이미 있으면(모의고사, 부교재, 자료함) 넣지 않고 그 지문으로 바로 만든다
+            same = _all_in_tukddak(whole)
+            if same:
+                from .gateway import Routed
+
+                raise Routed("tukddak_generate", {**{k: then[k] for k in ("kind", "types", "count", "difficulty", "level") if then.get(k) is not None}, "refs": same},
+                             note="뚝딱에 같은 지문이 이미 있어서 자료함에 넣지 않았다. 그 지문으로 만들기 확인 카드를 띄웠다. 선생님께 그렇게 말한다.")
         already = []
         for p, t in usable[:6]:
             for pattern in probes(t)[:1]:
@@ -1537,10 +1547,20 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
            "passages": [{"id": str(uuid.uuid4()), "att": p["att"], "index": p["index"],
                          "number": p.get("number") or "", "sha": _passage_hash(t)} for p, t in usable],
            "skipped": skipped}
-    then = a.get("then_generate")
-    if isinstance(then, dict) and then.get("kind") in ("variant", "workbook"):
+    if making:
         out["then_generate"] = {k: then[k] for k in ("kind", "types", "count", "difficulty", "level") if then.get(k) is not None}
     return out
+
+
+def _all_in_tukddak(texts: list[str]) -> list[str]:
+    """지문이 하나도 빠짐없이 뚝딱에 같은 것으로 있으면 그 꼬리표들, 하나라도 없으면 빈 목록. 없는 것을 만나면 거기서 그친다(나머지를 맞춰 보지 않는다)."""
+    refs: list[str] = []
+    for t in texts:
+        found = match_tukddak(t)
+        if not (found and found["same"]):
+            return []
+        refs.append(found["ref"])
+    return refs
 
 
 def _passage_hash(text: str) -> str:

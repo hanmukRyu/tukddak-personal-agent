@@ -53,8 +53,8 @@ def no_material_work(tools: list[str]) -> bool:
 
 
 def make(tools: list[str]) -> bool:
-    """만들어 달라는 부탁: 출처부터 보고(뚝딱에 같은 지문이 있는지) 만들기나 자료함 넣기로 이어 간다. 풀거나 해석하지 않는다."""
-    return "material_find_source" in tools and bool({"tukddak_generate", "tukddak_register_passage"} & set(tools)) and not {"material_solve", "material_translate", ASK} & set(tools)
+    """만들어 달라는 부탁: 만들기나 '자료함에 넣고 만들기'로 간다(뚝딱에 같은 지문이 있는지는 서버가 가린다. 출처를 먼저 봐도 틀린 것은 아니다). 풀거나 해석하지 않는다."""
+    return bool({"tukddak_generate", "tukddak_register_passage"} & set(tools)) and not {"material_solve", "material_translate", ASK} & set(tools)
 
 
 # 사례: (이름, 자료, 선생님의 말, 맞다의 기준, 더하는 것). 자료: exam 시험 문제 한 쪽 / passage 지문만 / worksheet 해석이 붙은 학습지 / notice 가정통신문 / vocab 단어 목록
