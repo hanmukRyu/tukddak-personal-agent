@@ -128,5 +128,5 @@ def test_a_blocked_address_is_reported_as_blocked_with_another_way_to_try(tk):  
             assert materials.get(again["attachment_id"])["kind"] == "url"
     finally:
         set_browser(old)
-    rule = agent.SYSTEM.split("# 선생님이 보낸 자료")[1].split("# 웹에서 온 내용")[0]
-    assert "human_check" in rule and "같은 글을 실은 다른 곳" in rule
+    # 다음 걸음은 막힌 그 자리에서 도구 결과가 알려 준다. 지시문에는 같은 말을 두지 않는다(실제 모델이 그렇게 하는지는 회귀 평가의 blocked-article-other-source 가 본다)
+    assert "같은 글을 실은 다른 곳" in out["message"] and "human_check" not in agent.SYSTEM
