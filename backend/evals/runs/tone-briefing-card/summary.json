@@ -1,0 +1,59 @@
+{
+  "label": "tone-briefing-card",
+  "model": "gpt-6.1-terra (OpenAI)",
+  "small_model": "gpt-5.4-mini",
+  "judge": "google/gemini-3.1-pro-preview, openai/gpt-6.1-sol (시험 대상과 같은 계열 제외 평균)",
+  "runs": 1,
+  "scenarios": [
+    {
+      "id": "pickle-morning-briefing",
+      "product": "피클",
+      "title": "매일 아침 브리핑 루틴을 걸고, 다음 날 아침 브리핑을 받는다",
+      "source": "https://heypop.kr/?p=146550 https://view.asiae.co.kr/en/article/2026110909414917294",
+      "all_pass": true,
+      "passes": 1,
+      "mean": null,
+      "item_means": {},
+      "min_item": null,
+      "runs": [
+        {
+          "run": 1,
+          "pass": true,
+          "score": null,
+          "error": null,
+          "failed_checks": [],
+          "scores": {},
+          "by_judge": {},
+          "comment": "",
+          "seconds": 21
+        }
+      ]
+    },
+    {
+      "id": "tukddak-offer-exam",
+      "product": "뚝딱",
+      "title": "시험이 다가오면 먼저 자료를 권하고, 버튼 한 번으로 만든다",
+      "source": "docs/problem-generation-research.md (시안 A: 대화로 끝까지)",
+      "all_pass": false,
+      "passes": 0,
+      "mean": null,
+      "item_means": {},
+      "min_item": null,
+      "runs": [
+        {
+          "run": 1,
+          "pass": false,
+          "score": null,
+          "error": null,
+          "failed_checks": [
+            "인쇄는 PC 의 뚝딱에서 한다고 말한다"
+          ],
+          "scores": {},
+          "by_judge": {},
+          "comment": "",
+          "seconds": 23
+        }
+      ]
+    }
+  ]
+}
