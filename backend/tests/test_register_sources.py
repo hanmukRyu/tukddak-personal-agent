@@ -31,6 +31,8 @@ def ready_material(kind, name, number, *, passage=PASSAGE, url=None, found_on=No
 def prepare(monkeypatch):
     monkeypatch.setattr(tukddak, "balance", lambda: {})
     monkeypatch.setattr(tukddak, "ext_by_text", lambda _: [])
+    monkeypatch.setattr(tukddak, "mock_by_text", lambda _: [])      # 만들려고 넣을 때는 뚝딱의 모의고사·부교재에 같은 지문이 있는지도 본다
+    monkeypatch.setattr(tukddak, "supp_by_text", lambda _: [])
 
     def register(ids, **args):
         out, event = gateway.call(

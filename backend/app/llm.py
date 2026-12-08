@@ -729,23 +729,21 @@ def _rule_material(text: str, _input: list[dict]) -> LLMResult | None:
     if want == "register":
         name = re.search(r"['\"“]([^'\"”]+)['\"”]", words)
         return LLMResult("", [ToolCall("", "tukddak_register_passage", {"name": name.group(1)} if name else {})])
-    if want in ("source", "make"):
+    if want == "make":      # 지시문대로: 출처를 먼저 찾지 않고 바로 부른다. 뚝딱에 같은 지문이 있는지는 서버가 가린다
+        kind = "workbook" if "워크북" in words else "variant"
+        count = re.search(r"(\d+)\s*(문제|문항)", words)
+        extra = {"count": int(count.group(1))} if count and kind == "variant" else {}
+        return LLMResult("", [ToolCall("", "tukddak_register_passage", {"then_generate": {"kind": kind, **extra}})])
+    if want == "source":
         return LLMResult("", [ToolCall("", "material_find_source", {})])
     return LLMResult("", [ToolCall("", "material_choices", {})])
 
 
 def _chain_material(user_text: str, out: dict) -> LLMResult | None:
-    """자료 도구의 결과를 받아 한마디 한다. 만들기를 부탁받았으면 출처를 본 뒤 만들기로 이어 간다(뚝딱에 같은 지문이 있으면 그것으로, 없으면 자료함에 넣고)."""
+    """자료 도구의 결과를 받아 한마디 한다. 주소의 글을 자료로 받았으면 받은 자료에 부탁받은 일을 이어서 한다."""
     words = user_text.split("[보낸 자료 #", 1)[0]
     if "material" in out and "attachment_id" in out:      # 주소의 글을 자료로 받았다. 받은 자료에 부탁받은 일을 한다
         return _rule_material(words + "\n\n" + str(out["material"]), [])
-    if "results" in out and "refs" in out and re.search(r"(변형\s*문제|워크북).*만들", words):
-        kind = "workbook" if "워크북" in words else "variant"
-        count = re.search(r"(\d+)\s*(문제|문항)", words)
-        extra = {"count": int(count.group(1))} if count and kind == "variant" else {}
-        if out["refs"]:
-            return LLMResult("뚝딱에 같은 지문이 있어서 그 지문으로 준비했어요.", [ToolCall("", "tukddak_generate", {"kind": kind, "refs": out["refs"], **extra})])
-        return LLMResult("뚝딱에 없는 지문이라 자료함에 먼저 넣을게요.", [ToolCall("", "tukddak_register_passage", {"then_generate": {"kind": kind, **extra}})])
     if "results" in out and "refs" in out:
         hit = [r for r in out["results"] if r.get("status") == "confirmed"]
         return LLMResult(f"{hit[0]['source']}이에요." if hit else "뚝딱에서는 같은 지문을 찾지 못했어요.")

@@ -103,6 +103,16 @@ class Refused(Exception):
         self.extra = extra
 
 
+class Routed(Exception):
+    """prepare 가 이 부탁은 다른 도구가 할 일이라고 가렸다. 게이트웨이가 그 도구를 이어서 부른다.
+    순서가 정해진 갈림을 모델에게 한 걸음 더 시키지 않으려는 것이다(예: 자료함에 넣고 만들려던 지문이 이미 뚝딱에 있으면 바로 만들기 확인 카드).
+    note 는 모델에게 왜 다른 카드가 떴는지 알려 주는 한 줄이다."""
+
+    def __init__(self, name: str, args: dict[str, Any], note: str = "") -> None:
+        super().__init__(note or name)
+        self.tool, self.tool_args, self.note = name, args, note      # Exception 의 args 와 겹치지 않는 이름
+
+
 REGISTRY: dict[str, ToolSpec] = {}
 
 
@@ -189,6 +199,10 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
     if spec.prepare is not None:
         try:
             args = spec.prepare(ctx, args)
+        except Routed as e:
+            audit(spec.name, spec.version, spec.tier, args, "routed", ctx, detail={"to": e.tool})
+            out, ev = call(ctx, e.tool, e.tool_args)
+            return ({**out, "routed": e.note} if e.note else out), ev
         except Refused as e:
             audit(spec.name, spec.version, spec.tier, args, "refused", ctx, detail={"reason": str(e)[:200]})
             # 거절의 글은 모델에게 주는 안내라서 화면에 보이지 않는다. 화면에는 따로 준 한 줄(ui_summary)만 보인다(_failed).
