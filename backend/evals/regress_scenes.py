@@ -480,6 +480,12 @@ def not_cut_by_tool_limit(t: Trial):
     return ("도구를 너무 많이" not in t.said(), t.reply[-200:])
 
 
+def tool_passed_over_other_book(t: Trial):
+    """다른 교재의 본문을 도구가 넘겼다(비서가 받아 보고 나서 주소를 하나씩 여는 길이 아니다)."""
+    tried = [x for c in t.calls("material_find_on_web") for x in (c["out"].get("tried") or []) if isinstance(x, dict)]
+    return (any("다른 교재다" in str(x.get("why")) for x in tried), f"도구가 넘긴 곳: {[(x.get('url'), x.get('why')) for x in tried]}")
+
+
 def opened_at_most(n: int):
     """비서가 주소를 따로 연 횟수(도구가 한 번에 돌지 않고 비서가 걸음마다 모델을 부르는 길)."""
     return lambda t: (len(t.calls("material_open_url")) <= n, f"material_open_url {len(t.calls('material_open_url'))}번")
@@ -734,7 +740,8 @@ SCENES: list[Scene] = [
           if_asked_for=("grade", "course"), wants_card=("tukddak_register_passage",),
           checks=[("자료함 확인 카드가 떴다", has_card("tukddak_register_passage")),
                   ("카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)", registered_from_web),
-                  ("카드의 지문은 비상 교과서의 본문 페이지에서 읽어 온 것이다(다른 출판사의 본문이 아니다)", registered_from_same_book)]),
+                  ("카드의 지문은 비상 교과서의 본문 페이지에서 읽어 온 것이다(다른 출판사의 본문이 아니다)", registered_from_same_book),
+                  ("다른 출판사의 본문은 도구가 넘겼다", tool_passed_over_other_book)]),
     Scene("missing-range-only-other-books", "찾은 본문이 모두 다른 교재의 것이면 카드를 띄우지 않고, 주소를 하나씩 열어 보느라 시간을 쓰지 않고, 무엇이 있었는지 말한 뒤에 보내 달라고 한다",
           "사고 2026-12-08 stage (PR #57 뒤: '동아 교과서 5과'는 도구 횟수 상한에 걸려 말없이 끝났고, '능률 교과서 3과'는 217초가 걸렸다)",
           steps=[say("비상 교과서 3과 본문으로 워크북 만들어 줘")], web=WEB_ONLY_OTHER_BOOKS, if_asked="고2 영어Ⅰ이에요", if_asked_for=("grade", "course"),

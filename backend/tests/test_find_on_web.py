@@ -147,7 +147,7 @@ def test_wrong_lesson_candidate_leaves_room_for_the_right_one(tk, web):  # noqa:
     with db.acting_as(TEACHER):
         out, _ = call("material_find_on_web", {**ASK, "lesson": "4"}, tk.thread)
     assert out["attachment_id"] == initial["attachment_id"]
-    assert out["found_on"] == {"url": BLOG} and out["remaining_candidates"] == [OTHER, candidates[2], candidates[3]]
+    assert out["found_on"] == {"url": BLOG} and out["remaining_candidates"] == [OTHER, candidates[2]]      # 남은 후보는 두 곳까지만 준다
     before = list(w.searched)
     with db.acting_as(TEACHER):
         assert materials.latest_ids(tk.thread) == []
@@ -366,7 +366,7 @@ def test_a_passage_from_another_book_is_passed_over_after_reading_and_the_next_p
             {first: ("고2 영어Ⅰ 3과 본문", LESSON), OTHER: ("영어Ⅰ 3과 본문 해석", LESSON)})
     asked: list[list[str]] = []
 
-    def judge(book, lesson, labels, small=False):
+    def judge(book, labels, small=False):
         asked.append(labels)
         if len(asked) == 2:      # 첫 판정은 제목들, 둘째가 처음 읽어 온 자료다
             return [{"verdict": "different", "seen_as": "천재 영어Ⅰ(이재영) 3과"}]
@@ -377,7 +377,7 @@ def test_a_passage_from_another_book_is_passed_over_after_reading_and_the_next_p
     assert out["found"] is True and out["found_on"] == {"url": OTHER} and w.opened == [first, OTHER]
     assert out["tried"] == [{"url": first, "why": "다른 교재다(천재 영어Ⅰ(이재영) 3과)"}]
     assert out["book_check"] == "unverified" and "seen_as" not in out      # 가리지 못한 것은 가리지 못했다고 돌려준다
-    assert "어느 교재의 본문으로 보이는지" in out["message"] and "두 곳까지만" in out["message"]
+    assert "어느 교재의 본문으로 보이는지" in out["message"]
 
 
 def test_when_only_other_books_are_found_nothing_is_brought_and_the_result_says_which_book_it_was(tk, web):  # noqa: F811
@@ -411,9 +411,67 @@ def test_book_check_leaves_what_it_cannot_judge_as_unsure(monkeypatch):
     from app import llm
 
     unsure = {"verdict": "unsure", "seen_as": ""}
-    assert tools._book_check("비상교육 고등학교 영어Ⅰ", "3", []) == [] and tools._book_check("", "3", ["천재 3과"]) == [unsure]
-    assert tools._book_check("비상교육 고등학교 영어Ⅰ", "3", ["", "천재 영어Ⅰ 3과", "3과 본문"]) == [unsure, {"verdict": "different", "seen_as": "천재"}, unsure]
-    answers = [{"verdicts": [{"n": 7, "verdict": "different", "seen_as": "x"}, {"n": 1, "verdict": "maybe", "seen_as": "y"}]}]      # 없는 번호와 없는 판정
+    book = "비상교육 고등학교 영어Ⅰ"
+    assert tools._book_check(book, []) == [] and tools._book_check("", ["천재 3과"]) == [unsure]
+    assert tools._book_check(book, ["", "천재 영어Ⅰ 3과", "3과 본문"]) == [unsure, {"verdict": "different", "seen_as": "천재"}, unsure]
+    answers = [{"verdicts": [{"n": 7, "verdict": "different", "seen_as": "x"}, {"n": 1, "verdict": "maybe", "seen_as": "y"}]},      # 없는 번호와 없는 판정
+               ["different"], {"verdicts": ["different"]}, {"verdicts": "different"}]                                               # 모양이 다른 답
     monkeypatch.setattr(llm.FakeLLM, "complete_json", lambda self, **kw: answers.pop(0) if answers else (_ for _ in ()).throw(RuntimeError("모델이 답하지 않았다")))
-    assert tools._book_check("비상교육 고등학교 영어Ⅰ", "3", ["천재 영어Ⅰ 3과"]) == [unsure]
-    assert tools._book_check("비상교육 고등학교 영어Ⅰ", "3", ["천재 영어Ⅰ 3과"]) == [unsure]      # 판정이 실패해도 찾은 본문을 버리지 않는다
+    for _ in range(5):      # 판정이 실패해도 찾은 본문을 버리지 않는다
+        assert tools._book_check(book, ["천재 영어Ⅰ 3과"]) == [unsure]
+    assert answers == []
+
+
+def test_book_check_does_not_wait_for_a_model_that_stalls(monkeypatch):
+    import threading
+
+    from app import llm
+
+    release = threading.Event()
+    monkeypatch.setattr(tools, "BOOK_CHECK_TIMEOUT", 0.2)
+    monkeypatch.setattr(llm.FakeLLM, "complete_json", lambda self, **kw: (release.wait(10), {"verdicts": [{"n": 1, "verdict": "different", "seen_as": "천재"}]})[1])
+    try:
+        assert tools._book_check("비상교육 고등학교 영어Ⅰ", ["천재 영어Ⅰ 3과"]) == [{"verdict": "unsure", "seen_as": ""}]
+    finally:
+        release.set()
+
+
+def test_a_page_that_names_the_book_is_read_before_one_that_does_not(tk, web):  # noqa: F811
+    plain = "https://cafe.example.com/english1-lesson3"      # 제목이 교재를 말하지 않는다. 먼저 읽으면 가리지 못한 채로 돌려주게 된다
+    w = web([{"title": "고2 영어Ⅰ 3과 본문", "url": plain}, {"title": TITLE, "url": BLOG}], {plain: ("고2 영어Ⅰ 3과 본문", LESSON), BLOG: (TITLE, LESSON)})
+    out, _ = find(tk)
+    assert out["found_on"] == {"url": BLOG} and w.opened == [BLOG] and out["book_check"] == "same" and out["remaining_candidates"] == [plain]
+
+
+def test_when_the_file_read_turns_out_to_be_another_book_the_next_file_on_the_same_page_is_read(tk, web, monkeypatch):  # noqa: F811
+    files = [{"text": "3과 본문.hwpx", "url": "https://files.example.com/a/first.hwpx?sig=1"}, {"text": "3과 본문 해석.hwpx", "url": "https://files.example.com/a/second.hwpx?sig=2"}]
+    web([{"title": "영어Ⅰ 3과 자료 모음", "url": BLOG}], {BLOG: ("영어Ⅰ 3과 자료 모음", "3과 자료입니다. 필요한 파일을 받아서 출력해 쓰세요.", files)})
+    got: list[str] = []
+    monkeypatch.setattr(materials, "_download", lambda url: (got.append(url), (samples.hwpx([P1 if "first" in url else P2]), "application/hwp+zip"))[1])
+    asked: list[list[str]] = []
+
+    def judge(book, labels, small=False):      # 제목들, 파일 이름들, 첫 파일(다른 교재), 둘째 파일
+        asked.append(labels)
+        return [{"verdict": "different" if len(asked) == 3 else "unsure", "seen_as": "중2 동아(윤정미)" if len(asked) == 3 else ""} for _ in labels]
+
+    monkeypatch.setattr(tools, "_book_check", judge)
+    out, _ = find(tk)
+    assert got == [files[0]["url"], files[1]["url"]] and out["found_on"] == {"url": BLOG, "file": "3과 본문 해석.hwpx"}
+    assert out["tried"] == [{"url": BLOG, "file": "3과 본문.hwpx", "why": "다른 교재다(중2 동아(윤정미))"}]
+
+
+def test_passages_on_the_page_are_kept_when_every_attached_file_is_for_another_book(tk, web, monkeypatch):  # noqa: F811
+    files = [{"text": "천재 3과 본문.hwpx", "url": "https://files.example.com/a/chunjae.hwpx?sig=1"}]
+    web([{"title": TITLE, "url": BLOG}], {BLOG: (TITLE, LESSON, files)})
+    monkeypatch.setattr(materials, "passage_counts", lambda att: {"english_passages": 2, "fits_tukddak": 1})      # 페이지의 글은 일부만 넣을 수 있다
+    monkeypatch.setattr(materials, "_download", lambda url: pytest.fail("다른 교재의 파일을 받았다"))
+    out, _ = find(tk)
+    assert out["found"] is True and out["found_on"] == {"url": BLOG} and out["fits_tukddak"] == 1      # 페이지에서 읽힌 지문이 버려지지 않았다
+    assert "files" not in out and "일부만" in out["message"]                                             # 다른 교재의 파일은 후보로도 내놓지 않는다
+
+
+def test_a_file_named_for_another_book_is_not_offered_beside_the_page_that_was_picked(tk, web, monkeypatch):  # noqa: F811
+    files = [{"text": "천재 3과 본문.hwpx", "url": "https://files.example.com/a/chunjae.hwpx?sig=1"}, {"text": "3과 본문 해석.hwpx", "url": "https://files.example.com/a/body.hwpx?sig=2"}]
+    web([{"title": TITLE, "url": BLOG}], {BLOG: (TITLE, LESSON, files)})
+    out, _ = find(tk)
+    assert out["found_on"] == {"url": BLOG} and out["files"] == ["3과 본문 해석.hwpx"]
