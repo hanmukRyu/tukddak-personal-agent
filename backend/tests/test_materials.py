@@ -380,14 +380,26 @@ def test_catalog_routing_precedes_registration_limits(tk, monkeypatch, case):  #
         assert plan["total"] == 3
 
 
-def test_unknown_unregistrable_selection_is_not_omitted_from_route(tk, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("existing_library", [False, True])
+def test_unknown_unregistrable_selection_is_not_omitted_from_route(tk, monkeypatch, existing_library):  # noqa: F811
+    from app import tukddak
+    from evals.tukddak_stub import EXT_SOURCE
+
     short = "An unknown lesson. " + "Students learn every day. " * 4
     assert materials.has_passage({"passage": short}) and len(short) < materials.REG_MIN
     ids = _route_materials([[{"number": "1", "passage": fake.SAMPLE_PASSAGE}, {"number": "2", "passage": short}]])
-    monkeypatch.setattr(materials, "match_tukddak", lambda t: {"same": True, "ref": "q:2-2026-9-30"} if t == fake.SAMPLE_PASSAGE else None)
+    ref = f"ext:{EXT_SOURCE}:0" if existing_library else "q:2-2026-9-30"
+    monkeypatch.setattr(materials, "match_tukddak", lambda t: {"same": True, "ref": ref} if t == fake.SAMPLE_PASSAGE else None)
+    if existing_library:
+        monkeypatch.setattr(tukddak, "ext_by_text", lambda pattern: [{"source_id": EXT_SOURCE, "passage_index": 0, "passage_text": fake.SAMPLE_PASSAGE}])
     out, event = call("tukddak_register_passage", {"attachment_ids": ids, "then_generate": {"kind": "workbook"}})
     assert event["name"] == "tukddak_register_passage" and "routed" not in out
-    assert out["prepared"]["skipped"] == {"지문이 너무 짧아요": 1}
+    if existing_library:
+        assert out["status"] == "error" and "refs" not in out and "지문이 너무 짧아요" in out["message"]
+        with db.acting_as(TEACHER):
+            assert db.q("select id from approvals") == []
+    else:
+        assert out["prepared"]["skipped"] == {"지문이 너무 짧아요": 1}
 
 
 @pytest.mark.parametrize("known", [True, False])
@@ -420,15 +432,21 @@ def test_routed_generation_refusal_does_not_claim_a_card(tk):  # noqa: F811
         assert db.q("select id from approvals") == []
 
 
-def test_routed_generation_refuses_unresolvable_part_instead_of_shrinking(tk, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("bad_ref", ["q:2-2026-9-99", "q:None-None-None-30"])
+def test_routed_generation_refuses_unresolvable_part_instead_of_shrinking(tk, monkeypatch, bad_ref):  # noqa: F811
     texts = [fake.SAMPLE_PASSAGE, fake.OWN_PASSAGE]
     ids = _route_materials([[{"number": str(i), "passage": text} for i, text in enumerate(texts)]])
-    monkeypatch.setattr(materials, "match_tukddak", lambda text: {"same": True, "ref": "q:2-2026-9-30" if text == texts[0] else "q:2-2026-9-99"})
+    monkeypatch.setattr(materials, "match_tukddak", lambda text: {"same": True, "ref": "q:2-2026-9-30" if text == texts[0] else bad_ref})
     out, event = call("tukddak_register_passage", {"attachment_ids": ids, "then_generate": {"kind": "workbook"}})
     assert out["status"] == "error" and event["type"] == "tool", out
     assert "모두" in out["message"] and "카드를 띄웠다" not in out.get("routed", "")
     with db.acting_as(TEACHER):
         assert db.q("select id from approvals") == []
+
+
+def test_complete_ref_guard_accepts_aliases_and_duplicate_refs(tk):  # noqa: F811
+    out, event = call("tukddak_generate", {"kind": "workbook", "refs": ["q:2-2026-09-30", " q:2-2026-9-30 "], "_require_all_refs": True})
+    assert out["status"] == "approval_required" and event["type"] == "approval", out
 
 
 def test_expired_login_stops_registering_with_a_reason(tk):  # noqa: F811

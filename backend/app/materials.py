@@ -1545,6 +1545,11 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
 
         raise Refused(generation.explain(e).replace("차감된 크레딧은 없다. ", ""), ui_summary=generation.line(e)) from e
     if already and len(already) >= len(usable[:6]) == len(usable):
+        if making and skipped:
+            # 등록할 수 없어 빠진 지문이 있는데 나머지의 refs만 돌려주면 모델이 그 부분집합으로 바로 만든다.
+            raise Refused(f"고른 지문 중 {len(skipped)}개를 등록할 수 없다({', '.join(dict.fromkeys(skipped))}). "
+                          "나머지는 이미 자료함에 있지만 그것만으로 만들지는 않았다. 빠지는 지문을 먼저 알리고 범위를 바꿀지 확인한다.",
+                          ui_summary="고른 지문을 모두 만들 수 없어요")
         names = {s["id"]: s["source_name"] for s in tukddak.ext_sources(ids=sorted({x["source_id"] for x in already}))}
         raise Refused("이 지문은 이미 뚝딱 자료함에 있다(" + ", ".join(f"'{n}'" for n in names.values()) + "). 다시 넣지 않았다. refs 로 바로 만들 수 있다.",
                       refs=[f"ext:{x['source_id']}:{x['passage_index']}" for x in already], ui_summary="이미 뚝딱 자료함에 있는 지문이에요")
