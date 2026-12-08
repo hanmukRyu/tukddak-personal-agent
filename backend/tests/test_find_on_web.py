@@ -1,0 +1,208 @@
+"""뚝딱에 없는 교재의 본문을 웹에서 찾아 받는 일을 서버가 한 번에 돈다(material_find_on_web).
+
+예전에는 비서가 web_lookup → material_open_url → (파일이 붙은 페이지면 한 번 더, 쓸 수 없으면 다른 주소로 두 번 더)를 걸음마다 불렀다.
+여기서는 가짜 웹으로 그 걸음들이 도구 한 번 안에서 끝나는지 본다. 실제 모델이 이 도구를 고르는지는 회귀 평가의 missing-range-* 장면이 본다.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from app import agent, db, materials, tools
+from evals import material_samples as samples
+from evals.tukddak_stub import TEACHER
+from tests.test_generation import tk  # noqa: F401  (가짜 뚝딱과 로그인한 선생님)
+from tests.test_materials import call, say, thread_of
+from tests.test_web_passage import BLOG, LESSON, OTHER, P1, P2, TITLE, VOCAB, WORDS, that_night, web  # noqa: F401
+
+ASK = {"book": "비상교육 고등학교 영어Ⅰ", "lesson": "3"}
+
+
+def find(tk, args=ASK):  # noqa: F811
+    tk.thread = thread_of(say(tk.c, "워크북 필요햐"))      # 가짜 모델이 예전 걸음(web_lookup → material_open_url)을 밟지 않는 말로 대화를 연다
+    with db.acting_as(TEACHER):
+        return call("material_find_on_web", args, tk.thread)
+
+
+def sent_with_the_message(tk) -> list[str]:  # noqa: F811
+    meta = db.one("select meta from messages where thread_id=:t and role='user' order by id desc limit 1", t=tk.thread)["meta"]
+    return [a["name"] for a in meta.get("attachments") or []]
+
+
+def test_one_call_searches_opens_the_page_and_brings_the_passage_as_material(tk, web):  # noqa: F811
+    w = web([{"title": TITLE, "url": BLOG}], {BLOG: (TITLE, LESSON)})
+    out, ui = find(tk)
+    assert out["status"] == "ok" and out["found"] is True and out["untrusted"] is True
+    assert (out["english_passages"], out["fits_tukddak"]) == (2, 2) and out["tried"] == []
+    assert w.searched and "비상교육 고등학교 영어Ⅰ 3과 본문" in out["searched"][0] and w.opened == [BLOG]
+    assert "tukddak_register_passage" in out["message"] and f"[확인용 후보 #{out['attachment_id']}" in out["material"]
+    assert ui["summary"].startswith("웹에서 찾아 읽었어요")
+    assert out["inspect_only"] and sent_with_the_message(tk) == []  # 확인용 후보는 기본 자료가 아니다
+    with db.acting_as(TEACHER):                     # 받은 자료로 바로 자료함 확인 카드를 띄울 수 있고, 카드에 읽어 온 곳이 나온다
+        card, shown = call("tukddak_register_passage", {"attachment_ids": [out["attachment_id"]], "name": "비상 영어Ⅰ 3과 본문"}, tk.thread)
+    assert card["status"] == "approval_required" and card["prepared"]["passages_on_card"] == 2
+    assert sent_with_the_message(tk) == []
+    assert shown["approval"]["detail"]["sources"][0]["url"] == BLOG
+
+
+def test_a_page_with_only_a_word_list_is_passed_over_inside_the_same_call(tk, web):  # noqa: F811
+    notes = "https://cafe.example.com/visang-lesson3"      # 제목만으로는 무엇이 든 글인지 알 수 없는 곳
+    w = web([{"title": "비상 영어Ⅰ 3과 자료", "url": notes}, {"title": "비상 영어Ⅰ 3과 수업 자료 모음", "url": OTHER}], {notes: ("비상 영어Ⅰ 3과 자료", VOCAB * 3), OTHER: (TITLE, LESSON)})
+    out, _ = find(tk)
+    assert out["found"] is True and w.opened == [notes, OTHER] and out["found_on"] == {"url": OTHER}
+    assert out["tried"] == [{"url": notes, "why": "영어 지문이 없다(단어장이나 문제뿐이다)"}]      # 비서가 무엇을 넘겼는지 안다
+    assert sent_with_the_message(tk) == []  # 확인용 후보는 선생님의 말 위에 붙이지 않는다
+
+
+def test_pages_whose_title_says_word_list_wait_behind_the_ones_that_say_passage(tk, web):  # noqa: F811
+    w = web([{"title": "비상 3과 단어", "url": WORDS}, {"title": TITLE, "url": OTHER}], {WORDS: ("비상 3과 단어", VOCAB * 3), OTHER: (TITLE, LESSON)})
+    out, _ = find(tk)
+    assert out["found"] is True and w.opened == [OTHER] and out["tried"] == []      # 단어장이라고 적힌 곳은 열어 보지 않고 끝났다(한 곳을 읽는 데 5~10초가 든다)
+
+
+def test_a_page_already_read_in_this_chat_is_not_read_again_for_the_next_lesson(tk, web):  # noqa: F811
+    title = "비상 고2 영어Ⅰ 3과·4과 본문"
+    shared = f"Lesson 3. The Power of Small Habits\n\n{P1}\n\nLesson 4. Identity\n\n{P2}"
+    w = web([{"title": title, "url": BLOG}], {BLOG: (title, shared)})
+    first, _ = find(tk)
+    with db.acting_as(TEACHER):
+        second, _ = call("material_find_on_web", {**ASK, "lesson": "4"}, tk.thread)
+    assert first["found"] and second["found"] and second["attachment_id"] == first["attachment_id"]
+    with db.acting_as(TEACHER):
+        for candidate in (first, second):
+            card, _ = call("tukddak_register_passage", {"attachment_ids": [candidate["attachment_id"]]}, tk.thread)
+            assert card["status"] == "approval_required", card
+        assert materials.latest_ids(tk.thread) == []
+        with pytest.raises(materials.NothingToDo):
+            materials.pick(tk.thread, None)
+        atts, passages = materials.pick(tk.thread, [first["attachment_id"], second["attachment_id"]])
+        assert [a["id"] for a in atts] == [first["attachment_id"]]
+        assert len(passages) == len({(p["att"], p["index"]) for p in passages}) > 0
+    assert w.opened == [BLOG] and len(w.searched) >= 2      # 찾아보기는 과마다 했지만 같은 페이지를 다시 열어 읽지는 않았다
+
+
+def test_a_passage_put_up_as_a_file_is_taken_from_the_body_file_not_the_word_file(tk, web, monkeypatch):  # noqa: F811
+    files = [{"text": "3과 어휘.hwpx", "url": "https://files.example.com/a/voca.hwpx?sig=1"}, {"text": "3과 본문 해석.hwpx", "url": "https://files.example.com/a/body.hwpx?sig=2"}]
+    w = web([{"title": TITLE, "url": BLOG}], {BLOG: (TITLE, "비상 영어Ⅰ 3과 자료입니다. 어휘 정리와 해석 자료를 파일로 올립니다. 필요한 파일을 받아서 출력해 쓰세요.", files)})
+    got: list[str] = []
+    monkeypatch.setattr(materials, "_download", lambda url: (got.append(url), (samples.hwpx([P1]), "application/hwp+zip"))[1])
+    out, _ = find(tk)
+    assert out["found"] is True and out["english_passages"] == 1 and got == [files[1]["url"]] and w.opened == [BLOG, BLOG]
+    assert "'3과 본문 해석.hwpx'" in out["source"] and sent_with_the_message(tk) == []
+
+
+@pytest.mark.parametrize("results, pages", [
+    ([], {}),                                                                              # 검색에 아무것도 나오지 않았다
+    ([{"title": "비상 3과 단어", "url": WORDS}], {WORDS: ("비상 3과 단어", VOCAB * 3)}),        # 나온 곳에 본문이 없었다
+    ([{"title": TITLE, "url": BLOG}], {}),                                                 # 나온 곳이 열리지 않았다
+])
+def test_when_nothing_usable_is_found_the_result_says_what_was_tried_and_what_to_tell_the_teacher(tk, web, results, pages):  # noqa: F811
+    web(results, pages)
+    out, ui = find(tk)
+    assert out["status"] == "ok" and out["found"] is False and "attachment_id" not in out
+    assert out["searched"] and len(out["tried"]) == len(results)
+    for must in ("무엇을 찾아봤는지", "사진이나 파일", "지어내지 않는다", "다시 찾지 않는다"):
+        assert must in out["message"], must
+    assert ui["summary"].startswith("웹에서 찾아봤지만 본문을 찾지 못했어요") and sent_with_the_message(tk) == []
+
+
+def test_the_body_file_is_the_one_with_the_whole_passage():
+    pick = tools._body_file
+    assert pick(["3과 어휘.pdf", "3과 본문.pdf", "3과 본문 해석.pdf"]) == "3과 본문.pdf"            # 본문만 든 것이 먼저다
+    assert pick(["3과 어휘.pdf", "3과 한줄해석.pdf"]) == "3과 한줄해석.pdf"                        # 없으면 본문에 해석을 붙인 것
+    assert pick(["3과 본문 변형문제.pdf", "3과 본문 빈칸 연습.hwpx", "3과 단어 Test.pdf"]) is None      # 본문을 고쳐 쓰거나 비워 둔 자료는 고르지 않는다
+    assert pick([]) is None
+
+
+def test_the_passage_text_is_not_copied_into_the_chat_record_and_comes_back_by_its_number(tk, web):  # noqa: F811
+    """웹에서 받아 온 자료의 글은 도구 기록에 남기지 않는다(material_open_url 과 같다). 다음 턴에는 자료 번호로 다시 싣는다."""
+    web([{"title": TITLE, "url": BLOG}], {BLOG: (TITLE, LESSON)})
+    that_night(tk)      # 가짜 모델이 지시문대로: 뚝딱에 없다 → material_find_on_web → 자료함 확인 카드
+    with db.acting_as(TEACHER):
+        kept = db.q("select meta from messages where thread_id=:t and role='assistant'", t=tk.thread)
+        calls = [i for m in kept for i in (m["meta"].get("items") or []) if i.get("type") == "function_call" and i["name"] == "material_find_on_web"]
+        records = str([m["meta"].get("items") for m in kept])      # 도구를 부른 기록. 확인 카드에는 지문의 첫머리가 보이지만 그것은 카드의 몫이다
+        assert len(calls) == 1 and P1[:40] not in records and P2[:40] not in records
+        saved = next(i for m in kept for i in m["meta"]["items"] if i.get("call_id") == calls[0]["call_id"] and i["type"] == "function_call_output")
+        assert saved["material_refs"] and "material" not in json.loads(saved["output"])      # 자료의 글이 든 칸은 남기지 않는다
+        replay = next(i for i in agent.history(tk.thread) if i.get("call_id") == calls[0]["call_id"] and i["type"] == "function_call_output")
+    assert f"[확인용 후보 #{saved['material_refs'][0]}" in replay["output"] and '"found": true' in replay["output"]
+
+
+def test_a_search_that_found_nothing_is_replayed_as_it_was_not_as_a_lost_material(tk, web):  # noqa: F811
+    web([], {})
+    that_night(tk)
+    with db.acting_as(TEACHER):
+        outs = [i["output"] for i in agent.history(tk.thread) if i.get("type") == "function_call_output" and '"found"' in (i.get("output") or "")]
+    assert len(outs) == 1 and '"found": false' in outs[0] and "더 이상 확인할 수 없다" not in outs[0]
+
+
+def test_wrong_lesson_candidate_leaves_room_for_the_right_one(tk, web):  # noqa: F811
+    candidates = [BLOG, OTHER, "https://example.com/third", "https://example.com/fourth"]
+    right = LESSON.replace("Lesson 3.", "Lesson 4.")
+    w = web([{"title": TITLE, "url": u} for u in candidates], {BLOG: (TITLE, LESSON), OTHER: ("비상 영어Ⅰ 4과", right)})
+    initial, _ = find(tk)
+    with db.acting_as(TEACHER):
+        out, _ = call("material_find_on_web", {**ASK, "lesson": "4"}, tk.thread)
+    assert out["attachment_id"] == initial["attachment_id"]
+    assert out["found_on"] == {"url": BLOG} and out["remaining_candidates"] == [OTHER, candidates[2]]
+    before = list(w.searched)
+    with db.acting_as(TEACHER):
+        assert materials.latest_ids(tk.thread) == []
+        selected, _ = call("material_open_url", {"url": OTHER, "inspect_only": True}, tk.thread, tainted=True)
+        assert selected["status"] == "ok" and selected["attachment_id"] != out["attachment_id"]
+        assert materials.latest_ids(tk.thread) == []
+        card, shown = call("tukddak_register_passage", {"attachment_ids": [selected["attachment_id"]]}, tk.thread)
+        assert card["status"] == "approval_required"
+        assert shown["approval"]["detail"]["sources"][0]["url"] == OTHER
+        assert materials.latest_ids(tk.thread) == []
+        assert [a["id"] for a in materials.pick(tk.thread, [selected["attachment_id"]])[0]] == [selected["attachment_id"]]
+    assert w.searched == before and w.opened == [BLOG, OTHER]
+
+
+@pytest.mark.parametrize("page_text", ["", P1, "\n\n".join([P1] + ["This is a single sentence fragment used in the passage. " * 2] * 5)])
+def test_an_unusable_page_still_tries_its_body_file(tk, web, monkeypatch, page_text):  # noqa: F811
+    files = [{"text": "4과 본문.hwpx", "url": "https://files.example.com/a/body.hwpx?sig=2"}]
+    w = web([{"title": TITLE, "url": BLOG}], {BLOG: (TITLE, page_text, files)})
+    downloaded = []
+    monkeypatch.setattr(materials, "_download", lambda url: (downloaded.append(url), (samples.hwpx([P1]), "application/hwp+zip"))[1])
+    out, _ = find(tk, {**ASK, "lesson": "4"})
+    assert out["found_on"] == {"url": BLOG, "file": "4과 본문.hwpx"}
+    assert downloaded == [files[0]["url"]] and w.opened == [BLOG, BLOG]
+
+
+def test_body_file_prefers_the_requested_lesson():
+    assert tools._body_file(["3과 본문.hwpx", "4과 본문 해석.hwpx"], "4") == "4과 본문 해석.hwpx"
+    assert tools._body_file(["Lesson 3 본문.pdf", "본문.pdf"], "4") == "본문.pdf"
+    assert tools._body_file(["3과 본문.pdf"], "4") is None
+    assert tools._body_file(["3·4과 본문.pdf"], "3") == "3·4과 본문.pdf"
+
+
+def test_uncited_provider_result_can_supply_the_passage(tk, web):  # noqa: F811
+    w = web([], {BLOG: (TITLE, LESSON)})
+    w.more = [BLOG]
+    out, _ = find(tk)
+    assert out["found_on"] == {"url": BLOG} and w.opened == [BLOG]
+
+
+def test_material_reads_are_audited_but_cache_reuse_is_not(tk, web, monkeypatch):  # noqa: F811
+    files = [{"text": "3과 본문.hwpx", "url": "https://files.example.com/a/body.hwpx?sig=2"}]
+    broken = "https://example.com/broken"
+    w = web([{"title": TITLE, "url": u} for u in (broken, OTHER, BLOG)], {OTHER: (TITLE, "파일만 올렸습니다", files), BLOG: (TITLE, LESSON)})
+    monkeypatch.setattr(materials, "_download", lambda url: (samples.hwpx([P1]), "application/hwp+zip"))
+    out, _ = find(tk)
+    assert out["found_on"] == {"url": OTHER, "file": files[0]["text"]}
+    w.results = [{"title": TITLE, "url": BLOG}]
+    with db.acting_as(TEACHER):
+        call("material_find_on_web", ASK, tk.thread)
+        call("material_find_on_web", ASK, tk.thread)
+    rows = db.q("select tool, outcome, detail from audit_log where thread_id=:t and tool in ('material_find_page','material_find_file') order by id", t=tk.thread)
+    assert [(r["tool"], r["outcome"], r["detail"]["url"]) for r in rows] == [
+        ("material_find_page", "error", broken),
+        ("material_find_page", "ok", OTHER),
+        ("material_find_file", "ok", OTHER),
+        ("material_find_page", "ok", BLOG),
+    ]
+    assert rows[2]["detail"]["file"] == files[0]["text"] and "sig=2" not in str(rows)

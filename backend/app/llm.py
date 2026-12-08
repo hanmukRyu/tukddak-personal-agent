@@ -679,35 +679,20 @@ def _rule_textbook(text: str, _input: list[dict]) -> LLMResult | None:
 
 def _chain_textbook(input: list[dict], out: dict) -> LLMResult | None:
     """뚝딱에 없는 교과서 본문을 웹에서 찾아 자료함 확인 카드까지 잇는다. 실제 모델이 지시문의 '뚝딱에 없는 범위'대로 하는 일을 규칙으로 흉내 낸 것이다:
-    뚝딱에 없다 → 웹에서 찾는다 → 찾은 주소의 글을 자료로 받는다(지문이 없으면 다른 주소를 두 곳까지) → 자료함 확인 카드. 못 찾았으면 찾아본 것을 말하고 보내 달라고 한다."""
+    뚝딱에 없다 → material_find_on_web 으로 웹에서 찾아 자료로 받는다 → 자료함 확인 카드. 못 찾았으면 찾아본 것을 말하고 보내 달라고 한다."""
     said = [str(m.get("content") or "") for m in input if m.get("role") == "user"]
     m = TEXTBOOK.search(said[-1].split("[보낸 자료 #", 1)[0]) if said else None
     if not m:
         return None
-    what = f"{m.group(1)} 교과서 {'·'.join(re.findall(chr(92) + 'd+', m.group(2)))}과"
-    turn = input[max(i for i, x in enumerate(input) if x.get("role") == "user") + 1:]      # 이번 답에서 부른 도구와 그 결과
-    looked = next((json.loads(x.get("output") or "{}") for x in turn if x.get("type") == "function_call_output" and '"refined"' in (x.get("output") or "")), None)
-    opened = [json.loads(x.get("arguments") or "{}").get("url") for x in turn if x.get("type") == "function_call" and x.get("name") == "material_open_url"]
-
-    def next_page() -> LLMResult:
-        found = [r["url"] for srch in (looked or {}).get("from_search", []) for r in srch.get("results", [])]
-        urls = [u for u in dict.fromkeys([(looked or {}).get("page_url")] + found) if u and u not in opened]
-        if urls and len(opened) < 3:
-            return LLMResult("", [ToolCall("", "material_open_url", {"url": urls[0]})])
-        tried = f" 웹페이지 {len(opened)}곳을 열어 봤지만 본문이 실린 곳은 없었어요." if opened else " 본문이 실린 곳은 나오지 않았어요."
-        return LLMResult(f"{what} 본문은 뚝딱에 없어서 웹에서 '{(looked or {}).get('refined') or what}'(으)로 찾아봤어요.{tried} "
-                         "그 지문을 사진이나 파일로 보내 주시거나 붙여 넣어 주시면 자료함에 넣고 바로 만들 수 있어요.")
-
+    lessons = "·".join(re.findall(r"\d+", m.group(2)))
+    what = f"{m.group(1)} 교과서 {lessons}과"
     if out.get("in_tukddak") is False:
-        return LLMResult(f"{what} 본문은 뚝딱에 없어서 웹에서 찾아볼게요.", [ToolCall("", "web_lookup", {"question": f"{what} 본문의 영어 원문 전체가 실린 페이지와 그 주소"})])
-    if "refined" in out and looked is not None:
-        return next_page()
-    if "attachment_id" in out and "english_passages" in out and looked is not None:
-        if not out.get("fits_tukddak") or out.get("in_pieces"):
-            body = next((f for f in out.get("files") or [] if re.search(r"본문|해석", f)), None)
-            if body and opened:      # 글에는 지문이 없고 본문이 든 파일이 붙어 있다. 그 파일을 읽는다
-                return LLMResult("", [ToolCall("", "material_open_url", {"url": opened[-1], "file": body})])
-            return next_page()
+        return LLMResult(f"{what} 본문은 뚝딱에 없어서 웹에서 찾아볼게요.", [ToolCall("", "material_find_on_web", {"book": f"{m.group(1)} 교과서", "lesson": lessons})])
+    if "found" in out and "tried" in out:
+        if not out["found"]:
+            tried = f" 웹페이지 {len(out['tried'])}곳을 열어 봤지만 본문이 실린 곳은 없었어요." if out["tried"] else " 본문이 실린 곳은 나오지 않았어요."
+            return LLMResult(f"{what} 본문은 뚝딱에 없어서 웹에서 '{(out.get('searched') or [what])[0]}'(으)로 찾아봤어요.{tried} "
+                             "그 지문을 사진이나 파일로 보내 주시거나 붙여 넣어 주시면 자료함에 넣고 바로 만들 수 있어요.")
         then = {"then_generate": {"kind": "workbook" if any("워크북" in t for t in said) else "variant"}} if any(re.search(r"워크북|변형\s*문제", t) for t in said) else {}
         return LLMResult(f"웹에서 {what} 본문을 찾았어요. 웹의 글은 일부만 실렸거나 다른 판일 수 있으니, 아래 카드의 '지문 전체 보기'로 선생님 교재와 같은지 확인하고 '넣기'를 눌러 주세요.",
                          [ToolCall("", "tukddak_register_passage", {"attachment_ids": [out["attachment_id"]], "name": f"{what} 본문", **then})])
