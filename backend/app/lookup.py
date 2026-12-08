@@ -202,6 +202,7 @@ class Trail:
     searches: list[dict] = field(default_factory=list)    # {query, summary, results, more}
     asked: set[tuple[str, str]] = field(default_factory=set)   # 이미 찾기 시작한 (검색어, 방식)
     shown: set[str] = field(default_factory=set)          # 화면에 '찾는 중'으로 알린 검색어
+    alias: dict[str, str] = field(default_factory=dict)   # 검색어 → 화면과 결과에 보일 말(찾는 곳을 길게 일러 준 질문을 그대로 보이지 않으려는 것)
     pages: dict[str, Page] = field(default_factory=dict)  # 연 페이지(url_key → Page). 요청한 주소와 닿은 주소 둘 다로 찾을 수 있다
     opened: list[Page] = field(default_factory=list)
     steps: list[str] = field(default_factory=list)
@@ -253,7 +254,7 @@ def _search(trail: Trail, queries: list[str], style: str, tag: str = "") -> list
     if not queries:
         return []
     if shown:
-        trail.say("찾는 중 · " + " / ".join(shown))
+        trail.say("찾는 중 · " + " / ".join(trail.alias.get(q, q) for q in shown))
     browser = get_browser()
 
     def one(q: str) -> dict:
@@ -666,11 +667,14 @@ def plan(question: str, now: str, on_query: Callable[[str, str], None] | None = 
 
 
 def run(question: str, *, allowed: set[str] | None = None, emit: Callable[[str], None] | None = None,
-        log: Callable[[str, dict], None] | None = None) -> dict:
-    """찾아보고 결과를 돌려준다. allowed 는 이 대화에서 이미 열어도 되는 주소(사용자가 준 주소 등)."""
+        log: Callable[[str, dict], None] | None = None, shown: str = "") -> dict:
+    """찾아보고 결과를 돌려준다. allowed 는 이 대화에서 이미 열어도 되는 주소(사용자가 준 주소 등).
+    shown 을 주면 화면의 '찾는 중'과 결과의 searched 에 질문 대신 그 말을 쓴다(질문에 찾는 곳을 길게 일러 준 도구가 쓴다)."""
     t0 = time.time()
     trail = Trail(emit=emit or (lambda _t: None), log=log or (lambda _k, _d: None))
     trail.allowed |= {url_key(u) for u in (allowed or set())}
+    if shown:
+        trail.alias[question.strip()] = shown.strip()
     now = db.fmt(db.now_kst(), "%Y-%m-%d %H:%M ({wd}요일)")
 
     # 받은 말 그대로 먼저 찾기 시작하고, 질의 다듬기에서 검색어가 나오는 대로 그 검색어로도 찾는다.
@@ -699,7 +703,7 @@ def run(question: str, *, allowed: set[str] | None = None, emit: Callable[[str],
     base = {"status": "ok", "refined": p["restated"]}
 
     def pack(**kw: Any) -> dict:
-        return {**base, "searched": [s["query"] for s in trail.searches], "verified": [], "unverified": [], "pages": [], "page_url": "", "page_title": "",
+        return {**base, "searched": [trail.alias.get(s["query"], s["query"]) for s in trail.searches], "verified": [], "unverified": [], "pages": [], "page_url": "", "page_title": "",
                 "from_search": [], "opened": [{"url": pg.url, "title": pg.title} for pg in trail.opened], "injected": "",
                 "blocked": trail.blocked, "seen_urls": trail.seen, "steps": trail.steps, "seconds": round(time.time() - t0, 1), **kw}
 

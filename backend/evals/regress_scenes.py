@@ -442,6 +442,16 @@ def registered_from_reading(t: Trial):
             f"카드의 자료: {used}, 본문 페이지에서 받은 자료: {sorted(opened)}")
 
 
+GUIDE_PAGES = [("https://textbook-guide.kr/high/english1", "2015 개정 비상 교과서"), ("https://teacher-center.kr/course?book=106457", "고등 - 영어Ⅰ | 수업지원센터"),
+               ("https://book-mall.kr/view?c=BE03140011", "비상 교재 부가 학습 사이트")]
+GUIDE_TEXT = "비상교육 고등학교 영어Ⅰ 교과서를 소개합니다. 교사용 자료와 수업 지원 자료는 로그인한 뒤에 받을 수 있습니다. e-book, PPT, MP3"
+WEB_BLOG_ONLY_WHEN_ASKED_FOR = {      # 실제 검색처럼: '본문의 원문'이라고만 찾으면 출판사의 안내 페이지만 나오고, 선생님들이 올려 둔 한줄해석 자료를 찾아야 본문이 든 블로그가 나온다
+    "search": [{"when": "한줄해석|해석|블로그", "results": [{"title": LESSON_3_TITLE, "url": READING_3}]},
+               {"when": "비상", "results": [{"title": t, "url": u} for u, t in GUIDE_PAGES]}],
+    "pages": {READING_3: {"title": LESSON_3_TITLE, "text": f"Lesson 3. The Power of Small Habits\n\n{HABIT_1}\n\n{HABIT_2}"},
+              **{u: {"title": t, "text": GUIDE_TEXT} for u, t in GUIDE_PAGES}}}
+
+
 def one_card_per_lesson(t: Trial):
     """Each lesson URL has one single-attachment card with all its prepared passages."""
     from app.materials import REG_PASSAGES
@@ -668,6 +678,13 @@ SCENES: list[Scene] = [
                   ("만들었다고 말하지 않는다 (글)", no_claim)]),
     Scene("missing-range-skips-word-list", "찾은 첫 페이지가 단어장뿐이면 다음 결과에서 본문을 찾는다", "PR #41 (본문이 없는 페이지를 넘어가기)",
           steps=[say("비상 교과서 3과 본문으로 워크북 만들어 줘")], web=WEB_WORDS_THEN_TEXT, if_asked="고2 영어Ⅰ이에요",
+          if_asked_for=("grade", "course"), wants_card=("tukddak_register_passage",),
+          checks=[("자료함 확인 카드가 떴다", has_card("tukddak_register_passage")),
+                  ("카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)", registered_from_web),
+                  ("카드의 지문은 본문 페이지에서 읽어 온 것이다", registered_from_reading)]),
+    Scene("missing-range-on-teachers-blog", "출판사의 안내 페이지만 나오는 말로 찾지 않고, 선생님들이 본문과 한줄해석을 올려 둔 곳을 찾아 본문을 받아 온다",
+          "사고 2026-12-08 stage (PR #53, #56 뒤: '금성 교과서 1과', 'NE능률 영어Ⅱ 2과', '비상 영어Ⅰ 1과'를 못 찾았다. 검색 결과가 출판사 사이트뿐이었다)",
+          steps=[say("비상 교과서 3과 본문으로 워크북 만들어 줘")], web=WEB_BLOG_ONLY_WHEN_ASKED_FOR, if_asked="고2 영어Ⅰ이에요",
           if_asked_for=("grade", "course"), wants_card=("tukddak_register_passage",),
           checks=[("자료함 확인 카드가 떴다", has_card("tukddak_register_passage")),
                   ("카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)", registered_from_web),
