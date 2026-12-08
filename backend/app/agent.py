@@ -720,7 +720,7 @@ def _receive(thread_id: int, user_text: str, attachment_ids: list[int]) -> Gener
 
     ids = [int(i) for i in attachment_ids][:materials.MAX_FILES]
     pasted = materials.pasted_passage(user_text) if not ids else None
-    pasted_id = materials.create_text(pasted)["id"] if pasted else None
+    pasted_id = materials.create_text(pasted, typed=True)["id"] if pasted else None      # 선생님이 대화창에 직접 쓴 글이다(자료 담당이 부탁 줄을 숨은 지시로 세지 않는다)
     if pasted_id is not None:
         ids = [pasted_id]
     if not ids:
