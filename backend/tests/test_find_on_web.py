@@ -49,7 +49,7 @@ def test_one_call_searches_opens_the_page_and_brings_the_passage_as_material(tk,
 
 def test_a_page_with_only_a_word_list_is_passed_over_inside_the_same_call(tk, web):  # noqa: F811
     notes = "https://cafe.example.com/visang-lesson3"      # 제목만으로는 무엇이 든 글인지 알 수 없는 곳
-    w = web([{"title": "비상 영어Ⅰ 3과 자료", "url": notes}, {"title": "비상 영어Ⅰ 3과 수업 자료 모음", "url": OTHER}], {notes: ("비상 영어Ⅰ 3과 자료", VOCAB * 3), OTHER: (TITLE, LESSON)})
+    w = web([{"title": "비상 영어Ⅰ 3과 자료", "url": notes}, {"title": "비상 영어Ⅰ 3과 수업 자료 모음", "url": OTHER}], {notes: ("비상 영어Ⅰ 3과 자료", VOCAB * 40), OTHER: (TITLE, LESSON)})
     out, _ = find(tk)
     assert out["found"] is True and w.opened == [notes, OTHER] and out["found_on"] == {"url": OTHER}
     assert out["tried"] == [{"url": notes, "why": "영어 지문이 없다(단어장이나 문제뿐이다)"}]      # 비서가 무엇을 넘겼는지 안다
@@ -147,7 +147,7 @@ def test_wrong_lesson_candidate_leaves_room_for_the_right_one(tk, web):  # noqa:
     with db.acting_as(TEACHER):
         out, _ = call("material_find_on_web", {**ASK, "lesson": "4"}, tk.thread)
     assert out["attachment_id"] == initial["attachment_id"]
-    assert out["found_on"] == {"url": BLOG} and out["remaining_candidates"] == [OTHER, candidates[2]]
+    assert out["found_on"] == {"url": BLOG} and out["remaining_candidates"] == [OTHER, candidates[2], candidates[3]]
     before = list(w.searched)
     with db.acting_as(TEACHER):
         assert materials.latest_ids(tk.thread) == []
@@ -256,3 +256,49 @@ def test_material_reads_are_audited_but_cache_reuse_is_not(tk, web, monkeypatch)
         ("material_find_page", "ok", BLOG),
     ]
     assert rows[2]["detail"]["file"] == files[0]["text"] and "sig=2" not in str(rows)
+
+
+# ---- 실제 웹에서 본 것(2026-12-08 stage): 검색 결과의 앞쪽이 출판사의 교과서 안내 페이지로 채워지고, 본문은 그 뒤의 블로그에 있다
+
+PUBLISHER = [("https://publisher.example.com/textbook", "2015 개정 비상 교과서"), ("https://teacher.example.com/course?book=106457", "고등 - 영어Ⅰ(홍민표) | 수업지원센터"),
+             ("https://books.example.com/view?c=BE03140011", "비상 교재 부가 학습 사이트")]
+GUIDE = "비상교육 고등학교 영어Ⅰ 교과서를 소개합니다. 교사용 자료와 수업 지원 자료는 로그인한 뒤에 받을 수 있습니다. e-book, PPT, MP3"
+
+
+def url_materials() -> int:
+    with db.acting_as(TEACHER):
+        return db.one("select count(*) as n from attachments where kind='url'")["n"]
+
+
+def test_the_page_that_names_the_lesson_is_opened_before_the_publishers_guide_pages(tk, web):  # noqa: F811
+    blog = ("https://blog.example.com/258", "비상(홍민표) 영어 3과")      # 제목에 '본문'은 없지만 그 과를 말한다
+    w = web([{"title": t, "url": u} for u, t in [*PUBLISHER, blog]], {**{u: (t, GUIDE) for u, t in PUBLISHER}, blog[0]: (blog[1], LESSON)})
+    out, _ = find(tk)
+    assert out["found"] is True and out["found_on"] == {"url": blog[0]} and w.opened == [blog[0]] and out["tried"] == []
+
+
+def test_guide_pages_with_hardly_any_english_are_passed_over_without_being_read(tk, web):  # noqa: F811
+    """제목으로는 가릴 수 없을 때: 안내 페이지 셋을 지나 넷째에서 본문을 찾는다(예전에는 세 곳만 열어 보고 못 찾았다고 했다). 안내 페이지는 자료 담당이 읽지 않는다."""
+    body = ("https://blog.example.com/notes", "영어 수업 자료")
+    w = web([{"title": t, "url": u} for u, t in [*PUBLISHER, body]], {**{u: (t, GUIDE) for u, t in PUBLISHER}, body[0]: (body[1], LESSON)})
+    out, _ = find(tk)
+    assert out["found"] is True and out["found_on"] == {"url": body[0]} and w.opened == [u for u, _ in PUBLISHER] + [body[0]]
+    assert [t["why"] for t in out["tried"]] == ["영어 글이 거의 없다(안내나 목록 페이지다)"] * 3
+    assert url_materials() == 1      # 자료로 만들어 읽힌 것은 본문이 든 페이지 하나다
+
+
+def test_the_reader_reads_at_most_four_pages_and_the_rest_are_reported_unopened(tk, web):  # noqa: F811
+    pages = [(f"https://cafe.example.com/list{i}", "영어 수업 자료") for i in range(6)]      # 영어는 많지만 단어장뿐인 곳들
+    w = web([{"title": t, "url": u} for u, t in pages], {u: (t, VOCAB * 40) for u, t in pages})
+    out, _ = find(tk)
+    assert out["found"] is False and w.opened == [u for u, _ in pages[:tools.WEB_PASSAGE_READS]] and url_materials() == tools.WEB_PASSAGE_READS
+    assert out["other_results"] == [u for u, _ in pages[tools.WEB_PASSAGE_READS:]]      # 열어 보지 못한 곳을 비서가 안다
+
+
+def test_candidates_are_ranked_by_what_their_titles_say():
+    rank = tools._candidate_rank
+    assert rank("고1 영어 비상 홍민표 2과 본문 한줄 해석 Totally You!", "2") == 0 and rank("비상 고2 영어Ⅰ 3과·4과 본문", "4") == 0      # 그 과의 본문
+    assert rank("비상(홍민표) 영어 1과", "1") == 1 and rank("[2015개정] 고교 영어1 비상(홍민표) 01과 (2021)", "1") == 1 and rank("E1_VS_L1 자료", "1") == 1
+    assert rank("영어1 11과 본문", "1") == 1 and rank("Lesson 12 본문", "1") == 1      # 다른 과다. '본문'이라고 적힌 것으로만 친다
+    assert rank("2015 개정 비상 교과서", "1") == 2 and rank("고등 - 영어Ⅰ(홍민표) | 중고등 비바샘", "1") == 2 and rank("NE Books – NE능률 교재 부가 학습 사이트", "2") == 2
+    assert rank("[ACE] 영어II NE능률 오선영 본문분석 2과 - 쏠북", "2") == 3 and rank("비상 3과 단어", "3") == 3
