@@ -594,6 +594,9 @@ class FakeLLM:
         picked = _fake_starters(schema, input)
         if picked is not None:
             return picked
+        same_book = _fake_book_check(schema, input)
+        if same_book is not None:
+            return same_book
         from . import materials_fake
 
         made = materials_fake.answer(schema, input, bool(images))      # 자료 담당의 일(읽기, 풀이, 해석)을 규칙으로 흉내 낸다
@@ -839,6 +842,26 @@ def _fake_material_card(schema: dict, input: str) -> dict | None:
                        "body": f"{exam['folder']} {exam['season'].split(' ', 1)[-1]}가 {exam['days_left']}일 남았어요. 저장해 두신 범위로 만든 변형문제가 아직 없는데, 20문항 만들어 둘까요?",
                        "suggested_prompt": "이번 시험 범위로 변형문제 20문제 만들어 줘", "dedupe_key": f"material:variant:{rng['range_key']}", "score": 0.9,
                        "search_query": None, "generation": {"kind": "variant", "range_key": rng["range_key"], "count": 20}}]}
+
+
+_FAKE_PUBLISHERS = {"능률": "능률", "비상": "비상", "천재": "천재", "ybm": "YBM", "동아": "동아", "금성": "금성", "지학": "지학"}
+
+
+def _fake_book_check(schema: dict, input: str) -> dict | None:
+    """(가짜 모델) 웹에서 찾은 자료가 찾던 교재의 것인지: 표시에 적힌 출판사만 본다. 다른 출판사 하나만 적혀 있으면 다른 교재, 같은 출판사면 같은 교재, 그 밖에는 모른다."""
+    if "verdicts" not in schema.get("properties", {}):
+        return None
+    try:
+        asked = json.loads(input)
+    except ValueError:
+        return None
+    want = {v for k, v in _FAKE_PUBLISHERS.items() if k in str(asked.get("book", "")).casefold()}
+    out = []
+    for c in asked.get("candidates") or []:
+        seen = {v for k, v in _FAKE_PUBLISHERS.items() if k in str(c.get("label", "")).casefold()}
+        verdict = "unsure" if not want or len(seen) != 1 else "same" if seen == want else "different"
+        out.append({"n": c.get("n"), "verdict": verdict, "seen_as": next(iter(seen)) if len(seen) == 1 else ""})
+    return {"verdicts": out}
 
 
 def _fake_starters(schema: dict, input: str) -> dict | None:
