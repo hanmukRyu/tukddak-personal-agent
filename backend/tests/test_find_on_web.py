@@ -302,3 +302,15 @@ def test_candidates_are_ranked_by_what_their_titles_say():
     assert rank("영어1 11과 본문", "1") == 1 and rank("Lesson 12 본문", "1") == 1      # 다른 과다. '본문'이라고 적힌 것으로만 친다
     assert rank("2015 개정 비상 교과서", "1") == 2 and rank("고등 - 영어Ⅰ(홍민표) | 중고등 비바샘", "1") == 2 and rank("NE Books – NE능률 교재 부가 학습 사이트", "2") == 2
     assert rank("[ACE] 영어II NE능률 오선영 본문분석 2과 - 쏠북", "2") == 3 and rank("비상 3과 단어", "3") == 3
+    assert rank("공통영어1 YBM 박준언 4과 한줄해석", "4") == 0 and rank("영어 능률(김성곤) 한줄해석 자료", "2") == 1      # 본문은 흔히 한줄해석과 함께 올라온다
+
+
+def test_the_search_asks_for_what_teachers_actually_post(tk, web):  # noqa: F811
+    """교과서 본문은 선생님들이 블로그에 한줄해석과 함께 글이나 붙임 파일(한글, PDF)로 올려 둔 곳에 있다. '본문의 원문'이라고만 물으면 실제 검색은 출판사 사이트만 내놓는다
+    (2026-12-08 실제 웹: 교재 12개 가운데 8개 → 12개)."""
+    w = web([{"title": TITLE, "url": BLOG}], {BLOG: (TITLE, LESSON)})
+    find(tk)
+    asked = w.searched[0]
+    assert asked.startswith("비상교육 고등학교 영어Ⅰ 3과 본문 한줄해석")
+    for must in ("블로그", "붙임 파일", "한글", "PDF", "출판사의 교과서 소개 페이지"):
+        assert must in asked, must
