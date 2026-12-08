@@ -1280,7 +1280,7 @@ def _candidate_rank(title: str, lesson: str) -> int:
         return 3
     numbers = re.findall(r"[0-9]+", lesson)
     about = any(re.search(rf"(?<![0-9])0?{n}\s*(?:과|단원|강)|(?:lesson|unit|chapter)\s*0?{n}(?![0-9])|(?<![a-z0-9])l0?{n}(?![0-9])", t) for n in numbers)
-    body = "본문" in t or "원문" in t
+    body = "본문" in t or "원문" in t or "해석" in t      # 본문은 흔히 한줄해석과 함께 올라온다
     return 0 if about and body else 1 if about or body else 2
 
 
@@ -1322,7 +1322,11 @@ def _mat_find_on_web(ctx: Ctx, a: dict) -> dict:
     from .gateway import audit
 
     book, lesson = str(a.get("book") or "").strip(), str(a.get("lesson") or "").strip()
-    question = f"{book} {lesson + '과 ' if lesson else ''}본문의 영어 원문 전체가 실린 페이지와 그 주소"
+    # 교과서 본문은 선생님들이 블로그에 한줄해석과 함께 글이나 붙임 파일(한글, PDF)로 올려 둔 곳에 있다. 출판사의 교과서 안내 페이지에는 없다.
+    # "교과서 본문의 원문"이라고만 물으면 검색 결과가 출판사 사이트로 채워진다(2026-12-08 stage: 그렇게 물어 두 번 못 찾았다). 찾는 곳을 그대로 말한다.
+    question = (f"{book} {lesson + '과 ' if lesson else ''}본문 한줄해석 자료가 실린 블로그 글이나 자료 페이지와 그 주소"
+                "(선생님들이 교과서 본문과 한줄해석을 글이나 붙임 파일(한글, PDF)로 올려 둔 곳. 영어 본문 전체가 있어야 한다). "
+                "출판사의 교과서 소개 페이지에는 본문이 없으니 찾지 않는다")
     user_id = db.uid()
 
     def log(kind: str, detail: dict) -> None:   # 검색 담당이 밖으로 나간 접속도 감사 기록에 남긴다(web_lookup 과 같다)
