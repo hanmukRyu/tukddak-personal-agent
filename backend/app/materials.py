@@ -149,12 +149,18 @@ def create(name: str, data: bytes, mime: str = "") -> dict:
     return chip(get(row["id"]))
 
 
-def create_text(text: str, name: str = "붙여 넣은 글", url: str | None = None, kind: str = "text") -> dict:
-    """대화에 붙여 넣은 글이나 웹페이지의 글을 자료로 저장하고 읽기를 시작한다."""
+PASTED_WHAT = "선생님이 대화에 붙여 넣은 글"      # 자료 담당에게 주는 이름. READER 와 LINE_READER 가 이 이름일 때만 지문 앞뒤의 부탁 줄을 선생님의 말로 본다
+_typed: set[int] = set()      # 선생님이 대화창에 직접 쓴 메시지로 만든 자료의 번호(읽기가 끝나면 뺀다). 올린 글 파일이나 웹에서 받은 글 파일은 여기 들지 않는다
+
+
+def create_text(text: str, name: str = "붙여 넣은 글", url: str | None = None, kind: str = "text", typed: bool = False) -> dict:
+    """대화에 붙여 넣은 글이나 웹페이지의 글을 자료로 저장하고 읽기를 시작한다. typed 는 선생님이 대화창에 직접 쓴 메시지일 때만 준다."""
     data = text.strip()[:MAX_TEXT * 2].encode()
     row = db.one("""insert into attachments (user_id, kind, name, mime, size, sha, data, url, created_at)
                     values (:u,:k,:n,'text/plain',:s,:h,:d,:url,:now) returning id""",
                  u=db.uid(), k=kind, n=name[:120], s=len(data), h=hashlib.sha256(data).hexdigest(), d=data, url=url, now=db.now())
+    if typed and kind == "text":
+        _typed.add(row["id"])
     start_reading(row["id"])
     return chip(get(row["id"]))
 
@@ -608,7 +614,7 @@ def _tidy(reading: dict, extra: dict | None = None) -> dict:
     return out
 
 
-def _read_now(att: dict, data: bytes) -> dict:
+def _read_now(att: dict, data: bytes, typed: bool = False) -> dict:
     """자료 하나를 읽어 낸다. 읽을 영어가 없어도 실패가 아니다(무슨 글인지 알려 준다)."""
     name, kind = att["name"], att["kind"]
     if kind == "image":
@@ -624,11 +630,16 @@ def _read_now(att: dict, data: bytes) -> dict:
             return _tidy(_join(_in_parallel([lambda b=b, i=i: _ask_reader(name, f"한글 문서에 들어 있는 그림 {i + 1}", images=[b]) for i, b in enumerate(images)])))
         what = "한글 문서(.hwpx)의 글"
     else:
-        text, what = _decode(data), {"url": "웹페이지의 글", "draft": "비서가 이 대화에서 선생님께 써 드린 글"}.get(kind, "선생님이 대화에 붙여 넣은 글")
+        # 종류가 text 인 자료는 셋이다: 선생님이 대화창에 쓴 메시지, 선생님이 올린 글 파일, 웹페이지에 붙어 있던 글 파일.
+        # 뒤의 둘은 선생님이 쓴 글이 아니므로 그 안의 부탁 줄을 선생님의 말로 보지 않게 이름을 달리 준다.
+        text, what = _decode(data), {"url": "웹페이지의 글", "draft": "비서가 이 대화에서 선생님께 써 드린 글"}.get(kind, PASTED_WHAT if typed else "글 파일")
     if not text.strip():
         raise Rejected("NO_TEXT", "글자가 들어 있지 않은 파일이에요. 화면을 찍어서 보내 주세요.")
     cut = len(text) > MAX_TEXT
     chunks = _split_text(text[:MAX_TEXT])
+    if what == PASTED_WHAT and len(chunks) > 1:
+        # 긴 글은 토막마다 따로 읽힌다. 토막의 앞뒤는 메시지의 앞뒤가 아니어서, 글 가운데 있던 줄이 '지문 앞뒤의 부탁'으로 보일 수 있다. 긴 글에는 그 예외를 주지 않는다.
+        what = "대화에 붙여 넣은 긴 글의 한 토막"
     parts = _in_parallel([lambda c=c, i=i: _read_text_part(name, what + (f" ({i + 1}/{len(chunks)} 토막)" if len(chunks) > 1 else ""), c) for i, c in enumerate(chunks)])
     return _tidy(_join(parts), {"truncated": True} if cut else None)
 
@@ -646,7 +657,7 @@ def _read_job(att_id: int) -> None:
     if not row or row["data"] is None:
         return
     try:
-        reading = _read_now(row, bytes(row["data"]))
+        reading = _read_now(row, bytes(row["data"]), typed=att_id in _typed)
         db.q("update attachments set status='ready', reading=cast(:r as jsonb), read_at=:n where id=:i and status='reading'", r=reading, n=db.now(), i=att_id)
     except Rejected as e:
         db.q("update attachments set status='failed', error=:e where id=:i and status='reading'", e=e.message, i=att_id)
@@ -655,6 +666,7 @@ def _read_job(att_id: int) -> None:
         db.q("update attachments set status='failed', error=:e where id=:i and status='reading'",
              e="읽는 중에 문제가 생겼어요. 잠시 뒤에 다시 보내 주세요.", i=att_id)
     finally:
+        _typed.discard(att_id)
         with _jobs_lock:
             _jobs.pop(att_id, None)
 
