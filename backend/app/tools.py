@@ -1254,7 +1254,9 @@ register(ToolSpec(
 # 예전에는 비서가 web_lookup → material_open_url → (파일이 붙은 페이지면 한 번 더, 쓸 수 없으면 다른 주소로 두 번 더)를 걸음마다 불렀다.
 # 걸음마다 모델이 지시문과 도구 정의를 다시 읽고, 걸음 수만큼 틀릴 자리가 있었다(docs/harness-review.md 의 P5).
 # 순서가 늘 같은 이 부분은 서버가 돈다. 비서에게 남는 판단은 어느 교재인지 좁히기, 받아 온 글이 그 과가 맞는지 보기, 선생님께 말하기다.
-WEB_PASSAGE_PAGES = 3      # 찾아본 결과 가운데 열어 보는 페이지 수
+WEB_PASSAGE_PAGES = 6      # 찾아본 결과 가운데 열어 보는 페이지 수
+WEB_PASSAGE_READS = 4      # 그 가운데 자료 담당이 읽는 수(한 곳에 5~10초). 영어 글이 거의 없는 안내·목록 페이지는 열어만 보고 읽히지 않는다
+WEB_PASSAGE_ENGLISH = 600  # 영어 글자가 이보다 적은 페이지에는 본문이 없다(교과서 한 과의 본문은 수천 자다)
 _NOT_BODY = ("어휘", "단어", "영작", "연습", "문제", "변형", "워크북", "분석", "문법", "빈칸", "퀴즈", "test", "word", "quiz")
 
 FOUND_ON_WEB_NOTE = ("웹에서 읽어 온 확인용 후보이며 아직 기본 자료가 아니다. material 의 요약으로 선생님이 말한 교재의 그 과가 맞는지 먼저 본다. "
@@ -1269,6 +1271,17 @@ WEB_FILE_REFRESH_NOTE = (" 이전에 읽은 페이지의 파일 목록이 남아
 PART_ON_WEB_NOTE = " 다만 읽어 온 지문 가운데 일부만 자료함에 넣을 수 있다(fits_tukddak 이 english_passages 보다 적다). 본문이 다 든 곳은 찾지 못했다는 것을 답에서 말한다."
 NOT_ON_WEB_NOTE = ("웹에서 찾아봤지만 그 과의 영어 본문이 온전히 실린 곳을 찾지 못했다. 같은 것을 다시 찾지 않는다. 무엇을 찾아봤는지(searched 의 말, tried 의 페이지와 까닭)를 한두 문장으로 말한 뒤에, "
                    "그 지문을 사진이나 파일로 보내 주거나 붙여 넣으면 자료함에 넣고 바로 만들 수 있다고 알려 준다. 지문을 지어내지 않는다.")
+
+
+def _candidate_rank(title: str, lesson: str) -> int:
+    """찾아본 결과를 제목으로 가린다. 0: 그 과의 본문이라고 적혔다, 1: 그 과를 말하거나 본문이라고 적혔다, 2: 어느 쪽도 아니다(안내·목록), 3: 단어·문제라고 적혔다."""
+    t = title.casefold()
+    if any(w in t for w in _NOT_BODY):
+        return 3
+    numbers = re.findall(r"[0-9]+", lesson)
+    about = any(re.search(rf"(?<![0-9])0?{n}\s*(?:과|단원|강)|(?:lesson|unit|chapter)\s*0?{n}(?![0-9])|(?<![a-z0-9])l0?{n}(?![0-9])", t) for n in numbers)
+    body = "본문" in t or "원문" in t
+    return 0 if about and body else 1 if about or body else 2
 
 
 def _body_files(names: list[str], lesson: str = "") -> list[str]:
@@ -1324,9 +1337,14 @@ def _mat_find_on_web(ctx: Ctx, a: dict) -> dict:
                        + [(r["url"], r.get("title")) for result in found for r in result.get("results") or []]):
         if url and (url not in titles or not titles[url]):
             titles[url] = str(title or "")
-    # 제목이 있는 후보를 먼저, 검색 제공자가 찾았지만 인용하지 않은 주소는 그 뒤에 본다.
-    urls = sorted(titles, key=lambda u: 2 if any(w in titles[u].casefold() for w in _NOT_BODY) else 0 if "본문" in titles[u] or "원문" in titles[u] else 1)
-    urls = list(dict.fromkeys(urls + [u for result in found for u in result.get("more") or [] if u]))
+    # 실제 웹에서는 검색 결과의 앞쪽이 출판사의 교과서 안내 페이지로 채워지는 일이 잦다(본문이 없다). 본문은 그 과를 다룬 글(블로그 등)에 있다.
+    # 그래서 제목이 그 과나 본문을 말하는 곳을 먼저, 제목을 모르는 주소(검색 제공자가 찾았지만 인용하지 않은 것)를 그다음에,
+    # 제목이 과도 본문도 말하지 않는 곳(안내·목록)과 단어·문제라고 적힌 곳을 맨 뒤에 본다.
+    untitled = [u for result in found for u in result.get("more") or [] if u and u not in titles]
+    rank = {u: _candidate_rank(titles[u], lesson) for u in titles}
+    likely = sorted((u for u in titles if rank[u] <= 1), key=rank.get)
+    unlikely = sorted((u for u in titles if rank[u] >= 2), key=rank.get)
+    urls = list(dict.fromkeys(likely + untitled + unlikely))
     budget = urls[:WEB_PASSAGE_PAGES]
 
     def read(url: str, file: str | None = None) -> tuple[dict | None, str | None]:
@@ -1334,7 +1352,7 @@ def _mat_find_on_web(ctx: Ctx, a: dict) -> dict:
         detail = {"url": re.split(r"[?#]", url, maxsplit=1)[0], **({"file": file} if file else {})}
         tool = "material_find_file" if file else "material_find_page"
         try:
-            got = materials.from_page_file(url, file) if file else materials.from_url(url, allow_file_page=True)
+            got = materials.from_page_file(url, file) if file else materials.from_url(url, allow_file_page=True, min_english=WEB_PASSAGE_ENGLISH)
         except Exception as e:  # noqa: BLE001  (열리지 않는 주소 하나 때문에 나머지를 포기하지 않는다)
             kind = type(e).__name__
             audit(tool, "v1", "T0", detail, "error", ctx, detail={**detail, "error_type": kind})
@@ -1347,7 +1365,7 @@ def _mat_find_on_web(ctx: Ctx, a: dict) -> dict:
     def assess(got: dict) -> tuple[dict | None, dict, str | None]:
         chip = got["chip"]
         if not chip:
-            return None, {}, "페이지에 읽을 글이 없다"
+            return None, {}, "영어 글이 거의 없다(안내나 목록 페이지다)" if got.get("thin") else "페이지에 읽을 글이 없다"
         att = materials.wait_ready([chip["id"]], emit=ctx.progress)[0]
         if att["status"] != "ready":
             return att, {}, "읽지 못했다"
@@ -1362,16 +1380,21 @@ def _mat_find_on_web(ctx: Ctx, a: dict) -> dict:
     part: tuple[dict, dict, str, str | None] | None = None
     remaining: list[str] = []
     page_files: dict[str, list[str]] = {}
+    reads, unopened = 0, []      # 자료 담당이 읽은 수, 읽을 몫을 다 써서 열어 보지 못한 후보
     for i, url in enumerate(budget):
         again = _read_before(ctx.thread_id, url)
         if again is not None:
             picked = (again, materials.passage_counts(again), url, None)
             remaining = budget[i + 1:]
             break
+        if reads >= WEB_PASSAGE_READS:
+            unopened = budget[i:]
+            break
         got, why = read(url)
         if got is None or why:
             tried.append({"url": url, "why": why})
             continue
+        reads += bool(got.get("chip"))
         page = got["page"]
         if page is not None:
             _remember_urls(ctx.thread_id, [url, page.url] + [ln["url"] for ln in page.links])
@@ -1386,6 +1409,7 @@ def _mat_find_on_web(ctx: Ctx, a: dict) -> dict:
             if got_file is None or why:
                 tried.append({"url": url, "file": file, "why": why})
                 continue
+            reads += bool(got_file.get("chip"))
             att, counts, why = assess(got_file)
         if why is None and att is not None:
             picked = (att, counts, url, file)
@@ -1398,7 +1422,7 @@ def _mat_find_on_web(ctx: Ctx, a: dict) -> dict:
     base = {"untrusted": True, "searched": res.get("searched") or [], "tried": tried, "ui_steps": res.get("steps") or []}
     chosen = picked or part
     if chosen is None:
-        return {"status": "ok", "found": False, **base, "other_results": urls[WEB_PASSAGE_PAGES:WEB_PASSAGE_PAGES + 4],
+        return {"status": "ok", "found": False, **base, "other_results": (unopened + urls[WEB_PASSAGE_PAGES:])[:4],
                 "message": NOT_ON_WEB_NOTE, "ui_summary": f"웹에서 찾아봤지만 본문을 찾지 못했어요 · {book} {lesson}".strip()}
     att, counts, url, file = chosen
     names = page_files.get(url)
