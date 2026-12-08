@@ -146,10 +146,10 @@ def test_a_passage_put_up_as_a_file_is_read_from_the_page_it_hangs_on(tk, web, m
     assert dict(card["rows"])["읽어 온 곳"] == f"{materials._clip(TITLE, 40)} (blog.example.com)\n파일 3과 본문 해석.hwpx"      # 파일이 붙어 있던 페이지와 파일 이름
     assert card["detail"]["sources"] == [{"name": TITLE, "site": "blog.example.com", "url": BLOG, "file": "3과 본문 해석.hwpx"}]
     assert [it["text"] for it in tk.c.get(f"/api/approvals/{card['id']}/detail").json()["items"]] == [P1]
-    # 선생님의 말 위에는 읽어 온 파일만 붙는다. 쓸 것이 없던 페이지는 붙이지 않는다
-    sent = db.one("select meta from messages where thread_id=:t and role='user' order by id desc limit 1", t=tk.thread)["meta"]["attachments"]
-    assert [a["name"] for a in sent] == ["3과 본문 해석.hwpx"]
-    with db.acting_as(TEACHER):      # 그 페이지에 없는 파일을 달라고 하면 붙어 있는 파일의 이름을 알려 준다
+    # 읽어 온 파일은 확인 카드에만 쓰고 선생님이 보낸 기본 자료로 바꾸지 않는다
+    with db.acting_as(TEACHER):
+        assert materials.latest_ids(tk.thread) == []
+        # 그 페이지에 없는 파일을 달라고 하면 붙어 있는 파일의 이름을 알려 준다
         out, _ = call("material_open_url", {"url": BLOG, "file": "4과 본문.pdf"}, tk.thread)
     assert out["status"] == "error" and "3과 어휘.hwpx, 3과 본문 해석.hwpx" in out["message"]
 

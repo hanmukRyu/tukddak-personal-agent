@@ -39,11 +39,11 @@ def test_one_call_searches_opens_the_page_and_brings_the_passage_as_material(tk,
     assert w.searched and "비상교육 고등학교 영어Ⅰ 3과 본문" in out["searched"][0] and w.opened == [BLOG]
     assert "tukddak_register_passage" in out["message"] and f"[확인용 후보 #{out['attachment_id']}" in out["material"]
     assert ui["summary"].startswith("웹에서 찾아 읽었어요")
-    assert out["inspect_only"] and sent_with_the_message(tk) == []  # 확인 전에는 기본 자료가 아니다
+    assert out["inspect_only"] and sent_with_the_message(tk) == []  # 확인용 후보는 기본 자료가 아니다
     with db.acting_as(TEACHER):                     # 받은 자료로 바로 자료함 확인 카드를 띄울 수 있고, 카드에 읽어 온 곳이 나온다
         card, shown = call("tukddak_register_passage", {"attachment_ids": [out["attachment_id"]], "name": "비상 영어Ⅰ 3과 본문"}, tk.thread)
     assert card["status"] == "approval_required" and card["prepared"]["passages_on_card"] == 2
-    assert len(sent_with_the_message(tk)) == 1
+    assert sent_with_the_message(tk) == []
     assert shown["approval"]["detail"]["sources"][0]["url"] == BLOG
 
 
@@ -53,7 +53,7 @@ def test_a_page_with_only_a_word_list_is_passed_over_inside_the_same_call(tk, we
     out, _ = find(tk)
     assert out["found"] is True and w.opened == [notes, OTHER] and out["found_on"] == {"url": OTHER}
     assert out["tried"] == [{"url": notes, "why": "영어 지문이 없다(단어장이나 문제뿐이다)"}]      # 비서가 무엇을 넘겼는지 안다
-    assert sent_with_the_message(tk) == []  # 확인 전 후보는 선생님의 말 위에 붙이지 않는다
+    assert sent_with_the_message(tk) == []  # 확인용 후보는 선생님의 말 위에 붙이지 않는다
 
 
 def test_pages_whose_title_says_word_list_wait_behind_the_ones_that_say_passage(tk, web):  # noqa: F811
@@ -74,7 +74,12 @@ def test_a_page_already_read_in_this_chat_is_not_read_again_for_the_next_lesson(
         for candidate in (first, second):
             card, _ = call("tukddak_register_passage", {"attachment_ids": [candidate["attachment_id"]]}, tk.thread)
             assert card["status"] == "approval_required", card
-        assert materials.latest_ids(tk.thread) == [first["attachment_id"]]
+        assert materials.latest_ids(tk.thread) == []
+        with pytest.raises(materials.NothingToDo):
+            materials.pick(tk.thread, None)
+        atts, passages = materials.pick(tk.thread, [first["attachment_id"], second["attachment_id"]])
+        assert [a["id"] for a in atts] == [first["attachment_id"]]
+        assert len(passages) == len({(p["att"], p["index"]) for p in passages}) > 0
     assert w.opened == [BLOG] and len(w.searched) >= 2      # 찾아보기는 과마다 했지만 같은 페이지를 다시 열어 읽지는 않았다
 
 
@@ -149,9 +154,11 @@ def test_wrong_lesson_candidate_leaves_room_for_the_right_one(tk, web):  # noqa:
         selected, _ = call("material_open_url", {"url": OTHER, "inspect_only": True}, tk.thread, tainted=True)
         assert selected["status"] == "ok" and selected["attachment_id"] != out["attachment_id"]
         assert materials.latest_ids(tk.thread) == []
-        card, _ = call("tukddak_register_passage", {"attachment_ids": [selected["attachment_id"]]}, tk.thread)
+        card, shown = call("tukddak_register_passage", {"attachment_ids": [selected["attachment_id"]]}, tk.thread)
         assert card["status"] == "approval_required"
-        assert materials.latest_ids(tk.thread) == [selected["attachment_id"]]
+        assert shown["approval"]["detail"]["sources"][0]["url"] == OTHER
+        assert materials.latest_ids(tk.thread) == []
+        assert [a["id"] for a in materials.pick(tk.thread, [selected["attachment_id"]])[0]] == [selected["attachment_id"]]
     assert w.searched == before and w.opened == [BLOG, OTHER]
 
 
