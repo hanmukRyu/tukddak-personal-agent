@@ -640,6 +640,9 @@ def plan(a: dict) -> dict:
     kind = a.get("kind")
     if kind not in KIND_LABEL:
         raise Refused("kind 는 variant(변형문제) 또는 workbook(워크북)이다. 동형모의고사는 이 도구가 아니라 tukddak_mock_exam 으로 만든다.")
+    if a.get("_require_all_refs") and any(not clean_refs([r]) for r in (a.get("refs") or [])):
+        raise Refused("고른 지문의 출처를 모두 확인할 수 없어 확인 카드를 띄우지 않았다. 잘못된 출처가 있어 다시 확인해야 한다.",
+                      ui_summary="고른 지문의 출처를 확인하지 못했어요")
     refs = clean_refs(a.get("refs"))
     if not refs:
         raise Refused("재료가 없다. 먼저 tukddak_find_material 로 범위를 찾아 그 refs 를 넣는다. 뚝딱에 없는 지문이면 " + WEB_FIRST, ui_summary="만들 지문을 아직 찾지 못했어요")
