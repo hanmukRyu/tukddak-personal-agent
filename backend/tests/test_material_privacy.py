@@ -52,6 +52,40 @@ def outputs(items):
     return {i["call_id"]: json.loads(i["output"]) for i in items if i.get("type") == "function_call_output"}
 
 
+@pytest.mark.parametrize("url_chars", [20, 850, 5000])
+def test_web_search_miss_keeps_valid_bounded_json_and_is_not_a_lost_attachment(url_chars):
+    result = {"status": "ok", "found": False, "untrusted": True,
+              "searched": ["비상 영어Ⅰ 4과 본문"],
+              "tried": [{"url": f"https://example.com/{i}/" + "a" * url_chars, "why": "소개글만 읽혔다"} for i in range(3)],
+              "other_results": ["https://example.com/other"], "message": "찾아본 것을 말하고 파일을 부탁한다. 같은 것을 다시 찾지 않는다."}
+    encoded = json.dumps(result, ensure_ascii=False)
+    saved = agent._saved_tool_output("material_find_on_web", "miss", result, encoded)
+    assert len(saved["output"]) <= agent.TOOL_OUTPUT_KEEP
+    kept = json.loads(saved["output"])
+    assert kept["found"] is False and kept["status"] == "ok" and kept["untrusted"]
+    assert kept["searched"] == result["searched"] and kept["message"] == result["message"]
+    # 길이가 넘으면 항목을 통째로 덜 남긴다. 잘린 URL을 다음 후보처럼 보여 주지 않는다.
+    assert all(item in result["tried"] for item in kept["tried"])
+    if len(encoded) > agent.TOOL_OUTPUT_KEEP:
+        assert kept["history_truncated"] is True
+    else:
+        assert kept == result
+    replay = outputs(agent._replay_tool_items([
+        {"type": "function_call", "call_id": "miss", "name": "material_find_on_web", "arguments": "{}"}, saved,
+    ]))["miss"]
+    assert replay == kept
+
+
+def test_file_only_candidate_replays_without_an_attachment():
+    result = {"status": "ok", "inspect_only": True, "files_only": True, "untrusted": True,
+              "english_passages": 0, "files": ["4과 본문.pdf"], "files_note": "같은 주소에서 본문 파일을 읽는다."}
+    saved = agent._saved_tool_output("material_open_url", "files", result, json.dumps(result, ensure_ascii=False))
+    replay = outputs(agent._replay_tool_items([
+        {"type": "function_call", "call_id": "files", "name": "material_open_url", "arguments": "{}"}, saved,
+    ]))["files"]
+    assert replay == result and saved["material_refs"] == []
+
+
 def test_material_text_replays_only_live_references_without_storing_transcript(clean):
     tid = new_thread()
     gone_text = "지운 자료의 문장 4696"
