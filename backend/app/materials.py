@@ -1342,7 +1342,7 @@ def from_page_file(url: str, file: str) -> dict:
     return {"chip": made, "page": page}
 
 
-def from_url(url: str) -> dict:
+def from_url(url: str, *, allow_file_page: bool = False) -> dict:
     """주소의 글(또는 그 주소의 파일)을 자료로 받아 읽기를 시작한다. 로그인이 필요한 페이지면 needs_human 을 돌려준다."""
     from urllib.parse import unquote
 
@@ -1367,6 +1367,8 @@ def from_url(url: str) -> dict:
     if page.needs_human:
         return {"chip": None, "page": page}
     if not (page.text or "").strip():
+        if allow_file_page and page.files:
+            return {"chip": None, "page": page}
         raise Rejected("NO_TEXT", "그 주소에서 글을 읽지 못했어요. 글을 복사해 붙여 주시거나 화면을 찍어서 보내 주세요.")
     return {"chip": create_text(page.text, name=(page.title or url)[:120], url=page.url, kind="url"), "page": page}
 
