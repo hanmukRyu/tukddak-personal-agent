@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from app import agent, db, materials, tools
+from app import agent, db, gateway, materials, tools
 from evals import material_samples as samples
 from evals.tukddak_stub import TEACHER
 from tests.test_generation import tk  # noqa: F401  (가짜 뚝딱과 로그인한 선생님)
@@ -160,6 +160,56 @@ def test_wrong_lesson_candidate_leaves_room_for_the_right_one(tk, web):  # noqa:
         assert materials.latest_ids(tk.thread) == []
         assert [a["id"] for a in materials.pick(tk.thread, [selected["attachment_id"]])[0]] == [selected["attachment_id"]]
     assert w.searched == before and w.opened == [BLOG, OTHER]
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_wrong_lesson_html_exposes_matching_file_on_the_same_page(tk, web, monkeypatch, cached):  # noqa: F811
+    files = [{"text": name, "url": f"https://files.example.com/a/{idx}.hwpx?sig=secret"}
+             for idx, name in enumerate(["3과 본문.hwpx", "4과 변형문제.hwpx", "4과 본문 해석.hwpx", "4과 본문.hwpx"])]
+    w = web([{"title": TITLE, "url": BLOG}], {BLOG: (TITLE, LESSON, files)})
+    lesson_four = ("Migratory birds can sense the Earth's magnetic field. Researchers have followed small birds that fly across oceans at night, "
+                   "far from the familiar landmarks they use during the day. They adjust their course even when clouds hide the stars.")
+    downloaded: list[str] = []
+    monkeypatch.setattr(materials, "_download", lambda url: (downloaded.append(url), (samples.hwpx([lesson_four]), "application/hwp+zip"))[1])
+    if cached:
+        first, _ = find(tk)
+        assert first["files"] == ["3과 본문.hwpx"]
+        with db.acting_as(TEACHER):
+            out, _ = call("material_find_on_web", {**ASK, "lesson": "4"}, tk.thread)
+        assert out["attachment_id"] == first["attachment_id"]
+    else:
+        out, _ = find(tk, {**ASK, "lesson": "4"})
+    assert out["found_on"] == {"url": BLOG} and out["remaining_candidates"] == []
+    assert out["files"] == ["4과 본문.hwpx", "4과 본문 해석.hwpx"]
+    assert all(token in out["message"] for token in ("material_open_url", "file", "inspect_only=true"))
+    assert "sig=secret" not in json.dumps(out) and downloaded == [] and w.opened == [BLOG]
+    with db.acting_as(TEACHER):
+        file, _ = call("material_open_url", {"url": out["found_on"]["url"], "file": out["files"][0], "inspect_only": True}, tk.thread, tainted=True)
+        assert file["status"] == "ok" and file["inspect_only"] is True and file["attachment_id"] != out["attachment_id"]
+        assert materials.latest_ids(tk.thread) == []
+        assert materials.get(file["attachment_id"])["name"] == "4과 본문.hwpx"
+        assert lesson_four[:48] in file["material"] and lesson_four[:48] not in out["material"]
+    assert downloaded == [files[3]["url"]] and sent_with_the_message(tk) == []
+
+
+def test_old_cached_page_can_refresh_missing_file_metadata(tk, web):  # noqa: F811
+    files = [{"text": "4과 본문.hwpx", "url": "https://files.example.com/body.hwpx?sig=old"}]
+    w = web([{"title": TITLE, "url": BLOG}], {BLOG: (TITLE, LESSON, files)})
+    tk.thread = thread_of(say(tk.c, "워크북 필요햐"))
+    with db.acting_as(TEACHER):
+        legacy, _ = call("material_open_url", {"url": BLOG, "inspect_only": True}, tk.thread)
+        out, _ = call("material_find_on_web", {**ASK, "lesson": "4"}, tk.thread)
+        assert out["attachment_id"] == legacy["attachment_id"]
+        assert "files" not in out and "같은 페이지의 files 를 한 번 확인" in out["message"]
+        assert w.opened == [BLOG]
+        refreshed, _ = call("material_open_url", {"url": out["found_on"]["url"], "inspect_only": True}, tk.thread, tainted=True)
+        assert refreshed["files"] == ["4과 본문.hwpx"] and materials.latest_ids(tk.thread) == []
+
+
+def test_register_then_generate_exposes_the_generation_folder():
+    generate = gateway.REGISTRY["tukddak_generate"].parameters["properties"]
+    register = gateway.REGISTRY["tukddak_register_passage"].parameters["properties"]["then_generate"]["properties"]
+    assert register["folder"] == generate["folder"]
 
 
 @pytest.mark.parametrize("page_text", ["", P1, "\n\n".join([P1] + ["This is a single sentence fragment used in the passage. " * 2] * 5)])

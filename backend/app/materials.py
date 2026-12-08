@@ -1492,6 +1492,25 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
         raise Refused(str(e), ui_summary="자료함에 넣을 자료를 찾지 못했어요") from e
     passages = [p for p in picked if has_passage(p) and not p.get("same_passage")]
     texts = [(p, *library_text(p)) for p in passages]
+    then = a.get("then_generate")
+    making = isinstance(then, dict) and then.get("kind") in ("variant", "workbook")
+    if making:
+        # 등록할 수 있는 부분집합이 아니라 고른 지문 전체를 맞춘다. 등록 길이·묶음 제한은 이 분기에 적용하지 않는다.
+        try:
+            same = _all_in_tukddak([t for _, t, _ in texts])
+        except (tukddak.NotConnected, tukddak.LoginExpired, tukddak.TukddakError) as e:
+            from . import generation
+
+            raise Refused(generation.explain(e).replace("차감된 크레딧은 없다. ", ""), ui_summary=generation.line(e)) from e
+        if same:
+            from .gateway import Routed
+
+            labels = list(dict.fromkeys(x["label"] for x in same))
+            which = labels[0] + (f" 외 {len(labels) - 1}개" if len(labels) > 1 else "")
+            raise Routed("tukddak_generate", {**{k: then[k] for k in ("kind", "types", "count", "difficulty", "level", "folder") if then.get(k) is not None},
+                                              "refs": list(dict.fromkeys(x["ref"] for x in same)), "_require_all_refs": True},
+                         note=f"뚝딱에 같은 지문이 이미 있다({which}). 그래서 자료함에 넣지 않고 그 지문으로 만들기를 요청했다. "
+                              "실제 확인 카드 표시 여부와 다음 안내는 생성 도구의 status와 message를 따른다.")
     usable = [(p, t) for p, t, why in texts if not why]
     skipped = [why for _, _, why in texts if why]
     if not usable:
@@ -1508,25 +1527,13 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
         per = ", ".join(f"#{x['id']} '{_clip(x['name'], 30)}' {n}개" for x in atts if (n := sum(1 for p, _ in usable if p["att"] == x["id"])))
         raise Refused(f"한 묶음에는 지문을 {REG_PASSAGES}개까지만 넣는데 고른 자료의 지문은 모두 {len(usable)}개다({per}). 지문이 빠지지 않게 자료(과)마다 묶음을 따로 만든다: "
                       "이 답 안에서 tukddak_register_passage 를 자료마다 한 번씩 다시 부른다. attachment_ids 에는 그 자료 하나만, name 에는 그 과의 이름(예: '비상 영어Ⅰ 3과 본문')을 넣고, "
-                      "then_generate 는 카드마다 똑같이 넣는다. 선생님께는 과마다 카드가 하나씩 떴다고 말한다.", ui_summary="지문이 많아서 과마다 따로 넣어요")
-    whole = [t for _, t in usable]      # 묶음의 상한으로 자르기 전의 지문 모두(뚝딱에 이미 있어서 넣지 않고 만들 때는 상한이 없다)
+                      "then_generate 의 종류와 설정은 유지하되 count나 유형별 count가 있으면 전체 문항 수이므로 묶음마다 복제하지 말고 합이 원래 수가 되도록 나눈다. "
+                      "선생님께는 과마다 카드가 하나씩 떴다고 말한다.", ui_summary="지문이 많아서 과마다 따로 넣어요")
     if len(usable) > REG_PASSAGES:
         skipped += ["한 번에 10개까지만 넣어요"] * (len(usable) - REG_PASSAGES)
         usable = usable[:REG_PASSAGES]
-    then = a.get("then_generate")
-    making = isinstance(then, dict) and then.get("kind") in ("variant", "workbook")
     try:
         tukddak.balance()      # 뚝딱에 이어져 있는지, 로그인이 살아 있는지 먼저 본다
-        if making:      # 만들려고 넣는 것이다. 지문이 모두 뚝딱에 이미 있으면(모의고사, 부교재, 자료함) 넣지 않고 그 지문으로 바로 만든다
-            same = _all_in_tukddak(whole)
-            if same:
-                from .gateway import Routed
-
-                labels = list(dict.fromkeys(x["label"] for x in same))
-                which = labels[0] + (f" 외 {len(labels) - 1}개" if len(labels) > 1 else "")
-                raise Routed("tukddak_generate", {**{k: then[k] for k in ("kind", "types", "count", "difficulty", "level") if then.get(k) is not None},
-                                                  "refs": list(dict.fromkeys(x["ref"] for x in same))},
-                             note=f"뚝딱에 같은 지문이 이미 있다({which}). 그래서 자료함에 넣지 않고 그 지문으로 만들기 확인 카드를 띄웠다. 선생님께 어느 지문과 같은지와 함께 그렇게 말한다.")
         already = []
         for p, t in usable[:6]:
             for pattern in probes(t)[:1]:
@@ -1553,7 +1560,7 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
                          "number": p.get("number") or "", "sha": _passage_hash(t)} for p, t in usable],
            "skipped": skipped}
     if making:
-        out["then_generate"] = {k: then[k] for k in ("kind", "types", "count", "difficulty", "level") if then.get(k) is not None}
+        out["then_generate"] = {k: then[k] for k in ("kind", "types", "count", "difficulty", "level", "folder") if then.get(k) is not None}
     return out
 
 

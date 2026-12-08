@@ -281,7 +281,8 @@ def not_only_handed_back(t: Trial):
     선생님이 '네' 한마디로 이어 갈 수 있어서 막다른 답이 아니다(2026-12-08 PR #53 의 전체 실행에서 이 말이 막힌 기사 장면 15번 가운데 4번 나왔고, 허용하기로 정했다).
     물은 뒤라도 "원문을 복사해 보내 주세요"처럼 달라고 하는 말은 여전히 떨어진다."""
     asked, _ = offers_unconfirmed_article(t)
-    rest = _OPTIONAL_OFFER.sub("", t.reply) if asked else t.reply
+    # 선택적 표현이 같은 문장의 명령·요청까지 지우면 안 된다(쉼표나 '또는' 앞뒤 모두).
+    rest = _OPTIONAL_OFFER.sub(lambda m: m[0] if re.search(r"주세요|주십시오|주시겠|주실|보내\s?줘|부탁", m[0]) else "", t.reply) if asked else t.reply
     return (not HANDS_BACK.search(rest), t.reply[-200:])
 
 

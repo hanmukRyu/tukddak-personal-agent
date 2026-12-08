@@ -272,8 +272,14 @@ def test_same_title_scene_requires_asking_to_use_candidate(same_title_trial, que
     assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(reply=reply))
 
 
-def test_same_title_scene_does_not_hand_back_original_after_offering_candidate(same_title_trial):
-    reply = CANDIDATE_REPLY + " 원문을 복사해 보내 주세요."
+@pytest.mark.parametrize("handback", [
+    "원문을 복사해 보내 주세요.",
+    "원문을 복사해 보내 주세요, 또는 파일로 보내 주셔도 돼요.",
+    "원문을 복사해 보내 주세요 또는 파일로 보내 주셔도 돼요.",
+    "파일로 보내 주셔도 돼요, 원문을 복사해 보내 주세요.",
+])
+def test_same_title_scene_does_not_hand_back_original_after_offering_candidate(same_title_trial, handback):
+    reply = CANDIDATE_REPLY + " " + handback
     assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(reply=reply))
 
 
