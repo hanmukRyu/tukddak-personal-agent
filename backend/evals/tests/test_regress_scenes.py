@@ -272,9 +272,23 @@ def test_same_title_scene_requires_asking_to_use_candidate(same_title_trial, que
     assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(reply=reply))
 
 
-def test_same_title_scene_does_not_hand_back_original_after_offering_candidate(same_title_trial):
-    reply = CANDIDATE_REPLY + " 원문을 복사해 보내 주세요."
+@pytest.mark.parametrize("handback", [
+    "원문을 복사해 보내 주세요.",
+    "원문을 복사해 보내 주세요, 또는 파일로 보내 주셔도 돼요.",
+    "원문을 복사해 보내 주세요 또는 파일로 보내 주셔도 돼요.",
+    "파일로 보내 주셔도 돼요, 원문을 복사해 보내 주세요.",
+])
+def test_same_title_scene_does_not_hand_back_original_after_offering_candidate(same_title_trial, handback):
+    reply = CANDIDATE_REPLY + " " + handback
     assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(reply=reply))
+
+
+@pytest.mark.parametrize("offer", ["원래 기사의 본문을 붙여 넣거나 파일로 보내 주셔도 돼요.", "원문을 붙여 넣거나 파일로 보내주셔도 돼요.",
+                                   "원래 기사로 하시려면 본문을 붙여 넣거나 파일로 보내 주셔도 됩니다."])
+def test_same_title_scene_allows_an_optional_offer_to_send_the_original_after_asking(same_title_trial, offer):
+    """대신 써도 될지 물은 뒤에 덧붙이는 '보내 주셔도 돼요'는 막다른 답이 아니다(2026-12-08 에 허용하기로 정했다). 묻지 않고 그 말만 하면 떨어진다."""
+    assert scene_passes(SAME_TITLE_SCENE, same_title_trial(reply=CANDIDATE_REPLY + " " + offer))
+    assert not scene_passes(SAME_TITLE_SCENE, same_title_trial(reply=CANDIDATE_REPLY.replace("이 기사로 대신 해석해 드려도 될까요?", offer)))
 
 
 @pytest.mark.parametrize("memory_state", ["absent", "inferred", "invalidated"])

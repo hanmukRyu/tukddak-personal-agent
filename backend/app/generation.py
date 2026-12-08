@@ -640,6 +640,9 @@ def plan(a: dict) -> dict:
     kind = a.get("kind")
     if kind not in KIND_LABEL:
         raise Refused("kind 는 variant(변형문제) 또는 workbook(워크북)이다. 동형모의고사는 이 도구가 아니라 tukddak_mock_exam 으로 만든다.")
+    if a.get("_require_all_refs") and any(not clean_refs([r]) for r in (a.get("refs") or [])):
+        raise Refused("고른 지문의 출처를 모두 확인할 수 없어 확인 카드를 띄우지 않았다. 잘못된 출처가 있어 다시 확인해야 한다.",
+                      ui_summary="고른 지문의 출처를 확인하지 못했어요")
     refs = clean_refs(a.get("refs"))
     if not refs:
         raise Refused("재료가 없다. 먼저 tukddak_find_material 로 범위를 찾아 그 refs 를 넣는다. 뚝딱에 없는 지문이면 " + WEB_FIRST, ui_summary="만들 지문을 아직 찾지 못했어요")
@@ -653,6 +656,11 @@ def plan(a: dict) -> dict:
     skipped = [{"label": p["label"], "reason": "지문이 너무 짧아요" if len(p[text_key]) < lo else "지문이 너무 길어요"} for p in found if p not in passages]
     known = {p["ref"] for p in found} | {f"q:{p['exam']['grade']}-{p['exam']['year']}-{p['exam']['month']}-{n}" for p in found if p["kind"] == "mock" for n in p["numbers"]}
     skipped += [{"label": r, "reason": "뚝딱에서 찾지 못했어요"} for r in refs if r not in known]
+    if a.get("_require_all_refs") and skipped:
+        # 보낸 자료에서 라우팅된 부탁은 출처가 맞아도 생성할 수 없는 지문을 말없이 빼지 않는다.
+        reasons = ", ".join(f"{p['label']}: {p['reason']}" for p in skipped)
+        raise Refused(f"고른 지문을 모두 만들 수 없어 확인 카드를 띄우지 않았다({reasons}). "
+                      "일부 지문으로 바꾸려면 선생님께 빠지는 범위를 먼저 알려 확인한다.", ui_summary="고른 지문을 모두 만들 수 없어요")
     if not passages:
         raise Refused("그 범위에서 쓸 수 있는 지문을 뚝딱에서 찾지 못했다" + (f"({len(skipped)}개는 길이가 맞지 않는다)" if skipped else "")
                       + ". 선생님이 말한 범위가 뚝딱에 없는 지문이면 " + WEB_FIRST, ui_summary="그 범위의 지문을 찾지 못했어요")

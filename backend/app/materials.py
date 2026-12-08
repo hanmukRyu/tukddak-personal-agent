@@ -1492,6 +1492,25 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
         raise Refused(str(e), ui_summary="자료함에 넣을 자료를 찾지 못했어요") from e
     passages = [p for p in picked if has_passage(p) and not p.get("same_passage")]
     texts = [(p, *library_text(p)) for p in passages]
+    then = a.get("then_generate")
+    making = isinstance(then, dict) and then.get("kind") in ("variant", "workbook")
+    if making:
+        # 등록할 수 있는 부분집합이 아니라 고른 지문 전체를 맞춘다. 등록 길이·묶음 제한은 이 분기에 적용하지 않는다.
+        try:
+            same = _all_in_tukddak([t for _, t, _ in texts])
+        except (tukddak.NotConnected, tukddak.LoginExpired, tukddak.TukddakError) as e:
+            from . import generation
+
+            raise Refused(generation.explain(e).replace("차감된 크레딧은 없다. ", ""), ui_summary=generation.line(e)) from e
+        if same:
+            from .gateway import Routed
+
+            labels = list(dict.fromkeys(x["label"] for x in same))
+            which = labels[0] + (f" 외 {len(labels) - 1}개" if len(labels) > 1 else "")
+            raise Routed("tukddak_generate", {**{k: then[k] for k in ("kind", "types", "count", "difficulty", "level", "folder") if then.get(k) is not None},
+                                              "refs": list(dict.fromkeys(x["ref"] for x in same)), "_require_all_refs": True},
+                         note=f"뚝딱에 같은 지문이 이미 있다({which}). 그래서 자료함에 넣지 않고 그 지문으로 만들기를 요청했다. "
+                              "실제 확인 카드 표시 여부와 다음 안내는 생성 도구의 status와 message를 따른다.")
     usable = [(p, t) for p, t, why in texts if not why]
     skipped = [why for _, _, why in texts if why]
     if not usable:
@@ -1508,7 +1527,8 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
         per = ", ".join(f"#{x['id']} '{_clip(x['name'], 30)}' {n}개" for x in atts if (n := sum(1 for p, _ in usable if p["att"] == x["id"])))
         raise Refused(f"한 묶음에는 지문을 {REG_PASSAGES}개까지만 넣는데 고른 자료의 지문은 모두 {len(usable)}개다({per}). 지문이 빠지지 않게 자료(과)마다 묶음을 따로 만든다: "
                       "이 답 안에서 tukddak_register_passage 를 자료마다 한 번씩 다시 부른다. attachment_ids 에는 그 자료 하나만, name 에는 그 과의 이름(예: '비상 영어Ⅰ 3과 본문')을 넣고, "
-                      "then_generate 는 카드마다 똑같이 넣는다. 선생님께는 과마다 카드가 하나씩 떴다고 말한다.", ui_summary="지문이 많아서 과마다 따로 넣어요")
+                      "then_generate 의 종류와 설정은 유지하되 count나 유형별 count가 있으면 전체 문항 수이므로 묶음마다 복제하지 말고 합이 원래 수가 되도록 나눈다. "
+                      "선생님께는 과마다 카드가 하나씩 떴다고 말한다.", ui_summary="지문이 많아서 과마다 따로 넣어요")
     if len(usable) > REG_PASSAGES:
         skipped += ["한 번에 10개까지만 넣어요"] * (len(usable) - REG_PASSAGES)
         usable = usable[:REG_PASSAGES]
@@ -1525,6 +1545,11 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
 
         raise Refused(generation.explain(e).replace("차감된 크레딧은 없다. ", ""), ui_summary=generation.line(e)) from e
     if already and len(already) >= len(usable[:6]) == len(usable):
+        if making and skipped:
+            # 등록할 수 없어 빠진 지문이 있는데 나머지의 refs만 돌려주면 모델이 그 부분집합으로 바로 만든다.
+            raise Refused(f"고른 지문 중 {len(skipped)}개를 등록할 수 없다({', '.join(dict.fromkeys(skipped))}). "
+                          "나머지는 이미 자료함에 있지만 그것만으로 만들지는 않았다. 빠지는 지문을 먼저 알리고 범위를 바꿀지 확인한다.",
+                          ui_summary="고른 지문을 모두 만들 수 없어요")
         names = {s["id"]: s["source_name"] for s in tukddak.ext_sources(ids=sorted({x["source_id"] for x in already}))}
         raise Refused("이 지문은 이미 뚝딱 자료함에 있다(" + ", ".join(f"'{n}'" for n in names.values()) + "). 다시 넣지 않았다. refs 로 바로 만들 수 있다.",
                       refs=[f"ext:{x['source_id']}:{x['passage_index']}" for x in already], ui_summary="이미 뚝딱 자료함에 있는 지문이에요")
@@ -1539,10 +1564,20 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
            "passages": [{"id": str(uuid.uuid4()), "att": p["att"], "index": p["index"],
                          "number": p.get("number") or "", "sha": _passage_hash(t)} for p, t in usable],
            "skipped": skipped}
-    then = a.get("then_generate")
-    if isinstance(then, dict) and then.get("kind") in ("variant", "workbook"):
-        out["then_generate"] = {k: then[k] for k in ("kind", "types", "count", "difficulty", "level") if then.get(k) is not None}
+    if making:
+        out["then_generate"] = {k: then[k] for k in ("kind", "types", "count", "difficulty", "level", "folder") if then.get(k) is not None}
     return out
+
+
+def _all_in_tukddak(texts: list[str]) -> list[dict]:
+    """지문이 하나도 빠짐없이 뚝딱에 같은 것으로 있으면 지문마다 찾은 것(ref, label), 하나라도 없으면 빈 목록. 없는 것을 만나면 거기서 그친다(나머지를 맞춰 보지 않는다)."""
+    hits: list[dict] = []
+    for t in texts:
+        found = match_tukddak(t)
+        if not (found and found["same"]):
+            return []
+        hits.append({"ref": found["ref"], "label": found.get("label") or found["ref"]})
+    return hits
 
 
 def _passage_hash(text: str) -> str:
