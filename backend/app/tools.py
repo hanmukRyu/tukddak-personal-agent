@@ -1142,7 +1142,7 @@ HUMAN_CHECK_NOTE = ("이 사이트가 사람인지 확인하는 화면(봇 차�
 
 
 ARTICLE_INSPECTION_NOTE = ("선생님이 보낸 자료가 아닌 확인용 후보이며 기본 자료로 고르지 않는다. "
-                           "교재 본문을 이어 찾는 중이면 찾던 교재와 과가 맞는지 확인한다. 막힌 원문의 대체 후보라면 같은 글이라는 근거가 있거나 선생님이 대신 써도 된다고 답해야 한다. "
+                           "교재 본문을 이어 찾는 중이면 찾던 교재와 과가 맞는지 확인한다. 막힌 원문의 대체 후보라면 같은 글이라는 근거를 확인하거나 선생님이 대신 써도 된다는 답을 받는다. "
                            "어느 경우든 확인한 뒤에만 "
                            "이 후보의 번호를 attachment_ids 에 직접 넣어 해석·등록·만들기를 이어 간다.")
 
@@ -1444,17 +1444,7 @@ register(ToolSpec(
 def _register_prepare(ctx: Ctx, a: dict) -> dict:
     from . import materials
 
-    plan = materials.register_plan(ctx.thread_id, a)
-    if ctx.thread_id and a.get("attachment_ids"):
-        # 명시적으로 선택했고 카드에 실제로 들어간 웹 자료만 기본 자료로 올린다.
-        for att_id in dict.fromkeys(p["att"] for p in plan["passages"]):
-            db.q("""update messages m set meta = jsonb_set(coalesce(m.meta,'{}'), '{attachments}',
-                         coalesce(m.meta->'attachments','[]') || jsonb_build_array(jsonb_build_object('id', a.id, 'name', a.name, 'kind', a.kind)))
-                    from attachments a where a.id=:a and a.user_id=:u and a.thread_id=:t and a.status='ready' and a.url <> ''
-                      and m.id = (select max(id) from messages where thread_id=:t and role='user')
-                      and not (coalesce(m.meta->'attachments','[]') @> jsonb_build_array(jsonb_build_object('id', a.id)))""",
-                 a=att_id, t=ctx.thread_id, u=db.uid())
-    return plan
+    return materials.register_plan(ctx.thread_id, a)
 
 
 def _register(ctx: Ctx, a: dict) -> dict:
