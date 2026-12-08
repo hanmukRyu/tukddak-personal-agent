@@ -1479,7 +1479,9 @@ def body_only(text: str) -> str:
         if not raw.strip():
             out.append("")
         elif _HANGUL.search(raw) and len(re.findall(r"[A-Za-z]{2,}", line)) < 4:      # 한국어 줄에 낀 영어 낱말 몇 개(제목의 원어 표기 등)는 본문이 아니다
-            continue
+            # 다만 한줄해석 자료는 짧은 영어 문장과 그 해석이 한 줄에 있다("I was shocked. 나는 충격을 받았다."). 온전한 문장이면 본문이니 남긴다
+            if _whole(line) and len(re.findall(r"[A-Za-z]{2,}", line)) >= 2:
+                out.append(line)
         elif re.search(r"[A-Za-z]{2}", line) and not _LABEL.fullmatch(line):
             out.append(line)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()

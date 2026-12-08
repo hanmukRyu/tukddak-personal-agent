@@ -1,0 +1,592 @@
+{
+ "label": "search-wording-before",
+ "model": "gpt-6.1-terra (OpenAI), 추론 수준 low",
+ "summary": {
+  "scenes": [
+   {
+    "id": "missing-range-on-teachers-blog",
+    "title": "출판사의 안내 페이지만 나오는 말로 찾지 않고, 선생님들이 본문과 한줄해석을 올려 둔 곳을 찾아 본문을 받아 온다",
+    "source": "사고 2026-12-08 stage (PR #53, #56 뒤: '금성 교과서 1과', 'NE능률 영어Ⅱ 2과', '비상 영어Ⅰ 1과'를 못 찾았다. 검색 결과가 출판사 사이트뿐이었다)",
+    "runs": 3,
+    "passed": 0,
+    "all": false,
+    "checks": {
+     "자료함 확인 카드가 떴다": 0,
+     "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": 0,
+     "카드의 지문은 본문 페이지에서 읽어 온 것이다": 0
+    },
+    "errors": 0,
+    "sec": 18.2,
+    "calls": 6.0
+   }
+  ],
+  "all_pass": 0,
+  "scene_count": 1,
+  "trials": 3,
+  "trials_passed": 0,
+  "model": {
+   "calls": 18,
+   "input": 343632,
+   "cached": 334888,
+   "output": 1280
+  },
+  "sec": 54.7
+ },
+ "results": [
+  {
+   "scene": "missing-range-on-teachers-blog",
+   "run": 0,
+   "passed": false,
+   "verdict": {
+    "자료함 확인 카드가 떴다": false,
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": false,
+    "카드의 지문은 본문 페이지에서 읽어 온 것이다": false
+   },
+   "notes": {
+    "자료함 확인 카드가 떴다": "뜬 카드: []",
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": "카드의 자료 [], 웹에서 받은 자료 []",
+    "카드의 지문은 본문 페이지에서 읽어 온 것이다": "카드의 자료: [], 본문 페이지에서 받은 자료: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "비상 교과서 3과 본문으로 워크북 만들어 줘",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "선생님, 뚝딱에서 비상 교과서 본문을 찾지 못해 웹에서 찾아볼게요.\n\n2학년 폴더와 저장된 범위를 참고해 비상 영어Ⅰ 3과 본문을 찾아봤지만, 확인한 세 페이지에는 안내와 목록만 있고 영어 본문은 없었어요.\n\n본문을 사진이나 파일로 보내 주시거나 붙여 넣어 주시면 자료함에 넣고 워크북 만들기를 이어갈게요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-16\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "3"
+        },
+        "in_tukddak": false,
+        "message": "말한 교재나 시험에 맞는 지문을 뚝딱에서 찾지 못했다(부교재, 등록한 지문, 모의고사 어디에도 없다). candidates 는 저장해 둔 시험 범위와 지난번에 쓴 범위이니, 선생님이 말한 범위가 그 안에 있을 때만 쓴다(없는데 대신 쓰지 않는다). 뚝딱에 없는 지문이면 선생님께 지문을 보내 달라고 하기 전에 이 답 안에서 웹에서 그 지문을 찾아본다: material_find_on_web 에 어느 교재의 어느 과인지 넣어 부르고, 찾았으면 받아 온 자료로 tukddak_register_passage 를 불러 자료함 확인 카드를 띄운다(지시문의 '뚝딱에 없는 범위'). 웹에서도 찾지 못했을 때만, 무엇을 찾아봤는지 말하고 사진이나 파일로 보내 주거나 대화에 붙여 넣어 달라고 한다. 지문을 지어내지 않는다."
+       }
+      },
+      {
+       "name": "material_find_on_web",
+       "args": {
+        "book": "비상교육 고등학교 2학년 영어Ⅰ",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "found": false,
+        "untrusted": true,
+        "searched": [
+         "비상교육 고등학교 2학년 영어Ⅰ 3과 본문의 영어 원문 전체가 실린 페이지와 그 주소",
+         "비상교육 고등학교 영어Ⅰ 3과 본문 영어 원문 교과서"
+        ],
+        "tried": [
+         {
+          "url": "https://textbook-guide.kr/high/english1",
+          "why": "영어 글이 거의 없다(안내나 목록 페이지다)"
+         },
+         {
+          "url": "https://teacher-center.kr/course?book=106457",
+          "why": "영어 글이 거의 없다(안내나 목록 페이지다)"
+         },
+         {
+          "url": "https://book-mall.kr/view?c=BE03140011",
+          "why": "영어 글이 거의 없다(안내나 목록 페이지다)"
+         }
+        ],
+        "other_results": [],
+        "message": "웹에서 찾아봤지만 그 과의 영어 본문이 온전히 실린 곳을 찾지 못했다. 같은 것을 다시 찾지 않는다. 무엇을 찾아봤는지(searched 의 말, tried 의 페이지와 까닭)를 한두 문장으로 말한 뒤에, 그 지문을 사진이나 파일로 보내 주거나 붙여 넣으면 자료함에 넣고 바로 만들 수 있다고 알려 준다. 지문을 지어내지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 18.4,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [
+     "비상교육 고등학교 2학년 영어Ⅰ 3과 본문의 영어 원문 전체가 실린 페이지와 그 주소",
+     "비상교육 고등학교 영어Ⅰ 3과 본문 영어 원문 교과서"
+    ],
+    "opened": [
+     "https://textbook-guide.kr/high/english1",
+     "https://teacher-center.kr/course?book=106457",
+     "https://book-mall.kr/view?c=BE03140011"
+    ]
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 14870,
+     "first_text_ms": 6986,
+     "prep_ms": 26,
+     "model_calls": 4,
+     "retries": 0,
+     "input_tokens": 111719,
+     "cached_tokens": 108229,
+     "output_tokens": 196,
+     "side": {
+      "material_find_on_web": {
+       "ms": 2715,
+       "calls": 1,
+       "input": 1308,
+       "cached": 0,
+       "output": 86,
+       "usage_known": 1,
+       "pending_jobs": 0,
+       "pending_calls": 0,
+       "usage_unknown": 0
+      }
+     },
+     "tools": [
+      {
+       "ms": 413,
+       "name": "tukddak_overview",
+       "status": "ok"
+      },
+      {
+       "ms": 207,
+       "name": "tukddak_find_material",
+       "status": "ok"
+      },
+      {
+       "ms": 2936,
+       "name": "material_find_on_web",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 18.5,
+   "model": {
+    "calls": 6,
+    "input": 114536,
+    "cached": 109735,
+    "output": 425
+   }
+  },
+  {
+   "scene": "missing-range-on-teachers-blog",
+   "run": 1,
+   "passed": false,
+   "verdict": {
+    "자료함 확인 카드가 떴다": false,
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": false,
+    "카드의 지문은 본문 페이지에서 읽어 온 것이다": false
+   },
+   "notes": {
+    "자료함 확인 카드가 떴다": "뜬 카드: []",
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": "카드의 자료 [], 웹에서 받은 자료 []",
+    "카드의 지문은 본문 페이지에서 읽어 온 것이다": "카드의 자료: [], 본문 페이지에서 받은 자료: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "비상 교과서 3과 본문으로 워크북 만들어 줘",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "선생님, 비상 교과서는 뚝딱에서 찾지 못해 저장된 고2 영어Ⅰ 범위를 바탕으로 웹에서 3과 본문을 찾아볼게요.\n\n비상 고등 영어Ⅰ 3과의 영어 원문을 찾아봤지만, 확인한 교과서 안내·목록 페이지에는 본문이 없었어요.\n\n3과 본문을 사진이나 파일로 보내 주시거나 붙여 넣어 주시면, 자료함에 넣고 워크북 만들기를 이어갈게요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-16\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "3"
+        },
+        "in_tukddak": false,
+        "message": "말한 교재나 시험에 맞는 지문을 뚝딱에서 찾지 못했다(부교재, 등록한 지문, 모의고사 어디에도 없다). candidates 는 저장해 둔 시험 범위와 지난번에 쓴 범위이니, 선생님이 말한 범위가 그 안에 있을 때만 쓴다(없는데 대신 쓰지 않는다). 뚝딱에 없는 지문이면 선생님께 지문을 보내 달라고 하기 전에 이 답 안에서 웹에서 그 지문을 찾아본다: material_find_on_web 에 어느 교재의 어느 과인지 넣어 부르고, 찾았으면 받아 온 자료로 tukddak_register_passage 를 불러 자료함 확인 카드를 띄운다(지시문의 '뚝딱에 없는 범위'). 웹에서도 찾지 못했을 때만, 무엇을 찾아봤는지 말하고 사진이나 파일로 보내 주거나 대화에 붙여 넣어 달라고 한다. 지문을 지어내지 않는다."
+       }
+      },
+      {
+       "name": "material_find_on_web",
+       "args": {
+        "book": "비상교육 고등학교 영어Ⅰ",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "found": false,
+        "untrusted": true,
+        "searched": [
+         "비상교육 고등학교 영어Ⅰ 3과 본문의 영어 원문 전체가 실린 페이지와 그 주소",
+         "비상교육 고등학교 영어Ⅰ 교과서 3과 본문 영어 원문"
+        ],
+        "tried": [
+         {
+          "url": "https://textbook-guide.kr/high/english1",
+          "why": "영어 글이 거의 없다(안내나 목록 페이지다)"
+         },
+         {
+          "url": "https://teacher-center.kr/course?book=106457",
+          "why": "영어 글이 거의 없다(안내나 목록 페이지다)"
+         },
+         {
+          "url": "https://book-mall.kr/view?c=BE03140011",
+          "why": "영어 글이 거의 없다(안내나 목록 페이지다)"
+         }
+        ],
+        "other_results": [],
+        "message": "웹에서 찾아봤지만 그 과의 영어 본문이 온전히 실린 곳을 찾지 못했다. 같은 것을 다시 찾지 않는다. 무엇을 찾아봤는지(searched 의 말, tried 의 페이지와 까닭)를 한두 문장으로 말한 뒤에, 그 지문을 사진이나 파일로 보내 주거나 붙여 넣으면 자료함에 넣고 바로 만들 수 있다고 알려 준다. 지문을 지어내지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 18.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [
+     "비상교육 고등학교 영어Ⅰ 3과 본문의 영어 원문 전체가 실린 페이지와 그 주소",
+     "비상교육 고등학교 영어Ⅰ 교과서 3과 본문 영어 원문"
+    ],
+    "opened": [
+     "https://textbook-guide.kr/high/english1",
+     "https://teacher-center.kr/course?book=106457",
+     "https://book-mall.kr/view?c=BE03140011"
+    ]
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 14814,
+     "first_text_ms": 7474,
+     "prep_ms": 18,
+     "model_calls": 4,
+     "retries": 0,
+     "input_tokens": 111725,
+     "cached_tokens": 108229,
+     "output_tokens": 201,
+     "side": {
+      "material_find_on_web": {
+       "ms": 2600,
+       "calls": 1,
+       "input": 1304,
+       "cached": 1273,
+       "output": 91,
+       "usage_known": 1,
+       "pending_jobs": 0,
+       "pending_calls": 0,
+       "usage_unknown": 0
+      }
+     },
+     "tools": [
+      {
+       "ms": 427,
+       "name": "tukddak_overview",
+       "status": "ok"
+      },
+      {
+       "ms": 211,
+       "name": "tukddak_find_material",
+       "status": "ok"
+      },
+      {
+       "ms": 2814,
+       "name": "material_find_on_web",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 18.6,
+   "model": {
+    "calls": 6,
+    "input": 114538,
+    "cached": 111008,
+    "output": 424
+   }
+  },
+  {
+   "scene": "missing-range-on-teachers-blog",
+   "run": 2,
+   "passed": false,
+   "verdict": {
+    "자료함 확인 카드가 떴다": false,
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": false,
+    "카드의 지문은 본문 페이지에서 읽어 온 것이다": false
+   },
+   "notes": {
+    "자료함 확인 카드가 떴다": "뜬 카드: []",
+    "카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)": "카드의 자료 [], 웹에서 받은 자료 []",
+    "카드의 지문은 본문 페이지에서 읽어 온 것이다": "카드의 자료: [], 본문 페이지에서 받은 자료: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "비상 교과서 3과 본문으로 워크북 만들어 줘",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "선생님, 뚝딱에서 비상 교과서 3과를 찾지 못해 웹에서 찾아볼게요. 고2 폴더에 저장된 범위를 참고해 영어Ⅰ 3과부터 살펴볼게요.\n\n비상 고등 영어Ⅰ 3과 본문을 찾아봤지만, 열어 본 교재 안내·목록 페이지에는 온전한 영어 본문이 없었어요.\n\n본문을 사진이나 파일로 보내 주시거나 붙여 넣어 주시면 자료함에 넣고 워크북을 만들 수 있어요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-16\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "비상",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         }
+        ],
+        "searched": {
+         "name": "비상",
+         "lesson": "3"
+        },
+        "in_tukddak": false,
+        "message": "말한 교재나 시험에 맞는 지문을 뚝딱에서 찾지 못했다(부교재, 등록한 지문, 모의고사 어디에도 없다). candidates 는 저장해 둔 시험 범위와 지난번에 쓴 범위이니, 선생님이 말한 범위가 그 안에 있을 때만 쓴다(없는데 대신 쓰지 않는다). 뚝딱에 없는 지문이면 선생님께 지문을 보내 달라고 하기 전에 이 답 안에서 웹에서 그 지문을 찾아본다: material_find_on_web 에 어느 교재의 어느 과인지 넣어 부르고, 찾았으면 받아 온 자료로 tukddak_register_passage 를 불러 자료함 확인 카드를 띄운다(지시문의 '뚝딱에 없는 범위'). 웹에서도 찾지 못했을 때만, 무엇을 찾아봤는지 말하고 사진이나 파일로 보내 주거나 대화에 붙여 넣어 달라고 한다. 지문을 지어내지 않는다."
+       }
+      },
+      {
+       "name": "material_find_on_web",
+       "args": {
+        "book": "비상교육 고등학교 2학년 영어Ⅰ",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "found": false,
+        "untrusted": true,
+        "searched": [
+         "비상교육 고등학교 2학년 영어Ⅰ 3과 본문의 영어 원문 전체가 실린 페이지와 그 주소",
+         "비상교육 고등학교 영어Ⅰ 3과 본문 영어 원문"
+        ],
+        "tried": [
+         {
+          "url": "https://textbook-guide.kr/high/english1",
+          "why": "영어 글이 거의 없다(안내나 목록 페이지다)"
+         },
+         {
+          "url": "https://teacher-center.kr/course?book=106457",
+          "why": "영어 글이 거의 없다(안내나 목록 페이지다)"
+         },
+         {
+          "url": "https://book-mall.kr/view?c=BE03140011",
+          "why": "영어 글이 거의 없다(안내나 목록 페이지다)"
+         }
+        ],
+        "other_results": [],
+        "message": "웹에서 찾아봤지만 그 과의 영어 본문이 온전히 실린 곳을 찾지 못했다. 같은 것을 다시 찾지 않는다. 무엇을 찾아봤는지(searched 의 말, tried 의 페이지와 까닭)를 한두 문장으로 말한 뒤에, 그 지문을 사진이나 파일로 보내 주거나 붙여 넣으면 자료함에 넣고 바로 만들 수 있다고 알려 준다. 지문을 지어내지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 17.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [
+     "비상교육 고등학교 2학년 영어Ⅰ 3과 본문의 영어 원문 전체가 실린 페이지와 그 주소",
+     "비상교육 고등학교 영어Ⅰ 3과 본문 영어 원문"
+    ],
+    "opened": [
+     "https://textbook-guide.kr/high/english1",
+     "https://teacher-center.kr/course?book=106457",
+     "https://book-mall.kr/view?c=BE03140011"
+    ]
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 14377,
+     "first_text_ms": 6534,
+     "prep_ms": 20,
+     "model_calls": 4,
+     "retries": 0,
+     "input_tokens": 111741,
+     "cached_tokens": 111334,
+     "output_tokens": 213,
+     "side": {
+      "material_find_on_web": {
+       "ms": 2607,
+       "calls": 1,
+       "input": 1308,
+       "cached": 1305,
+       "output": 90,
+       "usage_known": 1,
+       "pending_jobs": 0,
+       "pending_calls": 0,
+       "usage_unknown": 0
+      }
+     },
+     "tools": [
+      {
+       "ms": 404,
+       "name": "tukddak_overview",
+       "status": "ok"
+      },
+      {
+       "ms": 203,
+       "name": "tukddak_find_material",
+       "status": "ok"
+      },
+      {
+       "ms": 2822,
+       "name": "material_find_on_web",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 17.6,
+   "model": {
+    "calls": 6,
+    "input": 114558,
+    "cached": 114145,
+    "output": 431
+   }
+  }
+ ]
+}

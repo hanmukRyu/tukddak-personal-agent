@@ -1273,15 +1273,23 @@ NOT_ON_WEB_NOTE = ("웹에서 찾아봤지만 그 과의 영어 본문이 온전
                    "그 지문을 사진이나 파일로 보내 주거나 붙여 넣으면 자료함에 넣고 바로 만들 수 있다고 알려 준다. 지문을 지어내지 않는다.")
 
 
+_LESSON_IN_TITLE = re.compile(r"(?<![0-9])([0-9]{1,2})\s*(?:과|단원|강)|(?:lesson|unit|chapter)\s*([0-9]{1,2})(?![0-9])|(?<![a-z0-9])l([0-9]{1,2})(?![0-9])")
+
+
 def _candidate_rank(title: str, lesson: str) -> int:
-    """찾아본 결과를 제목으로 가린다. 0: 그 과의 본문이라고 적혔다, 1: 그 과를 말하거나 본문이라고 적혔다, 2: 어느 쪽도 아니다(안내·목록), 3: 단어·문제라고 적혔다."""
+    """찾아본 결과를 제목으로 가린다. 0: 그 과의 본문이나 해석이라고 적혔다, 1: 그 과를 말하거나, 과를 말하지 않고 본문이라고 적혔다,
+    2: 어느 쪽도 아니거나(안내·목록) 다른 과의 글이다, 3: 단어·문제라고 적혔다.
+    '해석'은 그 과를 말할 때만 친다(본문은 흔히 한줄해석과 함께 올라오지만, '해석'만으로는 다른 과나 상관없는 글일 수 있다)."""
     t = title.casefold()
     if any(w in t for w in _NOT_BODY):
         return 3
-    numbers = re.findall(r"[0-9]+", lesson)
-    about = any(re.search(rf"(?<![0-9])0?{n}\s*(?:과|단원|강)|(?:lesson|unit|chapter)\s*0?{n}(?![0-9])|(?<![a-z0-9])l0?{n}(?![0-9])", t) for n in numbers)
-    body = "본문" in t or "원문" in t or "해석" in t      # 본문은 흔히 한줄해석과 함께 올라온다
-    return 0 if about and body else 1 if about or body else 2
+    asked = {int(n) for n in re.findall(r"[0-9]+", lesson)}
+    named = {int(n) for m in _LESSON_IN_TITLE.findall(t) for n in m if n}
+    if named and asked and not (named & asked):      # 제목이 다른 과를 말한다
+        return 2
+    about = bool(named & asked)
+    body = "본문" in t or "원문" in t
+    return 0 if about and (body or "해석" in t) else 1 if about or body else 2
 
 
 def _body_files(names: list[str], lesson: str = "") -> list[str]:
@@ -1324,7 +1332,8 @@ def _mat_find_on_web(ctx: Ctx, a: dict) -> dict:
     book, lesson = str(a.get("book") or "").strip(), str(a.get("lesson") or "").strip()
     # 교과서 본문은 선생님들이 블로그에 한줄해석과 함께 글이나 붙임 파일(한글, PDF)로 올려 둔 곳에 있다. 출판사의 교과서 안내 페이지에는 없다.
     # "교과서 본문의 원문"이라고만 물으면 검색 결과가 출판사 사이트로 채워진다(2026-12-08 stage: 그렇게 물어 두 번 못 찾았다). 찾는 곳을 그대로 말한다.
-    question = (f"{book} {lesson + '과 ' if lesson else ''}본문 한줄해석 자료가 실린 블로그 글이나 자료 페이지와 그 주소"
+    which = f"{book} {'·'.join(re.findall(r'[0-9]+', lesson)) + '과 ' if re.search(r'[0-9]', lesson) else lesson + ' ' if lesson else ''}".replace("  ", " ")      # '3과', 'Lesson 3' 으로 와도 '3과'
+    question = (f"{which}본문 한줄해석 자료가 실린 블로그 글이나 자료 페이지와 그 주소"
                 "(선생님들이 교과서 본문과 한줄해석을 글이나 붙임 파일(한글, PDF)로 올려 둔 곳. 영어 본문 전체가 있어야 한다). "
                 "출판사의 교과서 소개 페이지에는 본문이 없으니 찾지 않는다")
     user_id = db.uid()
@@ -1333,7 +1342,8 @@ def _mat_find_on_web(ctx: Ctx, a: dict) -> dict:
         with db.acting_as(user_id):
             audit(f"lookup_{kind}", "v1", "T0", detail, "ok", ctx, detail=detail)
 
-    res = lookup.run(question, allowed=allowed_urls(ctx.thread_id), emit=ctx.progress, log=log)
+    # 화면의 '찾는 중'과 결과의 searched 에는 무엇을 찾는지만 보인다. 어디를 찾으라는 안내까지 선생님께 보일 까닭이 없다.
+    res = lookup.run(question, shown=f"{which}본문", allowed=allowed_urls(ctx.thread_id), emit=ctx.progress, log=log)
     _remember_urls(ctx.thread_id, res.get("seen_urls") or [])
     found = res.get("from_search") or []
     titles: dict[str, str] = {}
@@ -1346,7 +1356,8 @@ def _mat_find_on_web(ctx: Ctx, a: dict) -> dict:
     # 제목이 과도 본문도 말하지 않는 곳(안내·목록)과 단어·문제라고 적힌 곳을 맨 뒤에 본다.
     untitled = [u for result in found for u in result.get("more") or [] if u and u not in titles]
     rank = {u: _candidate_rank(titles[u], lesson) for u in titles}
-    likely = sorted((u for u in titles if rank[u] <= 1), key=rank.get)
+    # 같은 순위에서는 '본문'이라고 적힌 곳이 먼저다. 한줄해석 글 가운데는 본문이 문장마다 토막 나 있어 쓸 수 없는 곳이 있다.
+    likely = sorted((u for u in titles if rank[u] <= 1), key=lambda u: (rank[u], "본문" not in titles[u] and "원문" not in titles[u]))
     unlikely = sorted((u for u in titles if rank[u] >= 2), key=rank.get)
     urls = list(dict.fromkeys(likely + untitled + unlikely))
     budget = urls[:WEB_PASSAGE_PAGES]

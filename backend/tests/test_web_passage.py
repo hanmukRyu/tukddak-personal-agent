@@ -361,3 +361,16 @@ def test_the_model_is_told_to_look_on_the_web_before_asking_the_teacher():
         assert must in rule, must
     assert rule.index("material_find_on_web") < rule.index("사진이나 파일")      # 보내 달라는 것은 찾아본 뒤에 남는 마지막 길이다
     assert "찾지 못했다고 말하고, 그 지문을 사진이나 파일로" not in told      # 예전 안내
+
+
+def test_short_english_sentences_that_share_a_line_with_their_translation_are_kept():
+    """한줄해석 자료는 영어 문장과 그 해석이 한 줄에 있다. 짧은 문장이라고 본문에서 빠지면 안 된다(리뷰: 'I was shocked. 나는 충격을 받았다.'가 통째로 사라졌다)."""
+    from app.materials import body_only
+
+    text = ("① Jinho invited me to his magic show the other day. 진호는 지난번에 나를 마술 공연에 초대했다.\n"
+            "② I was shocked. 나는 충격을 받았다.\n"
+            "③ Why not? 왜 안 되겠는가?\n"
+            "④ She smiled.\t그녀는 미소 지었다.\n"
+            "3과 본문 The Races 해석\n"
+            "정답: B.")
+    assert body_only(text).split("\n") == ["Jinho invited me to his magic show the other day.", "I was shocked.", "Why not?", "She smiled."]
