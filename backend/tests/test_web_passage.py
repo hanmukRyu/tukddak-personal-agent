@@ -42,10 +42,11 @@ class Web:
 
     def __init__(self, results: list[dict], pages: dict[str, tuple[str, str]]) -> None:
         self.results, self.pages, self.searched, self.opened = results, pages, [], []
+        self.more: list[str] = []
 
     def search_with_summary(self, query, limit=5, style="detail"):
         self.searched.append(query)
-        return {"summary": "", "results": self.results, "more": []}
+        return {"summary": "관련 페이지가 있습니다" if self.more else "", "results": self.results, "more": self.more}
 
     def fetch(self, url, max_chars=8000, search=None, timeout_ms=25000):
         self.opened.append(url)
@@ -87,7 +88,7 @@ def that_night(tk) -> list[dict]:  # noqa: F811
 def test_a_range_not_in_tukddak_is_found_on_the_web_and_offered_for_the_library(tk, web):  # noqa: F811
     w = web([{"title": TITLE, "url": BLOG}], {BLOG: (TITLE, LESSON)})
     events = that_night(tk)
-    assert tools_called(events) == ["tukddak_find_material", "web_lookup", "material_open_url", "tukddak_register_passage"], tools_called(events)
+    assert tools_called(events) == ["tukddak_find_material", "material_find_on_web", "tukddak_register_passage"], tools_called(events)
     assert w.searched and "비상" in w.searched[0] and w.opened == [BLOG]      # 웹을 찾아봤고, 찾은 그 페이지를 읽었다
     card = next(e["approval"] for e in events if e["type"] == "approval")
     rows = dict(card["rows"])
@@ -119,7 +120,7 @@ def test_a_page_without_the_passage_is_passed_over_for_the_next_result(tk, web):
     """처음 연 곳이 단어장뿐이면 찾아본 결과의 다른 주소를 열어 본다."""
     w = web([{"title": "비상 3과 단어", "url": WORDS}, {"title": TITLE, "url": OTHER}], {WORDS: ("비상 3과 단어", VOCAB * 3), OTHER: (TITLE, LESSON)})
     events = that_night(tk)
-    assert w.opened == [WORDS, OTHER]
+    assert w.opened == [OTHER]      # 제목에 단어라고 적힌 곳은 뒤로 미루고 본문이라고 적힌 곳부터 연다. 거기서 찾았으니 단어장은 열지 않았다
     card = next(e["approval"] for e in events if e["type"] == "approval")
     assert dict(card["rows"])["읽어 온 곳"].endswith("(school.example.com)")
     assert [it["text"] for it in tk.c.get(f"/api/approvals/{card['id']}/detail").json()["items"]] == [P1, P2]
@@ -137,18 +138,18 @@ def test_a_passage_put_up_as_a_file_is_read_from_the_page_it_hangs_on(tk, web, m
     got: list[str] = []
     monkeypatch.setattr(materials, "_download", lambda url: (got.append(url), (samples.hwpx([P1]), "application/hwp+zip"))[1])
     events = that_night(tk)
-    assert tools_called(events) == ["tukddak_find_material", "web_lookup", "material_open_url", "material_open_url", "tukddak_register_passage"]
+    assert tools_called(events) == ["tukddak_find_material", "material_find_on_web", "tukddak_register_passage"]      # 페이지 열기와 파일 받기가 도구 한 번 안에서 끝난다
     assert w.opened == [BLOG, BLOG] and got == [files[1]["url"]]      # 본문이 든 파일만 받았다. 받는 주소는 페이지에서 다시 읽은 것이다
-    lines = [e["summary"] for e in events if e["type"] == "tool" and e["name"] == "material_open_url"]
-    assert lines == ["주소의 글을 읽었어요 · 글에는 지문이 없고 파일 2개가 붙어 있어요", "페이지의 파일을 읽었어요 · 영어 지문 1개"], lines
+    lines = [e["summary"] for e in events if e["type"] == "tool" and e["name"] == "material_find_on_web"]
+    assert lines == ["웹에서 찾아 읽었어요 · 영어 지문 1개"], lines
     card = next(e["approval"] for e in events if e["type"] == "approval")
     assert dict(card["rows"])["읽어 온 곳"] == f"{materials._clip(TITLE, 40)} (blog.example.com)\n파일 3과 본문 해석.hwpx"      # 파일이 붙어 있던 페이지와 파일 이름
     assert card["detail"]["sources"] == [{"name": TITLE, "site": "blog.example.com", "url": BLOG, "file": "3과 본문 해석.hwpx"}]
     assert [it["text"] for it in tk.c.get(f"/api/approvals/{card['id']}/detail").json()["items"]] == [P1]
-    # 선생님의 말 위에는 읽어 온 파일만 붙는다. 쓸 것이 없던 페이지는 붙이지 않는다
-    sent = db.one("select meta from messages where thread_id=:t and role='user' order by id desc limit 1", t=tk.thread)["meta"]["attachments"]
-    assert [a["name"] for a in sent] == ["3과 본문 해석.hwpx"]
-    with db.acting_as(TEACHER):      # 그 페이지에 없는 파일을 달라고 하면 붙어 있는 파일의 이름을 알려 준다
+    # 읽어 온 파일은 확인 카드에만 쓰고 선생님이 보낸 기본 자료로 바꾸지 않는다
+    with db.acting_as(TEACHER):
+        assert materials.latest_ids(tk.thread) == []
+        # 그 페이지에 없는 파일을 달라고 하면 붙어 있는 파일의 이름을 알려 준다
         out, _ = call("material_open_url", {"url": BLOG, "file": "4과 본문.pdf"}, tk.thread)
     assert out["status"] == "error" and "3과 어휘.hwpx, 3과 본문 해석.hwpx" in out["message"]
 
@@ -162,7 +163,7 @@ def test_a_passage_put_up_as_a_file_is_read_from_the_page_it_hangs_on(tk, web, m
 def test_when_the_web_has_no_passage_the_teacher_hears_what_was_tried_before_being_asked(tk, web, results, pages, opened):  # noqa: F811
     w = web(results, pages)
     events = that_night(tk)
-    assert "web_lookup" in tools_called(events) and w.searched and w.opened == opened
+    assert "material_find_on_web" in tools_called(events) and w.searched and w.opened == opened
     assert not [e for e in events if e["type"] == "approval"]      # 지어낸 지문으로 카드를 띄우지 않는다
     said = answer(events)
     assert "웹에서" in said and "찾아봤" in said, said
@@ -183,7 +184,7 @@ def test_a_range_that_is_in_tukddak_does_not_go_to_the_web(tk, web):  # noqa: F8
 def test_find_material_says_when_the_named_book_is_not_in_tukddak(tk):  # noqa: F811
     with db.acting_as(TEACHER):
         missing = generation.find_material({"name": "비상", "lesson": "3"})
-        assert missing["in_tukddak"] is False and "web_lookup" in missing["message"] and "지어내지" in missing["message"]
+        assert missing["in_tukddak"] is False and "material_find_on_web" in missing["message"] and "지어내지" in missing["message"]
         assert {c["kind"] for c in missing["candidates"]} <= {"저장한 시험 범위", "지난번에 쓴 범위"}      # 늘 나가는 후보만 남았다
         assert generation.find_material({"year": 2031, "month": 3, "grade": 2})["in_tukddak"] is False      # 뚝딱에 없는 시험
         assert generation.find_material({"name": "수능특강", "lesson": "9"})["in_tukddak"] is False      # 교재는 있어도 그 강이 없다
@@ -213,7 +214,7 @@ def test_mock_exam_without_a_grade_asks_without_searching_then_can_report_a_real
 
     found, done = call("tukddak_find_material", {**args, "grade": 2}, tid)
     assert lookups == [(2, 2026, 9)]
-    assert found["status"] == "ok" and found["in_tukddak"] is False and "web_lookup" in found["message"]
+    assert found["status"] == "ok" and found["in_tukddak"] is False and "material_find_on_web" in found["message"]
     assert done["status"] == "ok" and done["summary"] == "뚝딱에서 범위를 찾아봤어요"
     with db.acting_as(TEACHER):
         rows = db.q("select outcome, detail from audit_log where thread_id=:t and tool='tukddak_find_material' order by id", t=tid)
@@ -224,8 +225,8 @@ def test_mock_exam_without_a_grade_asks_without_searching_then_can_report_a_real
 def test_refusals_without_material_point_to_the_web_first(tk):  # noqa: F811
     for refs in ([], ["ext:00000000-0000-4000-8000-000000000000:0"]):
         out, _ = call("tukddak_generate", {"kind": "workbook", "refs": refs})
-        assert out["status"] == "error" and "web_lookup" in out["message"], out
-        assert out["message"].index("web_lookup") < out["message"].index("사진이나 파일")      # 보내 달라는 것은 찾아본 뒤다
+        assert out["status"] == "error" and "material_find_on_web" in out["message"], out
+        assert out["message"].index("material_find_on_web") < out["message"].index("사진이나 파일")      # 보내 달라는 것은 찾아본 뒤다
 
 
 # ---------------------------------------------------------------- 확인 카드: 웹에서 온 글만 읽어 온 곳을 적고, 원문은 카드에 싣지 않는다
@@ -356,7 +357,7 @@ def test_the_model_is_told_to_look_on_the_web_before_asking_the_teacher():
     assert "needs_grade" in grade_rule and "웹에서 찾지 않는다" in grade_rule and "grade 를 넣어 바로 다시 조회" in grade_rule
     rule = told[fallback:told.index("- 이미 만든 문항 고치기")]
     assert "실제 조회를 완료한 결과(status 가 ok)" in rule.splitlines()[0]
-    for must in ("web_lookup", "material_open_url", "tukddak_register_passage", "then_generate", "폴더의 학년", "한 번", "두 곳까지", "prepared", "무엇을 찾아봤는지", "지어내지 않는다"):
+    for must in ("material_find_on_web", "tukddak_register_passage", "then_generate", "폴더의 학년", "한 번", "prepared", "무엇을 찾아봤는지", "지어내지 않는다"):
         assert must in rule, must
-    assert rule.index("web_lookup") < rule.index("사진이나 파일")      # 보내 달라는 것은 찾아본 뒤에 남는 마지막 길이다
+    assert rule.index("material_find_on_web") < rule.index("사진이나 파일")      # 보내 달라는 것은 찾아본 뒤에 남는 마지막 길이다
     assert "찾지 못했다고 말하고, 그 지문을 사진이나 파일로" not in told      # 예전 안내
