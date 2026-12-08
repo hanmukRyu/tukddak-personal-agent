@@ -5,7 +5,7 @@
 - 선생님의 말은 PR #44 브랜치(origin/eval/teacher-chat-cases)의 evals/data/teacher_chat_cases.json 에서 읽는다. 이 브랜치에 그 파일을 옮겨 두지 않았다.
 - 비서는 뚝딱 흉내 서버(포트 + 1000)에 이어진 채로 답한다. 실제 뚝딱 계정은 쓰지 않는다.
 - 모델을 몇 번 불렀는지는 서버 기록에 남는 턴 기록(turn_log)에서 읽는다: 대화 모델을 부른 횟수와, 그 턴에서 다른 담당(웹 조회 등)이 모델을 부른 횟수.
-결과: docs/demo/tone-mockup/before.json
+결과: docs/demo/tone-mockup/before.json (지시문을 고친 뒤에는 --out fixed.json 으로 따로 적는다)
 """
 
 from __future__ import annotations
@@ -49,6 +49,8 @@ def turn_rows(chunk: str) -> list[dict]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, required=True)
+    ap.add_argument("--out", default="before.json", help="받은 답을 적을 파일. 지시문을 고친 뒤의 답은 fixed.json 에 적는다")
+    ap.add_argument("--only", nargs="*", help="이 장면만 돌린다")
     args = ap.parse_args()
     if os.getenv("PA_ENV_FILE"):
         from dotenv import load_dotenv
@@ -72,6 +74,7 @@ def main() -> None:
     out = {"model": st["llm"]["name"], "small_model": st["llm"]["small_model"], "persona_tone": runner.get("/api/settings")["persona_tone"], "scenes": []}
     try:
         todo = [(cid, first_say(cases[cid])) for cid in SCENES] + [(INVENTED["id"], INVENTED["text"])]
+        todo = [t for t in todo if not args.only or t[0] in args.only]
         for cid, text in todo:
             sc = Scenario(id=cid, product="", title="", source="", reference="", expect="", steps=[Say(text)], rubric=(), events=[], tukddak={})
             t0 = time.time()
@@ -97,7 +100,7 @@ def main() -> None:
         os.killpg(server.pid, signal.SIGKILL)
         stub.shutdown()
     out["model_calls_total"] = sum(s["model_calls"] + s["side_model_calls"] for s in out["scenes"])
-    (HERE / "before.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
+    (HERE / args.out).write_text(json.dumps(out, ensure_ascii=False, indent=1))
     print("모델을 부른 횟수:", out["model_calls_total"])
 
 
