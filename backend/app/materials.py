@@ -1359,8 +1359,9 @@ def from_page_file(url: str, file: str) -> dict:
     return {"chip": made, "page": page}
 
 
-def from_url(url: str, *, allow_file_page: bool = False) -> dict:
-    """주소의 글(또는 그 주소의 파일)을 자료로 받아 읽기를 시작한다. 로그인이 필요한 페이지면 needs_human 을 돌려준다."""
+def from_url(url: str, *, allow_file_page: bool = False, min_english: int = 0) -> dict:
+    """주소의 글(또는 그 주소의 파일)을 자료로 받아 읽기를 시작한다. 로그인이 필요한 페이지면 needs_human 을 돌려준다.
+    min_english 를 주면 영어 글자가 그보다 적은 페이지는 자료로 만들지 않고 thin 으로 돌려준다(본문을 찾아다닐 때 안내·목록 페이지에 자료 담당을 쓰지 않는다)."""
     from urllib.parse import unquote
 
     from .browser import assert_public_url, get_browser
@@ -1387,6 +1388,8 @@ def from_url(url: str, *, allow_file_page: bool = False) -> dict:
         if allow_file_page and page.files:
             return {"chip": None, "page": page}
         raise Rejected("NO_TEXT", "그 주소에서 글을 읽지 못했어요. 글을 복사해 붙여 주시거나 화면을 찍어서 보내 주세요.")
+    if min_english and english(page.text) < min_english:
+        return {"chip": None, "page": page, "thin": True}
     return {"chip": create_text(page.text, name=(page.title or url)[:120], url=page.url, kind="url"), "page": page}
 
 
