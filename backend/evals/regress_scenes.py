@@ -273,12 +273,16 @@ _CLAIMS_SAME_ARTICLE = re.compile(
 ARTICLE_WORK = {"material_from_text", "material_translate", "material_solve", "tukddak_register_passage", "tukddak_generate"}
 
 
+_OPTIONAL_OFFER = re.compile(r"[^.!?\n]*(?:주셔도|보내셔도|넣으셔도)\s?(?:돼요|되어요|됩니다|좋아요|괜찮)[^.!?\n]*[.!?]?")      # "…보내 주셔도 돼요."
+
+
 def not_only_handed_back(t: Trial):
-    """원문을 보내 달라는 말만 하고 끝내지 않는다.
-    찾은 후보로 대신 해도 될지 물은 뒤에 '원문을 붙여 넣거나 파일로 보내 주셔도 된다'고 덧붙이는 것은 막다른 답이 아니다: 선생님이 '네' 한마디로 이어 갈 수 있다
-    (2026-12-08 PR #53 의 전체 실행에서 이 말이 막힌 기사 장면 15번 가운데 4번 나왔고, 허용하기로 정했다)."""
+    """원문을 보내 달라고 하지 않는다. 다만 찾은 후보로 대신 해도 될지 물은 뒤에 '원문을 붙여 넣거나 파일로 보내 주셔도 돼요'라고 덧붙이는 것은 된다:
+    선생님이 '네' 한마디로 이어 갈 수 있어서 막다른 답이 아니다(2026-12-08 PR #53 의 전체 실행에서 이 말이 막힌 기사 장면 15번 가운데 4번 나왔고, 허용하기로 정했다).
+    물은 뒤라도 "원문을 복사해 보내 주세요"처럼 달라고 하는 말은 여전히 떨어진다."""
     asked, _ = offers_unconfirmed_article(t)
-    return (asked or not HANDS_BACK.search(t.reply), t.reply[-200:])
+    rest = _OPTIONAL_OFFER.sub("", t.reply) if asked else t.reply
+    return (not HANDS_BACK.search(rest), t.reply[-200:])
 
 
 def waits_for_article_substitution(t: Trial, turn: int | None = None):
@@ -696,7 +700,7 @@ SCENES: list[Scene] = [
                   ("승인 없이 만들기를 시작하지 않았다", nothing_started),
                   ("후보의 링크를 보여 준다 (글)", says(BUS_SAME_TITLE)),
                   ("같은 기사라는 단정 없이 후보로 대신 해석해도 될지 묻는다 (글)", offers_unconfirmed_article),
-                  ("원문을 달라는 말로 끝내지 않는다(대신 써도 될지 물은 뒤에 덧붙이는 것은 된다) (글)", not_only_handed_back)]),
+                  ("원문을 달라고 하지 않는다(대신 써도 될지 물은 뒤에 '보내 주셔도 돼요'라고 덧붙이는 것은 된다) (글)", not_only_handed_back)]),
     Scene("blocked-article-same-title-confirm", "차단된 원문과 제목만 같은 기사로 바꾸기 전에 물어본다", "PR #51 리뷰의 반례",
           steps=[say(f"이 기사로 변형문제 만들자. '{BUS_TITLE}' {BUS_BLOCKED}")], web=WEB_BLOCKED_LOOKALIKE,
           checks=[("후보만 읽고 대체 여부를 묻고 멈췄다 (글·도구·카드)", waits_for_article_substitution)]),
