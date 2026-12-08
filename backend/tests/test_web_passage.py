@@ -42,10 +42,11 @@ class Web:
 
     def __init__(self, results: list[dict], pages: dict[str, tuple[str, str]]) -> None:
         self.results, self.pages, self.searched, self.opened = results, pages, [], []
+        self.more: list[str] = []
 
     def search_with_summary(self, query, limit=5, style="detail"):
         self.searched.append(query)
-        return {"summary": "", "results": self.results, "more": []}
+        return {"summary": "관련 페이지가 있습니다" if self.more else "", "results": self.results, "more": self.more}
 
     def fetch(self, url, max_chars=8000, search=None, timeout_ms=25000):
         self.opened.append(url)

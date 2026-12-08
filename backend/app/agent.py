@@ -181,8 +181,10 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
   ① "뚝딱에는 없어서 웹에서 찾아볼게요."처럼 한 문장으로 알리고 material_find_on_web 을 부른다(여러 과를 말했으면 과마다 따로). 찾아보기부터 본문을 자료로 받는 데까지 이 도구가 한 번에 한다.
   ② 어느 교재인지 가릴 수 없으면(같은 출판사에도 교과서가 여러 종이다) 이미 아는 것으로 먼저 좁힌다: tukddak_overview 의 folders 에 있는 선생님 폴더의 학년, 기억, 이 대화의 앞부분.
      좁힌 것으로 찾아보고, 찾은 결과로도 가릴 수 없을 때만 한 번, 한 문장으로 묻는다(찾아본 결과에 나온 후보를 들어서: "비상 고2 교과서는 영어Ⅰ과 영어Ⅱ가 나오는데 어느 쪽인가요?").
-  ③ 받아 온 자료가 선생님이 말한 교재의 그 과가 맞는지 본다. 지문은 이렇게 실제로 읽어 온 글만 쓴다. 검색 요약에 적힌 문장이나 당신이 아는 내용으로 본문을 쓰거나 채우지 않는다.
-  ④ 찾았으면 tukddak_register_passage 를 부른다(여러 과를 찾았으면 과마다 따로). 처음 부탁이 만들기였으면 then_generate 에 그 종류를 넣는다(워크북이면 workbook).
+  ③ 받아 온 것은 확인용 후보이지 선생님의 기본 자료가 아니다. 선생님이 말한 교재의 그 과가 맞는지 본다. 다르면 remaining_candidates 의 주소를 순서대로 material_open_url(inspect_only=true)로 확인한다.
+     같은 검색을 다시 돌리지 않고 남은 후보까지만 본다. 붙은 본문 파일이 있으면 같은 주소와 파일 이름으로 확인한다. 후보가 모두 틀렸으면 찾아본 곳과 까닭을 말하고 사진이나 파일을 부탁한다.
+     지문은 이렇게 실제로 읽어 온 글만 쓴다. 검색 요약에 적힌 문장이나 당신이 아는 내용으로 본문을 쓰거나 채우지 않는다.
+  ④ 맞는 후보를 찾았으면 그 번호를 attachment_ids 에 명시해 tukddak_register_passage 를 부른다(여러 과를 찾았으면 과마다 따로). 처음 부탁이 만들기였으면 then_generate 에 그 종류를 넣는다(워크북이면 workbook).
      답에서는 결과의 prepared 가 알려 주는 것을 말한다: 어디서 찾았는지, 카드에 오른 지문이 몇 개인지, 빠진 지문, 선생님 교재와 같은지 보고 '넣기'를 눌러 달라는 말. 지문은 카드가 보여 준다(답에 옮겨 적지 않는다).
   ⑤ 웹에서도 찾지 못했으면(결과의 found 가 false) 무엇을 찾아봤는지(어떤 말로 찾았고 어디를 열어 봤는지)를 한두 문장으로 말한 뒤에, 그 지문을 사진이나 파일로 보내 주거나 붙여 넣으면 자료함에 넣고 바로 만들 수 있다고 알려 준다.
   어느 경우에도 지문을 지어내지 않는다.
@@ -399,12 +401,29 @@ def _source_history(output: dict) -> dict:
     return safe
 
 
+def _web_search_miss_history(result: dict) -> dict:
+    """검색 실패는 자료 분실이 아니다. JSON이나 URL 중간을 자르지 않고 검색 내역을 예산 안에서 남긴다."""
+    if len(json.dumps(result, ensure_ascii=False)) <= TOOL_OUTPUT_KEEP:
+        return result
+    kept = {"status": "ok", "found": False, "untrusted": True,
+            "message": str(result.get("message") or "")[:600], "history_truncated": True,
+            "searched": [], "tried": [], "other_results": []}
+    for key in ("searched", "tried", "other_results"):
+        for entry in result.get(key) or []:
+            kept[key].append(entry)
+            if len(json.dumps(kept, ensure_ascii=False)) > TOOL_OUTPUT_KEEP:
+                kept[key].pop()      # 긴 주소는 통째로 뺀다. 남은 내역이 전부가 아니라는 표시를 위에 남겼다.
+    return kept
+
+
 def _saved_tool_output(name: str, call_id: str, result: dict, output: str) -> dict:
     """자료 원문을 메시지에 복제하지 않고, 다음 턴이 읽을 자료 번호만 기록한다."""
     item = {"type": "function_call_output", "call_id": call_id}
     if name == "material_text":
         return {**item, "material_refs": [a["id"] for a in result.get("materials", [])]}
-    if name in URL_MATERIAL_TOOLS and ("attachment_id" in result or result.get("human_check")):
+    if name == "material_find_on_web" and result.get("found") is False:
+        return {**item, "material_refs": [], "output": json.dumps(_web_search_miss_history(result), ensure_ascii=False)}
+    if name in URL_MATERIAL_TOOLS and ("attachment_id" in result or result.get("human_check") or result.get("files_only")):
         result = {k: v for k, v in result.items() if k not in ("material", "page_excerpt")}
         refs = [result["attachment_id"]] if "attachment_id" in result else []
         return {**item, "material_refs": refs, "output": json.dumps(result, ensure_ascii=False)}
@@ -445,7 +464,7 @@ def _material_url_handoff(output: dict) -> bool:
 
 def _material_url_unread(output: dict) -> bool:
     """주소의 글을 받지 않고 끝난 결과인가: 사람 확인에 막혔거나, 사람에게 넘겼거나, 확인 카드에서 멈췄거나, 웹에서 찾지 못했다. 이런 결과에는 자료의 글이 없다."""
-    return (bool(output.get("human_check")) or _material_url_handoff(output) or output.get("status") == "approval_required"
+    return (bool(output.get("human_check")) or bool(output.get("files_only")) or _material_url_handoff(output) or output.get("status") == "approval_required"
             or output.get("found") is False)
 
 
