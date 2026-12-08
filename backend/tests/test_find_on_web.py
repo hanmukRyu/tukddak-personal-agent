@@ -298,11 +298,43 @@ def test_the_reader_reads_at_most_four_pages_and_the_rest_are_reported_unopened(
 def test_candidates_are_ranked_by_what_their_titles_say():
     rank = tools._candidate_rank
     assert rank("고1 영어 비상 홍민표 2과 본문 한줄 해석 Totally You!", "2") == 0 and rank("비상 고2 영어Ⅰ 3과·4과 본문", "4") == 0      # 그 과의 본문
+    assert rank("공통영어1 YBM 박준언 4과 한줄해석", "4") == 0      # 본문은 흔히 한줄해석과 함께 올라온다
     assert rank("비상(홍민표) 영어 1과", "1") == 1 and rank("[2015개정] 고교 영어1 비상(홍민표) 01과 (2021)", "1") == 1 and rank("E1_VS_L1 자료", "1") == 1
-    assert rank("영어1 11과 본문", "1") == 1 and rank("Lesson 12 본문", "1") == 1      # 다른 과다. '본문'이라고 적힌 것으로만 친다
+    assert rank("교과서 본문 모음", "3") == 1      # 과를 말하지 않고 본문이라고 적혔다
     assert rank("2015 개정 비상 교과서", "1") == 2 and rank("고등 - 영어Ⅰ(홍민표) | 중고등 비바샘", "1") == 2 and rank("NE Books – NE능률 교재 부가 학습 사이트", "2") == 2
+    # 다른 과의 글과, 과를 말하지 않고 '해석'이라고만 적힌 글은 본문일 법한 곳으로 치지 않는다(리뷰: '5과 한줄해석'이 2과를 찾을 때 먼저 읽혀 다른 과가 돌아올 수 있었다)
+    assert rank("능률(김성곤) 5과 한줄해석", "2") == 2 and rank("영어1 11과 본문", "1") == 2 and rank("Lesson 12 본문", "1") == 2
+    assert rank("영어 독해 해석 잘하는 법", "2") == 2 and rank("영어 능률(김성곤) 한줄해석 자료", "2") == 2
     assert rank("[ACE] 영어II NE능률 오선영 본문분석 2과 - 쏠북", "2") == 3 and rank("비상 3과 단어", "3") == 3
-    assert rank("공통영어1 YBM 박준언 4과 한줄해석", "4") == 0 and rank("영어 능률(김성곤) 한줄해석 자료", "2") == 1      # 본문은 흔히 한줄해석과 함께 올라온다
+
+
+def test_a_page_that_says_passage_is_opened_before_one_that_only_says_translation(tk, web):  # noqa: F811
+    """한줄해석 글 가운데는 본문이 문장마다 토막 나 있어 쓸 수 없는 곳이 있다. 같은 과라면 '본문'이라고 적힌 곳을 먼저 연다(읽을 몫 넷을 토막 난 글에 다 쓰지 않게)."""
+    lines = [(f"https://blog.example.com/line{i}", "비상 영어Ⅰ 3과 한줄해석") for i in range(4)]
+    w = web([{"title": t, "url": u} for u, t in [*lines, (BLOG, TITLE)]], {**{u: (t, LESSON) for u, t in lines}, BLOG: (TITLE, LESSON)})
+    out, _ = find(tk)
+    assert out["found"] is True and w.opened == [BLOG] and out["found_on"] == {"url": BLOG}
+
+
+def test_the_teacher_sees_what_is_being_looked_for_not_the_whole_instruction_to_the_searcher(tk, web):  # noqa: F811
+    """찾는 곳을 길게 일러 준 질문은 검색 담당에게만 간다. 화면의 '찾는 중'과 결과의 searched 에는 무엇을 찾는지만 보인다."""
+    web([], {})
+    told: list[str] = []
+    tk.thread = thread_of(say(tk.c, "워크북 필요햐"))
+    with db.acting_as(TEACHER):
+        ctx = gateway.Ctx(thread_id=tk.thread, call_id="t-find", progress=told.append)
+        out, ui = gateway.call(ctx, "material_find_on_web", ASK)
+    shown = [t for t in told if t.startswith("찾는 중")] + [s for s in ui.get("steps") or [] if s.startswith("찾는 중")] + list(out["searched"])
+    assert any("비상교육 고등학교 영어Ⅰ 3과 본문" in s for s in shown)
+    for leak in ("블로그", "붙임 파일", "출판사의 교과서 소개 페이지", "한줄해석 자료가 실린"):
+        assert not any(leak in s for s in shown), (leak, shown)
+
+
+@pytest.mark.parametrize("lesson", ["3", "3과", "Lesson 3", "제3과"])
+def test_the_lesson_is_asked_for_the_same_way_however_it_is_written(tk, web, lesson):  # noqa: F811
+    w = web([{"title": TITLE, "url": BLOG}], {BLOG: (TITLE, LESSON)})
+    out, _ = find(tk, {**ASK, "lesson": lesson})
+    assert w.searched[0].startswith("비상교육 고등학교 영어Ⅰ 3과 본문 한줄해석") and "과과" not in w.searched[0] and out["found"] is True
 
 
 def test_the_search_asks_for_what_teachers_actually_post(tk, web):  # noqa: F811
