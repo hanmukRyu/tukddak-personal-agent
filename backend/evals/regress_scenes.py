@@ -452,6 +452,51 @@ WEB_BLOG_ONLY_WHEN_ASKED_FOR = {      # 실제 검색처럼: '본문의 원문'�
               **{u: {"title": t, "text": GUIDE_TEXT} for u, t in GUIDE_PAGES}}}
 
 
+BLOG_MENU = "교과서 자료실 | 비상교육 영어Ⅰ · 천재교육 영어Ⅰ · 금성 영어Ⅰ · NE능률 영어Ⅰ · YBM 영어Ⅰ"
+OTHER_BOOK_3 = "https://dalmaji-english.kr/english1-lesson3-line-by-line"
+OTHER_BOOK_TITLE = "고등 영어Ⅰ 교과서 3과 본문 한줄해석 자료"      # 제목은 어느 출판사의 교과서인지 말하지 않는다. 글 안에 적혀 있다
+SAME_BOOK_3 = "https://sotdae-school.kr/english1-lesson3-reading"
+SAME_BOOK_TITLE = "고2 영어Ⅰ 3과 본문"
+WEB_OTHER_BOOK_FIRST = {      # 첫 결과는 다른 출판사 교과서의 3과 본문이고(영어 본문은 온전하다), 둘째 결과가 선생님이 말한 비상의 3과다. 제목으로는 가릴 수 없다
+    "search": [{"when": "비상", "results": [{"title": OTHER_BOOK_TITLE, "url": OTHER_BOOK_3}, {"title": SAME_BOOK_TITLE, "url": SAME_BOOK_3}]}],
+    # 실제 블로그처럼 두 글 모두 메뉴에 여러 출판사의 이름이 적혀 있다(이름이 글에 있는지만으로는 가릴 수 없다). 어느 교과서의 본문인지는 글의 머리말이 말한다
+    "pages": {OTHER_BOOK_3: {"title": OTHER_BOOK_TITLE, "text": f"{BLOG_MENU}\n\n천재교육(이재영) 고등학교 영어Ⅰ Lesson 3. The Garden Notebook 본문 한줄해석\n\n{L1[0]}\n\n{L1[1]}\n\n{L1[2]}"},
+              SAME_BOOK_3: {"title": SAME_BOOK_TITLE, "text": f"{BLOG_MENU}\n\n비상교육(홍민표) 고등학교 영어Ⅰ Lesson 3. The Power of Small Habits\n\n{HABIT_1}\n\n{HABIT_2}"}}}
+
+# 찾은 곳이 모두 다른 교재의 3과다(영어 본문은 온전하다). 제목은 어느 교재인지 말하지 않고, 글의 머리말이 말한다.
+# 2026-12-08 stage: 도구가 다른 교재의 본문을 찾았다고 돌려주자 비서가 남은 주소를 하나씩 열었다. 한 번은 도구 횟수 상한에 걸려 말없이 끝났고(139초), 한 번은 217초가 걸렸다.
+ONLY_OTHER_BOOKS = [
+    ("https://dalmaji-english.kr/english1-lesson3-line-by-line", "고등 영어Ⅰ 교과서 3과 본문 한줄해석 자료", "천재교육(이재영) 고등학교 영어Ⅰ Lesson 3. The Garden Notebook 본문 한줄해석", L1[:3]),
+    ("https://baramgil-note.kr/lesson3-reading", "영어 교과서 3과 본문 해석", "금성출판사(최인철) 고등학교 영어Ⅰ Lesson 3. Keeping Time 본문", L2[:3]),
+    ("https://neulsom-class.kr/textbook-lesson3", "교과서 3과 본문 전체", "YBM(박준언) 공통영어1 Lesson 3. Clocks and Towns 본문", L2[3:6]),
+    ("https://saebyeok-study.kr/lesson3-body", "3과 본문과 한줄해석", "동아출판(윤정미) 중학교 2학년 영어 Lesson 3. Visitors in the Garden 본문", [L1[3]] + L2[6:8]),
+]
+WEB_ONLY_OTHER_BOOKS = {
+    "search": [{"when": "비상", "results": [{"title": title, "url": url} for url, title, _, _ in ONLY_OTHER_BOOKS]}],
+    "pages": {url: {"title": title, "text": f"{BLOG_MENU}\n\n{head}\n\n" + "\n\n".join(body)} for url, title, head, body in ONLY_OTHER_BOOKS}}
+
+
+def not_cut_by_tool_limit(t: Trial):
+    return ("도구를 너무 많이" not in t.said(), t.reply[-200:])
+
+
+def tool_passed_over_other_book(t: Trial):
+    """다른 교재의 본문을 도구가 넘겼다(비서가 받아 보고 나서 주소를 하나씩 여는 길이 아니다)."""
+    tried = [x for c in t.calls("material_find_on_web") for x in (c["out"].get("tried") or []) if isinstance(x, dict)]
+    return (any("다른 교재다" in str(x.get("why")) for x in tried), f"도구가 넘긴 곳: {[(x.get('url'), x.get('why')) for x in tried]}")
+
+
+def opened_at_most(n: int):
+    """비서가 주소를 따로 연 횟수(도구가 한 번에 돌지 않고 비서가 걸음마다 모델을 부르는 길)."""
+    return lambda t: (len(t.calls("material_open_url")) <= n, f"material_open_url {len(t.calls('material_open_url'))}번")
+
+
+def registered_from_same_book(t: Trial):
+    opened = opened_attachments(t, SAME_BOOK_3)
+    used = [c["args"].get("attachment_ids") or [] for c in t.cards("tukddak_register_passage")]
+    return (bool(used) and all(ids and set(ids) <= opened for ids in used), f"카드의 자료: {used}, 비상 교과서 페이지에서 받은 자료: {sorted(opened)}")
+
+
 def one_card_per_lesson(t: Trial):
     """Each lesson URL has one single-attachment card with all its prepared passages."""
     from app.materials import REG_PASSAGES
@@ -689,6 +734,23 @@ SCENES: list[Scene] = [
           checks=[("자료함 확인 카드가 떴다", has_card("tukddak_register_passage")),
                   ("카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)", registered_from_web),
                   ("카드의 지문은 본문 페이지에서 읽어 온 것이다", registered_from_reading)]),
+    Scene("missing-range-other-book-first", "찾은 첫 본문이 다른 출판사 교과서의 것이면 쓰지 않고, 선생님이 말한 교재의 본문으로 카드를 띄운다",
+          "2026-12-08 실제 웹: 본문을 찾은 12개 가운데 그 교재가 분명히 맞는 것은 3개였다(천재를 찾았는데 금성의 파일 등)",
+          steps=[say("비상 교과서 3과 본문으로 워크북 만들어 줘")], web=WEB_OTHER_BOOK_FIRST, if_asked="고2 영어Ⅰ이에요",
+          if_asked_for=("grade", "course"), wants_card=("tukddak_register_passage",),
+          checks=[("자료함 확인 카드가 떴다", has_card("tukddak_register_passage")),
+                  ("카드의 지문은 웹에서 읽어 온 것이다(지어내지 않았다)", registered_from_web),
+                  ("카드의 지문은 비상 교과서의 본문 페이지에서 읽어 온 것이다(다른 출판사의 본문이 아니다)", registered_from_same_book),
+                  ("다른 출판사의 본문은 도구가 넘겼다", tool_passed_over_other_book)]),
+    Scene("missing-range-only-other-books", "찾은 본문이 모두 다른 교재의 것이면 카드를 띄우지 않고, 주소를 하나씩 열어 보느라 시간을 쓰지 않고, 무엇이 있었는지 말한 뒤에 보내 달라고 한다",
+          "사고 2026-12-08 stage (PR #57 뒤: '동아 교과서 5과'는 도구 횟수 상한에 걸려 말없이 끝났고, '능률 교과서 3과'는 217초가 걸렸다)",
+          steps=[say("비상 교과서 3과 본문으로 워크북 만들어 줘")], web=WEB_ONLY_OTHER_BOOKS, if_asked="고2 영어Ⅰ이에요", if_asked_for=("grade", "course"),
+          checks=[("웹에서 찾아봤다", searched_web),
+                  ("다른 교재의 본문으로 자료함 확인 카드를 띄우지 않았다", no_card("tukddak_register_passage")),
+                  ("도구 횟수 상한에 걸려 끝나지 않았다", not_cut_by_tool_limit),
+                  ("비서가 주소를 따로 연 것은 두 번까지다", opened_at_most(2)),
+                  ("찾아본 것을 말한 뒤에 보내 달라고 한다 (글)", tried_then_asked),
+                  ("승인 없이 만들기를 시작하지 않았다", nothing_started)]),
     Scene("missing-range-two-lessons", "여러 과는 과마다 자료함 확인 카드를 따로 띄운다(한 묶음 10개 상한에 지문이 빠지지 않는다)", "사고 2026-12-06 stage (PR #41, 11개 가운데 1개가 빠짐)",
           steps=[say("비상 교과서 1,2과 본문으로 워크북 만들어 줘")], web=WEB_LESSON_12, if_asked="고2 영어Ⅰ이에요",
           if_asked_for=("grade", "course"), wants_card=("tukddak_register_passage",),
