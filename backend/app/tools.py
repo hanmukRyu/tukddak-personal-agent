@@ -1707,7 +1707,7 @@ def _chat_recall(ctx: Ctx, a: dict) -> dict:
     from . import segments
 
     if "message" in a:
-        out = segments.card_page(a["message"], a.get("offset", 0))
+        out = segments.card_page(a["message"], a.get("offset", 0), ctx.thread_id)
         return {**out, "ui_summary": "지난 카드의 내용을 찾아봤어요" if out["found"] else "지난 카드를 찾지 못했어요"}
     if a.get("first"):      # 순서로 묻는 말: 맨 처음, 오늘의 처음, 하던 이야기의 처음에 선생님이 한 말
         out = segments.firsts(ctx.thread_id)
