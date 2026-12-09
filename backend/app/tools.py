@@ -1706,6 +1706,9 @@ def _story_number(v: Any) -> int | None:
 def _chat_recall(ctx: Ctx, a: dict) -> dict:
     from . import segments
 
+    if "message" in a:
+        out = segments.card_page(a["message"], a.get("offset", 0))
+        return {**out, "ui_summary": "지난 카드의 내용을 찾아봤어요" if out["found"] else "지난 카드를 찾지 못했어요"}
     if a.get("first"):      # 순서로 묻는 말: 맨 처음, 오늘의 처음, 하던 이야기의 처음에 선생님이 한 말
         out = segments.firsts(ctx.thread_id)
         return {**out, "ui_summary": "처음에 하신 말을 찾아봤어요" if out["found"] else "앞서 하신 말을 찾지 못했어요"}
@@ -1720,17 +1723,20 @@ def _chat_recall(ctx: Ctx, a: dict) -> dict:
 
 
 register(ToolSpec(
-    name="chat_recall", version="v2", tier="T0",
+    name="chat_recall", version="v3", tier="T0",
     description="이 채팅의 지난 이야기에서 찾아온다. 선생님이 예전에 나눈 이야기를 가리키는데(아까 그거, 지난번에 만든 것, 저번에 찾은 곳) "
                 "필요한 구체적인 내용(범위, 문항 수, 이름, 날짜, 결과)이 지금 대화에 없을 때, 되묻기 전에 쓴다. 세 가지 가운데 하나로 부른다. "
                 "① story: 어느 이야기인지 알 때 그 이야기의 번호(대화에 옮겨 적힌 '이야기 #번호'나 지난 이야기 목록의 '#번호'). 그 이야기의 끝부분에 오간 말을 그대로 펼친다. "
                 "옮겨 적은 대화에서 내 답이 '싣지 않았다'로 가려져 있을 때도 이것으로 펼친다. "
                 "② query: 어느 이야기인지 모를 때 찾을 이야기의 핵심 낱말(예: '2학년 3과 변형문제 문항 수', '제주 숙소 후보'). "
                 "③ first=true: 순서로 묻는 말('내가 처음에 뭐라고 부탁했지?')일 때. 선생님이 이 채팅의 맨 처음, 오늘의 처음, 하던 이야기의 처음에 한 말을 그대로 돌려준다. "
-                "결과의 about 은 그 이야기의 요약, notes 는 정해졌던 값의 메모, said 는 그때 오간 말이다. 결과에 없는 것은 지어내지 않는다.",
+                "결과의 about 은 그 이야기의 요약, notes 는 정해졌던 값의 메모, said 는 그때 오간 말이다. "
+                "카드가 잘렸으면 안내된 message(메시지 번호)와 offset 으로 나머지를 읽는다. next 가 있으면 그 인자로 이어 읽는다. 결과에 없는 것은 지어내지 않는다.",
     parameters={"type": "object", "properties": {
         "story": {"type": "integer", "description": "펼칠 이야기의 번호"},
         "query": {"type": "string", "description": "찾을 이야기의 핵심 낱말"},
+        "message": {"type": "integer", "description": "잘린 카드의 안내나 next 에 나온 메시지 번호"},
+        "offset": {"type": "integer", "minimum": 0, "description": "카드의 글을 이어 읽을 위치. 처음부터 읽으면 0"},
         "first": {"type": "boolean", "description": "순서로 묻는 말이면 true"}}, "required": []},
     handler=_chat_recall,
     preview=lambda a: "처음에 하신 말 찾기" if a.get("first") else "지난 이야기 다시 보기" if _story_number(a.get("story")) is not None else f"지난 이야기 찾기: {a.get('query')}",

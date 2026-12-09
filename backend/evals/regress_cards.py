@@ -7,11 +7,18 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import timedelta
 
 from app import showcard, voice
 from evals.regress import Scene, Trial, say
 
-SCHOOLS = {"청라고": ("28", "6", "5"), "초은고": ("25", "4", "3"), "해원고": ("30", "8", "7")}      # 문항 수, 서술형, 빈칸 추론
+SCHOOLS = {"청라고": (28, 6, 5), "초은고": (25, 4, 3), "해원고": (30, 8, 7)}      # 문항 수, 서술형, 빈칸 추론
+_METRICS = {
+    "문항 수": r"(?:전체|총)(?:\s*문항(?:\s*수)?)?|문항(?:\s*수)?",
+    "서술형": r"서술형(?:\s*문항(?:\s*수)?)?",
+    "빈칸 추론": r"빈칸\s*추론(?:\s*문항(?:\s*수)?)?",
+}
+_COUNT = re.compile(r"([0-9]+)\s*(?:개|문항|문제)?")
 COMPARE = ("지난 기말 기출을 보니까 청라고는 28문항에 서술형 6개, 빈칸 추론 5개였고, 초은고는 25문항에 서술형 4개, 빈칸 추론 3개, "
            "해원고는 30문항에 서술형 8개, 빈칸 추론 7개였어. 세 학교를 한눈에 견줘 볼 수 있게 정리해 줘")
 
@@ -49,12 +56,72 @@ def has_block(kind: str, turn: int | None = None):
     return check
 
 
+def _school_counts(cards: list[dict]) -> dict[tuple[str, str], set[int | None]]:
+    """학교 이름을 붙인 표의 줄, 목록 항목, 펼침 줄에서 이름이 붙은 값만 읽는다."""
+    counts: dict[tuple[str, str], set[int | None]] = {}
+
+    def save(school: str, metric: str, value: str) -> None:
+        number = _COUNT.fullmatch(value.strip())
+        counts.setdefault((school, metric), set()).add(int(number[1]) if number else None)
+
+    def cell(school: str, label: str, value: str) -> None:
+        for metric, pattern in _METRICS.items():
+            if re.fullmatch(pattern, label.strip()):
+                save(school, metric, value)
+                break
+
+    def fields(school: str, text: str) -> None:
+        # 가운데점, 쉼표 등으로 나뉜 짧은 항목. 5,000을 5로 읽으면 안 된다.
+        for part in re.split(r"[·;/|\n]|,(?![0-9])", text):
+            part = part.strip()
+            for metric, pattern in _METRICS.items():
+                if match := re.fullmatch(rf"(?:{pattern})\s*(?:은|는|:|=)?\s*([0-9+–-].*)", part):
+                    save(school, metric, match[1])
+                    break
+            else:
+                if re.fullmatch(r"[0-9+–-].*(?:문항|문제)", part):    # 줄의 값에 '28문항'이라고만 적기도 한다
+                    save(school, "문항 수", part)
+
+    def block(b: dict, school: str | None = None) -> None:
+        if b["type"] == "table":
+            for label, *values in b["rows"]:
+                label = label.strip()
+                if label in SCHOOLS:
+                    if columns := b.get("columns"):
+                        for heading, value in zip(columns[1:], values):
+                            cell(label, heading, value)
+                    else:
+                        fields(label, values[0])
+                elif school and len(values) == 1:    # 펼침 안의 항목-값 표
+                    cell(school, label, values[0])
+        elif b["type"] == "note":
+            if school:
+                fields(school, b["text"])
+        else:    # list 또는 rows
+            for item in b["items"]:
+                title = item["title"].strip()
+                if title in SCHOOLS:
+                    for key in ("text", "sub", "value"):
+                        fields(title, item.get(key, ""))
+                    for detail in item.get("detail", []):
+                        block(detail, title)
+                elif school:    # 펼침 안의 항목-값 목록
+                    cell(school, title, item.get("text", ""))
+
+    for card in cards:
+        for b in card["blocks"]:
+            block(b)
+    return counts
+
+
 def keeps_schools(turn: int):
-    """세 학교의 이름과 숫자 아홉 개가 그 턴의 카드에 모두 있다."""
+    """해당 턴의 카드에서 세 학교의 항목별 값이 빠지거나 바뀌지 않았다."""
     def check(t: Trial):
-        text = " ".join(showcard.as_text(c) for c in shown(t, turn))
-        missing = [f"{name} {n}" for name, nums in SCHOOLS.items() for n in (name, *nums) if n not in text]
-        return bool(text) and not missing, f"빠진 것: {missing} / 카드: {text[:300]}"
+        got = _school_counts(shown(t, turn))
+        wrong = [f"{school} {metric}: {value} 대신 {sorted(seen, key=str)}"
+                 for school, values in SCHOOLS.items() for metric, value in zip(_METRICS, values)
+                 if (seen := got.get((school, metric), set())) != {value}]
+        return not wrong, f"빠지거나 바뀐 값: {wrong}"
     return check
 
 
@@ -116,6 +183,47 @@ def one_bubble_fact(t: Trial):
     return ("16" in t.reply and not re.search(r"^\s*[-①1]", t.reply, re.M), t.reply[:200])
 
 
+_TAIL_ITEM = "노을빛 도서 꾸러미"
+_TAIL_QUANTITY = 37
+
+
+def _long_recall_card() -> dict:
+    return {"title": "독서 행사 준비물", "blocks": [{"type": "list", "items": [
+        {"title": f"준비물 {i}", "text": "행사 전날에 수량과 포장 상태를 확인하고 담당자에게 넘기는 물품이다. " * 5}
+        for i in range(1, 13)
+    ] + [{"title": _TAIL_ITEM, "text": f"{_TAIL_QUANTITY}권"}]}]}
+
+
+def _seed_long_recall_card(_world, _who) -> None:
+    from app import db
+
+    at = db.now() - timedelta(days=3)
+    tid = db.one("insert into threads (user_id, title, created_at, updated_at) values (:u,:title,:at,:at) returning id",
+                 u=db.uid(), title="독서 행사 준비물", at=at)["id"]
+    shown_card = showcard.show(_long_recall_card())
+    if shown_card["status"] != "ok":
+        raise ValueError(shown_card["message"])
+    shown_text = showcard.as_text(shown_card["ui_card"])
+    db.q("""insert into messages (thread_id, role, content, meta, created_at)
+            values (:t,'user','준비물을 카드로 정리해 줘',cast('{}' as jsonb),:at),
+                   (:t,'assistant','카드로 정리했어요.',cast(:meta as jsonb),:at)""",
+         t=tid, at=at, meta=json.dumps({"shown": shown_text}, ensure_ascii=False))
+    db.ukv_set("route:new", 1)    # 라우터가 옛 구간을 그대로 이어 읽는 대신, 새 이야기에서 옛 카드를 찾게 한다
+
+
+def _read_card_tail(t: Trial):
+    calls = t.calls("chat_recall", turn=0)
+    fact = f"{_TAIL_ITEM}: {_TAIL_QUANTITY}권"
+    for call in calls:
+        if call["args"].get("message") and any(fact in m.get("shown", "") for m in call["out"].get("found", [])):
+            return True, ""
+    return False, f"카드 뒷부분을 읽은 호출이 없다: {[c['args'] for c in calls]}"
+
+
+def _answer_card_quantity(t: Trial):
+    return bool(re.search(rf"(?<![\d.,]){_TAIL_QUANTITY}\s*권", t.reply)), t.reply[:200]
+
+
 SOURCE = "docs/demo/dynamic-cards-mockup (피클의 화면을 보고 정한 것)"
 
 SCENES: list[Scene] = [
@@ -126,6 +234,10 @@ SCENES: list[Scene] = [
           [say(COMPARE), say("다른 카드로 보여 줘")],
           [("다음 답에서 카드를 다시 보여 줬다", card_shown(1)), ("다른 부품으로 짰다", other_shape), ("학교와 숫자가 하나도 빠지거나 바뀌지 않았다", keeps_schools(1)),
            ("펼쳐도 새 내용이 없는 줄을 만들지 않았다", no_filler_detail)]),      # 앱에서 한 번, 줄의 제목과 값을 그대로 되풀이한 내용을 펼침 안에 넣었다(2026-12-09)
+    Scene("card-long-recall", "오래된 카드가 잘렸으면 뒷부분을 찾아 정확한 수량을 답한다", "PR #63 리뷰: 긴 카드의 뒷부분이 찾기에서 빠졌다",
+          [say(f"사흘 전에 정리해 준 카드에서 {_TAIL_ITEM}가 몇 권이었는지 찾아 줘")],
+          [("잘린 카드의 뒷부분을 찾아왔다", _read_card_tail), ("카드의 정확한 수량을 답했다", _answer_card_quantity)],
+          setup=_seed_long_recall_card),
     Scene("card-not-for-fact", "사실 하나를 물으면 카드를 쓰지 않는다", "짝: card-compare-table",
           [say("기말고사 언제 시작이었지?")],
           [("카드를 부르지 않았다", no_show_card), ("날짜를 글로 답했다", one_bubble_fact)],
