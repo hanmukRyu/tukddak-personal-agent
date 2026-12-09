@@ -89,7 +89,7 @@ _QUOTE = re.compile(r"\"[^\"\n]*\"|“[^”\n]*”|‘[^’\n]*’|\[[^\]\n]*\]\
 _LAUGH = re.compile(r"[ㅋㅎ]{2,}")
 _LOUD_EMOJI = re.compile(r"[🎉🎊🥹]")
 _EMOJI = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
-_EMOTICON = re.compile(r"[ㅠㅜ]|(?<![0-9A-Za-z]):-?\)(?!\S)|\^\^")      # ㅠ, :), ^^. 시각 뒤의 괄호("16:)")는 세지 않는다
+_EMOTICON = re.compile(r"[ㅠㅜ]|(?<![0-9A-Za-z]):-?\)(?![0-9A-Za-z가-힣])|\^\^")      # ㅠ, :), ^^. 뒤에 문장부호가 붙어도 센다(":)!"). 시각 뒤의 괄호("16:)")는 세지 않는다
 
 
 def _b_final(ch: str) -> bool:
