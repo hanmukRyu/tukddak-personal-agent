@@ -50,6 +50,7 @@ RECALL_SEGMENTS, RECALL_LINES, RECALL_LINE, RECALL_MIN = 3, 6, 300, 0.15
 HEAD_NOTES = 700                                   # 지금 구간의 앞부분 메모의 글자 수
 # 모델 입력에 옮겨 적는 다른 구간의 최근 대화: 메시지 수, 얼마나 최근 것까지, 한 줄의 글자 수, 모두 합친 글자 수
 RECENT_MESSAGES, RECENT_AGE, RECENT_LINE, RECENT_CHARS = 10, timedelta(hours=6), 500, 3000
+SHOWN_LINE = 2000                                  # 지난 말을 옮겨 적을 때 그 답에 붙은 보여 주는 카드의 내용에 따로 주는 글자 수(한 줄의 상한과 따로 센다)
 STORY_LINES, STORY_LINE = 12, 1200                 # chat_recall 이 이야기 하나를 번호로 펼칠 때: 끝부분의 메시지 수, 한 줄의 글자 수
 APP_KINDS = ("usage", "briefing")                  # 앱이 먼저 남긴 구간. 선생님이 거기서 말하거나 확인 카드를 승인한 적이 없으면 채팅의 끝일 때만 이을 수 있다
 HIDDEN = "(웹이나 보낸 자료를 읽고 한 답이라 싣지 않았다)"
@@ -251,7 +252,7 @@ def _speaker(m: dict, tainted: bool, clip: int = 200, cards: bool = False) -> st
     who = "비서" if m["role"] == "assistant" else "앱 알림"
     if tainted:
         return f"{who}: {HIDDEN}"
-    body = m["content"][:clip].replace("\n", " ") + (" " + _card_facts(m["meta"])[:400] if cards else "")
+    body = m["content"][:clip].replace("\n", " ") + (" " + (_card_facts(m["meta"])[:400] + " " + _shown(m["meta"], 400)).strip() if cards else "")
     return f"{who}: {body.strip()}"
 
 
@@ -414,6 +415,13 @@ def _card_facts(meta: dict | None) -> str:
     return " ".join(out)
 
 
+def _shown(meta: dict | None, clip: int = SHOWN_LINE) -> str:
+    """그 답에 붙은 보여 주는 카드의 내용(app/showcard.py). 카드의 내용은 답의 글이 아니라 여기에 있다.
+    상한에서 잘랐으면 잘렸다고 적는다. 적지 않으면 모델이 앞부분만 보고 "지난번 카드"를 다 본 것처럼 다시 보여 준다."""
+    text = (meta or {}).get("shown") or ""
+    return text if len(text) <= clip else text[:clip] + " …(카드의 뒷부분은 싣지 않았다. 다 보려면 chat_recall 의 story 로 그 이야기를 펼친다)"
+
+
 def _recall_line(m: dict, clip: int = RECALL_LINE, stamp: str = "%m/%d") -> str | None:
     if m["role"] == "user":
         if memory.pasted_attachment_id(m) is not None:
@@ -421,8 +429,8 @@ def _recall_line(m: dict, clip: int = RECALL_LINE, stamp: str = "%m/%d") -> str 
         who, body = "선생님", m["content"]
     else:
         who, body = ("비서" if m["role"] == "assistant" else "앱 알림"), (m["content"] + " " + _card_facts(m["meta"])).strip()
-    body = body.replace("\n", " ").strip()
-    return f"{db.fmt(m['created_at'].astimezone(db.KST), stamp)} {who}: {body[:clip]}" if body else None
+    body = (body.replace("\n", " ").strip()[:clip] + " " + _shown(m["meta"])).strip()      # 카드의 내용은 한 줄의 상한에 잘리지 않게 따로 붙인다
+    return f"{db.fmt(m['created_at'].astimezone(db.KST), stamp)} {who}: {body}" if body else None
 
 
 def story(story_id: int, thread_id: int | None) -> dict:
@@ -473,9 +481,14 @@ def _head_lines(thread_id: int | None, query: str, pats: list[str]) -> list[str]
     if not start or not pats or not db.one("select 1 as x from threads where id=:t and user_id=:u and not private", t=thread_id, u=db.uid()):
         return []
     rows = db.q("""select id, thread_id, role, content, meta, created_at from messages
-                   where thread_id=:t and id < :s and content ilike any(:p) order by id desc limit 100""", t=thread_id, s=start, p=pats)
-    best = sorted(rows, key=lambda m: -overlap(query, m["content"][:2000]))[:RECALL_LINES]
+                   where thread_id=:t and id < :s and (content ilike any(:p) or meta->>'shown' ilike any(:p)) order by id desc limit 100""", t=thread_id, s=start, p=pats)
+    best = sorted(rows, key=lambda m: -overlap(query, _searched(m)))[:RECALL_LINES]
     return [x for x in (_recall_line(m) for m in sorted(best, key=lambda m: m["id"])) if x]
+
+
+def _searched(m: dict) -> str:
+    """낱말로 찾을 때 보는 글: 메시지의 글과, 그 답에 붙은 보여 주는 카드의 내용."""
+    return (m["content"] + " " + _shown(m["meta"]))[:2000]
 
 
 def recall(query: str, thread_id: int | None) -> dict:
@@ -492,11 +505,11 @@ def recall(query: str, thread_id: int | None) -> dict:
         return {"status": "ok", "found": earlier, **({} if earlier else {"message": "지난 이야기에서 찾지 못했다. 지어내지 말고 선생님께 묻는다."})}
     by_id = {s["id"]: s for s in segs}
     hits = db.q("""select id, thread_id, role, content, meta, created_at from messages
-                   where thread_id = any(:ids) and content ilike any(:p) order by id desc limit 400""", ids=list(by_id), p=pats) if pats else []
+                   where thread_id = any(:ids) and (content ilike any(:p) or meta->>'shown' ilike any(:p)) order by id desc limit 400""", ids=list(by_id), p=pats) if pats else []
     best: dict[int, float] = {s["id"]: overlap(query, _doc(s)) for s in segs}
     lines: dict[int, list[tuple[float, dict]]] = {}
     for m in hits:
-        score = overlap(query, m["content"][:2000])
+        score = overlap(query, _searched(m))
         lines.setdefault(m["thread_id"], []).append((score, m))
         best[m["thread_id"]] = max(best[m["thread_id"]], score)
     top = [i for i in sorted(best, key=lambda i: (-best[i], -by_id[i]["last_id"])) if best[i] >= RECALL_MIN][:RECALL_SEGMENTS]

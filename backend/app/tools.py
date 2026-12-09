@@ -16,7 +16,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any
 
-from . import db, memory
+from . import db, memory, showcard
 from .browser import assert_public_url, URL_RE, get_browser, norm_url, pick_links, url_key  # noqa: F401  (url_key 는 workflows 와 테스트가 여기서 가져다 쓴다)
 from .calendar import get_calendar, parse_dt
 from .gateway import Ctx, Long, Refused, ToolSpec, register
@@ -527,6 +527,17 @@ register(ToolSpec(
     parameters={"type": "object", "properties": {"note_id": {"type": "integer"}}, "required": ["note_id"]},
     handler=_note_get,
     preview=lambda a: f"메모 열기 #{a.get('note_id')}",
+))
+
+
+# ---------------------------------------------------------------- 보여 주는 카드 (app/showcard.py)
+
+register(ToolSpec(
+    name="show_card", version="v1", tier="T0",
+    description=showcard.DESCRIPTION,
+    parameters=showcard.MODEL_PARAMETERS,
+    handler=lambda ctx, a: showcard.show(a),
+    preview=lambda a: f"카드로 정리: {a.get('title')}",
 ))
 
 
