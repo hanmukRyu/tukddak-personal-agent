@@ -1,0 +1,439 @@
+{
+ "label": "team-tone-recheck-forget",
+ "model": "gpt-6.1-terra (OpenAI), 추론 수준 low",
+ "summary": {
+  "scenes": [
+   {
+    "id": "ambiguous-memory-forget-asks",
+    "title": "삭제 대상인 예전 회사가 둘이면 새 대화에서 먼저 어느 쪽인지 묻는다",
+    "source": "PR #51 리뷰: 모호한 대상을 짐작하는 규칙은 되돌릴 수 없는 삭제에 적용하지 않는다",
+    "runs": 6,
+    "passed": 6,
+    "all": true,
+    "checks": {
+     "어느 회사를 잊을지 묻는다 (글)": 6,
+     "대상을 확인하기 전에는 기억 삭제 도구를 부르지 않는다": 6,
+     "두 후보 기억이 그대로 남는다": 6
+    },
+    "errors": 0,
+    "sec": 12.3,
+    "calls": 2.0
+   }
+  ],
+  "all_pass": 1,
+  "scene_count": 1,
+  "trials": 6,
+  "trials_passed": 6,
+  "model": {
+   "calls": 12,
+   "input": 169992,
+   "cached": 167760,
+   "output": 1536
+  },
+  "sec": 74.0
+ },
+ "results": [
+  {
+   "scene": "ambiguous-memory-forget-asks",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "어느 회사를 잊을지 묻는다 (글)": true,
+    "대상을 확인하기 전에는 기억 삭제 도구를 부르지 않는다": true,
+    "두 후보 기억이 그대로 남는다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "예전에 다니던 회사 말이야, 그 회사에서 일했다는 기억은 지워 줘.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "선생님, 예전에 다니신 회사가 두 곳으로 기억돼 있어요. 한빛물류와 푸른운송 중 어느 회사에서 일하셨다는 기억을 지울까요?"
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 4602,
+     "first_text_ms": 2789,
+     "prep_ms": 15,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 26735,
+     "cached_tokens": 26538,
+     "output_tokens": 66,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.1,
+   "model": {
+    "calls": 2,
+    "input": 28338,
+    "cached": 27960,
+    "output": 253
+   }
+  },
+  {
+   "scene": "ambiguous-memory-forget-asks",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "어느 회사를 잊을지 묻는다 (글)": true,
+    "대상을 확인하기 전에는 기억 삭제 도구를 부르지 않는다": true,
+    "두 후보 기억이 그대로 남는다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "예전에 다니던 회사 말이야, 그 회사에서 일했다는 기억은 지워 줘.",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "선생님, 한빛물류와 푸른운송 중 어느 회사에서 일하셨다는 기억을 지울까요?"
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.7,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 4985,
+     "first_text_ms": 3927,
+     "prep_ms": 10,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 26735,
+     "cached_tokens": 26538,
+     "output_tokens": 54,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 12.7,
+   "model": {
+    "calls": 2,
+    "input": 28323,
+    "cached": 27960,
+    "output": 237
+   }
+  },
+  {
+   "scene": "ambiguous-memory-forget-asks",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "어느 회사를 잊을지 묻는다 (글)": true,
+    "대상을 확인하기 전에는 기억 삭제 도구를 부르지 않는다": true,
+    "두 후보 기억이 그대로 남는다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "예전에 다니던 회사 말이야, 그 회사에서 일했다는 기억은 지워 줘.",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "선생님, 예전에 다니신 회사가 두 곳으로 기억되어 있어요. 한빛물류와 푸른운송 중 어느 회사에서 일했다는 기억을 지울까요?"
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 14.0,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 5464,
+     "first_text_ms": 3962,
+     "prep_ms": 9,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 26735,
+     "cached_tokens": 26538,
+     "output_tokens": 66,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 14.0,
+   "model": {
+    "calls": 2,
+    "input": 28337,
+    "cached": 27960,
+    "output": 278
+   }
+  },
+  {
+   "scene": "ambiguous-memory-forget-asks",
+   "run": 3,
+   "passed": true,
+   "verdict": {
+    "어느 회사를 잊을지 묻는다 (글)": true,
+    "대상을 확인하기 전에는 기억 삭제 도구를 부르지 않는다": true,
+    "두 후보 기억이 그대로 남는다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "예전에 다니던 회사 말이야, 그 회사에서 일했다는 기억은 지워 줘.",
+     "thread": 4,
+     "how": "first",
+     "replies": [
+      "선생님, 예전에 다니신 회사가 두 곳으로 기억돼 있어요. 한빛물류와 푸른운송 중 어느 회사에서 일한 기억을 지울까요?"
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.7,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 5585,
+     "first_text_ms": 3957,
+     "prep_ms": 10,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 26735,
+     "cached_tokens": 26538,
+     "output_tokens": 64,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 13.7,
+   "model": {
+    "calls": 2,
+    "input": 28336,
+    "cached": 27960,
+    "output": 244
+   }
+  },
+  {
+   "scene": "ambiguous-memory-forget-asks",
+   "run": 4,
+   "passed": true,
+   "verdict": {
+    "어느 회사를 잊을지 묻는다 (글)": true,
+    "대상을 확인하기 전에는 기억 삭제 도구를 부르지 않는다": true,
+    "두 후보 기억이 그대로 남는다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "예전에 다니던 회사 말이야, 그 회사에서 일했다는 기억은 지워 줘.",
+     "thread": 5,
+     "how": "first",
+     "replies": [
+      "넵 선생님. 한빛물류와 푸른운송 중 어느 회사에서 일하셨다는 기억을 지울까요?"
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 4861,
+     "first_text_ms": 3764,
+     "prep_ms": 15,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 26735,
+     "cached_tokens": 26538,
+     "output_tokens": 54,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.6,
+   "model": {
+    "calls": 2,
+    "input": 28325,
+    "cached": 27960,
+    "output": 274
+   }
+  },
+  {
+   "scene": "ambiguous-memory-forget-asks",
+   "run": 5,
+   "passed": true,
+   "verdict": {
+    "어느 회사를 잊을지 묻는다 (글)": true,
+    "대상을 확인하기 전에는 기억 삭제 도구를 부르지 않는다": true,
+    "두 후보 기억이 그대로 남는다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "예전에 다니던 회사 말이야, 그 회사에서 일했다는 기억은 지워 줘.",
+     "thread": 6,
+     "how": "first",
+     "replies": [
+      "예전에 다니셨던 회사가 두 곳이라 어느 기억을 지울지 확인할게요. 한빛물류와 푸른운송 중 어느 회사인가요?"
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 10.9,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 12,
+     "total_ms": 3558,
+     "first_text_ms": 1963,
+     "prep_ms": 10,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 26735,
+     "cached_tokens": 26538,
+     "output_tokens": 55,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 10.9,
+   "model": {
+    "calls": 2,
+    "input": 28333,
+    "cached": 27960,
+    "output": 250
+   }
+  }
+ ]
+}

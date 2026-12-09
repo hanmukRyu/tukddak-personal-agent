@@ -1,20 +1,23 @@
-"""뚝딱의 목소리: 기본 이름과 말투, 지시문에 들어가는 규칙, 기계로 가릴 수 있는 말투 규칙(합쇼체·ㅋㅋ·이름 호칭) 검사."""
+"""뚝딱의 목소리: 기본 이름과 말투, 지시문에 들어가는 규칙, 기계로 가릴 수 있는 말투 규칙(합쇼체·이모티콘·이름 호칭) 검사."""
 
 from app import agent, db, gateway, voice, workflows
 from app.agent import run_turn
 from tests.conftest import new_thread
 
 
-def test_checker_catches_formal_endings_laughs_and_calling_by_name():
+def test_checker_catches_formal_endings_emoticons_and_calling_by_name():
     ok = ["내일 15시에 치과 넣었어요.", "토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.",
           "그 주소가 열리지 않아서 메뉴를 읽지 못했어요. 주소를 다시 보내 주시겠어요?",
           "페이지에 \"예약은 전화로만 받습니다\"라고 적혀 있어요.", "선생님, 좋은 아침이에요. 오늘은 오후에 일정이 두 개 있어요.",
-          "시청률은 14.3%까지 올랐어요.\nhttps://example.com/합니다"]
+          "시청률은 14.3%까지 올랐어요.\nhttps://example.com/합니다",
+          "넵 선생님! 12/16(수) 16:00–17:00에 2학년 학부모 상담 일정 넣어 뒀어요.", "앗, 불편드려서 죄송해요. 바로 확인해 볼게요!",
+          "선생님이 \"잘 안 돼요ㅠㅠ :)\"라고 하신 부분부터 볼게요.", "오늘 일정이에요(예: 16:00~17:00).", "회의는 두 번이에요(10:00, 16:)."]
     for text in ok:
         assert voice.problems(text, ("민수",)) == [], text
     bad = {"초대를 준비했습니다.": "합쇼체", "곧 완료됩니다!": "합쇼체", "안내드립니다 :)": "합쇼체", "이대로 진행해도 되겠습니까?": "합쇼체",
            "넣었어요 ㅎㅎ": "ㅋㅋ", "ㅋㅋㅋ 알겠어요": "ㅋㅋ", "민수님, 좋은 아침이에요.": "이름", "김민수 선생님, 확인했어요.": "이름",
-           "다 됐어요 🎉": "과장", "넣었어요 📅 ✅ 😀": "이모지"}
+           "다 됐어요 🎉": "과장", "넣었어요 📅 ✅ 😀": "이모지", "넣어 뒀어요 ☺️": "이모지", "넣어 뒀어요 :)": "이모티콘",
+           "그건 어려워요ㅠ": "이모티콘", "알겠어요^^": "이모티콘", "넣어 뒀어요 :)!": "이모티콘", "좋아요 :), 그럼 넣을게요.": "이모티콘", "불편을 드려 죄송합니다.": "합쇼체", "바로 확인해보겠습니다!": "합쇼체"}
     for text, why in bad.items():
         found = voice.problems(text, ("민수", "김민수"))
         assert found and any(why in f for f in found), (text, found)
@@ -27,6 +30,15 @@ def test_default_name_and_tone_are_tukddak_and_old_defaults_move_over():
     agent.migrate_default_tone()
     p = agent.persona()
     assert p["persona_name"] == "뚝딱" and p["persona_tone"] == agent.DEFAULT_TONE
+
+
+def test_the_tone_before_the_team_tone_moves_over_too():
+    """팀의 말투로 바꾸기 직전의 기본 말투("옆자리에서 조용히 …")를 그대로 쓰던 설정도 새 기본 말투로 옮겨진다."""
+    before = next(t for t in voice.OLD_DEFAULT_TONES if "이름 대신 '선생님'이라고 한다" in t and t.startswith("옆자리에서"))
+    assert before != agent.DEFAULT_TONE and "이모티콘은 쓰지 않는다" in agent.DEFAULT_TONE
+    db.q("update settings set persona_tone=:t", t=before)
+    agent.migrate_default_tone()
+    assert agent.persona()["persona_tone"] == agent.DEFAULT_TONE
 
 
 def test_name_and_tone_the_user_chose_are_kept():
@@ -46,7 +58,8 @@ def test_name_and_tone_the_user_chose_are_kept():
 def test_voice_rules_reach_chat_briefing_and_cards():
     text, _ = agent.build_instructions()
     assert voice.VOICE in text and text.index("# 목소리") < text.index("# 말하는 방식")
-    for rule in ('늘 "선생님"', "해요체", '"~습니다"', "ㅋㅋ", "오류나 실패를 알릴 때는 유머를 쓰지 않는다"):
+    for rule in ('늘 "선생님"', "해요체", '"~습니다"', "ㅋㅋ", "오류나 실패를 알릴 때는 유머를 쓰지 않는다",
+                 '"넵"', "이모티콘을 쓰지 않는다", "불편드려서 죄송해요", "내가 지킬 수 없는 약속은 하지 않는다"):
         assert rule in voice.VOICE, rule
     assert '"네!' not in text.split("# 말하는 방식")[1].split("# 한 일과 안 한 일")[0].replace('"네!", "오!", "와!"', "")   # 예전 받는 말이 남아 있지 않다
     assert voice.VOICE in workflows.CARD_INSTRUCTIONS
