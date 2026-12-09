@@ -237,3 +237,32 @@ def test_a_single_card_cannot_displace_the_history_budget():
     out, ui = call(huge)
     assert out["status"] == "error" and not ui.get("card")
     assert "전체" in out["message"]
+
+
+def test_oversized_rejected_draft_keeps_the_corrected_card_in_history(clean):
+    tid = new_thread()
+    bad = {"title": "너무 긴 초안", "blocks": [{"type": "note", "text": "초안" * agent.HISTORY_CHARS}]}
+    say(clean, tid, "표로 보여 줘", LLMResult("", [ToolCall("", "show_card", bad)]),
+        LLMResult("", [ToolCall("", "show_card", CARD)]), LLMResult("카드로 정리했어요."))
+    say(clean, tid, "다른 모양으로", LLMResult("네."))
+    seen = clean.seen_inputs[-1]
+    assert "요약문 완성 | 1" in str(seen)
+    assert "초안" * 100 not in str(seen)
+
+
+def test_many_cards_keep_a_recoverable_preview_in_history(clean, monkeypatch):
+    tid = new_thread()
+    card = {"title": "목록", "blocks": [{"type": "list", "items": [
+        {"title": str(i), "text": "가" * 200} for i in range(20)
+    ]}]}
+    assert not showcard.problems(card)
+    say(clean, tid, "모두 보여 줘", LLMResult("", [ToolCall("", "show_card", card) for _ in range(6)]), LLMResult("여섯 장이에요."))
+    msg = db.one("select id, meta from messages where thread_id=:t and role='assistant'", t=tid)
+    assert len(msg["meta"]["shown"]) > agent.HISTORY_CHARS
+    for replay_turns in (8, 1):
+        monkeypatch.setattr(agent, "REPLAY_TOOL_TURNS", replay_turns)
+        # 이전 답에 도구 기록이 실리지 않는 길도 같은 복구 번호를 남긴다.
+        say(clean, tid, "다시 보여 줘", LLMResult("네."))
+        seen = clean.seen_inputs[-1]
+        assert f"message={msg['id']}" in str(seen)
+        assert agent._size(seen) < agent.HISTORY_CHARS
