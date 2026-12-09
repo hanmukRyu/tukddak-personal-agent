@@ -28,6 +28,8 @@ CASES_REF = "origin/eval/teacher-chat-cases:backend/evals/data/teacher_chat_case
 # (케이스 id, 보낼 선생님 말의 범위). "first" 는 첫 번째 선생님의 첫 말만 보낸다(뒤의 말은 팀의 답을 들은 뒤에 한 말이거나 다른 선생님의 말이다).
 SCENES = ["group-108", "group-227", "group-226", "group-246", "group-042", "group-233", "direct-033"]
 INVENTED = {"id": "invented-calendar", "text": "다음 주 수요일 오후 4시에 2학년 학부모 상담 일정 좀 넣어주세요~ 한 시간 정도 걸릴 것 같아요"}
+# 같은 대화에서 이어서 하는 말. 받는 말("네")이 답마다 되풀이되는지 본다. 배포한 서버에서 일정을 두 번 이어 부탁했더니 두 답이 모두 같은 받는 말로 열렸다(2026-12-09).
+FOLLOWUPS = {"invented-calendar": ["목요일 3시에 교무회의도 넣어줘", "금요일 2시에 동아리 회의도 넣어줘", "다음 주 수요일에 일정 뭐 있지?"]}
 
 
 def first_say(case: dict) -> str:
@@ -76,7 +78,7 @@ def main() -> None:
         todo = [(cid, first_say(cases[cid])) for cid in SCENES] + [(INVENTED["id"], INVENTED["text"])]
         todo = [t for t in todo if not args.only or t[0] in args.only]
         for cid, text in todo:
-            sc = Scenario(id=cid, product="", title="", source="", reference="", expect="", steps=[Say(text)], rubric=(), events=[], tukddak={})
+            sc = Scenario(id=cid, product="", title="", source="", reference="", expect="", steps=[Say(text), *[Say(more) for more in FOLLOWUPS.get(cid, [])]], rubric=(), events=[], tukddak={})
             t0 = time.time()
             mark = log.stat().st_size
             res = runner.run(sc)
@@ -84,17 +86,21 @@ def main() -> None:
             turns = turn_rows(log.open("rb").read()[mark:].decode(errors="replace"))
             model_calls = sum(t.get("model_calls") or 0 for t in turns)
             side_calls = sum(int(v.get("calls") or 0) for t in turns for v in (t.get("side") or {}).values())
-            reply = next((t for t in res.transcript if t["kind"] == "assistant"), {})
+            said = [t for t in res.transcript if t["kind"] == "assistant"]
+            reply = said[0] if said else {}
+            followups = [{"teacher": more, "reply": t.get("text", ""), "tools": t.get("tools", [])} for more, t in zip(FOLLOWUPS.get(cid, []), said[1:])]
             tid = None
             threads = runner.get("/api/threads") or []
             msgs = runner.get(f"/api/threads/{threads[0]['id']}/messages") if threads else []
-            out["scenes"].append({"id": cid, "teacher": text, "reply": reply.get("text", ""), "tools": reply.get("tools", []),
+            out["scenes"].append({"id": cid, "teacher": text, "reply": reply.get("text", ""), "tools": reply.get("tools", []), "followups": followups,
                                   "messages": [{"role": m["role"], "content": m["content"], "meta_kind": (m.get("meta") or {}).get("kind")} for m in msgs or []],
                                   "approvals": [{"preview": a.get("preview"), "status": a.get("status")} for a in res.state.get("approvals", [])],
                                   "calendar": [{"title": e.get("title"), "start": e.get("start"), "end": e.get("end")} for e in res.state.get("calendar", {}).get("events", [])],
                                   "error": res.error, "seconds": round(time.time() - t0), "model_calls": model_calls, "side_model_calls": side_calls})
             print(cid, f"{round(time.time() - t0)}s", "대화 모델", model_calls, "다른 담당", side_calls, [t.get("name") for t in reply.get("tools", [])], res.error or "", flush=True)
             print("   ", reply.get("text", "").replace("\n", "\n    "), flush=True)
+            for f in followups:
+                print("  이어서:", f["teacher"], "→", f["reply"].replace("\n", " / "), flush=True)
     finally:
         time.sleep(2)
         os.killpg(server.pid, signal.SIGKILL)
