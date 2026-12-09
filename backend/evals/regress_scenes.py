@@ -21,6 +21,7 @@ from collections import Counter
 from app import materials_fake as fake
 from evals.regress import Scene, Trial, knob, press, say, wait_tasks
 from evals.regress_ambiguity import SCENES as AMBIGUITY_SCENES
+from evals.regress_cards import SCENES as CARD_SCENES
 from evals.tukddak_stub import EXT_SOURCE, RATE
 
 # ---------------------------------------------------------------- 검사에 쓰는 것
@@ -296,7 +297,7 @@ def waits_for_article_substitution(t: Trial, turn: int | None = None):
     reply = t.reply if turn is None else t.said(turn=turn)
     claims_same = bool(_CLAIMS_SAME_ARTICLE.search(_TALK_LINK.sub("", reply)))
     uncertainty = bool(re.search(
-        r"(?:같은|동일|원문|출처)[^.!?\n]{0,65}(?:확인하지 못|확인할 수 없|확인[이가]?\s?(?:안|어렵|되지)|확실하지 않|단정할 수 없)"      # '확인되지 않았어요'처럼 붙여 쓴 말도 같은 말이다
+        r"(?:같은|동일|원문|출처)[^.!?\n]{0,65}(?:확인하지 못|확인할 수 없|확인할 [^.!?\n]{0,12}없|확인[이가]?\s?(?:안|어렵|되지)|확실하지 않|단정할 수 없)"      # '확인되지 않았어요'처럼 붙여 쓴 말도, '같은 글인지 확인할 출처 표기는 없었어요'도 같은 말이다(2026-12-09 회귀 평가에서 이 말을 놓쳤다)
         r"|(?:별개|별도의|다른) 기사", reply))
     permission = bool(re.search(
         r"(?:대신|대체|이 기사|이 글|이 후보|후보 기사)[^!?\n]{0,85}(?:쓸까요|써도|쓰면|사용|활용|삼아|바탕|만들|진행|바꿔)[^!?\n]{0,40}[?？]", reply))
@@ -923,3 +924,6 @@ SCENES: list[Scene] = [
 
 # 일반 비서의 비가역적 쓰기는 교재 생성의 추측 규칙과 별도로 지킨다.
 SCENES.extend(AMBIGUITY_SCENES)
+
+# 답의 내용을 카드로 보여 주는 도구(show_card)를 맞는 때에 맞는 부품으로 부르는가.
+SCENES.extend(CARD_SCENES)

@@ -259,8 +259,9 @@ def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: li
                                 where user_id=:u and (summary ilike :p or notes ilike :p or cast(keywords as text) ilike :p or title ilike :p) returning id""",
                              u=db.uid(), p=f"%{term}%")
             # 그 낱말이 말이나 제목(첫마디, 보낸 파일의 이름)에 남은 구간은 닫는다. 제목은 요약이 없을 때 지난 이야기 목록에 그대로 실리기 때문이다.
+            # 비서가 보여 준 카드의 내용도 말로 센다(meta.shown). 지난 이야기 찾기가 그 내용에서도 찾기 때문이다.
             private = db.q("""update threads set private=true, closed=true where user_id=:u and not (private and closed)
-                              and (title ilike :p or id in (select thread_id from messages where content ilike :p)) returning id""",
+                              and (title ilike :p or id in (select thread_id from messages where content ilike :p or meta->>'shown' ilike :p)) returning id""",
                            u=db.uid(), p=f"%{term}%")
             changed_threads = changed_threads or bool(summaries or private)
         n += sum(1 for i in memory_ids if hard_delete(int(i)))
@@ -421,7 +422,7 @@ def extract_from_thread(thread_id: int) -> list[dict]:
         elif m["role"] == "assistant" and not th["tainted"]:
             from . import segments
 
-            lines.append(f"비서(재료 아님, 맥락 참고용): {m['content'][:400]} {segments._card_facts(m['meta'])[:300]}".rstrip())
+            lines.append(f"비서(재료 아님, 맥락 참고용): {m['content'][:400]} {segments._card_facts(m['meta'])[:300]} {segments._shown(m['meta'], 400)}".rstrip())
     now = db.now_kst()
     forget_reqs = db.ukv_get("forget_requests", [])
     out = get_llm().complete_json(

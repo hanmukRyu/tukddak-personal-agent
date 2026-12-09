@@ -11,6 +11,7 @@ import { MockFixForm } from './MockExam'
 import { LiveView } from './Live'
 import { ChargeDone, CreditShopCard, CreditShortCard } from './Charge'
 import { useHold } from './fresh'
+import { ShowCard } from './ShowCard'
 
 export type Msg = { id?: number; key?: string; thread_id?: number; role: 'user' | 'assistant' | 'event'; content: string; meta?: Json; created_at?: string }
 /** 답을 이루는 조각. 말한 순서대로 놓인다: 문단(말풍선) 또는 도구 호출. */
@@ -642,7 +643,8 @@ function Steps({ steps, running = false }: { steps: string[]; running?: boolean 
 /** 카드가 없는 도구 호출(조회, 사소한 변경)은 말풍선 위에 회색 한 줄로 보여 준다. 찾아본 과정이 있으면 눌러서 펼친다. */
 function ToolLines({ tools }: { tools: Json[] }) {
   const [open, setOpen] = useState(false)
-  const lines = tools.filter((t) => t.type === 'tool' && !t.card)
+  // 보여 주는 카드는 값이 틀리면 모델이 고쳐서 다시 부른다. 그 사이의 일은 선생님이 볼 것이 아니다(붙은 카드만 보인다)
+  const lines = tools.filter((t) => t.type === 'tool' && !t.card && t.name !== 'show_card')
   if (!lines.length) return null
   const icon = (t: Json) => (t.status === 'error' ? 'close' : /^material_/.test(t.name) ? 'note' : /^web_/.test(t.name) ? 'globe' : /^calendar_/.test(t.name) || t.name === 'briefing_today' ? 'calendar' : /^note_/.test(t.name) ? 'note' : /^memory_/.test(t.name) ? 'brain' : 'check')
   return (
@@ -696,6 +698,7 @@ function ToolCards({ tools, name, data, onChange, onPick }: { tools: Json[]; nam
         if (t.card.kind === 'work') return <WorkCard key={i} c={t.card} />
         if (t.card.kind === 'credit_short') return <CreditShortCard key={i} c={t.card} />
         if (t.card.kind === 'credit_shop') return <CreditShopCard key={i} c={t.card} />
+        if (t.card.kind === 'show') return <ShowCard key={i} c={t.card} />
         return <DoneCard key={i} t={t} notes={data.notes} onChange={onChange} undoneBefore={!!t.undo && !!data.undone?.includes(`${t.undo.kind}:${t.undo.id}`)} />
       })}
     </div>

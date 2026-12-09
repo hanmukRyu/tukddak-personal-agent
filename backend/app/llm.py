@@ -504,7 +504,7 @@ class FakeLLM:
         self.route_responses: list[dict] = []     # 테스트가 채워 넣는다: 새 메시지가 어느 구간에 이어지는지(app/segments.py)의 답. 비면 규칙으로 답한다
         self.seen_route_inputs: list[str] = []
         self.seen_images: list[int] = []          # 그 호출에 함께 넘어온 그림 수
-        self.rules: list[Rule] = [_rule_exam_setup, _rule_material, _rule_export, _rule_mock_exam, _rule_textbook, _rule_tukddak, _rule_school, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
+        self.rules: list[Rule] = [_rule_exam_setup, _rule_material, _rule_export, _rule_mock_exam, _rule_textbook, _rule_tukddak, _rule_school, _rule_show_card, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
         self._n = 0
 
     def _next_id(self) -> str:
@@ -616,6 +616,30 @@ def _rule_remember(text: str, _input: list[dict]) -> LLMResult | None:
     if not m:
         return None
     return LLMResult("", [ToolCall("", "memory_remember", {"content": m.group(1).strip(), "kind": "preference"})])
+
+
+SAMPLE_CARD = {      # 화면 검사(scripts/show_card_check.py)가 부품 네 가지와 "모두 보기"를 한 장에서 눌러 보는 견본
+    "title": "교재별 기출유형", "icon": "brain", "summary": "블루와 레드의 유형별 문제 수",
+    "blocks": [
+        {"type": "table", "columns": ["유형", "블루", "레드"],
+         "rows": [["주제파악", "2", "–"], ["제목", "2", "–"], ["빈칸 추론", "2", "2"], ["함의 추론", "1", "1"], ["어법", "–", "2"]]},
+        {"type": "rows", "numbered": True, "show": 2, "items": [
+            {"title": "블루", "sub": "주제와 제목 위주", "value": "8문제",
+             "detail": [{"type": "table", "rows": [["주제파악", "2문제"], ["제목", "2문제"], ["요약문 완성", "1문제"]]}, {"type": "note", "text": "앞쪽 유형이 절반을 넘어요."}]},
+            {"title": "레드", "sub": "어법과 낱말 위주", "value": "8문제", "detail": [{"type": "list", "items": [{"title": "어법", "text": "2문제"}, {"title": "낱말 쓰임", "text": "2문제"}]}]},
+            {"title": "그린", "sub": "아직 분석 전", "value": "–", "detail": [{"type": "note", "text": "시험지를 보내 주시면 같이 정리할게요."}]}]},
+        {"type": "list", "numbered": True, "show": 3, "items": [
+            {"title": "주제파악", "text": "블루 2문제"}, {"title": "제목", "text": "블루 2문제"}, {"title": "빈칸 추론", "text": "블루 2문제, 레드 2문제"},
+            {"title": "함의 추론", "text": "블루 1문제, 레드 1문제"}, {"title": "어법", "text": "레드 2문제"}]},
+        {"type": "note", "text": "빈칸 추론은 두 교재에 모두 나와요."},
+    ],
+}
+
+
+def _rule_show_card(text: str, _input: list[dict]) -> LLMResult | None:
+    if "카드 견본" not in text:
+        return None
+    return LLMResult("", [ToolCall("", "show_card", SAMPLE_CARD)])
 
 
 def _rule_calendar_add(text: str, _input: list[dict]) -> LLMResult | None:
