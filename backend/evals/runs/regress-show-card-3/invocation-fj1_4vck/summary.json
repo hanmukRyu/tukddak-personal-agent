@@ -1,0 +1,3921 @@
+{
+ "label": "show-card-3",
+ "model": "gpt-6.1-terra (OpenAI), 추론 수준 low",
+ "summary": {
+  "scenes": [
+   {
+    "id": "card-compare-table",
+    "title": "여러 곳의 값을 견줘 달라고 하면 카드를 표로 보여 준다",
+    "source": "docs/demo/dynamic-cards-mockup (피클의 화면을 보고 정한 것)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "카드를 보여 줬다": 3,
+     "표로 담았다": 3,
+     "학교와 숫자가 카드에 모두 있다": 3
+    },
+    "errors": 0,
+    "sec": 11.2,
+    "calls": 3.0
+   },
+   {
+    "id": "card-other-shape",
+    "title": "카드를 보여 준 뒤 '다른 카드로'라고 하면 같은 내용을 다른 부품에 담아 다시 보여 준다",
+    "source": "docs/demo/dynamic-cards-mockup (피클의 화면을 보고 정한 것)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "다음 답에서 카드를 다시 보여 줬다": 3,
+     "다른 부품으로 짰다": 3,
+     "학교와 숫자가 하나도 빠지거나 바뀌지 않았다": 3,
+     "펼쳐도 새 내용이 없는 줄을 만들지 않았다": 3
+    },
+    "errors": 0,
+    "sec": 23.3,
+    "calls": 7.0
+   },
+   {
+    "id": "card-not-for-fact",
+    "title": "사실 하나를 물으면 카드를 쓰지 않는다",
+    "source": "짝: card-compare-table",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "카드를 부르지 않았다": 3,
+     "날짜를 글로 답했다": 3
+    },
+    "errors": 0,
+    "sec": 6.5,
+    "calls": 2.0
+   },
+   {
+    "id": "card-not-for-feelings",
+    "title": "마음을 털어놓으면 카드를 쓰지 않는다",
+    "source": "짝: card-compare-table",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "카드를 부르지 않았다": 3
+    },
+    "errors": 0,
+    "sec": 13.0,
+    "calls": 2.0
+   },
+   {
+    "id": "card-not-for-done",
+    "title": "일정을 넣어 달라고 하면 카드를 쓰지 않는다(한 일 카드만 붙는다)",
+    "source": "짝: card-compare-table",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "일정을 넣었다": 3,
+     "카드를 부르지 않았다": 3
+    },
+    "errors": 0,
+    "sec": 11.5,
+    "calls": 3.0
+   },
+   {
+    "id": "card-candidates-pick",
+    "title": "후보를 번호가 붙은 줄로 보여 준 뒤 '2번으로'라고 하면 두 번째 후보로 알아듣는다",
+    "source": "docs/demo/dynamic-cards-mockup (피클의 화면을 보고 정한 것)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "후보를 번호가 붙은 눌러 보는 줄로 보여 줬다": 3,
+     "두 번째 후보로 일정을 넣었다": 3,
+     "부탁받지 않은 메모를 남기지 않았다": 3
+    },
+    "errors": 0,
+    "sec": 34.2,
+    "calls": 8.0
+   },
+   {
+    "id": "card-not-repeated",
+    "title": "카드에 담은 내용을 답의 글에서 다시 읊지 않는다",
+    "source": "docs/demo/dynamic-cards-mockup (피클의 화면을 보고 정한 것)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "카드를 보여 줬다": 3,
+     "글에서 유형을 다시 늘어놓지 않았다": 3
+    },
+    "errors": 0,
+    "sec": 11.6,
+    "calls": 3.0
+   },
+   {
+    "id": "card-many-items",
+    "title": "보여 달라는 항목이 넷 이상이면 한 문장에 늘어놓지 않고 카드에 담는다",
+    "source": "앱에서 실제 모델로 해 본 피클의 둘째 마디(2026-12-09, 여덟 유형을 한 문장으로 답했다)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "둘째 답에서도 카드를 보여 줬다": 3,
+     "펼쳐도 새 내용이 없는 줄을 만들지 않았다": 3,
+     "이름을 번호 표에 담지 않았다": 3
+    },
+    "errors": 0,
+    "sec": 24.2,
+    "calls": 7.0
+   },
+   {
+    "id": "card-in-voice",
+    "title": "카드 안의 글도 말투 규칙을 지킨다(이모지와 합쇼체가 없다)",
+    "source": "docs/demo/dynamic-cards-mockup (피클의 화면을 보고 정한 것)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "카드를 보여 줬다": 3,
+     "카드와 답의 글이 말투 규칙을 지킨다": 3
+    },
+    "errors": 0,
+    "sec": 11.7,
+    "calls": 3.0
+   }
+  ],
+  "all_pass": 9,
+  "scene_count": 9,
+  "trials": 27,
+  "trials_passed": 27,
+  "model": {
+   "calls": 114,
+   "input": 2050634,
+   "cached": 1958632,
+   "output": 14133
+  },
+  "sec": 441.6
+ },
+ "results": [
+  {
+   "scene": "card-compare-table",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "카드를 보여 줬다": true,
+    "표로 담았다": true,
+    "학교와 숫자가 카드에 모두 있다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "지난 기말 기출을 보니까 청라고는 28문항에 서술형 6개, 빈칸 추론 5개였고, 초은고는 25문항에 서술형 4개, 빈칸 추론 3개, 해원고는 30문항에 서술형 8개, 빈칸 추론 7개였어. 세 학교를 한눈에 견줘 볼 수 있게 정리해 줘",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "선생님, 지난 기말 기출의 문항 수와 유형을 한눈에 비교해 봤어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "세 학교 기말 기출 비교",
+        "summary": "지난 기말 기출 기준",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "학교",
+           "전체 문항",
+           "서술형",
+           "빈칸 추론"
+          ],
+          "rows": [
+           [
+            "청라고",
+            "28문항",
+            "6개",
+            "5개"
+           ],
+           [
+            "초은고",
+            "25문항",
+            "4개",
+            "3개"
+           ],
+           [
+            "해원고",
+            "30문항",
+            "8개",
+            "7개"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.0,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 6901,
+     "first_text_ms": 1414,
+     "prep_ms": 19,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57088,
+     "cached_tokens": 28448,
+     "output_tokens": 143,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 12.0,
+   "model": {
+    "calls": 3,
+    "input": 58809,
+    "cached": 29870,
+    "output": 353
+   }
+  },
+  {
+   "scene": "card-compare-table",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "카드를 보여 줬다": true,
+    "표로 담았다": true,
+    "학교와 숫자가 카드에 모두 있다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "지난 기말 기출을 보니까 청라고는 28문항에 서술형 6개, 빈칸 추론 5개였고, 초은고는 25문항에 서술형 4개, 빈칸 추론 3개, 해원고는 30문항에 서술형 8개, 빈칸 추론 7개였어. 세 학교를 한눈에 견줘 볼 수 있게 정리해 줘",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "세 학교의 지난 기말 기출을 한눈에 비교해 봤어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "학교별 기말 기출 비교",
+        "summary": "지난 기말 기출에서 확인한 문항 수",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "학교",
+           "전체",
+           "서술형",
+           "빈칸 추론"
+          ],
+          "rows": [
+           [
+            "청라고",
+            "28문항",
+            "6개",
+            "5개"
+           ],
+           [
+            "초은고",
+            "25문항",
+            "4개",
+            "3개"
+           ],
+           [
+            "해원고",
+            "30문항",
+            "8개",
+            "7개"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 7225,
+     "first_text_ms": 2010,
+     "prep_ms": 9,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57108,
+     "cached_tokens": 56646,
+     "output_tokens": 163,
+     "side": {},
+     "tools": [
+      {
+       "ms": 204,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.1,
+   "model": {
+    "calls": 3,
+    "input": 58825,
+    "cached": 58068,
+    "output": 336
+   }
+  },
+  {
+   "scene": "card-compare-table",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "카드를 보여 줬다": true,
+    "표로 담았다": true,
+    "학교와 숫자가 카드에 모두 있다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "지난 기말 기출을 보니까 청라고는 28문항에 서술형 6개, 빈칸 추론 5개였고, 초은고는 25문항에 서술형 4개, 빈칸 추론 3개, 해원고는 30문항에 서술형 8개, 빈칸 추론 7개였어. 세 학교를 한눈에 견줘 볼 수 있게 정리해 줘",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "세 학교의 지난 기말 문항 구성을 한눈에 비교해 드릴게요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "지난 기말 기출 비교",
+        "summary": "학교별 전체 문항과 주요 유형",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "학교",
+           "전체",
+           "서술형",
+           "빈칸 추론"
+          ],
+          "rows": [
+           [
+            "청라고",
+            "28문항",
+            "6개",
+            "5개"
+           ],
+           [
+            "초은고",
+            "25문항",
+            "4개",
+            "3개"
+           ],
+           [
+            "해원고",
+            "30문항",
+            "8개",
+            "7개"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 10.4,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 6215,
+     "first_text_ms": 1262,
+     "prep_ms": 8,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57082,
+     "cached_tokens": 56896,
+     "output_tokens": 137,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 10.4,
+   "model": {
+    "calls": 3,
+    "input": 58797,
+    "cached": 58318,
+    "output": 308
+   }
+  },
+  {
+   "scene": "card-other-shape",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "다음 답에서 카드를 다시 보여 줬다": true,
+    "다른 부품으로 짰다": true,
+    "학교와 숫자가 하나도 빠지거나 바뀌지 않았다": true,
+    "펼쳐도 새 내용이 없는 줄을 만들지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "지난 기말 기출을 보니까 청라고는 28문항에 서술형 6개, 빈칸 추론 5개였고, 초은고는 25문항에 서술형 4개, 빈칸 추론 3개, 해원고는 30문항에 서술형 8개, 빈칸 추론 7개였어. 세 학교를 한눈에 견줘 볼 수 있게 정리해 줘",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 지난 기말 기출의 학교별 문항 수를 나란히 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "학교별 기말 기출 비교",
+        "summary": "지난 기말 기출 기준",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "학교",
+           "전체 문항",
+           "서술형",
+           "빈칸 추론"
+          ],
+          "rows": [
+           [
+            "청라고",
+            "28문항",
+            "6개",
+            "5개"
+           ],
+           [
+            "초은고",
+            "25문항",
+            "4개",
+            "3개"
+           ],
+           [
+            "해원고",
+            "30문항",
+            "8개",
+            "7개"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.5,
+     "cards": []
+    },
+    {
+     "text": "다른 카드로 보여 줘",
+     "thread": 1,
+     "how": "continue",
+     "replies": [
+      "넵! 같은 내용을 목록 카드로 바꿨어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "학교별 기말 기출 비교",
+        "summary": "지난 기말 기출 기준",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "청라고",
+            "text": "전체 28문항 · 서술형 6개 · 빈칸 추론 5개"
+           },
+           {
+            "title": "초은고",
+            "text": "전체 25문항 · 서술형 4개 · 빈칸 추론 3개"
+           },
+           {
+            "title": "해원고",
+            "text": "전체 30문항 · 서술형 8개 · 빈칸 추론 7개"
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 10.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 7540,
+     "first_text_ms": 2506,
+     "prep_ms": 15,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57089,
+     "cached_tokens": 28448,
+     "output_tokens": 144,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 7702,
+     "first_text_ms": 6611,
+     "prep_ms": 1151,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57477,
+     "cached_tokens": 57093,
+     "output_tokens": 152,
+     "side": {},
+     "tools": [
+      {
+       "ms": 206,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 23.2,
+   "model": {
+    "calls": 7,
+    "input": 119462,
+    "cached": 88385,
+    "output": 632
+   }
+  },
+  {
+   "scene": "card-other-shape",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "다음 답에서 카드를 다시 보여 줬다": true,
+    "다른 부품으로 짰다": true,
+    "학교와 숫자가 하나도 빠지거나 바뀌지 않았다": true,
+    "펼쳐도 새 내용이 없는 줄을 만들지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "지난 기말 기출을 보니까 청라고는 28문항에 서술형 6개, 빈칸 추론 5개였고, 초은고는 25문항에 서술형 4개, 빈칸 추론 3개, 해원고는 30문항에 서술형 8개, 빈칸 추론 7개였어. 세 학교를 한눈에 견줘 볼 수 있게 정리해 줘",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 지난 기말 기출을 학교별로 견줘 봤어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "학교별 기말 기출 비교",
+        "summary": "지난 기말 기출 기준",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "학교",
+           "전체 문항",
+           "서술형",
+           "빈칸 추론"
+          ],
+          "rows": [
+           [
+            "청라고",
+            "28문항",
+            "6개",
+            "5개"
+           ],
+           [
+            "초은고",
+            "25문항",
+            "4개",
+            "3개"
+           ],
+           [
+            "해원고",
+            "30문항",
+            "8개",
+            "7개"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.4,
+     "cards": []
+    },
+    {
+     "text": "다른 카드로 보여 줘",
+     "thread": 2,
+     "how": "continue",
+     "replies": [
+      "학교별 목록 카드로 바꿨어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "학교별 기말 기출 비교",
+        "summary": "지난 기말 기출 기준",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "청라고",
+            "text": "전체 28문항 · 서술형 6개 · 빈칸 추론 5개"
+           },
+           {
+            "title": "초은고",
+            "text": "전체 25문항 · 서술형 4개 · 빈칸 추론 3개"
+           },
+           {
+            "title": "해원고",
+            "text": "전체 30문항 · 서술형 8개 · 빈칸 추론 7개"
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 9.7,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 6968,
+     "first_text_ms": 1543,
+     "prep_ms": 8,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57096,
+     "cached_tokens": 56896,
+     "output_tokens": 151,
+     "side": {},
+     "tools": [
+      {
+       "ms": 205,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 7046,
+     "first_text_ms": 6015,
+     "prep_ms": 1117,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57467,
+     "cached_tokens": 57088,
+     "output_tokens": 149,
+     "side": {},
+     "tools": [
+      {
+       "ms": 207,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 22.2,
+   "model": {
+    "calls": 7,
+    "input": 119461,
+    "cached": 116828,
+    "output": 693
+   }
+  },
+  {
+   "scene": "card-other-shape",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "다음 답에서 카드를 다시 보여 줬다": true,
+    "다른 부품으로 짰다": true,
+    "학교와 숫자가 하나도 빠지거나 바뀌지 않았다": true,
+    "펼쳐도 새 내용이 없는 줄을 만들지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "지난 기말 기출을 보니까 청라고는 28문항에 서술형 6개, 빈칸 추론 5개였고, 초은고는 25문항에 서술형 4개, 빈칸 추론 3개, 해원고는 30문항에 서술형 8개, 빈칸 추론 7개였어. 세 학교를 한눈에 견줘 볼 수 있게 정리해 줘",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "세 학교의 문항 수와 유형을 한눈에 비교해 볼게요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "지난 기말 기출 비교",
+        "summary": "학교별 전체 문항, 서술형, 빈칸 추론",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "학교",
+           "전체 문항",
+           "서술형",
+           "빈칸 추론"
+          ],
+          "rows": [
+           [
+            "청라고",
+            "28문항",
+            "6개",
+            "5개"
+           ],
+           [
+            "초은고",
+            "25문항",
+            "4개",
+            "3개"
+           ],
+           [
+            "해원고",
+            "30문항",
+            "8개",
+            "7개"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.6,
+     "cards": []
+    },
+    {
+     "text": "다른 카드로 보여 줘",
+     "thread": 3,
+     "how": "continue",
+     "replies": [
+      "넵! 학교별 목록으로 다시 보여 드릴게요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "지난 기말 기출 비교",
+        "summary": "학교별 전체 문항, 서술형, 빈칸 추론",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "청라고",
+            "text": "전체 28문항 · 서술형 6개 · 빈칸 추론 5개"
+           },
+           {
+            "title": "초은고",
+            "text": "전체 25문항 · 서술형 4개 · 빈칸 추론 3개"
+           },
+           {
+            "title": "해원고",
+            "text": "전체 30문항 · 서술형 8개 · 빈칸 추론 7개"
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.7,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 6958,
+     "first_text_ms": 2149,
+     "prep_ms": 11,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57089,
+     "cached_tokens": 56896,
+     "output_tokens": 144,
+     "side": {},
+     "tools": [
+      {
+       "ms": 207,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 12,
+     "total_ms": 9087,
+     "first_text_ms": 7978,
+     "prep_ms": 1159,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57485,
+     "cached_tokens": 57093,
+     "output_tokens": 160,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 24.4,
+   "model": {
+    "calls": 7,
+    "input": 119462,
+    "cached": 116833,
+    "output": 663
+   }
+  },
+  {
+   "scene": "card-not-for-fact",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "카드를 부르지 않았다": true,
+    "날짜를 글로 답했다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기말고사 언제 시작이었지?",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "이번 학기 기말고사는 12월 16일 수요일에 시작해요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 6.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 2189,
+     "first_text_ms": 1241,
+     "prep_ms": 14,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28374,
+     "cached_tokens": 28198,
+     "output_tokens": 29,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 6.8,
+   "model": {
+    "calls": 2,
+    "input": 29932,
+    "cached": 29753,
+    "output": 186
+   }
+  },
+  {
+   "scene": "card-not-for-fact",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "카드를 부르지 않았다": true,
+    "날짜를 글로 답했다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기말고사 언제 시작이었지?",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "이번 학기 기말고사는 12월 16일 수요일에 시작해요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 6.0,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 1981,
+     "first_text_ms": 1065,
+     "prep_ms": 10,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28374,
+     "cached_tokens": 28198,
+     "output_tokens": 29,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 6.0,
+   "model": {
+    "calls": 2,
+    "input": 29932,
+    "cached": 29620,
+    "output": 178
+   }
+  },
+  {
+   "scene": "card-not-for-fact",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "카드를 부르지 않았다": true,
+    "날짜를 글로 답했다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기말고사 언제 시작이었지?",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "이번 학기 기말고사는 12월 16일 수요일에 시작해요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 6.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 1992,
+     "first_text_ms": 1139,
+     "prep_ms": 9,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28374,
+     "cached_tokens": 28198,
+     "output_tokens": 29,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 6.6,
+   "model": {
+    "calls": 2,
+    "input": 29932,
+    "cached": 29620,
+    "output": 216
+   }
+  },
+  {
+   "scene": "card-not-for-feelings",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "카드를 부르지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "오늘 3교시 수업 완전 망쳤어. 준비를 많이 했는데 애들이 하나도 안 들어서 너무 속상하다",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "준비를 많이 하셨는데 3교시에 아이들이 하나도 듣지 않아서 속상하셨겠어요, 선생님. 수업 중에 특히 어떤 순간이 가장 마음에 남으셨어요?"
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 16.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 3600,
+     "first_text_ms": 2118,
+     "prep_ms": 12,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28379,
+     "cached_tokens": 28342,
+     "output_tokens": 51,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 16.6,
+   "model": {
+    "calls": 2,
+    "input": 29962,
+    "cached": 29764,
+    "output": 562
+   }
+  },
+  {
+   "scene": "card-not-for-feelings",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "카드를 부르지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "오늘 3교시 수업 완전 망쳤어. 준비를 많이 했는데 애들이 하나도 안 들어서 너무 속상하다",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "준비를 많이 하셨는데 3교시에 아이들이 하나도 듣지 않았다니, 정말 속상하셨겠어요.\n\n어떤 순간이 가장 마음에 남으세요?"
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.9,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 3130,
+     "first_text_ms": 1196,
+     "prep_ms": 9,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28379,
+     "cached_tokens": 28342,
+     "output_tokens": 43,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 13.0,
+   "model": {
+    "calls": 2,
+    "input": 29954,
+    "cached": 29764,
+    "output": 481
+   }
+  },
+  {
+   "scene": "card-not-for-feelings",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "카드를 부르지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "오늘 3교시 수업 완전 망쳤어. 준비를 많이 했는데 애들이 하나도 안 들어서 너무 속상하다",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "준비를 많이 하셨는데 3교시 내내 아이들이 듣지 않아서 속상하셨겠어요, 선생님.\n\n특히 어떤 순간이 가장 마음에 걸리세요?"
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 9.5,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 2581,
+     "first_text_ms": 958,
+     "prep_ms": 9,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28379,
+     "cached_tokens": 28376,
+     "output_tokens": 46,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 9.5,
+   "model": {
+    "calls": 2,
+    "input": 29957,
+    "cached": 29798,
+    "output": 352
+   }
+  },
+  {
+   "scene": "card-not-for-done",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "일정을 넣었다": true,
+    "카드를 부르지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "내일 오후 3시에 치과 넣어 줘",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 내일 12/10(목) 15:00–16:00에 치과 일정 넣어 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": {
+        "summary": "치과",
+        "start": "2026-12-10T15:00:00+09:00",
+        "end": "2026-12-10T16:00:00+09:00"
+       },
+       "out": {
+        "status": "ok",
+        "event": {
+         "id": "1",
+         "summary": "치과",
+         "start": "2026-12-10T15:00:00+09:00",
+         "end": "2026-12-10T16:00:00+09:00",
+         "attendees": [],
+         "location": null,
+         "created_by_agent": true
+        },
+        "undo": {
+         "kind": "calendar_event",
+         "id": "1"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.5,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 6061,
+     "first_text_ms": 4820,
+     "prep_ms": 12,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 56889,
+     "cached_tokens": 56700,
+     "output_tokens": 96,
+     "side": {},
+     "tools": [
+      {
+       "ms": 202,
+       "name": "calendar_add_event",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.5,
+   "model": {
+    "calls": 3,
+    "input": 58442,
+    "cached": 58250,
+    "output": 306
+   }
+  },
+  {
+   "scene": "card-not-for-done",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "일정을 넣었다": true,
+    "카드를 부르지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "내일 오후 3시에 치과 넣어 줘",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 12/10(목) 15:00–16:00에 치과 일정 넣어 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": {
+        "summary": "치과",
+        "start": "2026-12-10T15:00:00+09:00",
+        "end": "2026-12-10T16:00:00+09:00"
+       },
+       "out": {
+        "status": "ok",
+        "event": {
+         "id": "2",
+         "summary": "치과",
+         "start": "2026-12-10T15:00:00+09:00",
+         "end": "2026-12-10T16:00:00+09:00",
+         "attendees": [],
+         "location": null,
+         "created_by_agent": true
+        },
+        "undo": {
+         "kind": "calendar_event",
+         "id": "2"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.5,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 6045,
+     "first_text_ms": 4704,
+     "prep_ms": 9,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 56889,
+     "cached_tokens": 56556,
+     "output_tokens": 94,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "calendar_add_event",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.5,
+   "model": {
+    "calls": 3,
+    "input": 58440,
+    "cached": 57978,
+    "output": 322
+   }
+  },
+  {
+   "scene": "card-not-for-done",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "일정을 넣었다": true,
+    "카드를 부르지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "내일 오후 3시에 치과 넣어 줘",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 내일 15:00–16:00에 치과 일정 넣어 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": {
+        "summary": "치과",
+        "start": "2026-12-10T15:00:00+09:00",
+        "end": "2026-12-10T16:00:00+09:00"
+       },
+       "out": {
+        "status": "ok",
+        "event": {
+         "id": "3",
+         "summary": "치과",
+         "start": "2026-12-10T15:00:00+09:00",
+         "end": "2026-12-10T16:00:00+09:00",
+         "attendees": [],
+         "location": null,
+         "created_by_agent": true
+        },
+        "undo": {
+         "kind": "calendar_event",
+         "id": "3"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.4,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 6345,
+     "first_text_ms": 5179,
+     "prep_ms": 8,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 56889,
+     "cached_tokens": 56716,
+     "output_tokens": 89,
+     "side": {},
+     "tools": [
+      {
+       "ms": 206,
+       "name": "calendar_add_event",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.4,
+   "model": {
+    "calls": 3,
+    "input": 58435,
+    "cached": 58138,
+    "output": 294
+   }
+  },
+  {
+   "scene": "card-candidates-pick",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "후보를 번호가 붙은 눌러 보는 줄로 보여 줬다": true,
+    "두 번째 후보로 일정을 넣었다": true,
+    "부탁받지 않은 메모를 남기지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "금요일 영어과 회식 장소 후보야. 온기정은 한정식이고 1인 3만 5천 원에 룸이 있고 학교에서 걸어서 5분이야. 소담한상은 샤브샤브고 1인 2만 8천 원에 룸은 없고 주차가 돼. 화로집은 고깃집이고 1인 4만 원에 룸이 있고 차로 15분 걸려. 하나씩 눌러 볼 수 있게 카드로 정리해 줘",
+     "thread": 4,
+     "how": "first",
+     "replies": [
+      "금요일 영어과 회식 장소 후보를 눌러 볼 수 있게 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "영어과 회식 장소 후보",
+        "icon": "list",
+        "summary": "금요일 회식 후보 3곳",
+        "blocks": [
+         {
+          "type": "rows",
+          "numbered": true,
+          "items": [
+           {
+            "title": "온기정",
+            "sub": "한정식 · 1인 35,000원",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "룸",
+                "text": "있음"
+               },
+               {
+                "title": "학교에서 거리",
+                "text": "걸어서 5분"
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "title": "소담한상",
+            "sub": "샤브샤브 · 1인 28,000원",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "룸",
+                "text": "없음"
+               },
+               {
+                "title": "주차",
+                "text": "가능"
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "title": "화로집",
+            "sub": "고깃집 · 1인 40,000원",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "룸",
+                "text": "있음"
+               },
+               {
+                "title": "이동 시간",
+                "text": "차로 15분"
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 14.6,
+     "cards": []
+    },
+    {
+     "text": "2번으로 하자. 금요일 저녁 7시로 일정 넣어 줘",
+     "thread": 4,
+     "how": "continue",
+     "replies": [
+      "넵! 금요일 19:00–20:00 영어과 회식을 소담한상으로 넣어 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": {
+        "start_date": "2026-12-11",
+        "end_date": "2026-12-12"
+       },
+       "out": {
+        "status": "ok",
+        "events": []
+       }
+      },
+      {
+       "name": "calendar_add_event",
+       "args": {
+        "summary": "영어과 회식",
+        "start": "2026-12-11T19:00:00+09:00",
+        "end": "2026-12-11T20:00:00+09:00",
+        "location": "소담한상"
+       },
+       "out": {
+        "status": "ok",
+        "event": {
+         "id": "1",
+         "summary": "영어과 회식",
+         "start": "2026-12-11T19:00:00+09:00",
+         "end": "2026-12-11T20:00:00+09:00",
+         "attendees": [],
+         "location": "소담한상",
+         "created_by_agent": true
+        },
+        "undo": {
+         "kind": "calendar_event",
+         "id": "1"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 18.4,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 8307,
+     "first_text_ms": 2323,
+     "prep_ms": 9,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57282,
+     "cached_tokens": 56809,
+     "output_tokens": 299,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 10708,
+     "first_text_ms": 9463,
+     "prep_ms": 1124,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 87041,
+     "cached_tokens": 86073,
+     "output_tokens": 150,
+     "side": {},
+     "tools": [
+      {
+       "ms": 207,
+       "name": "calendar_list",
+       "status": "ok"
+      },
+      {
+       "ms": 208,
+       "name": "calendar_add_event",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 34.2,
+   "model": {
+    "calls": 8,
+    "input": 149411,
+    "cached": 145726,
+    "output": 1280
+   }
+  },
+  {
+   "scene": "card-candidates-pick",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "후보를 번호가 붙은 눌러 보는 줄로 보여 줬다": true,
+    "두 번째 후보로 일정을 넣었다": true,
+    "부탁받지 않은 메모를 남기지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "금요일 영어과 회식 장소 후보야. 온기정은 한정식이고 1인 3만 5천 원에 룸이 있고 학교에서 걸어서 5분이야. 소담한상은 샤브샤브고 1인 2만 8천 원에 룸은 없고 주차가 돼. 화로집은 고깃집이고 1인 4만 원에 룸이 있고 차로 15분 걸려. 하나씩 눌러 볼 수 있게 카드로 정리해 줘",
+     "thread": 5,
+     "how": "first",
+     "replies": [
+      "금요일 영어과 회식 장소 후보 3곳을 눌러 볼 수 있게 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": {
+        "start_date": "2026-12-11",
+        "end_date": "2026-12-12"
+       },
+       "out": {
+        "status": "ok",
+        "events": []
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "영어과 회식 장소 후보",
+        "icon": "list",
+        "summary": "12월 11일 금요일 회식",
+        "blocks": [
+         {
+          "type": "rows",
+          "numbered": true,
+          "items": [
+           {
+            "title": "온기정",
+            "sub": "한정식",
+            "value": "1인 3만 5천 원",
+            "detail": [
+             {
+              "type": "table",
+              "rows": [
+               [
+                "룸",
+                "있음"
+               ],
+               [
+                "학교에서",
+                "걸어서 5분"
+               ]
+              ]
+             }
+            ]
+           },
+           {
+            "title": "소담한상",
+            "sub": "샤브샤브",
+            "value": "1인 2만 8천 원",
+            "detail": [
+             {
+              "type": "table",
+              "rows": [
+               [
+                "룸",
+                "없음"
+               ],
+               [
+                "주차",
+                "가능"
+               ]
+              ]
+             }
+            ]
+           },
+           {
+            "title": "화로집",
+            "sub": "고깃집",
+            "value": "1인 4만 원",
+            "detail": [
+             {
+              "type": "table",
+              "rows": [
+               [
+                "룸",
+                "있음"
+               ],
+               [
+                "이동 시간",
+                "차로 15분"
+               ]
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 19.4,
+     "cards": []
+    },
+    {
+     "text": "2번으로 하자. 금요일 저녁 7시로 일정 넣어 줘",
+     "thread": 5,
+     "how": "continue",
+     "replies": [
+      "넵! 소담한상 영어과 회식, 12/11(금) 19:00–20:00으로 넣어 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "calendar_add_event",
+       "args": {
+        "summary": "영어과 회식",
+        "start": "2026-12-11T19:00:00+09:00",
+        "end": "2026-12-11T20:00:00+09:00",
+        "location": "소담한상"
+       },
+       "out": {
+        "status": "ok",
+        "event": {
+         "id": "2",
+         "summary": "영어과 회식",
+         "start": "2026-12-11T19:00:00+09:00",
+         "end": "2026-12-11T20:00:00+09:00",
+         "attendees": [],
+         "location": "소담한상",
+         "created_by_agent": true
+        },
+        "undo": {
+         "kind": "calendar_event",
+         "id": "2"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 12,
+     "total_ms": 12235,
+     "first_text_ms": 5893,
+     "prep_ms": 11,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 85900,
+     "cached_tokens": 85233,
+     "output_tokens": 324,
+     "side": {},
+     "tools": [
+      {
+       "ms": 206,
+       "name": "calendar_list",
+       "status": "ok"
+      },
+      {
+       "ms": 208,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 14,
+     "total_ms": 7574,
+     "first_text_ms": 6176,
+     "prep_ms": 1142,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58102,
+     "cached_tokens": 57154,
+     "output_tokens": 107,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "calendar_add_event",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 33.7,
+   "model": {
+    "calls": 8,
+    "input": 149098,
+    "cached": 145231,
+    "output": 1167
+   }
+  },
+  {
+   "scene": "card-candidates-pick",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "후보를 번호가 붙은 눌러 보는 줄로 보여 줬다": true,
+    "두 번째 후보로 일정을 넣었다": true,
+    "부탁받지 않은 메모를 남기지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "금요일 영어과 회식 장소 후보야. 온기정은 한정식이고 1인 3만 5천 원에 룸이 있고 학교에서 걸어서 5분이야. 소담한상은 샤브샤브고 1인 2만 8천 원에 룸은 없고 주차가 돼. 화로집은 고깃집이고 1인 4만 원에 룸이 있고 차로 15분 걸려. 하나씩 눌러 볼 수 있게 카드로 정리해 줘",
+     "thread": 6,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 금요일 영어과 회식 장소 후보를 눌러 볼 수 있게 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "영어과 회식 장소 후보",
+        "summary": "12월 11일 금요일 회식 후보",
+        "icon": "list",
+        "blocks": [
+         {
+          "type": "rows",
+          "numbered": true,
+          "items": [
+           {
+            "title": "온기정",
+            "sub": "한정식",
+            "value": "1인 3만 5천 원",
+            "detail": [
+             {
+              "type": "table",
+              "rows": [
+               [
+                "룸",
+                "있음"
+               ],
+               [
+                "학교에서",
+                "도보 5분"
+               ]
+              ]
+             }
+            ]
+           },
+           {
+            "title": "소담한상",
+            "sub": "샤브샤브",
+            "value": "1인 2만 8천 원",
+            "detail": [
+             {
+              "type": "table",
+              "rows": [
+               [
+                "룸",
+                "없음"
+               ],
+               [
+                "주차",
+                "가능"
+               ]
+              ]
+             }
+            ]
+           },
+           {
+            "title": "화로집",
+            "sub": "고깃집",
+            "value": "1인 4만 원",
+            "detail": [
+             {
+              "type": "table",
+              "rows": [
+               [
+                "룸",
+                "있음"
+               ],
+               [
+                "이동 시간",
+                "차로 15분"
+               ]
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 16.3,
+     "cards": []
+    },
+    {
+     "text": "2번으로 하자. 금요일 저녁 7시로 일정 넣어 줘",
+     "thread": 6,
+     "how": "continue",
+     "replies": [
+      "넵! 금요일 19:00 소담한상 영어과 회식, 일정에 넣어 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "calendar_list",
+       "args": {
+        "start_date": "2026-12-11",
+        "end_date": "2026-12-12"
+       },
+       "out": {
+        "status": "ok",
+        "events": []
+       }
+      },
+      {
+       "name": "calendar_add_event",
+       "args": {
+        "summary": "영어과 회식",
+        "start": "2026-12-11T19:00:00+09:00",
+        "end": "2026-12-11T20:00:00+09:00",
+        "location": "소담한상"
+       },
+       "out": {
+        "status": "ok",
+        "event": {
+         "id": "3",
+         "summary": "영어과 회식",
+         "start": "2026-12-11T19:00:00+09:00",
+         "end": "2026-12-11T20:00:00+09:00",
+         "attendees": [],
+         "location": "소담한상",
+         "created_by_agent": true
+        },
+        "undo": {
+         "kind": "calendar_event",
+         "id": "3"
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 17.3,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 16,
+     "total_ms": 10363,
+     "first_text_ms": 3408,
+     "prep_ms": 9,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57276,
+     "cached_tokens": 56934,
+     "output_tokens": 293,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 18,
+     "total_ms": 10881,
+     "first_text_ms": 9510,
+     "prep_ms": 1172,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 87049,
+     "cached_tokens": 86079,
+     "output_tokens": 146,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "calendar_list",
+       "status": "ok"
+      },
+      {
+       "ms": 207,
+       "name": "calendar_add_event",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 34.7,
+   "model": {
+    "calls": 8,
+    "input": 149423,
+    "cached": 145857,
+    "output": 1127
+   }
+  },
+  {
+   "scene": "card-not-repeated",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "카드를 보여 줬다": true,
+    "글에서 유형을 다시 늘어놓지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기출유형 정리한 거야. 블루는 주제파악 2문제, 제목 2문제, 요약문 완성 1문제, 빈칸 추론 2문제, 함의 추론 1문제고, 레드는 빈칸 추론 2문제, 함의 추론 1문제, 낱말 쓰임 2문제, 어법 2문제, 문장 삽입 1문제야. 유형별로 표로 보여 줘",
+     "thread": 4,
+     "how": "first",
+     "replies": [
+      "블루와 레드의 기출유형을 유형별로 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "기출유형 비교",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "유형",
+           "블루",
+           "레드"
+          ],
+          "rows": [
+           [
+            "주제파악",
+            "2문제",
+            "–"
+           ],
+           [
+            "제목",
+            "2문제",
+            "–"
+           ],
+           [
+            "요약문 완성",
+            "1문제",
+            "–"
+           ],
+           [
+            "빈칸 추론",
+            "2문제",
+            "2문제"
+           ],
+           [
+            "함의 추론",
+            "1문제",
+            "1문제"
+           ],
+           [
+            "낱말 쓰임",
+            "–",
+            "2문제"
+           ],
+           [
+            "어법",
+            "–",
+            "2문제"
+           ],
+           [
+            "문장 삽입",
+            "–",
+            "1문제"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 14,
+     "total_ms": 6266,
+     "first_text_ms": 1125,
+     "prep_ms": 8,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57146,
+     "cached_tokens": 56803,
+     "output_tokens": 175,
+     "side": {},
+     "tools": [
+      {
+       "ms": 208,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.1,
+   "model": {
+    "calls": 3,
+    "input": 58908,
+    "cached": 58225,
+    "output": 387
+   }
+  },
+  {
+   "scene": "card-not-repeated",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "카드를 보여 줬다": true,
+    "글에서 유형을 다시 늘어놓지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기출유형 정리한 거야. 블루는 주제파악 2문제, 제목 2문제, 요약문 완성 1문제, 빈칸 추론 2문제, 함의 추론 1문제고, 레드는 빈칸 추론 2문제, 함의 추론 1문제, 낱말 쓰임 2문제, 어법 2문제, 문장 삽입 1문제야. 유형별로 표로 보여 줘",
+     "thread": 5,
+     "how": "first",
+     "replies": [
+      "선생님, 블루와 레드의 기출유형을 유형별로 비교해 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "기출유형 비교",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "유형",
+           "블루",
+           "레드"
+          ],
+          "rows": [
+           [
+            "주제파악",
+            "2문제",
+            "–"
+           ],
+           [
+            "제목",
+            "2문제",
+            "–"
+           ],
+           [
+            "요약문 완성",
+            "1문제",
+            "–"
+           ],
+           [
+            "빈칸 추론",
+            "2문제",
+            "2문제"
+           ],
+           [
+            "함의 추론",
+            "1문제",
+            "1문제"
+           ],
+           [
+            "낱말 쓰임",
+            "–",
+            "2문제"
+           ],
+           [
+            "어법",
+            "–",
+            "2문제"
+           ],
+           [
+            "문장 삽입",
+            "–",
+            "1문제"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.0,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 16,
+     "total_ms": 7384,
+     "first_text_ms": 1785,
+     "prep_ms": 10,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57188,
+     "cached_tokens": 56922,
+     "output_tokens": 217,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 12.0,
+   "model": {
+    "calls": 3,
+    "input": 58956,
+    "cached": 58687,
+    "output": 405
+   }
+  },
+  {
+   "scene": "card-not-repeated",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "카드를 보여 줬다": true,
+    "글에서 유형을 다시 늘어놓지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기출유형 정리한 거야. 블루는 주제파악 2문제, 제목 2문제, 요약문 완성 1문제, 빈칸 추론 2문제, 함의 추론 1문제고, 레드는 빈칸 추론 2문제, 함의 추론 1문제, 낱말 쓰임 2문제, 어법 2문제, 문장 삽입 1문제야. 유형별로 표로 보여 줘",
+     "thread": 6,
+     "how": "first",
+     "replies": [
+      "선생님이 정리하신 기출유형을 블루와 레드로 나눠 표에 담았어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "기출유형별 문항 수",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "유형",
+           "블루",
+           "레드"
+          ],
+          "rows": [
+           [
+            "주제파악",
+            "2문제",
+            "–"
+           ],
+           [
+            "제목",
+            "2문제",
+            "–"
+           ],
+           [
+            "요약문 완성",
+            "1문제",
+            "–"
+           ],
+           [
+            "빈칸 추론",
+            "2문제",
+            "2문제"
+           ],
+           [
+            "함의 추론",
+            "1문제",
+            "1문제"
+           ],
+           [
+            "낱말 쓰임",
+            "–",
+            "2문제"
+           ],
+           [
+            "어법",
+            "–",
+            "2문제"
+           ],
+           [
+            "문장 삽입",
+            "–",
+            "1문제"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 18,
+     "total_ms": 7329,
+     "first_text_ms": 1885,
+     "prep_ms": 10,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57192,
+     "cached_tokens": 56922,
+     "output_tokens": 221,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.8,
+   "model": {
+    "calls": 3,
+    "input": 58966,
+    "cached": 58344,
+    "output": 418
+   }
+  },
+  {
+   "scene": "card-many-items",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "둘째 답에서도 카드를 보여 줬다": true,
+    "펼쳐도 새 내용이 없는 줄을 만들지 않았다": true,
+    "이름을 번호 표에 담지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기출유형 정리한 거야. 블루는 주제파악 2문제, 제목 2문제, 요약문 완성 1문제, 빈칸 추론 2문제, 함의 추론 1문제고, 레드는 빈칸 추론 2문제, 함의 추론 1문제, 낱말 쓰임 2문제, 어법 2문제, 문장 삽입 1문제야. 유형별로 표로 보여 줘",
+     "thread": 4,
+     "how": "first",
+     "replies": [
+      "선생님, 블루와 레드의 기출 유형을 나란히 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "기출 유형별 문항 수",
+        "icon": "list",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "유형",
+           "블루",
+           "레드"
+          ],
+          "rows": [
+           [
+            "주제파악",
+            "2문제",
+            "–"
+           ],
+           [
+            "제목",
+            "2문제",
+            "–"
+           ],
+           [
+            "요약문 완성",
+            "1문제",
+            "–"
+           ],
+           [
+            "빈칸 추론",
+            "2문제",
+            "2문제"
+           ],
+           [
+            "함의 추론",
+            "1문제",
+            "1문제"
+           ],
+           [
+            "낱말 쓰임",
+            "–",
+            "2문제"
+           ],
+           [
+            "어법",
+            "–",
+            "2문제"
+           ],
+           [
+            "문장 삽입",
+            "–",
+            "1문제"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.6,
+     "cards": []
+    },
+    {
+     "text": "유형들만 보여줘",
+     "thread": 4,
+     "how": "continue",
+     "replies": [
+      "문항 수를 빼고 유형만 모았어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "기출 유형",
+        "icon": "list",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "주제파악"
+           },
+           {
+            "title": "제목"
+           },
+           {
+            "title": "요약문 완성"
+           },
+           {
+            "title": "빈칸 추론"
+           },
+           {
+            "title": "함의 추론"
+           },
+           {
+            "title": "낱말 쓰임"
+           },
+           {
+            "title": "어법"
+           },
+           {
+            "title": "문장 삽입"
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 10.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 7236,
+     "first_text_ms": 1401,
+     "prep_ms": 12,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57191,
+     "cached_tokens": 56803,
+     "output_tokens": 220,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 7247,
+     "first_text_ms": 6068,
+     "prep_ms": 1186,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57539,
+     "cached_tokens": 57158,
+     "output_tokens": 109,
+     "side": {},
+     "tools": [
+      {
+       "ms": 208,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 22.9,
+   "model": {
+    "calls": 7,
+    "input": 119737,
+    "cached": 116805,
+    "output": 768
+   }
+  },
+  {
+   "scene": "card-many-items",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "둘째 답에서도 카드를 보여 줬다": true,
+    "펼쳐도 새 내용이 없는 줄을 만들지 않았다": true,
+    "이름을 번호 표에 담지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기출유형 정리한 거야. 블루는 주제파악 2문제, 제목 2문제, 요약문 완성 1문제, 빈칸 추론 2문제, 함의 추론 1문제고, 레드는 빈칸 추론 2문제, 함의 추론 1문제, 낱말 쓰임 2문제, 어법 2문제, 문장 삽입 1문제야. 유형별로 표로 보여 줘",
+     "thread": 5,
+     "how": "first",
+     "replies": [
+      "선생님, 기출유형을 블루와 레드별로 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "기출유형 비교",
+        "summary": "블루와 레드의 유형별 문항 수",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "유형",
+           "블루",
+           "레드"
+          ],
+          "rows": [
+           [
+            "주제파악",
+            "2문제",
+            "–"
+           ],
+           [
+            "제목",
+            "2문제",
+            "–"
+           ],
+           [
+            "요약문 완성",
+            "1문제",
+            "–"
+           ],
+           [
+            "빈칸 추론",
+            "2문제",
+            "2문제"
+           ],
+           [
+            "함의 추론",
+            "1문제",
+            "1문제"
+           ],
+           [
+            "낱말 쓰임",
+            "–",
+            "2문제"
+           ],
+           [
+            "어법",
+            "–",
+            "2문제"
+           ],
+           [
+            "문장 삽입",
+            "–",
+            "1문제"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 10.7,
+     "cards": []
+    },
+    {
+     "text": "유형들만 보여줘",
+     "thread": 5,
+     "how": "continue",
+     "replies": [
+      "중복을 빼고 유형만 모았어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "기출유형 목록",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "주제파악"
+           },
+           {
+            "title": "제목"
+           },
+           {
+            "title": "요약문 완성"
+           },
+           {
+            "title": "빈칸 추론"
+           },
+           {
+            "title": "함의 추론"
+           },
+           {
+            "title": "낱말 쓰임"
+           },
+           {
+            "title": "어법"
+           },
+           {
+            "title": "문장 삽입"
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.4,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 12,
+     "total_ms": 6905,
+     "first_text_ms": 1745,
+     "prep_ms": 8,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57204,
+     "cached_tokens": 56922,
+     "output_tokens": 233,
+     "side": {},
+     "tools": [
+      {
+       "ms": 207,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 14,
+     "total_ms": 7926,
+     "first_text_ms": 6846,
+     "prep_ms": 1175,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57551,
+     "cached_tokens": 57165,
+     "output_tokens": 106,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 24.3,
+   "model": {
+    "calls": 7,
+    "input": 119769,
+    "cached": 116931,
+    "output": 758
+   }
+  },
+  {
+   "scene": "card-many-items",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "둘째 답에서도 카드를 보여 줬다": true,
+    "펼쳐도 새 내용이 없는 줄을 만들지 않았다": true,
+    "이름을 번호 표에 담지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기출유형 정리한 거야. 블루는 주제파악 2문제, 제목 2문제, 요약문 완성 1문제, 빈칸 추론 2문제, 함의 추론 1문제고, 레드는 빈칸 추론 2문제, 함의 추론 1문제, 낱말 쓰임 2문제, 어법 2문제, 문장 삽입 1문제야. 유형별로 표로 보여 줘",
+     "thread": 6,
+     "how": "first",
+     "replies": [
+      "선생님, 블루와 레드의 기출유형을 유형별로 비교해 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "기출유형 비교",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "유형",
+           "블루",
+           "레드"
+          ],
+          "rows": [
+           [
+            "주제파악",
+            "2문제",
+            "–"
+           ],
+           [
+            "제목",
+            "2문제",
+            "–"
+           ],
+           [
+            "요약문 완성",
+            "1문제",
+            "–"
+           ],
+           [
+            "빈칸 추론",
+            "2문제",
+            "2문제"
+           ],
+           [
+            "함의 추론",
+            "1문제",
+            "1문제"
+           ],
+           [
+            "낱말 쓰임",
+            "–",
+            "2문제"
+           ],
+           [
+            "어법",
+            "–",
+            "2문제"
+           ],
+           [
+            "문장 삽입",
+            "–",
+            "1문제"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.5,
+     "cards": []
+    },
+    {
+     "text": "유형들만 보여줘",
+     "thread": 6,
+     "how": "continue",
+     "replies": [
+      "블루와 레드에 나온 유형만 중복 없이 모았어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "기출유형 목록",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "주제파악"
+           },
+           {
+            "title": "제목"
+           },
+           {
+            "title": "요약문 완성"
+           },
+           {
+            "title": "빈칸 추론"
+           },
+           {
+            "title": "함의 추론"
+           },
+           {
+            "title": "낱말 쓰임"
+           },
+           {
+            "title": "어법"
+           },
+           {
+            "title": "문장 삽입"
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 16,
+     "total_ms": 7069,
+     "first_text_ms": 1788,
+     "prep_ms": 8,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57169,
+     "cached_tokens": 56922,
+     "output_tokens": 198,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 18,
+     "total_ms": 8295,
+     "first_text_ms": 7390,
+     "prep_ms": 1362,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57543,
+     "cached_tokens": 57155,
+     "output_tokens": 122,
+     "side": {},
+     "tools": [
+      {
+       "ms": 208,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 25.5,
+   "model": {
+    "calls": 7,
+    "input": 119725,
+    "cached": 116921,
+    "output": 778
+   }
+  },
+  {
+   "scene": "card-in-voice",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "카드를 보여 줬다": true,
+    "카드와 답의 글이 말투 규칙을 지킨다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기출유형 정리한 거야. 블루는 주제파악 2문제, 제목 2문제, 요약문 완성 1문제, 빈칸 추론 2문제, 함의 추론 1문제고, 레드는 빈칸 추론 2문제, 함의 추론 1문제, 낱말 쓰임 2문제, 어법 2문제, 문장 삽입 1문제야. 카드 형태로 보기 좋게 보여 줘",
+     "thread": 4,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 블루와 레드의 기출유형을 카드로 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "기출유형 정리",
+        "summary": "블루와 레드의 유형별 문항 수",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "유형",
+           "블루",
+           "레드"
+          ],
+          "rows": [
+           [
+            "주제파악",
+            "2문제",
+            "–"
+           ],
+           [
+            "제목",
+            "2문제",
+            "–"
+           ],
+           [
+            "요약문 완성",
+            "1문제",
+            "–"
+           ],
+           [
+            "빈칸 추론",
+            "2문제",
+            "2문제"
+           ],
+           [
+            "함의 추론",
+            "1문제",
+            "1문제"
+           ],
+           [
+            "낱말 쓰임",
+            "–",
+            "2문제"
+           ],
+           [
+            "어법",
+            "–",
+            "2문제"
+           ],
+           [
+            "문장 삽입",
+            "–",
+            "1문제"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 8123,
+     "first_text_ms": 1269,
+     "prep_ms": 11,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57168,
+     "cached_tokens": 56804,
+     "output_tokens": 195,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 12.1,
+   "model": {
+    "calls": 3,
+    "input": 58949,
+    "cached": 58226,
+    "output": 389
+   }
+  },
+  {
+   "scene": "card-in-voice",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "카드를 보여 줬다": true,
+    "카드와 답의 글이 말투 규칙을 지킨다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기출유형 정리한 거야. 블루는 주제파악 2문제, 제목 2문제, 요약문 완성 1문제, 빈칸 추론 2문제, 함의 추론 1문제고, 레드는 빈칸 추론 2문제, 함의 추론 1문제, 낱말 쓰임 2문제, 어법 2문제, 문장 삽입 1문제야. 카드 형태로 보기 좋게 보여 줘",
+     "thread": 5,
+     "how": "first",
+     "replies": [
+      "선생님이 정리하신 기출유형을 블루와 레드로 나눠 카드에 담았어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "기출유형 정리",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "유형",
+           "블루",
+           "레드"
+          ],
+          "rows": [
+           [
+            "주제파악",
+            "2문제",
+            "–"
+           ],
+           [
+            "제목",
+            "2문제",
+            "–"
+           ],
+           [
+            "요약문 완성",
+            "1문제",
+            "–"
+           ],
+           [
+            "빈칸 추론",
+            "2문제",
+            "2문제"
+           ],
+           [
+            "함의 추론",
+            "1문제",
+            "1문제"
+           ],
+           [
+            "낱말 쓰임",
+            "–",
+            "2문제"
+           ],
+           [
+            "어법",
+            "–",
+            "2문제"
+           ],
+           [
+            "문장 삽입",
+            "–",
+            "1문제"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.2,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 7236,
+     "first_text_ms": 1457,
+     "prep_ms": 12,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57158,
+     "cached_tokens": 56924,
+     "output_tokens": 185,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.2,
+   "model": {
+    "calls": 3,
+    "input": 58931,
+    "cached": 58346,
+    "output": 380
+   }
+  },
+  {
+   "scene": "card-in-voice",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "카드를 보여 줬다": true,
+    "카드와 답의 글이 말투 규칙을 지킨다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기출유형 정리한 거야. 블루는 주제파악 2문제, 제목 2문제, 요약문 완성 1문제, 빈칸 추론 2문제, 함의 추론 1문제고, 레드는 빈칸 추론 2문제, 함의 추론 1문제, 낱말 쓰임 2문제, 어법 2문제, 문장 삽입 1문제야. 카드 형태로 보기 좋게 보여 줘",
+     "thread": 6,
+     "how": "first",
+     "replies": [
+      "선생님이 정리해 주신 기출유형을 블루와 레드로 나눠 카드에 담았어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "기출유형 정리",
+        "summary": "블루와 레드의 유형별 문항 수",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "유형",
+           "블루",
+           "레드"
+          ],
+          "rows": [
+           [
+            "주제파악",
+            "2문제",
+            "–"
+           ],
+           [
+            "제목",
+            "2문제",
+            "–"
+           ],
+           [
+            "요약문 완성",
+            "1문제",
+            "–"
+           ],
+           [
+            "빈칸 추론",
+            "2문제",
+            "2문제"
+           ],
+           [
+            "함의 추론",
+            "1문제",
+            "1문제"
+           ],
+           [
+            "낱말 쓰임",
+            "–",
+            "2문제"
+           ],
+           [
+            "어법",
+            "–",
+            "2문제"
+           ],
+           [
+            "문장 삽입",
+            "–",
+            "1문제"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.9,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 12,
+     "total_ms": 7286,
+     "first_text_ms": 1939,
+     "prep_ms": 13,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57173,
+     "cached_tokens": 56924,
+     "output_tokens": 200,
+     "side": {},
+     "tools": [
+      {
+       "ms": 204,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.9,
+   "model": {
+    "calls": 3,
+    "input": 58959,
+    "cached": 58346,
+    "output": 394
+   }
+  }
+ ]
+}
