@@ -199,6 +199,30 @@ def main() -> None:
             page.get_by_text("동형모의고사는 만들지 않을게요. 만든 것도 차감된 것도 없어요.").wait_for(timeout=10000)
             ok("'이번에는 만들지 않을게요'를 누르면 아무것도 만들지 않는다", pending.count() == 0 and mock_tasks(world) == [] and world.balance() == 1240)
 
+            # ---------------------------------------------------------------- 뚝딱에 올려 둔 기출: 분석하기 전에 어느 기출인지 보여 드리고 여쭌다
+            setup_id = page.request.get(f"{BASE}/api/exam-setups").json()[0]["id"]
+            page.request.delete(f"{BASE}/api/exam-setups/{setup_id}")      # 비서의 기억에는 없고 뚝딱에만 기출이 있는 선생님(뚝딱 웹에서 올려 둔 경우)
+            analyses = lambda: len([1 for _m, p, _b in world.requests if p.endswith("/school-exam/profile/start")])  # noqa: E731
+            started = analyses()
+            new_story(page)
+            say(page, "동형모의고사 만들어 줘")
+            pick = page.locator(".choices-card").last
+            pick.wait_for(timeout=15000)
+            text, body = pick.inner_text(), msgs.inner_text()
+            ok("뚝딱에 올려 둔 기출은 분석하기 전에 어느 기출인지 보여 주고 고르게 한다", all(w in text for w in (
+                "어느 기출로 할까요?", "학기·시험 종류를 읽지 못했어요", "에 올림", "시험지에 적힌 학교는 한빛고예요", "이 기출로 분석하기", "새 기출 보내기"))
+                and "뚝딱에 올려 두신 기출이 1부 있어요" in body, text)
+            ok("고르기 전에는 분석을 맡기지 않고 확인 카드도 없다", analyses() == started and pending.count() == 0 and len(tasks(page, "exam_setup")) == 1)
+            shot(page, "5-pick-uploaded-exam.png")
+            pick.get_by_role("button", name="이 기출로 분석하기").click()
+            wait_done(page, 2, "exam_setup")
+            pending.wait_for(timeout=20000)
+            ok("'이 기출로 분석하기'를 고르면 그때 분석하고, 끝나면 확인 카드가 이어진다", analyses() == started + 1 and "600크레딧으로 만들까요?" in pending.inner_text(), pending.inner_text())
+            shot(page, "5-pick-uploaded-exam-card.png")
+            pending.get_by_role("button", name="바꾸기").click()
+            form.get_by_role("button", name="이번에는 만들지 않을게요").click()
+            page.get_by_text("동형모의고사는 만들지 않을게요. 만든 것도 차감된 것도 없어요.").last.wait_for(timeout=10000)
+
             # ---------------------------------------------------------------- 시험이 가까운 학교: 제안 카드는 권하기만 한다
             tab(page, "둘러보기")
             suggestion = page.locator(".suggest li", has_text="대비 동형모의고사를 만들어 둘 수 있어요.").first

@@ -558,6 +558,17 @@ a { color: inherit; }
 .choices button small { font-size: 12.5px; font-weight: 500; color: var(--sub); }   /* 고르는 것 아래의 한 줄 설명 */
 .choices button:active:not(:disabled) { transform: scale(.99); }
 .choices button:disabled { opacity: .5; }
+/* 고르는 카드 안의 목록: 무엇을 두고 고르는지(뚝딱에 올려 둔 기출) */
+.choice-items { display: flex; flex-direction: column; margin: 0; list-style: none; }
+.choice-items li { display: grid; grid-template-columns: 20px 1fr; column-gap: 6px; padding: 8px 0; }
+.choice-items li + li { border-top: 1px solid var(--line); }
+.choice-items li:first-child { padding-top: 0; }
+.choice-items li:last-child { padding-bottom: 0; }
+.choice-items .n { font-size: 13px; font-weight: 700; color: var(--sub); padding-top: 2px; font-variant-numeric: tabular-nums; }
+.choice-items b { font-size: 14.5px; font-weight: 600; }
+.choice-items b.dim { color: var(--sub); }
+.choice-items small { display: block; font-size: 12.5px; color: var(--sub); }
+.choice-items em { display: inline-block; margin-top: 5px; font-size: 12.5px; font-weight: 600; font-style: normal; color: #b4560a; background: #fdf1e3; border-radius: 8px; padding: 3px 8px; }
 .work-text { max-height: 52vh; overflow-y: auto; }
 .work-text p { white-space: pre-wrap; margin: 0 0 12px; }
 .work-text p:last-child { margin-bottom: 0; }

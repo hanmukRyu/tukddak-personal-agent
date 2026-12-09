@@ -15,6 +15,7 @@ from tests.test_generation import call, finished, say, tk  # noqa: F401  (가짜
 
 DDUK = "뚝딱고등학교_2학년_2026학년도_1학기_기말고사_영어_기출.jpg"      # 폴더와 저장해 둔 시험 범위가 이미 있는 학교
 FOLDER = "뚝딱고등학교_2"
+DDUK_MID = "뚝딱고등학교_2학년_2026학년도_1학기_중간고사_영어_기출.jpg"      # 같은 학교의 다른 기출
 
 
 def ready(tk) -> dict:  # noqa: F811
@@ -90,7 +91,8 @@ def test_asking_shows_one_card_filled_by_the_server_and_charges_nothing(tk):  # 
     card = ask(tk, credits=1, total=2)      # 모델이 크레딧이나 문항 수를 지어내 넣어도 받지 않는다
     rows = dict(card["rows"])
     assert card["tool"] == "tukddak_mock_exam" and card["title"] == "600크레딧으로 만들까요?" and card["labels"] == ["바꾸기", "만들기"] and card["tier"] == "T3"
-    assert rows["자료"] == "동형모의고사 30문항" and rows["학교"] == "뚝딱고등학교 2학년" and rows["기출"] == "2026학년도 1학기 기말고사"
+    assert rows["자료"] == "동형모의고사 30문항" and rows["학교"] == "뚝딱고등학교 2학년"
+    assert rows["기출"].startswith("2026학년도 1학기 기말고사\n") and rows["기출"].endswith("에 올림")      # 어느 기출인지와 뚝딱에 올린 날
     assert rows["범위"] == "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개\n저장해 두신 2학기 기말고사 범위"
     assert rows["유형"].endswith("\n기출 비중대로") and rows["난이도"] == "기출 수준" and rows["크레딧"] == "600 (남는 크레딧 640)"
     assert card["note"] == "보통 20~45분 걸려요. 못 만든 문항은 자동으로 환불돼요."
@@ -399,17 +401,105 @@ def test_the_school_paper_button_shows_only_when_the_pdf_exists(tk):  # noqa: F8
 
 # ---------------------------------------------------------------- 선생님이 뚝딱에 올려 둔 기출
 
-def test_exams_uploaded_on_the_web_are_found_analysed_and_then_the_card_follows(tk):  # noqa: F811
+def web_only(tk) -> dict:  # noqa: F811
+    """비서의 기억에는 없고 뚝딱에만 기출이 있는 선생님(뚝딱 웹에서 올려 둔 경우). 그 기출의 기록을 돌려준다."""
     ready(tk)
-    setup_id = tk.c.get("/api/exam-setups").json()[0]["id"]
-    assert tk.c.delete(f"/api/exam-setups/{setup_id}").status_code == 200      # 비서의 기억에는 없고 뚝딱에만 기출이 있다
+    assert tk.c.delete(f"/api/exam-setups/{tk.c.get('/api/exam-setups').json()[0]['id']}").status_code == 200
+    return tk.world.school_exam_extractions[0]
+
+
+def analyses(tk) -> list[dict]:  # noqa: F811
+    return posts(tk, "/school-exam/profile/start")
+
+
+def test_exams_uploaded_on_the_web_are_shown_first_and_nothing_is_analysed_until_the_teacher_picks(tk):  # noqa: F811
+    web_only(tk)
+    before = len(analyses(tk))
     out = ask(tk)
     ev = tool_event(out)
-    assert ev["status"] == "asked" and ev["summary"] == "뚝딱에 올려 두신 기출을 분석하고 있어요" and "기출 1부를 뚝딱에서 찾았는데" in told(tk)["message"]
+    assert ev["status"] == "asked" and ev["summary"] == "어느 기출로 할지 여쭤볼게요" and told(tk)["need"] == "pick"
+    assert "기출 1부를 뚝딱에서 찾았다" in told(tk)["message"] and "아직 분석하지 않았" in told(tk)["message"]
+    card = ev["card"]
+    assert card["kind"] == "choices" and card["title"] == "어느 기출로 할까요?" and len(card["items"]) == 1
+    assert [(o["key"], o["label"]) for o in card["options"]] == [("use", "이 기출로 분석하기"), ("new", "새 기출 보내기")]
+    # 고르기 전에는 분석을 맡기지 않고, 작업 카드도 기억도 없다
+    assert len(analyses(tk)) == before and tk.c.get("/api/exam-setups").json() == []
+    assert not [t for t in tk.c.get("/api/tasks").json() if t["kind"] == "exam_setup" and t["status"] == "running"]
+    # 같은 부탁을 다시 해도 같은 카드다
+    assert tool_event(ask(tk))["summary"] == "어느 기출로 할지 여쭤볼게요" and len(analyses(tk)) == before
+    # '이 기출로 분석하기'를 고르면 그때 분석하고, 끝나면 확인 카드가 이어진다
+    out = ask(tk, "이 기출로 분석해 줘", uploaded="use")
+    ev = tool_event(out)
+    assert ev["status"] == "asked" and ev["summary"] == "뚝딱에 올려 두신 기출을 분석하고 있어요" and "지금 분석을 맡겼다" in told(tk)["message"]
+    assert len(analyses(tk)) == before + 1
     wait_for(lambda: tk.c.get("/api/exam-setups").json(), timeout=30)      # 분석이 끝나면 그 결과를 기억한다
     [nxt] = wait_for(lambda: events_of(tk, "approval_next"), timeout=10)
     assert nxt["meta"]["approval"]["tool"] == "tukddak_mock_exam" and nxt["meta"]["approval"]["title"] == "600크레딧으로 만들까요?"
     assert len(tk.world.school_exam_extractions) == 1 and tk.world.balance() == 1240      # 기출을 다시 올리지 않았다
+
+
+def test_the_card_tells_what_the_paper_says_and_what_it_could_not_read(tk):  # noqa: F811
+    row = web_only(tk)
+    [item] = tool_event(ask(tk))["card"]["items"]
+    # 학기와 시험 종류를 못 읽었으면 '기말'로 채우지 않는다. 시험지에 적힌 학교가 폴더와 다르면 알린다(흉내 서버의 시험지에는 한빛고라고 적혀 있다)
+    assert item["title"] == "학기·시험 종류를 읽지 못했어요" and item["dim"] is True and item["warn"] == "시험지에 적힌 학교는 한빛고예요"
+    total = sum(n for _, _, n, _ in tk.world.exam_types)
+    assert item["sub"].startswith(f"{total}문항 · ") and item["sub"].endswith("에 올림")
+    row["result"]["exam_meta"] = {"school_name": "뚝딱고등학교", "grade": 2, "year": 2026, "semester": 1, "exam_type": "기말", "subject": "영어 I",
+                                  "declared_question_count": 28}
+    row["created_at"] = "2026-11-26T02:24:41+00:00"
+    [item] = tool_event(ask(tk))["card"]["items"]
+    assert item == {"title": "2026학년도 1학기 기말고사", "sub": "28문항 · 영어 I · 11월 26일에 올림"}
+
+
+def test_saying_yes_before_the_card_was_shown_still_shows_the_card(tk):  # noqa: F811
+    """모델이 처음부터 uploaded 를 넣어 불러도, 선생님이 카드를 본 적이 없으면 분석하지 않는다."""
+    web_only(tk)
+    before = len(analyses(tk))
+    ev = tool_event(ask(tk, uploaded="use"))
+    assert ev["summary"] == "어느 기출로 할지 여쭤볼게요" and ev["card"]["kind"] == "choices" and len(analyses(tk)) == before
+
+
+def test_choosing_to_send_a_new_exam_leaves_the_uploaded_one_out_for_good(tk):  # noqa: F811
+    old = web_only(tk)
+    before = len(analyses(tk))
+    ask(tk)
+    out = ask(tk, "그 기출 말고 새 기출을 보낼게", uploaded="skip")
+    assert tool_event(out)["summary"] == "새 기출을 보내 주세요" and told(tk)["need"] == "exams" and len(analyses(tk)) == before
+    # 새 기출을 보내 분석이 끝나면, 올려 둔 것은 빼고 새 기출만으로 확인 카드가 이어진다
+    assert run_setup(tk, DDUK_MID)["status"] == "done"
+    [nxt] = wait_for(lambda: events_of(tk, "approval_next"), timeout=10)
+    basis = dict(nxt["meta"]["approval"]["rows"])["기출"]
+    assert basis.startswith("2026학년도 1학기 중간고사") and "올려 두신" not in basis and "외 1부" not in basis
+    with db.acting_as(TEACHER):
+        ex = mockexam.exams_for(next(f for f in mockexam.generation.folders() if f["key"] == FOLDER))
+    assert old["id"] not in ex["ids"] and len(ex["ids"]) == 1
+
+
+def test_sending_a_new_exam_without_answering_the_card_also_leaves_the_uploaded_one_out(tk):  # noqa: F811
+    """카드를 누르지 않고 새 기출을 바로 보낸 경우에도, 보여 드린 기출을 다시 끌어오지 않는다."""
+    old = web_only(tk)
+    ask(tk)
+    assert run_setup(tk, DDUK_MID)["status"] == "done"
+    [nxt] = wait_for(lambda: events_of(tk, "approval_next"), timeout=10)
+    assert nxt["meta"]["approval"]["tool"] == "tukddak_mock_exam"
+    with db.acting_as(TEACHER):
+        ex = mockexam.exams_for(next(f for f in mockexam.generation.folders() if f["key"] == FOLDER))
+    assert old["id"] not in ex["ids"] and len(ex["ids"]) == 1
+
+
+def test_exams_already_analysed_on_the_web_go_to_the_card_after_one_yes_and_are_not_asked_again(tk, monkeypatch):  # noqa: F811
+    """뚝딱 웹에서 이미 분석해 둔 기출이면 고른 뒤 바로 확인 카드가 뜬다. 그 뒤로는 같은 기출을 다시 묻지 않는다."""
+    row = web_only(tk)
+    profile = stub.exam_profile(stub.EXAM_TYPES)
+    monkeypatch.setattr(mockexam.tukddak, "exam_profile_start", lambda ids, *a, **k: {"status": "succeeded", "result": {"profile": profile, "profile_id": "pf-web"}})
+    assert tool_event(ask(tk))["summary"] == "어느 기출로 할지 여쭤볼게요"
+    card = ask(tk, "이 기출로 분석해 줘", uploaded="use")
+    assert card["tool"] == "tukddak_mock_exam" and "뚝딱에 올려 두신 기출이에요" in dict(card["rows"])["기출"]
+    tk.c.post(f"/api/approvals/{card['id']}/reject")
+    again = ask(tk)
+    assert again["tool"] == "tukddak_mock_exam" and "뚝딱에 올려 두신 기출이에요" in dict(again["rows"])["기출"] and tk.c.get("/api/exam-setups").json() == []
+    assert row["id"] == tk.world.school_exam_extractions[0]["id"] and len(tk.world.school_exam_extractions) == 1
 
 
 def test_reasons_are_read_the_way_stage_leaves_them():
@@ -596,6 +686,22 @@ def test_exams_uploaded_on_the_web_are_enough_for_a_suggestion(tk):  # noqa: F81
     with db.acting_as(TEACHER):
         [card] = mockexam.suggestions()
     assert "올려 두신 기출과 저장해 두신 범위로 동형모의고사 30문항을 만들어 둘까요?" in card["body"] and dict(card["action"]["rows"])["기출"].startswith("뚝딱에 올려 두신 ")
+
+
+def test_a_suggestion_for_uploaded_exams_opens_the_pick_card_and_analyses_nothing(tk):  # noqa: F811
+    """뚝딱에 올려 둔 기출로 권한 제안을 눌러도 바로 분석하지 않는다. 대화에 고르는 카드가 뜬다."""
+    web_only(tk)
+    before = len(analyses(tk))
+    with db.acting_as(TEACHER):
+        assert workflows._store_cards(mockexam.suggestions()) == 1
+    shown = next(c for c in tk.c.get("/api/cards").json() if c["action"])
+    r = tk.c.post(f"/api/cards/{shown['id']}/accept").json()
+    assert r["generation"]["started"] is False and not r["generation"].get("approval_id")
+    last = tk.c.get(f"/api/threads/{r['generation']['thread_id']}/messages").json()[-1]
+    assert last["content"] == "뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?"
+    [tool] = last["meta"]["tools"]
+    assert tool["status"] == "asked" and tool["card"]["kind"] == "choices" and [o["key"] for o in tool["card"]["options"]] == ["use", "new"]
+    assert len(analyses(tk)) == before and not [a for a in tk.c.get("/api/approvals").json() if a["tool"] == "tukddak_mock_exam"]
 
 
 def test_no_suggestion_without_an_analysed_exam_or_when_the_exam_is_far(tk):  # noqa: F811

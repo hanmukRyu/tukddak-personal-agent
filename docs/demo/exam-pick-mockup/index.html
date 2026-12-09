@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>동형모의고사: 올려 둔 기출을 먼저 보여 주고 고르게 하기 (목업)</title>
+<style>
+  :root {
+    --ink: #1b1b1f; --sub: #8c8c93; --faint: #b3b3ba; --line: #ececef; --fill: #f3f3f5; --fill-2: #e9e9ec;
+    --red: #d64545; --blue: #3d8bfd; --c-main: #46cf6f; --c-deep: #249a4b; --c-bubble: #a9eaa0; --c-tint: #e4f7e1;
+    --page: #fafafb; --warn: #b4560a; --warn-bg: #fdf1e3;
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+    color: var(--ink);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); word-break: keep-all; }
+  h1, h2, h3, p, ul { margin: 0; padding: 0; }
+  ul { list-style: none; }
+
+  .page { max-width: 1680px; margin: 0 auto; padding: 44px 28px 80px; }
+  .intro { max-width: 760px; margin-bottom: 36px; }
+  .intro .kicker { font-size: 13px; font-weight: 600; color: var(--c-deep); letter-spacing: .02em; }
+  .intro h1 { font-size: 28px; line-height: 1.3; margin: 8px 0 12px; text-wrap: balance; }
+  .intro p { font-size: 16px; line-height: 1.65; color: #4a4a52; }
+
+  .row { display: flex; gap: 26px; overflow-x: auto; padding: 4px 4px 22px; align-items: flex-start; }
+  .scene { flex: none; width: 380px; }
+  .scene-head { padding: 0 6px 12px; min-height: 112px; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--fill-2); color: #55555c; }
+  .tag.now { background: #fbe4e4; color: #a52f2f; }
+  .tag.new { background: var(--c-tint); color: var(--c-deep); }
+  .tag.opt { background: #e9effd; color: #2f5fc4; }
+  .scene-head h2 { font-size: 17px; margin: 8px 0 4px; }
+  .scene-head p { font-size: 13.5px; line-height: 1.5; color: var(--sub); }
+
+  /* 여기부터는 앱의 값 그대로 (frontend/src/App.css) */
+  .app { background: #fff; border-radius: 40px; border: 1px solid #e6e6ea; box-shadow: 0 24px 60px rgba(20, 20, 40, .10); padding: 22px 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { display: flex; flex-direction: column; gap: 8px; max-width: 100%; }
+  .msg.user { align-items: flex-end; }
+  .msg.assistant { align-items: flex-start; }
+  .bubble { max-width: 88%; border-radius: 22px; padding: 11px 16px; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+  .msg.user .bubble { background: var(--c-bubble); }
+  .msg.assistant .bubble { background: var(--fill); }
+  .tool-lines { display: flex; flex-direction: column; gap: 3px; padding-left: 6px; }
+  .tool-lines div { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--sub); }
+  .tool-lines i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
+  .cards { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+  .card { width: 100%; background: var(--fill); border-radius: 22px; padding: 14px; display: flex; flex-direction: column; gap: 10px; font-size: 15px; }
+  .card-title { display: flex; align-items: center; gap: 10px; text-align: left; }
+  .card-title > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+  .card-title b { font-size: 16px; }
+  .card-title small { font-size: 13px; color: var(--sub); }
+  .q { flex: none; width: 24px; height: 24px; border-radius: 50%; background: #111; color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 700; }
+  .card-detail { background: #fff; border-radius: 15px; padding: 11px 13px; font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; }
+  .choices { display: flex; flex-direction: column; gap: 6px; }
+  .choices button { font: inherit; color: inherit; border: none; min-height: 46px; padding: 7px 16px; border-radius: 15px; background: #fff; font-size: 15.5px; font-weight: 600; text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 1px; cursor: pointer; }
+  .choices button small { font-size: 12.5px; font-weight: 500; color: var(--sub); }
+  .bar { height: 6px; background: #e3e3e8; border-radius: 999px; overflow: hidden; }
+  .bar div { height: 100%; width: 48%; background: var(--blue); border-radius: 999px; }
+
+  /* 새로 넣는 것: 고르는 카드 안의 기출 목록 */
+  .exams { display: flex; flex-direction: column; }
+  .exams li { display: grid; grid-template-columns: 20px 1fr; column-gap: 6px; padding: 8px 0; }
+  .exams li + li { border-top: 1px solid var(--line); }
+  .exams li:first-child { padding-top: 0; }
+  .exams li:last-child { padding-bottom: 0; }
+  .exams .n { font-size: 13px; font-weight: 700; color: var(--sub); padding-top: 2px; font-variant-numeric: tabular-nums; }
+  .exams b { font-size: 14.5px; font-weight: 600; }
+  .exams b.unknown { color: var(--sub); font-weight: 600; }
+  .exams small { display: block; font-size: 12.5px; color: var(--sub); }
+  .exams .warn { display: inline-block; margin-top: 5px; font-size: 12.5px; font-weight: 600; color: var(--warn); background: var(--warn-bg); border-radius: 8px; padding: 3px 8px; }
+
+  .mark { outline: 2px dashed #e08a8a; outline-offset: 5px; border-radius: 24px; }
+  .mark.good { outline-color: #7ccf94; }
+  .gap { height: 6px; }
+  .later { font-size: 12px; color: var(--faint); text-align: center; padding: 4px 0; }
+
+  .notes { margin-top: 30px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; max-width: 1100px; }
+  .note { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; }
+  .note h3 { font-size: 15px; margin-bottom: 6px; }
+  .note p, .note li { font-size: 14px; line-height: 1.6; color: #4a4a52; }
+  .note li { padding-left: 14px; position: relative; }
+  .note li::before { content: ''; position: absolute; left: 2px; top: .7em; width: 5px; height: 5px; border-radius: 50%; background: var(--faint); }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="intro">
+    <div class="kicker">목업 · 2026-12-09</div>
+    <h1>올려 둔 기출을 먼저 보여 주고, 무엇으로 할지 여쭤본다</h1>
+    <p>지금은 뚝딱에 올려 둔 기출이 있으면 어떤 시험지인지 말하지 않고 바로 분석해서 기억까지 한다.
+      고친 뒤에는 분석을 시작하기 전에 등록된 기출을 보여 주고, 그 기출로 할지 새로 보낼지 선생님이 고른다.</p>
+  </div>
+
+  <div class="row">
+
+    <!-- 1. 지금 -->
+    <section class="scene">
+      <div class="scene-head">
+        <span class="tag now">지금</span>
+        <h2>오늘 실제 대화 (15:21)</h2>
+        <p>어떤 시험지인지, 언제 올린 것인지 말하지 않고 분석을 시작했다.</p>
+      </div>
+      <div class="app">
+        <div class="msg user"><div class="bubble">중동고</div></div>
+        <div class="msg assistant">
+          <div class="tool-lines"><div><i></i><span>뚝딱에 올려 두신 기출을 분석하고 있어요</span></div></div>
+          <div class="bubble mark">중동고 2학년 기출을 찾아 출제 분석을 시작했어요. 3~6분쯤 걸리며, 끝나면 동형모의고사 확인 카드가 이어서 떠요.<br><br>아직 문제를 만들거나 크레딧을 차감하지는 않았어요.</div>
+          <div class="cards">
+            <div class="card">
+              <div class="card-title"><div><b>중동고등학교 2학년 · 기출 분석</b><small>뚝딱에 올려 두신 기출의 출제 분석을 맡겼어요</small></div></div>
+              <div class="bar"><div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 고친 뒤, 1부 -->
+    <section class="scene">
+      <div class="scene-head">
+        <span class="tag new">고친 뒤</span>
+        <h2>기출이 1부일 때</h2>
+        <p>분석하기 전에 멈춘다. 시험지에서 읽은 것과 못 읽은 것을 그대로 적는다.</p>
+      </div>
+      <div class="app">
+        <div class="msg user"><div class="bubble">중동고</div></div>
+        <div class="msg assistant">
+          <div class="tool-lines"><div><i></i><span>어느 기출로 할지 여쭤볼게요</span></div></div>
+          <div class="bubble">중동고 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?</div>
+          <div class="cards mark good">
+            <div class="card">
+              <div class="card-title"><span class="q">?</span><b>어느 기출로 할까요?</b></div>
+              <div class="card-detail">
+                <ul class="exams">
+                  <li><span class="n">1</span><div>
+                    <b class="unknown">학기·시험 종류를 읽지 못했어요</b>
+                    <small>27문항 · 영어 I · 11월 26일에 올림</small>
+                    <span class="warn">시험지에 적힌 학교는 경덕여자고예요</span>
+                  </div></li>
+                </ul>
+              </div>
+              <div class="choices">
+                <button type="button">이 기출로 분석하기<small>3~6분쯤 걸려요 · 크레딧은 들지 않아요</small></button>
+                <button type="button">새 기출 보내기<small>사진이나 PDF 로 보내 주세요</small></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="later">“이 기출로 분석하기”를 누르면</div>
+        <div class="msg user"><div class="bubble">이 기출로 분석해 줘</div></div>
+        <div class="msg assistant">
+          <div class="bubble">분석을 시작했어요. 끝나면 동형모의고사 확인 카드를 이어서 띄울게요.</div>
+          <div class="cards">
+            <div class="card">
+              <div class="card-title"><div><b>중동고등학교 2학년 · 기출 분석</b><small>뚝딱에 올려 두신 기출의 출제 분석을 맡겼어요</small></div></div>
+              <div class="bar"><div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 고친 뒤, 여러 부 (권장) -->
+    <section class="scene">
+      <div class="scene-head">
+        <span class="tag new">고친 뒤 · 권장</span>
+        <h2>기출이 여러 부일 때</h2>
+        <p>전부 보여 주고, 전부로 할지 새로 보낼지만 고른다. 지금 구조 그대로 갈 수 있다.</p>
+      </div>
+      <div class="app">
+        <div class="msg user"><div class="bubble">중동고 동형모의고사 만들어 줘</div></div>
+        <div class="msg assistant">
+          <div class="tool-lines"><div><i></i><span>어느 기출로 할지 여쭤볼게요</span></div></div>
+          <div class="bubble">중동고 2학년은 뚝딱에 올려 두신 기출이 3부 있어요. 이 3부로 분석할까요, 새 기출을 보내 주실래요?</div>
+          <div class="cards mark good">
+            <div class="card">
+              <div class="card-title"><span class="q">?</span><b>어느 기출로 할까요?</b></div>
+              <div class="card-detail">
+                <ul class="exams">
+                  <li><span class="n">1</span><div>
+                    <b>2026학년도 2학기 중간고사</b>
+                    <small>25문항 · 영어 I · 10월 12일에 올림</small>
+                  </div></li>
+                  <li><span class="n">2</span><div>
+                    <b>2026학년도 1학기 기말고사</b>
+                    <small>28문항 · 영어 I · 6월 30일에 올림</small>
+                  </div></li>
+                  <li><span class="n">3</span><div>
+                    <b class="unknown">학기·시험 종류를 읽지 못했어요</b>
+                    <small>27문항 · 영어 I · 11월 26일에 올림</small>
+                    <span class="warn">시험지에 적힌 학교는 경덕여자고예요</span>
+                  </div></li>
+                </ul>
+              </div>
+              <div class="choices">
+                <button type="button">3부 모두로 분석하기<small>3~6분쯤 걸려요 · 크레딧은 들지 않아요</small></button>
+                <button type="button">새 기출 보내기<small>사진이나 PDF 로 보내 주세요</small></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 골라 쓰기 (선택 사항) -->
+    <section class="scene">
+      <div class="scene-head">
+        <span class="tag opt">정해 주실 것</span>
+        <h2>골라 쓰기까지 넣는다면</h2>
+        <p>말로 빼고 넣을 수 있다. 기출을 고르는 규칙부터 바꿔야 해서 일이 두 배쯤 된다.</p>
+      </div>
+      <div class="app">
+        <div class="msg assistant">
+          <div class="cards">
+            <div class="card">
+              <div class="card-title"><span class="q">?</span><b>어느 기출로 할까요?</b></div>
+              <div class="card-detail">
+                <ul class="exams">
+                  <li><span class="n">1</span><div><b>2026학년도 2학기 중간고사</b><small>25문항 · 영어 I · 10월 12일에 올림</small></div></li>
+                  <li><span class="n">2</span><div><b>2026학년도 1학기 기말고사</b><small>28문항 · 영어 I · 6월 30일에 올림</small></div></li>
+                  <li><span class="n">3</span><div><b class="unknown">학기·시험 종류를 읽지 못했어요</b><small>27문항 · 영어 I · 11월 26일에 올림</small><span class="warn">시험지에 적힌 학교는 경덕여자고예요</span></div></li>
+                </ul>
+              </div>
+              <div class="choices">
+                <button type="button">3부 모두로 분석하기<small>3~6분쯤 걸려요 · 크레딧은 들지 않아요</small></button>
+                <button type="button">새 기출 보내기<small>사진이나 PDF 로 보내 주세요</small></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="msg user"><div class="bubble mark good">3번은 빼고 해 줘</div></div>
+        <div class="msg assistant">
+          <div class="bubble">1번과 2번, 2부로 분석을 시작했어요. 끝나면 동형모의고사 확인 카드를 이어서 띄울게요.</div>
+          <div class="cards">
+            <div class="card">
+              <div class="card-title"><div><b>중동고등학교 2학년 · 기출 분석</b><small>기출 2부의 출제 분석을 맡겼어요</small></div></div>
+              <div class="bar"><div></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3>바뀌는 것</h3>
+      <ul>
+        <li>고르기 전에는 분석하지 않고, 기억하지도 않는다.</li>
+        <li>학기·시험 종류를 못 읽었으면 “기말”로 채우지 않고 못 읽었다고 적는다.</li>
+        <li>시험지에 적힌 학교가 폴더의 학교와 다르면 알린다.</li>
+        <li>고르는 카드에 기출 목록 칸이 하나 생긴다(지금 카드는 제목과 버튼만 있다).</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>그대로인 것</h3>
+      <ul>
+        <li>이미 분석해 기억해 둔 학교는 다시 묻지 않는다. 확인 카드의 “기출” 줄에 올린 날짜만 덧붙인다.</li>
+        <li>기출이 하나도 없을 때는 지금처럼 기출을 보내 달라고 한다.</li>
+        <li>말하지 않은 학교를 잡는 문제(오늘의 휘문고)는 이번에 넣지 않는다.</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h3>이 목업의 값</h3>
+      <p>첫 화면은 오늘 대화 그대로다. 둘째 화면의 기출은 실제로 뚝딱에 올라가 있는 그 1부다.
+        셋째·넷째 화면의 1번과 2번 기출은 보여 주려고 지어낸 것이다.</p>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
