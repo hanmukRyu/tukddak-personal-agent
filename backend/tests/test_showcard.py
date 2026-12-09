@@ -212,8 +212,15 @@ def test_card_pages_keep_owner_forget_and_taint_boundaries(clean):
         assert read()["found"] == []
     for offset in (-1, True, "no", 10**9):
         assert read(offset=offset)["found"] == []
+    # 다른 이야기에서는 참고하지 않되, 닫히지 않은 원래 이야기를 이어 말할 때는 읽을 수 있다.
+    db.q("update threads set private=true where id=:t", t=old)
+    assert read()["found"] == []
+    assert tools._chat_recall(gateway.Ctx(thread_id=old), {"message": msg})["found"]
+    with db.acting_as("another-user"):
+        assert tools._chat_recall(gateway.Ctx(thread_id=old), {"message": msg})["found"] == []
     db.q("update threads set private=true, closed=true where id=:t", t=old)
     assert read()["found"] == []
+    assert tools._chat_recall(gateway.Ctx(thread_id=old), {"message": msg})["found"] == []
 
 
 def test_normalization_preserves_factual_symbols_and_rejects_erased_values(clean):

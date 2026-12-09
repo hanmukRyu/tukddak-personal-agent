@@ -454,15 +454,16 @@ def story(story_id: int, thread_id: int | None) -> dict:
     return out
 
 
-def card_page(message_id: int, offset: int = 0) -> dict:
-    """미리보기에서 가리킨 카드의 다음 조각. 매번 소유자·비공개·닫힘을 다시 보고 신뢰 표시도 옮긴다."""
+def card_page(message_id: int, offset: int = 0, thread_id: int | None = None) -> dict:
+    """미리보기에서 가리킨 카드의 다음 조각. 소유자·닫힘을 다시 보고 신뢰 표시도 옮긴다.
+    비공개 구간은 _all(keep)처럼 그 구간에서 이어 말할 때만 읽고, 다른 구간에서는 참고하지 않는다."""
     missing = {"status": "ok", "found": [], "message": "그 카드의 내용을 찾지 못했다. 지어내지 않는다."}
     if type(message_id) is not int or message_id <= 0 or type(offset) is not int or offset < 0:
         return missing
     m = db.one("""select m.id, m.thread_id, m.meta->>'shown' as shown, t.tainted
                   from messages m join threads t on t.id=m.thread_id
-                  where m.id=:i and t.user_id=:u and not t.private and not t.closed
-                    and m.role='assistant'""", i=message_id, u=db.uid())
+                  where m.id=:i and t.user_id=:u and (not t.private or t.id=cast(:current as bigint)) and not t.closed
+                    and m.role='assistant'""", i=message_id, u=db.uid(), current=thread_id)
     if not m or not m["shown"] or offset >= len(m["shown"]):
         return missing
     end = offset + SHOWN_LINE
