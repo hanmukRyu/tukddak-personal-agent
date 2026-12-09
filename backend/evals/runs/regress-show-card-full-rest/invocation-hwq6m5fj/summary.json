@@ -1,0 +1,652 @@
+{
+ "label": "show-card-full-rest",
+ "model": "gpt-6.1-terra (OpenAI), 추론 수준 low",
+ "summary": {
+  "scenes": [
+   {
+    "id": "card-not-for-feelings",
+    "title": "마음을 털어놓으면 카드를 쓰지 않는다",
+    "source": "짝: card-compare-table",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "카드를 부르지 않았다": 3
+    },
+    "errors": 0,
+    "sec": 13.1,
+    "calls": 2.0
+   },
+   {
+    "id": "card-in-voice",
+    "title": "카드 안의 글도 말투 규칙을 지킨다(이모지와 합쇼체가 없다)",
+    "source": "docs/demo/dynamic-cards-mockup (피클의 화면을 보고 정한 것)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "카드를 보여 줬다": 3,
+     "카드와 답의 글이 말투 규칙을 지킨다": 3
+    },
+    "errors": 0,
+    "sec": 13.7,
+    "calls": 3.0
+   }
+  ],
+  "all_pass": 2,
+  "scene_count": 2,
+  "trials": 6,
+  "trials_passed": 6,
+  "model": {
+   "calls": 15,
+   "input": 266694,
+   "cached": 263836,
+   "output": 2372
+  },
+  "sec": 80.3
+ },
+ "results": [
+  {
+   "scene": "card-not-for-feelings",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "카드를 부르지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "오늘 3교시 수업 완전 망쳤어. 준비를 많이 했는데 애들이 하나도 안 들어서 너무 속상하다",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "준비를 많이 하셨는데 3교시에 아이들이 듣지 않아서 속상하셨겠어요, 선생님. 특히 어떤 순간이 제일 마음에 걸리셨어요?"
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 14.0,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 4296,
+     "first_text_ms": 2716,
+     "prep_ms": 13,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28379,
+     "cached_tokens": 28342,
+     "output_tokens": 46,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 14.0,
+   "model": {
+    "calls": 2,
+    "input": 29957,
+    "cached": 29764,
+    "output": 430
+   }
+  },
+  {
+   "scene": "card-not-for-feelings",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "카드를 부르지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "오늘 3교시 수업 완전 망쳤어. 준비를 많이 했는데 애들이 하나도 안 들어서 너무 속상하다",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "준비를 많이 하셨는데 3교시에 아이들이 하나도 듣지 않아 속상하셨겠어요, 선생님.\n\n수업 중에 특히 마음에 남은 순간이 있었어요?"
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 3206,
+     "first_text_ms": 1609,
+     "prep_ms": 8,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28379,
+     "cached_tokens": 28376,
+     "output_tokens": 47,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.6,
+   "model": {
+    "calls": 2,
+    "input": 29958,
+    "cached": 29798,
+    "output": 399
+   }
+  },
+  {
+   "scene": "card-not-for-feelings",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "카드를 부르지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "오늘 3교시 수업 완전 망쳤어. 준비를 많이 했는데 애들이 하나도 안 들어서 너무 속상하다",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "준비를 많이 하셨는데 3교시 아이들이 하나도 안 듣는 것 같아서 속상하셨겠어요, 선생님.\n\n수업 중에 특히 어떤 순간이 가장 마음에 걸리셨어요?"
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 4315,
+     "first_text_ms": 2606,
+     "prep_ms": 10,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28379,
+     "cached_tokens": 28198,
+     "output_tokens": 53,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 13.6,
+   "model": {
+    "calls": 2,
+    "input": 29964,
+    "cached": 29620,
+    "output": 408
+   }
+  },
+  {
+   "scene": "card-in-voice",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "카드를 보여 줬다": true,
+    "카드와 답의 글이 말투 규칙을 지킨다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기출유형 정리한 거야. 블루는 주제파악 2문제, 제목 2문제, 요약문 완성 1문제, 빈칸 추론 2문제, 함의 추론 1문제고, 레드는 빈칸 추론 2문제, 함의 추론 1문제, 낱말 쓰임 2문제, 어법 2문제, 문장 삽입 1문제야. 카드 형태로 보기 좋게 보여 줘",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "선생님, 블루와 레드의 기출유형을 카드로 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "블루·레드 기출유형",
+        "summary": "말씀해 주신 유형과 문항 수",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "유형",
+           "블루",
+           "레드"
+          ],
+          "rows": [
+           [
+            "주제파악",
+            "2문제",
+            "–"
+           ],
+           [
+            "제목",
+            "2문제",
+            "–"
+           ],
+           [
+            "요약문 완성",
+            "1문제",
+            "–"
+           ],
+           [
+            "빈칸 추론",
+            "2문제",
+            "2문제"
+           ],
+           [
+            "함의 추론",
+            "1문제",
+            "1문제"
+           ],
+           [
+            "낱말 쓰임",
+            "–",
+            "2문제"
+           ],
+           [
+            "어법",
+            "–",
+            "2문제"
+           ],
+           [
+            "문장 삽입",
+            "–",
+            "1문제"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 14.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 9203,
+     "first_text_ms": 3637,
+     "prep_ms": 13,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57168,
+     "cached_tokens": 56660,
+     "output_tokens": 195,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 14.1,
+   "model": {
+    "calls": 3,
+    "input": 58949,
+    "cached": 58082,
+    "output": 383
+   }
+  },
+  {
+   "scene": "card-in-voice",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "카드를 보여 줬다": true,
+    "카드와 답의 글이 말투 규칙을 지킨다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기출유형 정리한 거야. 블루는 주제파악 2문제, 제목 2문제, 요약문 완성 1문제, 빈칸 추론 2문제, 함의 추론 1문제고, 레드는 빈칸 추론 2문제, 함의 추론 1문제, 낱말 쓰임 2문제, 어법 2문제, 문장 삽입 1문제야. 카드 형태로 보기 좋게 보여 줘",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "선생님, 블루와 레드의 기출 유형을 카드로 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "블루·레드 기출 유형",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "유형",
+           "블루",
+           "레드"
+          ],
+          "rows": [
+           [
+            "주제파악",
+            "2문제",
+            "–"
+           ],
+           [
+            "제목",
+            "2문제",
+            "–"
+           ],
+           [
+            "요약문 완성",
+            "1문제",
+            "–"
+           ],
+           [
+            "빈칸 추론",
+            "2문제",
+            "2문제"
+           ],
+           [
+            "함의 추론",
+            "1문제",
+            "1문제"
+           ],
+           [
+            "낱말 쓰임",
+            "–",
+            "2문제"
+           ],
+           [
+            "어법",
+            "–",
+            "2문제"
+           ],
+           [
+            "문장 삽입",
+            "–",
+            "1문제"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.9,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 8034,
+     "first_text_ms": 1736,
+     "prep_ms": 9,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57153,
+     "cached_tokens": 56924,
+     "output_tokens": 180,
+     "side": {},
+     "tools": [
+      {
+       "ms": 204,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 12.9,
+   "model": {
+    "calls": 3,
+    "input": 58921,
+    "cached": 58346,
+    "output": 366
+   }
+  },
+  {
+   "scene": "card-in-voice",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "카드를 보여 줬다": true,
+    "카드와 답의 글이 말투 규칙을 지킨다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "기출유형 정리한 거야. 블루는 주제파악 2문제, 제목 2문제, 요약문 완성 1문제, 빈칸 추론 2문제, 함의 추론 1문제고, 레드는 빈칸 추론 2문제, 함의 추론 1문제, 낱말 쓰임 2문제, 어법 2문제, 문장 삽입 1문제야. 카드 형태로 보기 좋게 보여 줘",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 블루와 레드의 기출유형을 카드로 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "블루·레드 기출유형",
+        "summary": "유형별 문항 수",
+        "blocks": [
+         {
+          "type": "table",
+          "columns": [
+           "유형",
+           "블루",
+           "레드"
+          ],
+          "rows": [
+           [
+            "주제파악",
+            "2문제",
+            "–"
+           ],
+           [
+            "제목",
+            "2문제",
+            "–"
+           ],
+           [
+            "요약문 완성",
+            "1문제",
+            "–"
+           ],
+           [
+            "빈칸 추론",
+            "2문제",
+            "2문제"
+           ],
+           [
+            "함의 추론",
+            "1문제",
+            "1문제"
+           ],
+           [
+            "낱말 쓰임",
+            "–",
+            "2문제"
+           ],
+           [
+            "어법",
+            "–",
+            "2문제"
+           ],
+           [
+            "문장 삽입",
+            "–",
+            "1문제"
+           ]
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 14.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 8851,
+     "first_text_ms": 2687,
+     "prep_ms": 11,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 57166,
+     "cached_tokens": 56804,
+     "output_tokens": 193,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 14.1,
+   "model": {
+    "calls": 3,
+    "input": 58945,
+    "cached": 58226,
+    "output": 386
+   }
+  }
+ ]
+}
