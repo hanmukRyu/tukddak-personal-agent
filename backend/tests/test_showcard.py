@@ -170,3 +170,70 @@ def test_forgetting_a_word_closes_the_story_whose_card_has_it(clean):
     memory.forget([], "전 회사 이름", here, exact_terms=["한빛소프트"])
     assert segments.recall("한빛소프트", here)["found"] == []
     assert db.one("select private, closed from threads where id=:t", t=old) == {"private": True, "closed": True}
+
+
+def test_a_card_tail_is_searchable_and_recoverable_in_bounded_pages(clean):
+    old = new_thread()
+    big = {"title": "단원 목록", "blocks": [{"type": "list", "items": [
+        {"title": str(i), "text": "가" * 200} for i in range(12)
+    ] + [{"title": "orchid zircon"}]}]}
+    say(clean, old, "정리해 줘", LLMResult("", [ToolCall("", "show_card", big)]), LLMResult("카드로 정리했어요."))
+    msg = db.one("select id, meta from messages where thread_id=:t and role='assistant'", t=old)
+    expected = msg["meta"]["shown"]
+    assert expected.index("orchid zircon") > 2000
+    here = new_thread()
+    found = segments.recall("orchid zircon", here)["found"]
+    assert found and found[0]["story"] == old
+    assert f"message={msg['id']}" in " ".join(found[0]["said"])
+    assert f"message={msg['id']}" in " ".join(segments.story(old, here)["found"][0]["said"])
+    args, parts = {"message": msg["id"]}, []
+    while args:
+        out = tools._chat_recall(gateway.Ctx(thread_id=old), args)
+        part = out["found"][0]["shown"]
+        assert 0 < len(part) <= segments.SHOWN_LINE
+        parts.append(part)
+        args = out.get("next")
+        assert len(parts) <= 3
+    assert "".join(parts) == expected
+
+
+def test_card_pages_keep_owner_forget_and_taint_boundaries(clean):
+    old = new_thread(tainted=True)
+    say(clean, old, "정리해 줘", LLMResult("", [ToolCall("", "show_card", CARD)]), LLMResult("카드로 정리했어요."))
+    msg = db.one("select id from messages where thread_id=:t and role='assistant'", t=old)["id"]
+    here = new_thread()
+
+    def read(**kwargs):
+        return tools._chat_recall(gateway.Ctx(thread_id=here), {"message": msg, **kwargs})
+
+    out = read()
+    assert out["found"] and out["taints"] and out["untrusted"]
+    with db.acting_as("another-user"):
+        assert read()["found"] == []
+    for offset in (-1, True, "no", 10**9):
+        assert read(offset=offset)["found"] == []
+    db.q("update threads set private=true, closed=true where id=:t", t=old)
+    assert read()["found"] == []
+
+
+def test_normalization_preserves_factual_symbols_and_rejects_erased_values(clean):
+    card = {"title": "정오표", "blocks": [{"type": "table", "rows": [["A", "✓"], ["B", "✗"]]}]}
+    tid = new_thread()
+    say(clean, tid, "정리해 줘", LLMResult("", [ToolCall("", "show_card", card)]), LLMResult("카드로 정리했어요."))
+    msg = db.one("select meta from messages where thread_id=:t and role='assistant'", t=tid)
+    assert msg["meta"]["tools"][0]["card"]["blocks"] == card["blocks"]
+    assert "A | ✓" in msg["meta"]["shown"] and "B | ✗" in msg["meta"]["shown"]
+    for value in ("🎯", "☑️"):
+        out, ui = call({"title": "정오표", "blocks": [{"type": "table", "rows": [["A", value]]}]})
+        assert out["status"] == "error" and not ui.get("card")
+
+
+def test_a_single_card_cannot_displace_the_history_budget():
+    huge = {"title": "너무 큰 카드", "blocks": [{"type": "rows", "items": [
+        {"title": str(i), "detail": [{"type": "list", "items": [
+            {"title": str(j), "text": "가" * 200} for j in range(20)
+        ]}]} for i in range(12)
+    ]}]}
+    out, ui = call(huge)
+    assert out["status"] == "error" and not ui.get("card")
+    assert "전체" in out["message"]

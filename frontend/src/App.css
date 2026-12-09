@@ -227,17 +227,18 @@ a { color: inherit; }
 .card-title.as-btn { width: 100%; }
 
 /* ---------------------------------------------------------------- 보여 주는 카드 (ShowCard.tsx. 답의 내용을 표, 목록, 눌러 보는 줄에 담는다) */
+.show-card { overflow-wrap: anywhere; }
 .show-card .card-title { align-items: flex-start; }
 .show-card .card-title > div { padding-top: 1px; }
 .show-card .card-title small { line-height: 1.4; word-break: keep-all; white-space: normal; overflow: visible; }
 
 .dc-table { width: 100%; border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; }
-.dc-table th, .dc-table td { padding: 7px 0 7px 10px; text-align: right; vertical-align: top; font-weight: 400; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.35; }
+.dc-table th, .dc-table td { padding: 7px 0 7px 10px; text-align: right; vertical-align: top; font-weight: 400; word-break: keep-all; line-height: 1.35; }
 .dc-table th:first-child { padding-left: 0; text-align: left; }
 .dc-table thead th { font-size: 13px; color: var(--sub); padding-top: 0; padding-bottom: 6px; }
 .dc-table tbody tr + tr > * { border-top: 1px solid var(--fill-2); }
 .dc-table tbody th { color: var(--ink); }
-.dc-table.kv tbody th { color: var(--sub); white-space: nowrap; }
+.dc-table.kv tbody th { color: var(--sub); }
 .dc-table.cols-4 { font-size: 13.5px; }
 .dc-table .none { color: var(--faint); }
 
@@ -255,7 +256,8 @@ a { color: inherit; }
 .dc-row-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 .dc-row-text b { font-size: 15.5px; font-weight: 600; }
 .dc-row-text small { font-size: 12.5px; color: var(--sub); line-height: 1.35; word-break: keep-all; }
-.dc-value { flex: none; font-size: 14.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 값이 길어도 제목과 펼침 화살표의 자리를 남긴다. */
+.dc-value { flex: none; max-width: 40%; text-align: right; font-size: 14.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .dc-chev { flex: none; color: var(--faint); display: grid; place-items: center; transition: transform .18s; }
 .dc-row.open .dc-chev { transform: rotate(180deg); }
 .dc-detail { padding: 2px 14px 12px; display: flex; flex-direction: column; gap: 10px; }

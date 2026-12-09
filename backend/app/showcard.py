@@ -13,10 +13,12 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
 SLACK = 2      # 글자 수 상한은 모델에게 주는 길잡이다. 조금 넘겼다고 다시 부르게 하지 않고(한 걸음이 더 든다), 이 배수를 넘겨야 돌려보낸다
+MAX_CARD_CHARS = 6000     # 한 카드의 인자 전체. 중첩 부품이 대화 기록의 24,000자 예산을 혼자 밀어내지 않게 한다
 ICONS = ("note", "list", "calendar", "search", "globe", "pencil", "bell", "sun", "clip", "brain")
 
 _TABLE = {
@@ -102,7 +104,7 @@ DESCRIPTION = (
 )
 
 # 이모지와 그 뒤에 붙는 꾸밈 글자. app/voice.py 의 말투 검사가 이모지로 세는 범위와 같다.
-_EMOJI = re.compile(r"[\U0001F300-\U0001FAFF☀-➿️‍]")
+_EMOJI = re.compile(r"(?![✓✗✔✘])[\U0001F300-\U0001FAFF☀-➿️‍]")  # 텍스트 정오 기호는 사실 값이므로 보존한다
 
 
 def _kind(v: Any) -> str:
@@ -129,6 +131,8 @@ def _check(schema: dict, v: Any, at: str) -> list[str]:
     if schema.get("type") and schema["type"] != kind:
         return [f"{at}: {schema['type']} 이어야 하는데 {kind} 이다"]
     out: list[str] = []
+    if kind == "string" and v.strip() and not clean(v).strip():
+        out.append(f"{at}: 이모지를 빼면 빈 값이다. 뜻을 글로 풀어 쓴다")
     if "enum" in schema and v not in schema["enum"]:
         out.append(f"{at}: {', '.join(schema['enum'])} 가운데 하나여야 한다")
     if "maxLength" in schema and len(v) > schema["maxLength"] * SLACK:
@@ -159,7 +163,10 @@ def _check(schema: dict, v: Any, at: str) -> list[str]:
 
 def problems(args: Any) -> list[str]:
     """카드의 값이 인자 규칙을 어긴 곳. 비어 있으면 화면이 그릴 수 있는 카드다."""
-    return _check(PARAMETERS, args, "카드")
+    bad = _check(PARAMETERS, args, "카드")
+    if not bad and len(json.dumps(args, ensure_ascii=False)) > MAX_CARD_CHARS:
+        bad.append(f"카드: 인자 전체가 {MAX_CARD_CHARS}자를 넘는다. 내용을 나누어 카드마다 다시 부른다")
+    return bad
 
 
 def clean(v: Any) -> Any:
