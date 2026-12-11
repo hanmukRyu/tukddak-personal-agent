@@ -1,5 +1,6 @@
 /** 나: 캐릭터, 기억, 연결, 루틴과 알림, 활동 기록, 데모 도구. 설정은 모두 여기 아래에 있다. */
 import { useEffect, useState } from 'react'
+import { DESK } from './shell'
 import { fmtClock, fmtDay, get, send, type Json } from './api'
 import { LOOKS, THEMES, lookOf, type ColorKey, type LookKey } from './theme'
 import { Empty, Icon, SubPage, Switch } from './ui'
@@ -26,38 +27,41 @@ type Props = {
 }
 
 export function Me(props: Props) {
-  const { page, setPage, settings, status, memories } = props
+  const { setPage, settings, status, memories } = props
+  const page = DESK ? props.page ?? 'persona' : props.page      // 넓은 창에서는 옆 칸이 비지 않게 캐릭터 화면을 먼저 연다
   const [conn, reloadConn] = usePoll<Json>('/api/connections', 15000, null)
   const [routines, reloadRoutines] = usePoll<Json[]>('/api/routines', 5000, [])
   const { user, logout } = useAuth()
   if (!settings) return null
   const back = () => setPage(null)
-  if (page === 'persona') return <Persona settings={settings} defaults={status?.defaults} reload={props.reloadSettings} onBack={back} />
-  if (page === 'memory') return <Memories items={memories} enabled={settings.memory_enabled} reload={() => { props.reloadMemories(); props.reloadSettings() }} onBack={back} />
-  if (page === 'connections') return <Connections data={conn} reload={reloadConn} onBack={back} />
-  if (page === 'routines') return <Routines settings={settings} routines={routines} notifications={props.notifications} reload={() => { reloadRoutines(); props.reloadSettings(); props.reloadNotifications() }} onBack={back} />
-  if (page === 'audit') return <Audit onBack={back} />
-  if (page === 'demo') return <DemoTools settings={settings} status={status} routine={routines[0]} reload={props.reloadSettings} onReset={props.onReset} onBack={back} />
+  const pane = page === 'persona' ? <Persona settings={settings} defaults={status?.defaults} reload={props.reloadSettings} onBack={back} />
+    : page === 'memory' ? <Memories items={memories} enabled={settings.memory_enabled} reload={() => { props.reloadMemories(); props.reloadSettings() }} onBack={back} />
+    : page === 'connections' ? <Connections data={conn} reload={reloadConn} onBack={back} />
+    : page === 'routines' ? <Routines settings={settings} routines={routines} notifications={props.notifications} reload={() => { reloadRoutines(); props.reloadSettings(); props.reloadNotifications() }} onBack={back} />
+    : page === 'audit' ? <Audit onBack={back} />
+    : page === 'demo' ? <DemoTools settings={settings} status={status} routine={routines[0]} reload={props.reloadSettings} onReset={props.onReset} onBack={back} />
+    : null
+  if (pane && !DESK) return pane
 
   const connected = conn?.items.filter((i: Json) => i.status === 'connected').length
   const routine = routines[0]
   const unread = props.notifications.filter((n) => !n.read_at).length
-  return (
+  const menu = (
     <div className="page me">
       <div className="page-head"><h1>나</h1></div>
-      <button type="button" className="profile" onClick={() => setPage('persona')}>
+      <button type="button" className={DESK && page === 'persona' ? 'profile on' : 'profile'} onClick={() => setPage('persona')}>
         <span className="profile-face"><Mascot look={settings.persona_look} color={settings.persona_color} size={56} /></span>
         <span className="text"><small>캐릭터 · 이름, 모양, 색, 말투</small><b>{settings.persona_name}</b><span>{settings.persona_tone}</span></span>
         <Icon name="chevron" size={18} />
       </button>
       <ul className="menu">
-        <Row icon="brain" label="기억" value={settings.memory_enabled ? `${memories.length}개` : '꺼짐'} onClick={() => setPage('memory')} />
-        <Row icon="link" label="연결" value={connected != null ? `${connected}개 연결됨` : ''} onClick={() => setPage('connections')} />
-        <Row icon="bell" label="루틴과 알림" value={`${routine?.enabled ? `브리핑 ${routine.time_of_day}` : '브리핑 꺼짐'}${unread ? ` · 새 알림 ${unread}` : ''}`} onClick={() => setPage('routines')} />
-        <Row icon="shield" label="활동 기록" value="한 일 전부" onClick={() => setPage('audit')} />
+        <Row icon="brain" label="기억" value={settings.memory_enabled ? `${memories.length}개` : '꺼짐'} on={DESK && page === 'memory'} onClick={() => setPage('memory')} />
+        <Row icon="link" label="연결" value={connected != null ? `${connected}개 연결됨` : ''} on={DESK && page === 'connections'} onClick={() => setPage('connections')} />
+        <Row icon="bell" label="루틴과 알림" value={`${routine?.enabled ? `브리핑 ${routine.time_of_day}` : '브리핑 꺼짐'}${unread ? ` · 새 알림 ${unread}` : ''}`} on={DESK && page === 'routines'} onClick={() => setPage('routines')} />
+        <Row icon="shield" label="활동 기록" value="한 일 전부" on={DESK && page === 'audit'} onClick={() => setPage('audit')} />
       </ul>
       <ul className="menu">
-        <Row icon="wrench" label="데모 도구" value={settings.time_offset_minutes ? `시계 +${fmtOffset(settings.time_offset_minutes)}` : '시계 · 초기화'} onClick={() => setPage('demo')} />
+        <Row icon="wrench" label="데모 도구" value={settings.time_offset_minutes ? `시계 +${fmtOffset(settings.time_offset_minutes)}` : '시계 · 초기화'} on={DESK && page === 'demo'} onClick={() => setPage('demo')} />
       </ul>
       {user && (
         <ul className="menu">
@@ -67,6 +71,8 @@ export function Me(props: Props) {
       <p className="hint center">전화, 메일, 결제는 아직 준비 중이에요.</p>
     </div>
   )
+  // 넓은 창에서는 목록을 왼쪽에 두고 고른 화면을 옆 칸에 연다. 휴대폰 화면에서는 전처럼 목록에서 들어갔다가 뒤로 나온다.
+  return DESK ? <div className="split me-split" data-page={page ?? ''}>{menu}<div className="split-body">{pane}</div></div> : menu
 }
 
 function fmtOffset(min: number) {
@@ -74,10 +80,10 @@ function fmtOffset(min: number) {
   return [d ? `${d}일` : '', h ? `${h}시간` : '', m ? `${m}분` : ''].filter(Boolean).join(' ')
 }
 
-function Row({ icon, label, value, onClick }: { icon: string; label: string; value?: string; onClick: () => void }) {
+function Row({ icon, label, value, on = false, onClick }: { icon: string; label: string; value?: string; on?: boolean; onClick: () => void }) {
   return (
     <li>
-      <button type="button" onClick={onClick}>
+      <button type="button" className={on ? 'on' : undefined} onClick={onClick}>
         <span className="box"><Icon name={icon} size={18} /></span>
         <b>{label}</b>
         <span className="value">{value}</span>

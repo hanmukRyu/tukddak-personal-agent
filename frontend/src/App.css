@@ -697,3 +697,129 @@ a { color: inherit; }
 .charge-wait { position: absolute; z-index: 45; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(255, 255, 255, .92); font-size: 15.5px; font-weight: 600; }
 .charge-wait .spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #dcdce1; border-top-color: var(--ink); animation: charge-spin .8s linear infinite; }
 @keyframes charge-spin { to { transform: rotate(360deg); } }
+
+/* ---------------------------------------------------------------- 넓은 창 (맥 앱의 창. shell.ts 의 DESK 일 때만 .app.desk 와 html.desk 가 붙는다)
+   휴대폰 틀을 벗기고, 아래 탭 대신 왼쪽 줄을 세우고, 대화는 창 가운데 넓은 줄에 둔다. 문항 넘겨 보기 같은 큰 창(.viewer)은 대화를 덮지 않고 옆에 선다.
+   창의 맨 위 28px 은 창을 끄는 자리다(맥 앱이 제목 줄을 투명하게 두고 화면을 그 아래까지 깐다). 누르는 것은 그 아래에 둔다. */
+.app.desk { flex-direction: row; width: 100%; height: 100dvh; border: none; border-radius: 0; box-shadow: none; background: #fff; }
+.app.desk .main { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; background: #fff; }
+.app.desk[data-tab=chat] .main { background: linear-gradient(180deg, #fff 0%, #fff 30%, var(--c-tint) 72%, #fff 100%); transition: background .4s; }
+
+.rail { flex: none; width: 78px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-bottom: 12px; background: #f5f5f7; border-right: 1px solid var(--line); user-select: none; -webkit-user-select: none; }
+.rail-top { flex: none; height: 46px; }      /* 창의 신호등 단추가 놓이는 자리 */
+.rail button { position: relative; width: 62px; padding: 8px 0 7px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; color: var(--sub); }
+.rail button:hover { color: var(--ink); background: rgba(0, 0, 0, .04); }
+.rail button.on { color: var(--ink); background: #fff; box-shadow: 0 1px 4px rgba(20, 20, 40, .08), inset 0 0 0 1px var(--line); }
+.rail hr { width: 30px; border: none; border-top: 1px solid var(--fill-2); margin: 8px 0; }
+.rail .grow { flex: 1; }
+.rail .dot { top: 3px; right: 9px; min-width: 16px; height: 16px; font-size: 10.5px; }
+.rail .dot.run { min-width: 9px; height: 9px; top: 7px; right: 15px; }
+.lamp { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #c4c4ca; }
+.lamp.on { background: var(--c-main); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-main) 25%, transparent); }
+.lamp.paused { background: #f0b429; }
+.rail .lamp { position: absolute; top: 7px; right: 15px; }
+.mac-chip { position: absolute; z-index: 4; top: 34px; right: 18px; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 999px; background: #fff; border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(20, 20, 40, .06); font-size: 13px; font-weight: 600; }
+
+/* 대화 */
+.app.desk .top { position: absolute; z-index: 3; top: 0; left: 0; right: 0; justify-content: center; padding: 14px 16px 0; pointer-events: none; }
+.app.desk .top .who { pointer-events: auto; }
+.app.desk .top .round-gap { display: none; }
+.app.desk .clock-chip { top: 76px; right: 18px; }
+.app.desk .msgs { padding: 124px max(28px, calc((100% - 780px) / 2)) 0; -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 92px, #000 120px); mask-image: linear-gradient(180deg, transparent 0, transparent 92px, #000 120px); }
+.app.desk .bubble { max-width: 78%; }
+.app.desk .msgs .card, .app.desk .msgs .cards, .app.desk .starters { max-width: 480px; }
+.app.desk .composer { align-self: center; width: min(780px, calc(100% - 56px)); margin: 8px 0 22px; }
+.app.desk .toast { left: auto; right: 18px; top: 76px; width: 360px; }
+
+/* 옆 창: 문항 넘겨 보기, 비서의 브라우저. .app 의 맨 끝에 붙어 대화 옆에 선다. 결제 창처럼 .main 안에 뜨는 것은 전처럼 그 칸을 덮는다. */
+.app.desk > .viewer { position: relative; inset: auto; z-index: 1; flex: none; width: min(46%, 640px); height: 100%; border-left: 1px solid var(--line); background: #fafafb; animation: none; }
+.app.desk .viewer header { padding-top: 34px; }
+.app.desk > .viewer .viewer-body { padding: 8px 26px 20px; }
+.app.desk > .viewer .card-detail, .app.desk > .viewer .viewer-body > * { max-width: 100%; }
+.app.desk .viewer footer { padding-bottom: 16px; }
+html.desk .sheet-back { align-items: center; }
+html.desk .file-sheet { border-radius: 26px; padding-bottom: 18px; box-shadow: 0 20px 60px rgba(0, 0, 0, .2); }
+
+/* 목록 화면 */
+.app.desk .page { padding: 40px 36px 36px; scrollbar-width: thin; }
+.app.desk .page-head { justify-content: flex-start; gap: 14px; min-height: 40px; margin-bottom: 18px; padding-right: 190px; }
+.app.desk .page-head h1, .split-list h1 { font-size: 24px; font-weight: 700; letter-spacing: -.3px; }
+.app.desk .page-head .hint { margin: 0; }
+.app.desk .explore .suggest { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; max-width: 1120px; }
+.app.desk .explore .suggest li, .app.desk .explore .suggest li:last-child { border: 1px solid var(--line); border-radius: 20px; padding: 0 16px; background: #fff; box-shadow: 0 2px 10px rgba(20, 20, 40, .05); }
+.app.desk .explore .suggest li.open { grid-column: 1 / -1; }
+.app.desk .explore .suggest-main { padding: 15px 0; }
+.app.desk .explore .emoji { width: 34px; font-size: 26px; }
+.app.desk .explore .suggest-more { max-width: 560px; padding-left: 48px; }
+.app.desk .explore .section { margin-top: 28px; }
+.app.desk .explore .empty { text-align: left; padding: 6px 2px 18px; }
+
+.lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; max-width: 1320px; }
+.lane { min-height: 170px; padding: 14px; border: 1px solid var(--line); border-radius: 22px; background: #fff; }
+.lane .section { display: flex; align-items: center; gap: 7px; margin: 2px 2px 12px; }
+.lane .section i { font-style: normal; font-size: 11.5px; font-weight: 700; background: #ff4d4f; color: #fff; border-radius: 999px; padding: 1px 7px; }
+.lane .section i.quiet { background: var(--fill-2); color: var(--sub); }
+.lane-empty { font-size: 13.5px; color: var(--faint); padding: 4px 2px; }
+
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 420px; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; background: #fff; }
+.week .day { min-width: 0; padding: 12px 9px 16px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 7px; }
+.week .day:first-child { border-left: none; }
+.week .day h3 { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font-size: 12.5px; font-weight: 600; color: var(--sub); }
+.week .day h3 em { font-style: normal; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 16px; font-weight: 700; color: var(--ink); }
+.week .day.today { background: var(--c-tint); }
+.week .day.today h3 em { background: var(--c-main); color: #fff; }
+.ev { display: flex; flex-direction: column; gap: 1px; padding: 7px 9px; border-radius: 11px; background: var(--fill); font-size: 13px; line-height: 1.35; word-break: keep-all; overflow-wrap: anywhere; }
+.week .day.today .ev { background: #fff; }
+.ev time, .ev small { font-size: 11.5px; color: var(--sub); }
+.ev time { font-weight: 600; }
+.ev b { font-weight: 600; }
+.ev.agent { box-shadow: inset 3px 0 0 var(--c-main); }
+.ev small.by { color: var(--c-deep); font-weight: 600; }
+
+/* 목록과 내용을 나란히 (메모, 나) */
+.split { flex: 1; min-height: 0; display: flex; }
+.split-list { flex: none; width: 300px; padding: 40px 12px 20px 22px; border-right: 1px solid var(--line); overflow-y: auto; }
+.split-list h1 { display: flex; align-items: center; min-height: 40px; margin: 0 0 18px 8px; }
+.split-list li button { display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 10px; border-radius: 14px; text-align: left; }
+.split-list li button.on { background: var(--fill); }
+.split-list .box { width: 36px; height: 36px; border-radius: 11px; background: var(--fill); }
+.split-list button.on .box { background: #fff; }
+.split-list .text { gap: 1px; }
+.split-list .text b { font-size: 14.5px; }
+.split-list .text small { font-size: 12px; color: var(--sub); }
+.split-list .hint { margin-left: 8px; }
+.split-body { flex: 1; min-width: 0; overflow-y: auto; padding: 86px 40px 30px; display: flex; flex-direction: column; gap: 18px; }
+.split-body article { max-width: 640px; display: flex; flex-direction: column; gap: 14px; }
+.split-body article h2 { font-size: 20px; }
+.split-body article .md { font-size: 15.5px; line-height: 1.6; }
+.split-body article .card-actions { max-width: 140px; }
+.split-body > .hint, .split-body > .empty { max-width: 640px; margin: 0; text-align: left; padding: 0; }
+.me-split > .page.me { flex: none; width: 360px; padding: 40px 16px 24px 24px; border-right: 1px solid var(--line); }
+.me-split .profile.on { border-color: #111; box-shadow: 0 0 0 1.5px #111; }
+.me-split .menu button.on { background: var(--fill); }
+.me-split .split-body { padding: 0; gap: 0; }
+.me-split .subpage { width: 100%; max-width: 640px; }
+.me-split .sub-head { padding: 44px 28px 10px; }
+.me-split .sub-head .round-btn { display: none; }
+.me-split .sub-head h2 { text-align: left; font-size: 20px; }
+.me-split .sub-body { padding: 8px 28px 30px; }
+
+/* 이 맥 */
+.mac-banner { display: flex; align-items: center; gap: 12px; max-width: 1120px; margin-bottom: 18px; padding: 13px 16px; border-radius: 18px; background: var(--fill); font-size: 14.5px; line-height: 1.5; word-break: keep-all; }
+.mac-banner.on { background: var(--c-tint); }
+.mac-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; max-width: 1120px; }
+.panel { display: flex; flex-direction: column; gap: 12px; padding: 18px; border: 1px solid var(--line); border-radius: 22px; background: #fff; box-shadow: 0 2px 10px rgba(20, 20, 40, .04); }
+.panel h3 { font-size: 15.5px; }
+.panel .pill { align-self: flex-start; height: 40px; font-size: 14px; }
+.panel .hint { margin: 0; }
+.settings li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.settings li:first-child { border-top: none; }
+.settings .box { width: 38px; height: 38px; background: var(--fill); }
+.settings div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.settings b { font-size: 15px; font-weight: 600; }
+.settings small { font-size: 12.5px; color: var(--sub); }
+.onoff { flex: none; padding: 4px 10px; border-radius: 999px; background: var(--fill); font-size: 12.5px; font-weight: 600; color: var(--sub); }
+.onoff.on { background: var(--c-tint); color: var(--c-deep); }
+.log li { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14.5px; }
+.log li:first-child { border-top: none; }
+.log time { flex: none; width: 118px; padding-top: 1px; font-size: 13px; color: var(--sub); }

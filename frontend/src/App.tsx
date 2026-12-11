@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { fmtDay, get, streamChat, type FirstScreen, type Json } from './api'
 import { Chat, type Hello, type Live, type Msg } from './Chat'
 import { Explore } from './Explore'
-import { Inbox } from './Inbox'
+import { CalendarList, Inbox, Work } from './Inbox'
 import { Me, type MePage } from './Me'
 import { themeVars } from './theme'
 import { Icon } from './ui'
@@ -13,9 +13,12 @@ import { usePoll } from './hooks'
 import { jobTag, runningJobs } from './jobs'
 import { ChargeHost, chargeToast, useChargeReturn } from './Charge'
 import { useHold } from './fresh'
+import { DESK, macState } from './shell'
+import { MacChip, MacPage, NotesPane, Rail, Week } from './Desk'
 import './App.css'
 
-type Tab = 'chat' | 'explore' | 'inbox' | 'me'
+// cal · notes · mac 은 맥 앱의 창에만 있다(왼쪽 줄). 휴대폰 화면에서는 일정과 메모가 맡긴 일 안에 있다.
+type Tab = 'chat' | 'explore' | 'inbox' | 'cal' | 'notes' | 'mac' | 'me'
 
 /** 채팅 한 쪽: 메시지(번호순), 그보다 앞에 더 있는지, 지금 이야기의 상태, 메시지 속 카드가 가리키는 것들의 지금 상태. */
 type Refs = { approvals: Json[]; tasks: Json[]; handoffs: Json[]; undone?: string[] }      // undone: 메시지 속 '되돌리기'가 붙은 일 가운데 이미 없어진 것
@@ -43,6 +46,7 @@ export default function App() {
   const [calendar, reloadCalendar] = usePoll<Json>('/api/calendar?days=7', 4000, null)
   const [memories, reloadMemories] = usePoll<Json[]>('/api/memories', 3000, [])
   const [notes, reloadNotes] = usePoll<Json[]>('/api/notes', 4000, [])
+  const [mac] = usePoll<Json>(DESK ? '/api/mac' : null, 5000, null)      // 맥 앱의 창에서만 읽는다
 
   const [tab, setTab] = useState<Tab>('chat')
   const [mePage, setMePage] = useState<MePage>(null)
@@ -234,7 +238,7 @@ export default function App() {
   const ask = (prompt: string) => { setTab('chat'); submit(prompt) }
   /** 채팅으로 간다. thread 를 주면 그 이야기의 마지막 메시지가 보이게 한다. */
   const goChat = (thread?: number) => { setTab('chat'); setJump(thread ?? null); loadMsgs() }
-  const go = (t: Tab) => { setTab(t); if (t === 'me') setMePage(null) }
+  const go = (t: Tab) => { setTab(t); if (t === 'me') setMePage(DESK ? 'persona' : null) }
   // 토스에서 결제를 마치고 돌아왔으면 승인을 맡기고, 결과를 대화(충전 카드)와 위쪽 알림으로 보여 준다.
   const paying = useChargeReturn((r) => {
     const note = chargeToast(r)
@@ -269,8 +273,8 @@ export default function App() {
   const tag = jobTag(jobs)
   const running = jobs.filter((j) => j.key !== 'usage').length      // 맡긴 일 화면의 '하는 중'에 보이는 것
   const newCards = cards.filter((c) => c.status === 'new').length
-  const badge: Record<Tab, number> = { chat: 0, explore: newCards, inbox: waiting, me: 0 }
-  const sub = tab === 'me' && mePage !== null
+  const badge: Partial<Record<Tab, number>> = { explore: newCards, inbox: waiting }
+  const sub = !DESK && tab === 'me' && mePage !== null      // 넓은 창에서는 하위 화면이 옆 칸에 열린다. 왼쪽 줄은 그대로 있다
   const look: string | undefined = settings?.persona_look
   // 캐릭터가 지금 하고 있는 일. 답하는 동안에는 그 단계를, 쉬는 동안에는 기다리는 승인, 방금 끝난 일, 돌고 있는 일, 선생님의 입력 순으로 본다.
   // 답하는 동안에도 뒤에서 도는 일은 꼬리표가 계속 가리킨다.
@@ -278,10 +282,10 @@ export default function App() {
   const mood: MascotState = busy ? (live?.working ? 'work' : lastPart && 'text' in lastPart ? 'speak' : 'think')
     : flash === 'fail' ? 'fail' : waiting > 0 ? 'ask' : flash ?? (jobs.length > 0 ? 'work' : typing ? 'listen' : 'idle')
 
-  return (
-    <div className="stage" style={themeVars(color)}>
-      <div className="app" data-tab={tab}>
-        {!sub && (
+  // 넓은 창에서는 캐릭터가 대화 위에만 선다. 다른 화면은 제목이 그 자리를 쓴다.
+  const body = (
+    <>
+        {!sub && (!DESK || tab === 'chat') && (
           <header className="top">
             <span className="round-gap" />
             <button type="button" className="who" onClick={() => { setTab('me'); setMePage('persona') }} aria-label={`${name} 캐릭터 설정`}>
@@ -293,6 +297,7 @@ export default function App() {
             {settings?.time_offset_minutes ? <span className="clock-chip">데모 시계 {status ? `${fmtDay(status.now_kst)}` : ''}</span> : null}
           </header>
         )}
+        {DESK && tab !== 'mac' && <MacChip mac={macState(mac)} onClick={() => go('mac')} />}
 
         {toast && (
           <button type="button" className="toast" onClick={openToast}>
@@ -319,7 +324,16 @@ export default function App() {
             />
           )}
           {tab === 'explore' && <Explore cards={cards} reload={reloadCards} onAsk={ask} onOpenThread={(id) => { goChat(id); reloadAll() }} />}
-          {tab === 'inbox' && <Inbox name={name} approvals={approvals} tasks={tasks} handoffs={handoffs} calendar={calendar} notes={notes} reload={reloadAll} openThread={goChat} />}
+          {tab === 'inbox' && !DESK && <Inbox name={name} approvals={approvals} tasks={tasks} handoffs={handoffs} calendar={calendar} notes={notes} reload={reloadAll} openThread={goChat} />}
+          {tab === 'inbox' && DESK && (
+            <div className="page inbox">
+              <div className="page-head"><h1>맡긴 일</h1></div>
+              <Work name={name} approvals={approvals} tasks={tasks} handoffs={handoffs} reload={reloadAll} openThread={goChat} lanes />
+            </div>
+          )}
+          {tab === 'cal' && (calendar ? <Week data={calendar} name={name} now={status?.now_kst} /> : <div className="page"><CalendarList data={calendar} name={name} /></div>)}
+          {tab === 'notes' && <NotesPane items={notes} reload={reloadNotes} />}
+          {tab === 'mac' && <MacPage mac={mac} now={status?.now_kst} />}
           {tab === 'me' && (
             <Me
               page={mePage} setPage={setMePage} settings={settings} status={status} memories={memories} notifications={notifications}
@@ -329,19 +343,28 @@ export default function App() {
           )}
         </main>
 
-        {!sub && (
+        {!sub && !DESK && (
           <nav className="tabbar" aria-label="화면 이동">
             {TABS.map((t) => (
               <button key={t.key} type="button" className={tab === t.key ? 'on' : ''} aria-label={t.label} title={t.label} onClick={() => go(t.key)}>
                 <Icon name={tab === t.key ? `${t.icon}Fill` : t.icon} size={25} />
-                {badge[t.key] > 0 && <span className="dot">{badge[t.key]}</span>}
-                {t.key === 'inbox' && badge.inbox === 0 && running > 0 && <span className="dot run" />}
+                {(badge[t.key] ?? 0) > 0 && <span className="dot">{badge[t.key]}</span>}
+                {t.key === 'inbox' && !badge.inbox && running > 0 && <span className="dot run" />}
               </button>
             ))}
           </nav>
         )}
+    </>
+  )
 
-      </div>
+  return (
+    <div className="stage" style={themeVars(color)}>
+      {DESK ? (
+        <div className="app desk" data-tab={tab}>
+          <Rail tab={tab} go={go} badge={badge} running={running} mac={macState(mac)} />
+          <div className="main">{body}</div>
+        </div>
+      ) : <div className="app" data-tab={tab}>{body}</div>}
     </div>
   )
 }
