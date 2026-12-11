@@ -12,7 +12,17 @@ public final class AppSettings: @unchecked Sendable {
         public static let deviceId = "deviceId"
     }
 
-    public static let defaultServerURL = URL(string: "http://localhost:8787")!
+    /// 앱에 서버 주소가 들어 있지 않을 때 쓰는 내 컴퓨터의 서버(개발용)
+    public static let localServerURL = URL(string: "http://localhost:8787")!
+    /// 빌드할 때 앱에 넣는 서버 주소의 이름(Info.plist). `scripts/build-app.sh` 가 `SERVER_URL` 을 여기에 적는다.
+    public static let bundledServerURLKey = "TukddakServerURL"
+    /// 설정에 서버 주소가 없을 때 쓰는 주소: 앱에 넣어 둔 주소, 없으면 내 컴퓨터의 서버
+    public static let defaultServerURL = bundledServerURL(Bundle.main.object(forInfoDictionaryKey: bundledServerURLKey)) ?? localServerURL
+
+    /// Info.plist 에서 읽은 값을 서버 주소로 바꾼다. 글이 아니거나 주소가 아니면 nil.
+    public static func bundledServerURL(_ value: Any?) -> URL? {
+        (value as? String).flatMap(normalizedServerURL)
+    }
 
     public let defaults: UserDefaults
     /// 이 실행 동안만 쓰는 서버 주소(`--server`). 설정에는 적지 않는다.

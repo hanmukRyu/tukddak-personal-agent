@@ -191,6 +191,17 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(s.serverURL, AppSettings.defaultServerURL)
     }
 
+    func testTheServerAddressPutInAtBuildTime() {
+        XCTAssertEqual(AppSettings.bundledServerURL("https://jogyo.example.com/")?.absoluteString, "https://jogyo.example.com")
+        // 없는 값, 글이 아닌 값, 주소가 아닌 값은 쓰지 않는다(그때는 내 컴퓨터의 서버다)
+        XCTAssertNil(AppSettings.bundledServerURL(nil))
+        XCTAssertNil(AppSettings.bundledServerURL(8787))
+        XCTAssertNil(AppSettings.bundledServerURL(""))
+        XCTAssertNil(AppSettings.bundledServerURL("ftp://x"))
+        // 테스트는 묶지 않고 돌아서 앱에 넣은 주소가 없다
+        XCTAssertEqual(AppSettings.defaultServerURL, AppSettings.localServerURL)
+    }
+
     func testCapabilitiesFollowTheSettings() {
         let tree = TempTree()
         tree.dir("Docs")

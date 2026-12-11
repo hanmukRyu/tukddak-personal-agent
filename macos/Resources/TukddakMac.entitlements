@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 보안 옵션(hardened runtime)을 켜고 서명하면, 아래에 적지 않은 것은 macOS 가 묻지도 않고 막는다. -->
+	<!-- 메모 앱에게 말 걸기(메모 찾기·읽기) -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+	<!-- 캘린더 읽기·쓰기(EventKit) -->
+	<key>com.apple.security.personal-information.calendars</key>
+	<true/>
+</dict>
+</plist>
