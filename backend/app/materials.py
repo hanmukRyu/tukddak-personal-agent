@@ -180,6 +180,35 @@ def many(ids: list[int]) -> list[dict]:
     return [rows[int(i)] for i in ids if int(i) in rows]
 
 
+def _story_materials(ids: list[int], thread_id: int | None, cols: str) -> list[dict]:
+    # 처음 받은 이야기의 공개 범위를 따른다. 선생님이 이 이야기에서 직접 다시 보낸 자료는 그 말에 근거해 읽는다.
+    if not ids:
+        return []
+    return db.q(f"""select {cols} from attachments
+                    where id = any(:ids) and user_id=:u and (
+                        coalesce(thread_id, 0) = 0
+                        or exists (select 1 from threads t where t.id=attachments.thread_id and t.user_id=:u
+                                   and not t.closed and (not t.private or t.id=:current))
+                        or exists (select 1 from messages m join threads t on t.id=m.thread_id
+                                   where t.id=:current and t.user_id=:u and not t.closed and m.role='user'
+                                     and m.meta->'attachments' @> jsonb_build_array(jsonb_build_object('id', attachments.id)))
+                    )""", ids=ids, u=db.uid(), current=thread_id)
+
+
+def story_materials(ids: list[int], thread_id: int | None) -> list[dict]:
+    """모델이 지금 이야기에서 원문까지 읽어도 되는 자료. 화면에서 사용자가 직접 보는 자료 목록과 별개다."""
+    rows = {row["id"]: row for row in _story_materials(ids, thread_id, COLS)}
+    return [rows[i] for i in ids if i in rows]
+
+
+def story_material_ids(ids: list[int], thread_id: int | None, *, ready: bool = False) -> set[int]:
+    """원문을 읽지 않고 지금 유효한 참조만 확인한다."""
+    rows = _story_materials(ids, thread_id, "id, status" + (", reading is not null as has_reading" if ready else ""))
+    if ready:
+        return {row["id"] for row in rows if row["status"] == "ready" and row["has_reading"]}
+    return {row["id"] for row in rows if row["status"] != "deleted"}
+
+
 def preview(att_id: int) -> bytes | None:
     row = db.one("select thumb from attachments where id=:i and user_id=:u", i=int(att_id), u=db.uid())
     return bytes(row["thumb"]) if row and row["thumb"] is not None else None
@@ -854,9 +883,9 @@ class NothingToDo(Exception):
 def pick(thread_id: int | None, ids: list | None, numbers: list | None = None) -> tuple[list[dict], list[dict]]:
     """일할 자료와 그 안의 문항·지문을 고른다. ids 를 비우면 가장 최근에 보낸 자료다. (자료들, 고른 칸들)"""
     want = list(dict.fromkeys(int(str(i).strip().lstrip("#")) for i in ids or [] if str(i).strip().lstrip("#").isdecimal())) or latest_ids(thread_id)
-    atts = [a for a in many(want) if a["status"] == "ready" and a.get("reading")]
+    some = story_materials(want, thread_id)
+    atts = [a for a in some if a["status"] == "ready" and a.get("reading")]
     if not atts:
-        some = many(want)
         if some and all(a["status"] == "failed" for a in some):
             raise NothingToDo("보낸 자료를 읽지 못했다(" + (some[0].get("error") or "") + "). 선생님께 그 까닭을 전하고 다시 보내 달라고 한다.")
         raise NothingToDo("이 대화에 읽어 둔 자료가 없다. 선생님께 사진이나 파일, 주소를 보내 달라고 한다.")
@@ -1582,7 +1611,7 @@ def register_plan(thread_id: int | None, a: dict) -> dict:
         if atts[0]["kind"] == "draft" and atts[0]["name"] != KIND_LABEL["draft"]:      # 비서가 쓴 글에는 비서가 붙인 제목이 있다
             base = atts[0]["name"]
         name = base or f"{db.fmt(db.now_kst(), '%m월 %d일').lstrip('0').replace(' 0', ' ')} 보낸 지문"
-    out = {"attachment_ids": [x["id"] for x in atts], "name": name[:60], "source_id": str(uuid.uuid4()),
+    out = {"attachment_ids": [x["id"] for x in atts], "thread_id": thread_id, "name": name[:60], "source_id": str(uuid.uuid4()),
            "passages": [{"id": str(uuid.uuid4()), "att": p["att"], "index": p["index"],
                          "number": p.get("number") or "", "sha": _passage_hash(t)} for p, t in usable],
            "skipped": skipped}
@@ -1609,14 +1638,14 @@ def _passage_hash(text: str) -> str:
 _REGISTRATION_CHANGED = "자료가 지워졌거나 바뀌었어요. 자료를 다시 보내고 새로 확인해 주세요."
 
 
-def _registration_texts(a: dict) -> list[str]:
+def _registration_texts(a: dict, thread_id: int | None) -> list[str]:
     """확인한 원문을 지금도 볼 수 있을 때만 쓴다. 확인 카드/워크플로에는 원문을 복사하지 않는다."""
     ids = a.get("attachment_ids") or []
     passages = a.get("passages") or []
     if not (ids and passages and a.get("source_id") and all(p.get("id") for p in passages)):
         raise NothingToDo(_REGISTRATION_CHANGED)
     try:
-        atts, picked = pick(None, ids)
+        atts, picked = pick(thread_id, ids)
     except NothingToDo as e:
         raise NothingToDo(_REGISTRATION_CHANGED) from e
     if {att["id"] for att in atts} != set(ids):
@@ -1692,7 +1721,7 @@ def _source_view(x: dict) -> dict:
 
 def register_passages(a: dict) -> list[dict]:
     """확인 카드의 '지문 전체 보기': 자료함에 들어갈 지문 그대로(넣을 때 쓰는 글과 같은 글이다). 웹에서 읽어 온 지문에는 읽어 온 곳을 함께 적는다."""
-    texts = _registration_texts(a)
+    texts = _registration_texts(a, a.get("thread_id"))
     where = {x["id"]: x for x in _web_sources(a)}
     return [{"text": t, **({"number": p["number"]} if p.get("number") else {}),
              **({"source": _source_view(where[p["att"]])} if p.get("att") in where else {})}
@@ -1704,7 +1733,7 @@ def register_rows(a: dict) -> list[list[str]]:
     if not ps:
         return []
     try:
-        first = [_clip(t, 44) for t in _registration_texts(a)[:3]] if a.get("source_id") else [p["first"] for p in ps[:3]]
+        first = [_clip(t, 44) for t in _registration_texts(a, a.get("thread_id"))[:3]] if a.get("source_id") else [p["first"] for p in ps[:3]]
         web = _web_sources(a) if a.get("source_id") else []
     except NothingToDo:
         return [["자료", "지워졌거나 바뀐 자료예요"]]
@@ -1728,14 +1757,14 @@ def _same_registration(rows: Any, ids: list[str]) -> bool:
     )
 
 
-def register(a: dict, emit: Callable[[str], None] | None = None) -> dict:
+def register(a: dict, emit: Callable[[str], None] | None = None, *, thread_id: int | None = None) -> dict:
     """확인한 지문을 분석해 묶음으로 한 번에 저장한다. 응답이 끊기면 다시 쓰지 않고 고정 ID로만 확인한다."""
     from . import generation, tukddak
 
+    current = thread_id if thread_id is not None else a.get("thread_id")
+
     def require_active() -> None:
-        active = db.q("""select id from attachments where id = any(:ids) and user_id=:u
-                         and status='ready' and reading is not null""", ids=a["attachment_ids"], u=db.uid())
-        if {r["id"] for r in active} != set(a["attachment_ids"]):
+        if story_material_ids(a["attachment_ids"], current, ready=True) != set(a["attachment_ids"]):
             raise NothingToDo(_REGISTRATION_CHANGED)
 
     def analyze(text: str) -> dict:
@@ -1753,7 +1782,7 @@ def register(a: dict, emit: Callable[[str], None] | None = None) -> dict:
 
     confirmed = False
     try:
-        texts = _registration_texts(a)
+        texts = _registration_texts(a, current)
         passages, source_id = a["passages"], a["source_id"]
         ids = [p["id"] for p in passages]
         analyzed = _in_parallel([lambda t=t: analyze(t) for t in texts])
