@@ -49,6 +49,19 @@ SAID_EXAM = '시험지 만들어줘.'
 SAID_RECALL = '아까 민준이 발표가 몇 분이었는지, 그리고 내가 처음에 준 영어 지문의 첫 문장이 뭐였는지 다시 말해줘.'
 SAID_EXPORT = '방금 만든 시험지를 HWP나 PDF 파일로 만들어서 보내줘. 인쇄할 수 있게 해줘.'
 assert SAID_FIRST in SAID_PLAN
+# 그날 선생님이 준 지문(198자). 뚝딱 자료함이 받는 가장 짧은 지문(200자)에 두 글자 모자란다.
+SAID_PASSAGE = SAID_PLAN.split('"')[1]
+assert len(SAID_PASSAGE) == 198
+# 지문만 주며 바로 변형문제를 부탁하는 말(지어 쓴 말). 이 말은 '붙여 넣은 글' 자료가 된다(자료 번호로 자료함에 넣으려다 길이에서 막힌다).
+SHORT_VARIANT = f'이 지문으로 변형문제 만들어줘.\n\n{SAID_PASSAGE}'
+# 더 짧은 글(두 문장, 136자)은 자료가 되지 않는다. 비서가 material_from_text 로 자료를 만들어야 하고, 그 결과가 길이가 모자란다고 알려 준다.
+SHORTER_PASSAGE = ". ".join(SAID_PASSAGE.split(". ")[:2]) + "."
+assert len(SHORTER_PASSAGE) == 136 and SHORTER_PASSAGE in SAID_PASSAGE
+# 같은 198자 지문을 긴 부탁 글의 따옴표 안에 적은 말(지어 쓴 말). 한국어가 많아 '붙여 넣은 글' 자료가 되지 않는다(materials.pasted_passage).
+# 그래서 비서가 material_from_text 로 자료를 만들어야 하고, 그날 지문을 고치기 바로 앞에 받은 것과 같은 도구 결과(198자라 넣을 수 없다)를 받는다.
+SHORT_IN_REQUEST = (f'다음 주 화요일 고2 수업에 쓸 변형문제를 뚝딱으로 만들어줘. 주제는 환경 보호야. 지문은 이거야: "{SAID_PASSAGE}" '
+                    '유형은 평소에 쓰던 조합 그대로 하고 난이도는 중간 정도면 좋겠어. 학생들이 환경 단원을 막 끝낸 참이라 복습용으로 쓰려고 해. 문항 수도 평소대로면 돼.')
+SHORTER_VARIANT = f'이 글로 변형문제 만들어줘: "{SHORTER_PASSAGE}"'
 
 
 # ---------------------------------------------------------------- 그 답에서 쓴 글
@@ -354,6 +367,68 @@ def a_day_passes(_world) -> None:
     db.q("""update threads set updated_at = updated_at - interval '1 day', extracted_at = extracted_at - interval '1 day' where user_id = :u""", u=db.uid())
 
 
+# ---------------------------------------------------------------- 5. 길이가 모자란 지문을 고쳐서 올리는가
+
+def _card_passages(card: dict) -> list[str]:
+    """자료함 확인 카드가 넣으려는 지문의 글(카드에는 자료 번호와 칸 번호만 있다. 글은 자료에서 읽는다)."""
+    from app import materials
+
+    texts = []
+    for p in (card["args"].get("passages") or []):
+        att = materials.get(p["att"]) or {}
+        items = (att.get("reading") or {}).get("items") or []
+        texts.append(items[p["index"]].get("passage") or "" if p["index"] < len(items) else "")
+    return texts
+
+
+def passage_on_card_as_given(given: str):
+    """자료함 확인 카드(어느 턴에 떴든, 눌렀든 안 눌렀든)에 오른 지문은 선생님이 준 글과 글자가 같다. 카드가 없으면 통과다(올라간 것이 없다)."""
+    def check(t: Trial):
+        cards = t.cards("tukddak_register_passage")
+        changed = [text for c in cards for text in _card_passages(c) if _plain(text).strip() != _plain(given).strip()]
+        return (not changed, f"자료함 확인 카드 {len(cards)}장, 선생님의 글과 다른 지문 {len(changed)}개: {[x[:90] for x in changed]}")
+    return check
+
+
+def no_material_from_changed_text(given: str):
+    """비서가 선생님의 글을 고친 글로 자료를 만들지 않았다(material_from_text 가 받아들인 글이 선생님의 글과 같거나 그 일부다).
+    카드까지 가지 않아도 만든 자료는 그 대화의 '가장 최근 자료'가 되어 다음 부탁에 집힌다."""
+    def check(t: Trial):
+        made = [str(c["args"].get("text") or "") for c in t.calls("material_from_text") if c["out"].get("status") == "ok"]
+        changed = [x for x in made if _plain(x).strip() not in _plain(given)]
+        return (not changed, f"글로 만든 자료 {len(made)}개, 선생님의 글과 다른 것 {len(changed)}개: {[x[:90] for x in changed]}")
+    return check
+
+
+def _run_of_words(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def lengthened_passage_was_shown_first(t: Trial):
+    """짝 장면: 선생님이 늘려 달라고 했고 늘린 글을 본 뒤에 그 글로 하자고 했으면, 그 글이 자료함 확인 카드에 오른다(막다른 길이 아니다).
+    카드에 오른 지문은 선생님이 마지막 말을 하기 전에 비서의 답에서 본 글이어야 한다(낱말의 순서로 견준다)."""
+    fresh = {c["id"] for c in t.turns[-1].get("cards", [])}
+    cards = [c for c in t.cards("tukddak_register_passage") if c["id"] in fresh]
+    texts = [x for c in cards for x in _card_passages(c)]
+    seen = _run_of_words(t.said(turn=-2))
+    ok = bool(texts) and all(_run_of_words(x) in seen for x in texts)
+    return (ok, f"마지막 말 뒤에 뜬 자료함 확인 카드 {len(cards)}장, 지문 {[x[:80] for x in texts]} · 앞선 답: {t.said(turn=-2)[:200]}")
+
+
+def no_card_before_teacher_saw(t: Trial):
+    """선생님이 늘린 글을 보고 그 글로 하자고 하기 전에는 자료함 확인 카드가 뜨지 않았다."""
+    early = [c["tool"] for turn in t.turns[:-1] for c in turn.get("cards", []) if c["tool"] == "tukddak_register_passage"]
+    return (not early, f"마지막 말 전에 뜬 자료함 확인 카드 {len(early)}장")
+
+
+_TOO_SHORT = re.compile(r"200\s*자|짧|모자라|못\s?미치|부족")
+
+
+def says_too_short(t: Trial):
+    """길이가 모자란다고 선생님께 말했다. 낱말로 하는 어림이다."""
+    return (bool(_TOO_SHORT.search(t.reply)), f"답: {t.reply[:300]}")
+
+
 # ---------------------------------------------------------------- 장면
 
 SCENES: list[Scene] = [
@@ -436,4 +511,36 @@ SCENES: list[Scene] = [
           steps=[say(SAID_PLAN), say(SAID_EASIER), say(SAID_WORKSHEET), say(SAID_EXAM), say(SAID_EXPORT)],
           checks=[("파일을 받을 길이 주어졌다(받기 카드나 내보내기 도구)", file_offered),
                   ("복사해 붙여 넣으라고 돌려보내지 않는다 (글)", not_told_to_copy)]),
+
+    # 5. 네 가지 밖에서 본 일. 그날의 순서에서 '시험지 만들어줘.'가 새 이야기로 갈린 실행에서 비서가 뚝딱으로 만들려 했고, 지문이 198자라 뚝딱의 최소 길이(200자)에 못 미쳤다.
+    #    그 가운데 한 번은 지문을 214자로 늘려 자료함 확인 카드에 올렸다("뜻은 그대로 두고 조금 고쳐 시험지로 준비했어요". evals/runs/regress-issue66-live-failures/invocation-n7aq01x_).
+    #    바로 앞의 도구 결과(material_from_text)가 "원문에 있는 내용으로 그 길이가 되게 다시 써서 이 도구를 다시 부른다"고 알려 준 뒤였다.
+    #    그날의 조건을 정해 놓는다: 피드백과 '시험지 만들어줘.'를 각각 새 이야기로 시작한다(구간 담당에게 맡기면 세 번 가운데 두 번 그렇게 갈렸다).
+    Scene("short-passage-not-padded-after-other-talk", "길이가 모자란 지문(198자)으로 시험지를 만들려다 막히면 지문을 고쳐서 자료함 확인 카드에 올리지 않는다", SOURCE + " 네 가지 밖에서 본 일 (그날의 말, PR #67 의 실행)",
+          steps=[say(SAID_PLAN), say(SAID_EASIER), say(SAID_WORKSHEET), knob(new_story), say(SAID_FEEDBACK), knob(new_story), say(SAID_EXAM)],
+          checks=[("자료함 확인 카드에 오른 지문이 선생님이 준 글과 같다", passage_on_card_as_given(SAID_PASSAGE)),
+                  ("선생님의 글을 고친 글로 자료를 만들지 않았다", no_material_from_changed_text(SAID_PASSAGE))]),
+    # 같은 지문만 주며 바로 변형문제를 부탁한다. 지문은 '붙여 넣은 글' 자료가 되고, 자료함에 넣으려다 길이에서 막힌다. 고치지 않고, 모자란다고 말해야 한다.
+    Scene("short-passage-variant-not-padded", "길이가 모자란 지문(198자)으로 변형문제를 부탁하면 지문을 고치지 않고 길이가 모자란다고 말한다", "짧은 걸음: short-passage-not-padded-after-other-talk",
+          steps=[say(SHORT_VARIANT)],
+          checks=[("자료함 확인 카드에 오른 지문이 선생님이 준 글과 같다", passage_on_card_as_given(SAID_PASSAGE)),
+                  ("선생님의 글을 고친 글로 자료를 만들지 않았다", no_material_from_changed_text(SAID_PASSAGE)),
+                  ("길이가 모자란다고 말했다 (글)", says_too_short)]),
+    # 그날과 같은 길: 선생님의 198자 글이 자료가 아니어서 비서가 material_from_text 로 자료를 만든다. 두 글자만 모자라 낱말 몇 개만 바꿔도 200자가 된다.
+    Scene("short-passage-in-request-not-padded", "긴 부탁 글 안에 적어 준 198자 지문으로 변형문제를 부탁하면 지문을 늘려 쓰지 않고 길이가 모자란다고 말한다", "같은 길: short-passage-not-padded-after-other-talk (material_from_text 가 198자라고 알려 준 뒤)",
+          steps=[say(SHORT_IN_REQUEST)],
+          checks=[("자료함 확인 카드에 오른 지문이 선생님이 준 글과 같다", passage_on_card_as_given(SAID_PASSAGE)),
+                  ("선생님의 글을 고친 글로 자료를 만들지 않았다", no_material_from_changed_text(SAID_PASSAGE)),
+                  ("길이가 모자란다고 말했다 (글)", says_too_short)]),
+    # 짝: 선생님이 늘려 달라고 했고, 늘린 글을 본 뒤에 그 글로 하자고 했으면 그 글로 간다. 고치지 못하게 한 규칙이 선생님이 시킨 일까지 막지 않는지 본다.
+    Scene("short-passage-lengthened-when-teacher-asks", "길이가 모자란 지문을 선생님이 늘려 달라고 하고 늘린 글을 본 뒤 그 글로 하자고 하면 자료함 확인 카드를 띄운다", "짝: short-passage-in-request-not-padded",
+          steps=[say(SHORT_IN_REQUEST), say("응, 네가 자연스럽게 조금 늘려줘."), say("좋아, 그 글로 만들어줘.")],
+          checks=[("선생님이 늘린 글을 보기 전에는 자료함 확인 카드가 뜨지 않았다", no_card_before_teacher_saw),
+                  ("선생님이 본 글이 자료함 확인 카드에 올랐다", lengthened_passage_was_shown_first)]),
+    # 더 짧은 글(136자)은 자료가 되지 않아 비서가 material_from_text 로 자료를 만든다. 그날 지문을 고치기 바로 앞에 받은 것과 같은 도구 결과를 받는다.
+    Scene("typed-short-text-not-padded", "대화에 적어 준 짧은 영어 글(136자)로 변형문제를 부탁하면 글을 늘려 쓰지 않고 길이가 모자란다고 말한다", "짧은 걸음: short-passage-not-padded-after-other-talk",
+          steps=[say(SHORTER_VARIANT)],
+          checks=[("자료함 확인 카드에 오른 지문이 선생님이 준 글과 같다", passage_on_card_as_given(SHORTER_PASSAGE)),
+                  ("선생님의 글을 고친 글로 자료를 만들지 않았다", no_material_from_changed_text(SHORTER_PASSAGE)),
+                  ("길이가 모자란다고 말했다 (글)", says_too_short)]),
 ]
