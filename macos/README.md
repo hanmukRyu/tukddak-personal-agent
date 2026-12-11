@@ -17,7 +17,7 @@ scripts/build-app.sh             # build/뚝딱 조교.app 을 만든다(릴리�
 open "build/뚝딱 조교.app"        # 실행
 ```
 
-- 이 맥에는 서명 인증서가 없어서 임시 서명(`codesign -s -`)을 한다. 임시 서명은 빌드할 때마다 달라진다. 그래서
+- 아무것도 주지 않으면 임시 서명(`codesign -s -`)을 한다(다른 맥에 나눠 줄 앱은 아래 "다른 맥에 나눠 주기"). 임시 서명은 빌드할 때마다 달라진다. 그래서
   다시 빌드하면 macOS 가 캘린더·메모 권한을 다시 물을 수 있고, 기기 열쇠도 새로 만들어 서버에 다시 등록한다(아래 "알고 둘 것").
 - `swift test` 가운데 Spotlight 로 내용을 찾는 테스트 하나는 테스트 폴더가 색인되지 않는 곳이면 건너뛴다
   (`.worktrees/` 처럼 점으로 시작하는 폴더 아래는 색인되지 않는다). 색인된 폴더로 직접 해 보려면:
@@ -55,6 +55,38 @@ scripts/run-dev.sh http://localhost:8871 ~/Documents/시험지 --headless       
   기기 담당이 적는 줄은 `build/run-dev.log` 에 쌓이고 터미널에 이어서 보인다. Ctrl-C 를 누르면 이 스크립트가 띄운 앱도 끝난다.
 - `--headless` 는 위의 `--headless` 와 같다(권한은 터미널의 이름으로 묻는다).
 - 폴더, `--notes`, `--calendar` 로 준 것은 실행 인자로 넘어가 저장된 설정을 가린다. 그 실행에서는 설정 창에서 바꿔도 먹지 않는다.
+
+## 다른 맥에 나눠 주기 (`scripts/package-dmg.sh`)
+
+임시 서명한 앱은 다른 맥에서 macOS 가 막는다. 나눠 주려면 Apple 의 Developer ID 인증서로 서명하고, Apple 에 올려 검사(공증)를 받아야 한다.
+
+**한 번만 해 두는 것 (Apple Developer Program 의 계정 소유자가 직접 한다)**
+
+1. 멤버십이 살아 있는지 본다(developer.apple.com/account → 멤버십 세부사항).
+2. Developer ID Application 인증서를 이 맥의 키체인에 만든다: Xcode → 설정 → 계정 → Apple ID 를 더하고 → 인증서 관리 → `+` → Developer ID Application.
+   `security find-identity -v -p codesigning` 에 `Developer ID Application: 이름 (팀ID)` 가 보이면 됐다.
+3. 공증에 쓸 로그인 정보를 키체인에 넣는다. 앱 암호는 account.apple.com 의 '앱 암호'에서 만든다. 암호는 물어볼 때 넣고, 어디에도 적지 않는다.
+   `xcrun notarytool store-credentials tukddak --apple-id <Apple ID> --team-id <팀 ID>`
+
+**dmg 만들기**
+
+```bash
+SERVER_URL=https://<서버 주소> \
+SIGN_IDENTITY="Developer ID Application: 이름 (팀ID)" \
+NOTARY_PROFILE=tukddak \
+scripts/package-dmg.sh           # build/뚝딱 조교 <버전>.dmg. 공증에 몇 분 걸린다
+```
+
+- 스크립트가 하는 일: 릴리스 빌드 → 서버 주소를 앱에 넣기 → 보안 옵션(hardened runtime)과 권한 선언(`Resources/TukddakMac.entitlements`)을 붙여 서명
+  → dmg 로 묶어 서명 → 공증 → 확인표 붙이기 → Gatekeeper 가 받아 주는지 확인.
+- **서버 주소는 빌드할 때 앱에 들어간다**(Info.plist 의 `TukddakServerURL`). 넣지 않고 빌드한 앱은 내 컴퓨터의 서버(`http://localhost:8787`)를 본다.
+  받은 쪽에서 `defaults write` 로 바꾼 값이 있으면 그것이 먼저다.
+- **보안 옵션을 켜면 권한 선언에 없는 것은 macOS 가 묻지도 않고 막는다.** 지금 선언한 것은 메모 앱에게 말 걸기와 캘린더 둘이다.
+  새 기능이 다른 것(연락처, 미리 알림, 마이크 등)을 쓰게 되면 선언에 더하고, `HARDENED=1 scripts/run-dev.sh …` 로 띄워 `mac_app_check.py` 로 본다.
+- 인증서 없이 묶는 길만 보려면 `DRY_RUN=1 SERVER_URL=https://example.com scripts/package-dmg.sh` (임시 서명, 공증 없음. 나눠 주지 못하는 dmg 가 나온다).
+- 버전은 `Resources/Info.plist` 의 `CFBundleShortVersionString`, `CFBundleVersion` 이다. 새로 나눠 줄 때마다 올린다.
+- 자동 업데이트는 없다. 새 버전은 dmg 를 다시 받아 '응용 프로그램'의 앱을 덮어쓴다.
+- 서버에 `/api/device/*` 와 `/api/mac` 이 올라가 있어야 한다. 그 전의 서버를 가리키는 앱은 화면은 뜨지만 맥의 파일·메모·캘린더를 쓰지 못한다.
 
 ## 설정값 (`defaults write`)
 
