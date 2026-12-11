@@ -243,6 +243,14 @@
 - Spotlight 로 찾지 못할 때의 대신 길(폴더를 직접 훑기).
 - 내 컴퓨터에서 맥 앱과 서버를 함께 띄워 보는 검사 스크립트를 둘지.
 
+## 만들면서 정한 것 (2026-12-11)
+
+- 빌드는 Swift Package 와 묶는 스크립트다(`macos/scripts/build-app.sh`). 앱 쪽에서 정한 나머지는 `macos/README.md` 의 "만들면서 정한 것"에 있다.
+- 내 컴퓨터에서 맥 앱과 서버를 함께 띄워 보는 검사 스크립트를 두었다(`backend/scripts/mac_app_check.py`, `macos/scripts/run-dev.sh`). 창 없이 기기 담당만 돌리는 길(`--headless`)도 있다.
+- 로그인 도중 창 안에서 지나가는 Supabase 주소는 서버가 `/api/auth/config` 로 알려 주는 한 곳만 둔다(`supabase.co` 로 끝나는 주소를 모두 두지 않는다).
+- 파일 읽기의 답을 서버가 받지 않으면(옛 한글 파일 등) 서버가 200 `{ok: false, message}` 로 답하고 그 일을 스스로 끝낸다. 파일 읽기의 답을 `result` 로 보내면 400 이다.
+- 평가의 가짜 맥(`backend/evals/fake_mac.py`)은 주소를 거치지 않고 `app/device.py` 를 직접 부른다. 주소까지 거치는 가짜 맥은 `backend/tests/fake_mac.py` 다.
+
 ## 아직 모르는 것
 
 - 카카오·네이버 로그인이 앱 안의 웹 화면에서 끝까지 되는지, Google 을 시스템 로그인 창으로 돌리는 길이 뚝딱 Supabase 의 허용 주소에서 되는지. 1단계에서 해 본다.
