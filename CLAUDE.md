@@ -82,20 +82,31 @@ scripts/worktree.sh rm something        # 등록된 작업 폴더를 삭제한 �
 
 ## 배포
 
-서버는 하나이고(Cloud Run, stage 로그인) 여러 세션이 같은 서버에 올린다. 나중에 올린 것이 앞의 것을 덮는다.
+서버는 하나이고(Cloud Run, stage 로그인) 여러 세션이 같은 서버에 올린다. 나중에 올린 것이 앞의 것을 덮는다. 운영 서버는 아직 없다.
+
+배포는 스킬로 한다. 순서와 명령, 배포 전후에 무엇을 보고 어떻게 가리는지는 스킬에 있다. 여기에는 스킬을 쓰지 않을 때도 지킬 규칙만 둔다. 절차를 고칠 때는 스킬을 고친다.
+
+| 어디에 | 스킬 | 비고 |
+|---|---|---|
+| stage | `/deploy-staging` (`.claude/skills/deploy-staging/`) | stage 에 배포하라는 사용자의 말이 그 배포의 승인이다 |
+| 운영 | `/deploy-prod` (`.claude/skills/deploy-prod/`) | 서비스 이름 등이 정해지기 전에는 배포하지 않는다. 매번 확인받는다 |
 
 ```bash
-ops/deploy-gcloud.sh check    # 배포 전 확인 두 가지만 돌린다. 아무것도 올리지 않는다
-ops/deploy-gcloud.sh          # 확인 → 이미지 빌드 → 배포. 6~7분
+python3 .claude/skills/deploy-staging/deploy_check.py folder   # 올릴 커밋을 .worktrees/deploy-… 에 따로 꺼내고 .env 를 잇는다. 그 폴더와 점검 스크립트의 경로를 찍는다
+cd <배포용 폴더> && python3 <점검 스크립트> before   # 읽기만: 올릴 커밋, .env, 지금 서버의 커밋, 바뀌는 설정
+cd <배포용 폴더> && ops/deploy-gcloud.sh check      # 배포 전 확인 두 가지만 돌린다. 아무것도 올리지 않는다
+cd <배포용 폴더> && ops/deploy-gcloud.sh            # 확인 → 이미지 빌드 → 배포. 6~7분
+cd <배포용 폴더> && python3 <점검 스크립트> after    # 읽기만: 트래픽, 로그인 설정, 로그의 오류, 직전 리비전과 달라진 설정
+python3 <점검 스크립트> cleanup <배포용 폴더>
 ```
 
+- 점검과 배포는 같은 폴더에서 돌린다. 배포 스크립트는 자기가 들어 있는 폴더의 HEAD 와 `.env` 를 쓴다. 도구로 명령을 따로 돌리면 `cd` 가 남지 않으므로 한 줄에 붙인다.
 - `setup` 도 클라우드 변경 전에 배포 검사를 통과해야 한다. 이미지는 검사한 커밋의 고정 스냅샷으로만 빌드한다. 무시된 파일·미커밋 파일은 포함하지 않는다.
 - `.github/workflows/checks.yml` 의 main push 또는 수동 실행에서 **배포할 SHA** 의 `backend`/`frontend` 가 같은 실행의 현재 시도에서 모두 성공해야 한다. PR 의 merge 결과 검사는 배포 승인으로 대신 쓰지 않는다.
-- 미머지 브랜치는 `gh workflow run checks.yml --ref <브랜치>` 로 검사하고 완료를 기다린다. 수동 실행은 이 workflow 선언이 기본 브랜치에 들어간 뒤 사용할 수 있다. main 실행은 커밋별로 보존하고 PR 의 이전 실행만 취소한다.
-- 우회는 사용자가 명시적으로 요청했을 때만 `ALLOW_DIRTY=1`, `SKIP_CHECKS=1` 을 쓴다(`0` 은 우회가 아니다). `ALLOW_DIRTY=1` 도 미커밋 파일을 이미지에 포함하지 않는다.
-- **`.env` 가 있는 폴더에서 돌린다.** 스크립트는 그 폴더의 `.env` 에서 `LLM_MODEL`, `LLM_SMALL_MODEL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` 를 읽는다. 없어도 멈추지 않고 빈 값으로 올려서, 로그인이 되지 않는 서버가 된다(2026-12-03 에 있었던 일). 값이 있는지만 보고, 값은 화면에 찍지 않는다.
-- 올리기 전에 `gcloud run revisions list` 로 다른 세션이 방금 올린 것이 없는지 본다. 머지되지 않은 브랜치를 올리면 그동안 서버에는 main 이 없다는 것을 PR 에 적는다.
-- 올린 뒤에는 `/api/auth/config` 의 `supabase_url` 이 비어 있지 않은지, 새 리비전의 로그에 `AuthenticationError` 가 없는지 본다.
+- 미머지 브랜치는 `gh workflow run checks.yml --ref <브랜치>` 로 검사하고 완료를 기다린다. 수동 실행은 이 workflow 선언이 기본 브랜치에 들어간 뒤 사용할 수 있다. main 실행은 커밋별로 보존하고 PR 의 이전 실행만 취소한다. 머지되지 않은 브랜치를 올리면 그동안 서버에는 main 이 없다는 것을 PR 에 적는다.
+- 우회는 사용자가 명시적으로 요청했을 때만 `ALLOW_DIRTY=1`, `SKIP_CHECKS=1` 을 쓴다(`0` 은 우회가 아니다). `ALLOW_DIRTY=1` 도 미커밋 파일을 이미지에 포함하지 않는다. 검사가 실패해 있으면 우회하지 않고 실패한 까닭부터 읽는다(스킬의 "검사가 실패해 있을 때"). "급하니 빨리 올려" 는 우회 요청이 아니다.
+- **`.env` 가 있는 폴더에서 돌린다.** 스크립트는 그 폴더의 `.env` 에서 `LLM_MODEL`, `LLM_SMALL_MODEL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` 를 읽는다. 없어도 멈추지 않고 빈 값으로 올려서, 로그인이 되지 않는 서버가 된다(2026-12-03 에 있었던 일). 값이 있는지만 보고, 값은 화면에 찍지 않는다. 배포 전 점검이 이것을 `[실패]` 로 막는다.
+- 배포 전 점검에 `[실패]` 가 있으면 올리지 않는다. 배포 후 점검은 서버가 떠 있고 로그인 설정이 들어 있는지, 지금까지의 로그에 오류가 없는지만 본다. 실제 로그인, 모델 호출, 이번 변경의 동작은 따로 본다.
 - 운영 중의 기록은 `python -m app.turnlog --hours 24` 로 본다(README 의 "턴 기록과 신호").
 
 ## 먼저 물어볼 것
