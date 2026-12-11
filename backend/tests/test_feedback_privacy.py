@@ -439,3 +439,32 @@ def test_persona_prompt_refresh_accumulates_new_note_dependencies(clean, monkeyp
     assert saved and msg["meta"]["note_context_ids"] == saved
     memory.forget([], "이 이야기는 다른 대화에서 참고하지 마", source)
     assert db.one("select closed from threads where id=:i", i=reader)["closed"]
+
+
+def test_prompt_inherits_injected_memory_note_lineage_without_a_source_thread(clean, monkeypatch):
+    source, filler, reader = new_thread(), new_thread(), new_thread()
+    original = _save(source, "original", "오래된 학생 피드백", "발표를 끝까지 해냈어요.")
+    for n in range(12):
+        _save(filler, f"filler-{n}", f"새 메모 {n}", "다른 내용")
+    remembered = memory.remember("다음 발표도 차분히 준비한다", "fact", "user_edited", None,
+                                 source_note_ids={original})
+
+    dependencies = set()
+    _, situation, injected = agent.build_prompt(reader, note_context_ids=dependencies)
+
+    assert f"[note:{original}]" not in situation
+    assert remembered["id"] in injected
+    assert original in dependencies
+
+    monkeypatch.setattr(workflows, "start_extract", lambda *a: None)
+    monkeypatch.setattr(workflows, "start_previews", lambda *a: None)
+    clean.script = [LLMResult("", [ToolCall("derive", "note_save", {
+        "title": "기억에서 옮겨 쓴 메모", "content": "다음 발표를 차분하게 준비하기", "show_content": True,
+    })])]
+    list(agent.run_turn(reader, "기억한 내용을 메모로 적어 줘"))
+    derived = db.one("select id from notes where title='기억에서 옮겨 쓴 메모'")["id"]
+    memory.forget([], "이 이야기를 다른 대화에서 참고하지 마", source)
+    dest = new_thread()
+    assert _tool(dest, "note_get", "derived", note_id=derived)["status"] == "error"
+    assert f"[note:{derived}]" not in agent.build_prompt(dest)[1]
+    assert derived in {note["id"] for note in main.notes()}

@@ -412,9 +412,11 @@ def build_prompt(thread_id: int | None = None, text: str = "", cut: bool = False
         if head and thread_id:
             stories.append(thread_id)
         if mem_ids:
-            stories.extend(r["source_thread_id"] for r in db.q(
-                "select source_thread_id from memories where user_id=:u and id=any(:ids) and source_thread_id is not null",
-                u=db.uid(), ids=mem_ids))
+            for remembered in db.q("select source_thread_id, meta from memories where user_id=:u and id=any(:ids)",
+                                   u=db.uid(), ids=mem_ids):
+                note_context_ids.update(i for i in (remembered["meta"] or {}).get("source_note_ids", []) if type(i) is int)
+                if remembered["source_thread_id"] is not None:
+                    stories.append(remembered["source_thread_id"])
         note_context_ids.update(_story_note_dependencies(stories))
     try:
         from . import examsetup
