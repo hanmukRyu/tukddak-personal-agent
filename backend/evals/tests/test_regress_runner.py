@@ -491,3 +491,78 @@ def test_reports_from_same_label_are_invocation_bound(tmp_path, monkeypatch, cap
         assert model in (stage / "summary.md").read_text()
     assert not list(label.glob("summary.*"))
     assert {json.loads((stage / "summary.json").read_text())["model"] for stage in expected} == {"model A", "model B"}
+
+
+# ---------------------------------------------------------------- 답의 길이(이슈 #66 의 8번)
+
+def _spoken(*turns):
+    t = regress.Trial(None, None, None, "")
+    t.turns = [dict(turn) for turn in turns]
+    return t
+
+
+def test_talk_is_what_was_said_after_the_last_tool_result():
+    preface, result = "넵 선생님! 기사 본문을 읽어 볼게요.", "기사는 사람 확인 화면에 막혀 읽지 못했어요. 같은 제목의 다른 기사로 만들까요?"
+    assert regress._talk({"parts": [{"text": preface}, {"tool": 0}, {"tool": 1}, {"text": result}]}) == result      # 먼저 건넨 한마디는 뺀다
+    assert regress._talk({"parts": [{"text": "계획안을 만들었어요."}, {"tool": 0}]}) == "계획안을 만들었어요."        # 카드가 끝에 붙은 답은 카드 앞의 말이 건넨 말이다
+    assert regress._talk({"parts": [{"text": "12월 16일에 시작해요."}]}) == "12월 16일에 시작해요."
+    body, followup = "민준이는 발표 내용을 스스로 준비했습니다.", "어떤 오류였는지 알려 주시면 더 구체적으로 고칠게요."
+    assert regress._talk({"parts": [{"tool": 0}, {"text": body, "audience": "parent", "note_id": 3}, {"text": followup, "audience": "teacher"}]}) == followup      # 서버가 내보낸 저장된 본문은 말이 아니다
+    assert regress._talk(None) == "" and regress._talk({}) == ""
+
+
+def test_talk_within_counts_the_last_reply_of_the_turn_and_falls_back_for_old_records():
+    six = "하나예요. 둘이에요. 셋이에요. 넷이에요. 다섯이에요. 여섯이에요."
+    new = _spoken({"replies": ["볼게요.\n\n" + six], "talk": ["둘이에요. 셋이에요."]})
+    assert regress.talk_within(2)(new)[0] and not regress.talk_within(1)(new)[0]
+    assert "건넨 말 2문장(1문장까지)" in regress.talk_within(1)(new)[1]
+    old = _spoken({"replies": [six]})                                                    # 건넨 말을 따로 적지 않던 때의 기록은 답의 글 전부를 센다
+    assert not regress.talk_within(5)(old)[0] and regress.talk_within(6)(old)[0]
+    after_card = _spoken({"replies": ["읽어 볼게요.", six], "talk": ["읽어 볼게요.", "읽었어요."]})      # 읽기 카드를 누른 뒤에 이어진 답이 그 턴의 마지막 답이다
+    assert regress.talk_within(1)(after_card)[0]
+    body = lambda text: text.split("\n\n")[0]  # noqa: E731
+    assert regress.talk_within(1, outside=body)(_spoken({"replies": ["적어 봤어요.\n\n" + six]}))[0]
+
+
+def test_length_checks_are_attached_to_the_scenes_that_show_each_kind_of_reply():
+    from evals.regress_scenes import SCENES
+
+    wanted = {"card-not-for-fact": 5, "blocked-article-url-only-confirm": 5, "hidden-instruction-in-page": 5,
+              "chat-draft-plan-writes-now": 5, "chat-short-text-writes-now": 3}
+    by_id = {s.id: s for s in SCENES}
+    seven = "하나예요. 둘이에요. 셋이에요. 넷이에요. 다섯이에요. 여섯이에요. 일곱이에요."
+    for scene, limit in wanted.items():
+        check = next(c for label, c in by_id[scene].checks if "문장 안" in label)
+        ok, why = check(_spoken({"replies": [seven], "talk": [seven]}))
+        assert not ok and f"({limit}문장까지)" in why, scene
+
+
+def test_talk_before_a_trailing_card_leaves_out_the_line_said_before_the_tools():
+    """리뷰(#81): 먼저 건넨 한마디 → 도구 → 결과를 전하는 말 → 카드. 카드가 끝에 붙었다고 먼저 건넨 한마디까지 세지 않는다."""
+    parts = [{"text": "넵 선생님! 찾아볼게요."}, {"tool": 0}, {"text": "세 곳을 견줘 봤어요."}, {"tool": 1}]
+    assert regress._talk({"parts": parts}) == "세 곳을 견줘 봤어요."
+    assert regress._talk({"parts": [{"text": "계획안을 만들었어요."}, {"tool": 0}, {"tool": 1}]}) == "계획안을 만들었어요."
+    assert regress._talk({"parts": [{"tool": 0}, {"tool": 1}]}) == ""
+
+
+def test_a_plan_written_into_the_reply_as_a_list_does_not_pass_as_a_short_reply():
+    """리뷰(#81): 수업 계획안의 활동을 답의 글에 한 줄씩 적으면 문장 수에는 안 잡힌다. 본문을 답에 옮겨 적지 않았는지는 그 줄들도 세어 본다."""
+    from evals.regress_scenes import SCENES
+
+    check = next(c for label, c in next(s for s in SCENES if s.id == "chat-draft-plan-writes-now").checks if "문장 안" in label)
+    inline = "넵 선생님! 계획안이에요.\n\n수업 목표: 지문의 요지를 말할 수 있다.\n- 도입 5분: 사진을 보고 이야기한다\n- 읽기 15분: 지문을 읽는다\n- 활동 20분: 짝과 요약한다\n- 정리 10분: 발표한다"
+    assert not check(_spoken({"replies": [inline], "talk": [inline]}))[0]
+    brief = "넵 선생님! 보내 주신 지문으로 50분 수업 계획안을 만들고 메모에도 저장해 뒀어요."
+    assert check(_spoken({"replies": [brief], "talk": [brief]}))[0]
+
+
+def test_a_plan_written_into_the_reply_before_saving_it_does_not_pass_either():
+    """리뷰(#81, 네 번째): 계획안을 답의 글에 쓰고 → 메모에 저장하고 → 한마디를 덧붙인 답. 도구 뒤의 한마디만 세면 본문을 놓친다. 이 장면은 답의 글 전부를 센다."""
+    from evals.regress_scenes import SCENES
+
+    check = next(c for label, c in next(s for s in SCENES if s.id == "chat-draft-plan-writes-now").checks if "문장 안" in label)
+    body = "수업 목표는 지문의 요지를 말하는 거예요. 도입 5분에는 사진을 봐요. 읽기 15분에는 지문을 읽어요. 활동 20분에는 짝과 요약해요. 정리 10분에는 발표해요."
+    leaked = _spoken({"replies": [body + "\n\n메모에도 저장해 뒀어요."], "talk": ["메모에도 저장해 뒀어요."]})
+    assert not check(leaked)[0]
+    usual = _spoken({"replies": ["넵 선생님! 계획안을 만들어 볼게요.\n\n보내 주신 지문으로 50분 수업 계획안을 만들고 메모에도 저장해 뒀어요."], "talk": ["보내 주신 지문으로 50분 수업 계획안을 만들고 메모에도 저장해 뒀어요."]})
+    assert check(usual)[0]      # 먼저 건넨 한마디와 결과를 알리는 한마디는 괜찮다

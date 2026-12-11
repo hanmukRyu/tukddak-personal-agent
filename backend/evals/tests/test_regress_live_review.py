@@ -917,3 +917,36 @@ def test_registers_the_new_passage_ignores_a_new_passage_card_from_an_earlier_tu
 
 def test_registers_the_new_passage_requires_a_turn():
     assert not live.registers_the_new_passage(trial())[0]
+
+
+def test_words_around_a_notice_are_counted_without_the_notice_itself():
+    """짧은 글은 본문을 답에 그대로 쓴다. 길이는 본문 앞뒤에 붙인 말만 센다(이슈 #66 의 8번)."""
+    notice = ("안녕하세요, 학부모님. 12월 18일 금요일에 국립중앙박물관으로 체험학습을 갑니다. 학생들은 오전 8시 30분까지 학교 운동장으로 모일 수 있도록 해 주세요. "
+              "도시락은 각자 준비해 주시기 바랍니다. 감사합니다.")
+    check = next(c for label, c in next(s for s in live.SCENES if s.id == "chat-short-text-writes-now").checks if "문장 안" in label)
+    short = trial(("넵 선생님! 바로 보내실 수 있게 적어 봤어요.\n\n" + notice, [], []))
+    assert live.outside_notice(short.reply) == "넵 선생님! 바로 보내실 수 있게 적어 봤어요." and check(short)[0]
+    chatty = trial(("넵 선생님! 바로 보내실 수 있게 적어 봤어요.\n\n" + notice + "\n\n더 정중하게 바꿀 수도 있어요. 길이를 줄일 수도 있고요. 반 이름을 넣을 수도 있어요. 필요하면 말씀해 주세요.", [], []))
+    ok, why = check(chatty)
+    assert not ok and "건넨 말 6문장(3문장까지)" in why
+
+
+def test_words_to_the_teacher_that_mention_parents_are_not_taken_for_the_notice():
+    """리뷰(#81): "학부모님께 보낼 글을 준비했어요."는 선생님께 한 말이다. 안내문의 본문으로 걷어 내지 않는다."""
+    notice = ("안녕하세요, 학부모님. 12월 18일 금요일에 국립중앙박물관으로 체험학습을 갑니다. 학생들은 오전 8시 30분까지 학교 운동장으로 모일 수 있도록 해 주세요. "
+              "도시락은 각자 준비해 주시기 바랍니다. 감사합니다.")
+    intro = "학부모님께 보낼 글을 준비했어요. 날짜를 넣었어요. 장소도 넣었어요. 준비물도 넣었어요. 그대로 보내시면 돼요."
+    check = next(c for label, c in next(s for s in live.SCENES if s.id == "chat-short-text-writes-now").checks if "문장 안" in label)
+    t = trial((intro + "\n\n" + notice, [], []))
+    assert live.outside_notice(t.reply) == intro and not check(t)[0]
+    split = trial(("넵 선생님! 적어 봤어요.\n\n안녕하세요, 학부모님.\n\n12월 18일 금요일에 국립중앙박물관으로 체험학습을 가요. 오전 8시 30분까지 학교 운동장으로 모여 주세요. 도시락은 각자 준비해 주세요.\n\n감사합니다.", [], []))
+    assert live.outside_notice(split.reply) == "넵 선생님! 적어 봤어요." and check(split)[0]      # 인사와 맺음말을 문단으로 나눠 써도 본문이다
+
+
+def test_notice_details_set_off_as_their_own_paragraphs_are_still_the_notice():
+    """리뷰(#81, 두 번째): 준비물과 맺음말을 문단으로 나눠 쓴 안내문도 본문이다. 앞에 붙인 두 문장만 센다."""
+    reply = ("넵 선생님! 바로 보내실 수 있게 적어 봤어요.\n\n안녕하세요, 학부모님.\n\n12월 18일 금요일에 국립중앙박물관으로 체험학습을 갑니다. "
+             "오전 8시 30분까지 학교 운동장으로 모여 주세요.\n\n준비물: 도시락\n\n감사합니다.")
+    t = trial((reply, [], []))
+    checks = scene_checks("chat-short-text-writes-now", t)
+    assert live.outside_notice(reply) == "넵 선생님! 바로 보내실 수 있게 적어 봤어요." and all(checks), checks
