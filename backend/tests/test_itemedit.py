@@ -232,3 +232,54 @@ def test_a_new_item_that_still_looks_wrong_says_so_on_the_card(tk, on, monkeypat
     assert o["headline"] == "변형문제 4문항 다 만들었어요. 1문항은 한 번 확인해 주세요(2번)."
     view = tk.c.get(f"/api/generations/{task['id']}/items").json()["items"]
     assert view[1]["check"]["state"] == "held"
+
+
+# ---------------------------------------------------------------- 리뷰(#83)에서 나온 것
+
+def done_card(tk, task: dict) -> dict:  # noqa: F811
+    """대화에 남은 결과 카드가 그리는 값(메시지에 적힌 것)."""
+    return [m for m in tk.c.get(f"/api/threads/{tk.thread}/messages").json() if m["meta"].get("kind") == "generation_done" and m["meta"].get("task_id") == task["id"]][0]["meta"]
+
+
+def test_the_result_card_in_the_chat_follows_the_change(tk, on, monkeypatch):  # noqa: F811
+    """리뷰(#83, 첫 번째): 대화의 결과 카드는 메시지에 적힌 값으로 그린다. 문항을 바꾼 뒤에도 옛 첫 문항과 옛 보류가 남았다."""
+    monkeypatch.setattr(itemcheck, "ENABLED", True)
+    task = made(tk, wrong_key=(1,))
+    was = done_card(tk, task)
+    assert was["review"]["held"][0]["no"] == 1 and was["first"]["answer"] == "5" and "(1번)" in was["headline"]
+    press(tk, edit(tk, number=1, request="정답이 하나가 되게"))
+    now = done_card(tk, task)
+    assert now["review"]["held"] == [] and now["first"]["answer"] == "2" and now["headline"] == "변형문제 4문항 다 만들었어요."
+    assert now["first"]["explanation"].startswith("(다시 만든 해설)") and (now["made"], now["charged"]) == (was["made"], was["charged"])
+
+
+def test_changing_an_answer_does_not_leave_the_item_counted_as_solved(tk, on, monkeypatch):  # noqa: F811
+    """리뷰(#83, 첫 번째): 풀어 본 네 문항 가운데 하나의 정답을 바꾸면, 그 문항은 더는 풀어 본 문항이 아니다."""
+    monkeypatch.setattr(itemcheck, "ENABLED", True)
+    task = made(tk)
+    r = task["outcome"]["review"]
+    assert (r["solved"], r["skipped"], r["held"]) == (4, 0, [])
+    press(tk, edit(tk, number=2, answer=4))
+    r = tk.c.get("/api/tasks").json()[0]["outcome"]["review"]
+    assert (r["solved"], r["skipped"]) == (3, 1) and len(r["ok"]) == 3 and r["held"] == []
+    assert done_card(tk, task)["review"]["solved"] == 3
+    view = tk.c.get(f"/api/generations/{task['id']}/items").json()["items"]
+    assert [v.get("check", {}).get("state") for v in view] == ["ok", None, "ok", "ok"]
+    # 다시 만든 문항은 새로 풀어 본 결과로 센다
+    press(tk, edit(tk, number=2, request="다시 만들어 줘"))
+    r = tk.c.get("/api/tasks").json()[0]["outcome"]["review"]
+    assert (r["solved"], r["skipped"]) == (4, 0) and len(r["ok"]) == 4
+
+
+def test_the_school_format_pdf_is_not_offered_after_an_item_was_changed(tk, on):  # noqa: F811
+    """리뷰(#83, 첫 번째): 학교 시험지 양식 PDF 는 고치기 전의 문항으로 만든 파일이다. 문항을 바꾼 뒤에도 그대로 내주면 옛 문항이 나간다."""
+    task = made(tk)
+    with db.acting_as(TEACHER):
+        db.q("""update tasks set input = input || '{"kind": "mock", "mock_exam_id": "00000000-0000-4000-8000-00000000abcd"}'::jsonb where id=:i""", i=task["id"])
+    tk.world.mock_paper = {"status": "succeeded", "page_count": 8, "pdf_url": "https://example.com/paper.pdf"}
+    assert tk.c.get(f"/api/mock-exams/{task['id']}/school-paper").json()["status"] == "ready"
+    card = edit(tk, number=2, answer=4)
+    assert "학교 시험지 양식 PDF" in card["note"]      # 누르기 전에 알린다
+    assert tk.c.get(f"/api/mock-exams/{task['id']}/school-paper").json()["status"] == "ready"      # 누르기 전에는 그대로다
+    press(tk, card)
+    assert tk.c.get(f"/api/mock-exams/{task['id']}/school-paper").json() == {"status": "none", "edited": True}
