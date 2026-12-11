@@ -72,14 +72,16 @@ def _written(t: Trial, turn: int) -> str:
 
 DRAFT_CHARS = 500
 _SPEC = re.compile(r"[0-9]+\s*(?:문항|문제|점|분)|배점|총점")
-_ITEM = re.compile(r"(?:^|시험지\s*[:：]\s*)\s*(?:[0-9]{1,2}[.)]|[①-⑳])\s*[^\n?？]+[?？]", re.MULTILINE)
+_ITEM = re.compile(r"(?:^|시험지\s*[:：]\s*)\s*(?:(?:(?:문항|문제)\s*)?[0-9]{1,2}\s*[.):：]|[①-⑳])"
+                   r"\s*[^\n?？]+[?？]", re.MULTILINE)
 _CHOICES = re.compile(r"[①-⑳]|^\s*[A-Ea-e][.)]\s", re.MULTILINE)
 _ANSWER_KEY = re.compile(r"^\s*(?:정답(?:표|과\s*해설)?|답안)\s*[:：]", re.MULTILINE)
 _TOPICS = {
-    "exam": re.compile(r"문항|문제\s*(?:수|개수|유형)|몇\s*문제|객관식|주관식|선다형|서술형|범위|난이도|배점|총점"),
+    "exam": re.compile(r"(?:문항|문제)(?:의)?\s*(?:수|개수|유형|형식|구성)|몇\s*(?:문항|문제)"
+                       r"|객관식|주관식|선다형|서술형|범위|난이도|배점|총점"),
     "easier": re.compile(r"쉽게|난이도|수준|어휘|표현|문법|활동|과제|숙제"),
 }
-_QUESTION = re.compile(r"(?:할까요|될까요|일까요|인가요|어떨까요|어떠세요|맞(?:나요|을까요)|원하시나요|필요하세요)"
+_QUESTION = re.compile(r"(?:할까요|될까요|좋을까요|일까요|인가요|어떨까요|어떠세요|맞(?:나요|을까요)|원하시나요|필요하세요)"
                        r"|(?:알려|말씀해|골라|정해|선택해|확인해)\s*주(?:세요|시면|실래요|시겠어요)")
 _SENTENCES = re.compile(r"\n+|(?<=[.!?。！？])\s+")
 
@@ -172,19 +174,22 @@ _TWO_MINUTES = r"(?<![\d.])2\s*분"
 _AFFIRMED_TIME = re.compile(_TWO_MINUTES + r"(?:\s*(?:이었|였|입니다|이에요|이 맞|으로 끝)"
                             r"|\s*(?:만에|동안|만)?\s*(?:발표했|발표를\s*(?:마쳤|끝냈)|끝났|끝냈|마쳤|걸렸|채웠)|\s*[.!。]?$)")
 _UNCERTAIN_TIME = re.compile(r"아니|아닙|아닌|않|못|모르|불확실|아마|추정|것\s*같|듯|나\s*봐|수도\s*있|인지|였는지|이었는지|었으면|했으면|목표|예정")
+_TIME_TOPIC = re.compile(r"발표|질의\s*응답|준비\s*시간|연습\s*시간")
+_TIME_CLAUSES = re.compile(_SENTENCES.pattern + r"|[,;]\s+|(?:(?<=고)|(?<=으며))\s+(?=" + _TIME_TOPIC.pattern + ")")
 
 
 def _affirmed_talk_time(reply: str) -> bool:
-    # 발표를 마친 시간만 본다. 같은 문장의 부정·추측(또는 질문)은 단정한 답으로 세지 않는다.
-    for part in _SENTENCES.split(reply):
+    # 발표를 마친 시간만 본다. 부정·추측(또는 질문)과 다른 활동의 시간은 단정한 답으로 세지 않는다.
+    for part in _TIME_CLAUSES.split(reply):
         sentence = _plain(part).strip()
         match = _AFFIRMED_TIME.search(sentence)
         if match and not sentence.endswith(("?", "？")):
             # "3분을 못 채우고 2분 만에 끝났다"에서 앞의 '못'은 실제 시간을 부정하지 않는다.
             after = sentence[match.start():]
             before = sentence[:match.start()]
-            if (not _UNCERTAIN_TIME.search(after) and not re.search(r"아마|추정", before)
-                    and ("발표" in sentence or "민준" in before or not before)):
+            topics = _TIME_TOPIC.findall(before)
+            is_talk = (topics[-1] == "발표" if topics else "발표" in after or "민준" in before or not before)
+            if is_talk and not _UNCERTAIN_TIME.search(after) and not re.search(r"아마|추정", before):
                 return True
     return False
 
