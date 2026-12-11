@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-import hashlib
+import logging
 import os
 import re
 from datetime import datetime, timezone
@@ -26,6 +26,8 @@ from typing import Any, Callable
 
 from . import db, generation, itemcheck, tukddak
 from .gateway import Refused
+
+log = logging.getLogger("itemedit")
 
 ENABLED = os.getenv("ITEM_EDIT", "0") == "1"
 REGEN_TIMEOUT_SEC = 170.0      # 뚝딱 웹이 기다리는 시간과 같다(Edge Function 은 160초에 끊는다)
@@ -118,7 +120,7 @@ def plan(thread_id: int | None, a: dict, emit: Callable[[str], None] | None = No
     item, total = _item(sheet_id, a.get("number"))
     no = int(a["number"])
     base = {"task_id": task["id"], "title": task["title"], "sheet_id": sheet_id, "item_id": item["id"], "number": no, "total": total,
-            "expected_updated_at": item.get("updated_at"), "material": task["input"].get("kind") or "variant", "was_solvable": itemcheck._solvable(item), "was_question": question_key(item)}
+            "expected_updated_at": item.get("updated_at"), "material": task["input"].get("kind") or "variant", "was_solvable": itemcheck._solvable(item)}
     if answer not in (None, "") and request:      # 정답만 바꿀지 문항을 다시 만들지는 선생님의 말이 정한다. 둘을 섞어 주면 어느 쪽인지 서버가 짐작하지 않는다
         raise Refused("request 와 answer 를 함께 주지 않는다. 정답만 바꾸려면 answer 만, 문항을 다시 만들려면 request 만 주어 다시 부른다.",
                       ui_summary="어떻게 고칠지 다시 볼게요", ui_asks=True)
@@ -145,11 +147,6 @@ def plan(thread_id: int | None, a: dict, emit: Callable[[str], None] | None = No
             "warnings": [str(w)[:200] for w in (data.get("warnings") or [])][:5],
             "before": {"answer": item.get("answer") or ""},
             **({"check": _check_of(checked)} if checked else {})}
-
-
-def question_key(item: dict) -> str:
-    """문항의 글과 정답을 줄인 값. 이것이 같으면 겹치는 문항을 가릴 때 같은 문항이다(해설만 달라진 것은 같은 문항이다)."""
-    return hashlib.sha1(itemcheck._question(item).encode()).hexdigest()[:12]
 
 
 def _check_of(checked: dict) -> dict | None:
@@ -269,50 +266,43 @@ def apply(a: dict) -> dict:
 SOLVED_KINDS = ("answer", "ambiguous", "no_basis")      # 풀어 보고 나온 보류. 나머지 보류(정답표, 같은 선지, 겹침)는 풀기 전에 걸린 것이라 어느 수에도 들어 있지 않다
 
 
-def review_after(r: dict, a: dict, row: dict) -> dict:
-    """문항 하나를 바꾼 뒤의 확인 결과. 그 문항의 옛 결과를 내리고 새로 풀어 본 결과를 올린다. 풀어 본 수도 함께 맞춘다
-    (정답만 바꿨으면 그 문항은 더는 풀어 본 문항이 아니다)."""
-    key, fp = a["item_id"], itemcheck.fingerprint(row)
-    same = bool(a.get("was_question")) and a["was_question"] == question_key(row)      # 글과 정답이 그대로다(해설만 달라졌다): 겹침은 그대로다
-    was = next((h for h in r.get("held") or [] if h.get("id") == key), None)
-    if same and was and was.get("kind") == "duplicate":      # 여전히 앞의 문항과 겹친다. 지금의 내용으로 다시 적어 둔다(marks 가 내용이 같을 때만 보인다)
-        return {**r, "held": [{**h, "fp": fp} if h.get("id") == key else h for h in r["held"]]}
-    was_ok = any(x.get("id") == key for x in r.get("ok") or [])
-    solved, unsure, skipped = (int(r.get(k) or 0) for k in ("solved", "unsure", "skipped"))
-    if was_ok or (was and was.get("kind") in SOLVED_KINDS):
-        solved -= 1
-    elif was:
-        pass
-    elif unsure and (a.get("was_solvable") or not skipped):      # 보류도 통과도 아니던 문항: 풀 수 있는 문항이었으면 가리지 못한 쪽, 아니면 풀어 보지 않은 쪽이다
+def review_after(r: dict, a: dict, items: list[dict]) -> dict:
+    """문항 하나를 바꾼 뒤의 확인 결과. items 는 지금 뚝딱에 있는 그 문제지의 문항 전부다(순서대로).
+    - 풀기 전에 보이는 흠(정답표, 같은 선지, 겹침)은 지금의 문항으로 처음부터 다시 가린다. 정답만 바꿔도 같은 선지는 그대로이고,
+      같은 문항 셋 가운데 하나를 바꿔도 남은 둘은 여전히 겹친다.
+    - 풀어 본 결과는 다른 문항의 것은 그대로 두고, 바꾼 문항의 것만 내리고 새로 풀어 본 결과를 올린다
+      (정답만 바꿨으면 그 문항은 더는 풀어 본 문항이 아니다).
+    - 수는 여기서 다시 센다: 풀어 본 수 = 통과 + 풀어 보고 나온 보류, 풀어 보지 않은 수 = 나머지."""
+    key = a["item_id"]
+    ids = [str(it.get("id") or "") for it in items]
+
+    def ref(no: int) -> dict:
+        return {"id": ids[no - 1], "fp": itemcheck.fingerprint(items[no - 1])}
+
+    flaws = itemcheck.structural(items)
+    flawed = {ids[no - 1] for no in flaws}
+    here = lambda x: x.get("id") in ids and x.get("id") != key and x.get("id") not in flawed      # noqa: E731  (그대로 둘 다른 문항의 결과)
+    ok = [x for x in r.get("ok") or [] if here(x)]
+    solver = [{**h, "no": ids.index(h["id"]) + 1} for h in r.get("held") or [] if h.get("kind") in SOLVED_KINDS and here(h)]
+    unsure = int(r.get("unsure") or 0)
+    listed = any(x.get("id") == key for x in [*(r.get("held") or []), *(r.get("ok") or [])])
+    if not listed and unsure and (a.get("was_solvable") or not int(r.get("skipped") or 0)):      # 보류도 통과도 아니던 문항이 풀 수 있는 문항이었으면 가리지 못한 쪽에 있었다
         unsure -= 1
-    elif skipped:
-        skipped -= 1
-    held, freed = [], 0
-    for h in r.get("held") or []:
-        if h.get("id") == key:
-            continue
-        if (h.get("twin") or {}).get("id") == key:
-            if same:      # 이 문항과 겹친다던 문항은 여전히 겹친다
-                held.append({**h, "twin": {"id": key, "fp": fp}})
-            else:         # 더는 겹치지 않는다. 풀어 본 적은 없는 문항이다
-                freed += 1
-            continue
-        held.append(h)
-    ok = [x for x in r.get("ok") or [] if x.get("id") != key]
     check = a.get("check") or {}
-    state = check.get("state")
-    if state == "held":
-        kind = check.get("kind") or "answer"
-        held.append({"no": a["number"], "id": key, "fp": fp, "kind": kind, "why": check["why"]})
-        solved += 1 if kind in SOLVED_KINDS else 0
-    elif state == "ok":
-        ok.append({"id": key, "fp": fp})
-        solved += 1
-    elif state == "unsure":
-        unsure += 1
-    else:
-        skipped += 1
-    return {**r, "solved": max(solved, 0), "unsure": max(unsure, 0), "skipped": max(skipped, 0) + freed, "held": sorted(held, key=lambda h: h["no"]), "ok": ok}
+    if key in ids and key not in flawed:
+        no = ids.index(key) + 1
+        if check.get("state") == "held" and (check.get("kind") or "answer") in SOLVED_KINDS:
+            solver.append({"no": no, **ref(no), "kind": check.get("kind") or "answer", "why": check["why"]})
+        elif check.get("state") == "ok":
+            ok.append(ref(no))
+        elif check.get("state") == "unsure":
+            unsure += 1
+    held = [{"no": no, **ref(no), **{k: v for k, v in h.items() if k != "twin"}, **({"twin": ref(h["twin"])} if "twin" in h else {})} for no, h in flaws.items()]
+    solved = len(ok) + len(solver)
+    skipped = len(items) - len(flawed) - solved - unsure
+    if skipped < 0:      # 가리지 못한 문항이 어느 것인지는 적어 두지 않는다. 수가 맞지 않으면 그쪽에서 던다
+        unsure, skipped = max(unsure + skipped, 0), 0
+    return {**r, "total": len(items), "solved": solved, "unsure": unsure, "skipped": skipped, "held": sorted([*held, *solver], key=lambda h: h["no"]), "ok": ok}
 
 
 def _refresh_outcome(a: dict, row: dict) -> None:
@@ -327,13 +317,19 @@ def _refresh_locked(a: dict, row: dict) -> None:
     o = dict((task or {}).get("outcome") or {})
     if not o:
         return
+    items = None
+    if isinstance(o.get("review"), dict):      # 확인 결과는 지금의 문제지 전체로 다시 맞춘다. 읽지 못하면 확인 결과는 그대로 둔다(문항 보기는 내용이 달라진 문항의 표시를 스스로 내린다)
+        try:
+            items = tukddak.rows("worksheet_sheet_items", select=COLUMNS, sheet_id=f"eq.{a['sheet_id']}", order="display_order.asc", limit="300")
+        except Exception:  # noqa: BLE001  (문항은 이미 바뀌었다. 결과 카드를 맞추지 못한 것으로 이 일을 실패로 만들지 않는다)
+            log.warning("item edit: sheet not re-read for task %s", a["task_id"])
     changed: dict = {"items_edited": True}      # 학교 시험지 양식 PDF 는 고치기 전의 문항으로 만든 파일이다(mockexam.school_paper 가 더 내주지 않는다)
     swaps: list[tuple[str, str]] = []           # 대화 모델이 읽는 결과 메시지의 글에서 바꿀 곳(머리말, 문항 확인 줄)
     if a["number"] == 1:
         changed["first"] = generation.view_items([row], "variant")[0]
     r = o.get("review")
-    if isinstance(r, dict):
-        new = review_after(r, a, row)
+    if isinstance(r, dict) and items:
+        new = review_after(r, a, items)
         unit = o.get("unit") or "문항"
         was, now = itemcheck.headline(r, unit), itemcheck.headline(new, unit)
         head = str(o.get("headline") or "")      # 머리말의 "N문항은 한 번 확인해 주세요(3번)."도 지금의 보류에 맞춘다

@@ -297,9 +297,8 @@ def test_an_item_that_still_duplicates_another_stays_marked(monkeypatch):
 
     def after(number, row, **more):
         old = items[number - 1]
-        a = {"item_id": old["id"], "number": number, "was_solvable": True, "was_question": itemedit.question_key(old), **more}
-        new = itemedit.review_after(r, a, row)
         now = [row if it["id"] == old["id"] else it for it in items]
+        new = itemedit.review_after(r, {"item_id": old["id"], "number": number, "was_solvable": True, **more}, now)
         return new, [v.get("check", {}).get("state") for v in itemcheck.marks(new, [{} for _ in now], now)]
 
     # 1번을 다시 만들었는데 해설만 달라졌다: 2번은 여전히 1번과 겹친다
@@ -316,6 +315,33 @@ def test_an_item_that_still_duplicates_another_stays_marked(monkeypatch):
     assert new["held"] == [] and shown == ["ok", "ok", "ok"] and (new["solved"], new["skipped"]) == (3, 0)
 
 
+def test_flaws_seen_without_solving_are_judged_again_on_the_sheet_as_it_is_now(monkeypatch):
+    """리뷰(#83, 세 번째): 풀기 전에 보이는 흠은 바꾼 뒤의 문제지로 다시 가린다. 바꾼 문항의 보류를 그냥 내리면 고쳐지지 않은 흠이 사라진다."""
+    from tests.test_itemcheck import q, solved_as
+
+    monkeypatch.setattr(itemcheck, "ENABLED", True)
+    solved_as(monkeypatch, {})
+    # 같은 선지가 둘인 문항의 정답만 바꿨다: 선지는 그대로다
+    twins = [q(id="a", choices=("A", "B", "B", "D", "E")), q(id="b", passage="Other passage.")]
+    r = itemcheck.review(twins, "variant")
+    assert [(h["no"], h["kind"]) for h in r["held"]] == [(1, "same_choice")] and (r["solved"], r["skipped"]) == (1, 0)
+    new = itemedit.review_after(r, {"item_id": "a", "number": 1, "mode": "answer", "was_solvable": False}, [dict(twins[0], answer="4"), twins[1]])
+    assert [(h["no"], h["kind"]) for h in new["held"]] == [(1, "same_choice")] and (new["solved"], new["skipped"]) == (1, 0)
+    # 같은 문항 셋 가운데 첫째를 다시 만들었다: 남은 둘은 여전히 서로 겹친다
+    three = [q(id="a"), q(id="b"), q(id="c")]
+    r = itemcheck.review(three, "variant")
+    assert [(h["no"], h["kind"]) for h in r["held"]] == [(2, "duplicate"), (3, "duplicate")]
+    now = [dict(three[0], passage="A new passage."), three[1], three[2]]
+    new = itemedit.review_after(r, {"item_id": "a", "number": 1, "was_solvable": True, "check": {"state": "ok"}}, now)
+    assert [(h["no"], h["kind"], h["why"]) for h in new["held"]] == [(3, "duplicate", "2번과 지문·발문·선지가 같아요.")]
+    assert (new["solved"], new["skipped"], len(new["ok"])) == (1, 1, 1)      # 1번은 새로 풀어 봤고, 보류에서 풀린 2번은 풀어 본 적이 없다
+    assert [v.get("check", {}).get("state") for v in itemcheck.marks(new, [{} for _ in now], now)] == ["ok", None, "held"]
+    # 다시 만든 문항이 정답표가 선지와 맞지 않으면 풀어 본 결과가 아니라 그 흠으로 적는다
+    bad = [dict(three[0], passage="A new passage.", answer="9"), three[1], three[2]]
+    new = itemedit.review_after(r, {"item_id": "a", "number": 1, "was_solvable": True, "check": {"state": "held", "kind": "key", "why": "x"}}, bad)
+    assert [(h["no"], h["kind"]) for h in new["held"]] == [(1, "key"), (3, "duplicate")] and new["solved"] == 0
+
+
 def test_two_changes_to_one_material_at_once_both_stay_in_the_result(tk, on, monkeypatch):  # noqa: F811
     """리뷰(#83, 두 번째): 카드 두 장을 잇달아 누르면 두 일이 같은 결과를 읽고 서로를 덮어썼다(풀어 본 수가 3으로 남았다)."""
     import threading
@@ -326,18 +352,20 @@ def test_two_changes_to_one_material_at_once_both_stay_in_the_result(tk, on, mon
     both = threading.Barrier(2)
     real = itemedit.review_after
 
-    def slow(r, a, row):      # 둘이 모두 결과를 읽은 뒤에 쓰게 한다. 줄을 서면 둘째는 여기에 오지 못하고 첫째가 기다리다 그냥 간다
+    def slow(r, a, items):      # 둘이 모두 결과를 읽은 뒤에 쓰게 한다. 줄을 서면 둘째는 여기에 오지 못하고 첫째가 기다리다 그냥 간다
         try:
             both.wait(timeout=1.5)
         except threading.BrokenBarrierError:
             pass
-        return real(r, a, row)
+        return real(r, a, items)
     monkeypatch.setattr(itemedit, "review_after", slow)
 
     def change(number):
         with db.acting_as(TEACHER):
-            itemedit._refresh_outcome({"task_id": task["id"], "item_id": rows[number - 1]["id"], "number": number, "mode": "answer", "was_solvable": True},
-                                      dict(rows[number - 1], answer="4"))
+            itemedit._refresh_outcome({"task_id": task["id"], "sheet_id": task["outcome"]["sheet_id"], "item_id": rows[number - 1]["id"], "number": number,
+                                       "mode": "answer", "was_solvable": True}, rows[number - 1])
+    for n in (2, 3):      # 뚝딱의 두 문항은 이미 바뀌었다
+        rows[n - 1]["answer"] = "4"
     threads = [threading.Thread(target=change, args=(n,)) for n in (2, 3)]
     [t.start() for t in threads]
     [t.join(timeout=20) for t in threads]

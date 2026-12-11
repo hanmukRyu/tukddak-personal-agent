@@ -1066,11 +1066,14 @@ function EventMessage({ m, data, onChange, name, onPick }: { m: Msg; data: ChatD
   }
   if (kind === 'generation_lost') return <div className="msg assistant"><div className="bubble"><p>{m.content}</p></div></div>
   if (kind === 'generation_done') {
+    // 문항을 고친 자료는 맡긴 일의 지금 결과로 그린다. 이 메시지가 최근 것이 아니면 화면은 처음 읽은 값을 들고 있다(App 의 loadMsgs).
+    const now = data.tasks.find((t) => t.id === m.meta?.task_id)?.outcome
+    const o = now?.items_edited ? { ...m.meta, first: now.first, review: now.review, headline: now.headline, items_edited: true } : m.meta
     return (
       <div className="msg assistant">
         <div className={`line ${m.meta?.made ? 'green' : 'gray'}`}>{m.meta?.made ? <Icon name="check" size={14} /> : null}{m.meta?.status === 'cancelled' ? '그만뒀어요' : m.meta?.made ? '다 만들었어요' : '만들지 못했어요'}{at}</div>
-        <div className="bubble"><p>{m.meta?.headline}</p></div>
-        <div className="cards"><GenResultCard o={m.meta} taskId={m.meta?.task_id} /></div>
+        <div className="bubble"><p>{o?.headline}</p></div>
+        <div className="cards"><GenResultCard o={o} taskId={m.meta?.task_id} /></div>
       </div>
     )
   }
