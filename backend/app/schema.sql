@@ -528,3 +528,16 @@ select setval('device_calendar_events_id_seq', 1000000000, false) where (select 
 -- 신뢰 표시가 맥에서 읽은 것만으로 생겼는가(맥의 파일·메모·일정). 바깥 내용(웹, 보낸 자료)이 들어오면 false 로 돌아간다.
 -- 맥 도구는 바깥 내용이 들어온 대화에서만 확인 카드를 거친다(app/mactools.py).
 alter table threads add column if not exists tainted_by_mac_only boolean not null default false;
+
+-- 채팅에서 글로 써 드린 자료를 PDF 로 받을 때 찍는 글(app/draftfile.py). 받기 카드를 붙인 그때의 모습을 적어 둔다:
+-- 뒤에 메모를 고치거나 같은 제목의 카드를 다시 보여 줘도 그 카드로 받는 파일은 선생님이 그때 본 그대로다.
+create table if not exists draft_files (
+  id bigserial primary key,
+  user_id text not null,
+  thread_id bigint,
+  title text not null,
+  doc jsonb not null,                          -- {"kind":"card","card":{title,summary,blocks}} 또는 {"kind":"note","text":마크다운}
+  source jsonb not null default '{}',          -- 어디서 왔는지: {"message_id": n} 또는 {"note_id": n}
+  created_at timestamptz not null default now()
+);
+create index if not exists draft_files_user on draft_files (user_id, id);

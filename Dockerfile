@@ -17,10 +17,12 @@ COPY backend/requirements.lock ./
 # 파일 받기(app/export.py)는 이 Chromium 으로 뚝딱 웹의 인쇄 화면을 PDF 로 찍는다. 뚝딱의 한글 글꼴은 웹 글꼴이라 따로 깔 것이 없지만,
 # 영어 글꼴은 그 컴퓨터에 깔린 Times New Roman 을 쓴다(뚝딱 웹 index.css 의 'Tukttak Print Latin', 지문의 font-family).
 # 이것이 없으면 영어가 다른 글꼴로 찍혀 선생님이 PC 에서 뽑은 것과 달라지므로 Microsoft 의 core fonts 를 깐다(contrib 의 ttf-mscorefonts-installer, 사용 조건 동의 필요).
+# 대화에서 글로 써 드린 자료를 PDF 로 찍을 때(app/draftfile.py)는 웹 글꼴을 받아 오지 않는다(밖으로 나가는 요청을 모두 막고 찍는다).
+# 한글 글꼴이 이 컴퓨터에 있어야 해서 나눔 글꼴(fonts-nanum)을 깐다. 없으면 한글이 Chromium 에 딸려 온 대체 글꼴로 찍힌다.
 RUN sed -i 's/^Components: main$/Components: main contrib/' /etc/apt/sources.list.d/debian.sources \
     && echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" | debconf-set-selections \
-    && apt-get update && apt-get install -y --no-install-recommends libatomic1 ttf-mscorefonts-installer fontconfig \
-    && fc-list | grep -qi "Times New Roman" \
+    && apt-get update && apt-get install -y --no-install-recommends libatomic1 ttf-mscorefonts-installer fontconfig fonts-nanum \
+    && fc-list | grep -qi "Times New Roman" && fc-list | grep -qi "Nanum" \
     && pip install -r requirements.lock && playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
 COPY backend/app ./app
 COPY --from=web /web/dist /srv/frontend/dist

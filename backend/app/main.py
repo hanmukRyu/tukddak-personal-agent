@@ -554,7 +554,7 @@ class ResetIn(BaseModel):
 
 
 RESET_TABLES = ("threads", "memories", "tasks", "approvals", "proactive_cards", "notifications", "handoffs",
-                "fake_calendar_events", "notes", "starters", "starter_views", "starter_runs", "exam_setups")   # messages 는 threads 를 지우면 함께 지워진다
+                "fake_calendar_events", "notes", "starters", "starter_views", "starter_runs", "exam_setups", "draft_files")   # messages 는 threads 를 지우면 함께 지워진다
 
 
 @app.post("/api/demo/reset")
@@ -789,6 +789,59 @@ def generation_file(task_id: int, fmt: Literal["pdf", "hwpx"], download: str = "
                             status_code=export.STATUS.get(e.code, 500), headers=headers)
     return Response(got["data"], media_type=export.FORMATS[fmt]["mime"],
                     headers={**headers, "Content-Disposition": export.disposition(got["name"], fmt)})
+
+
+@app.post("/api/drafts/{draft_id}/pdf")
+def draft_export(draft_id: int) -> StreamingResponse:
+    """채팅에서 글로 써 드린 자료(받기 카드를 붙일 때 적어 둔 것)를 PDF 로 찍어 둔다. 위의 뚝딱 자료 받기와 같은 모양으로 답한다."""
+    from . import draftfile, export
+
+    try:
+        draftfile.get(draft_id)
+    except export.ExportError as e:
+        raise HTTPException(export.STATUS.get(e.code, 500), str(e)) from None
+    events: queue.Queue[dict] = queue.Queue()
+
+    def work() -> None:
+        try:
+            made = draftfile.make(draft_id, step=lambda text: events.put({"step": text}))
+            events.put({"done": True, "url": f"/api/drafts/{draft_id}/pdf?download={made['download']}", "name": made["name"], "pages": made["pages"], "sec": made["sec"]})
+        except export.ExportError as e:
+            events.put({"error": str(e), "code": e.code})
+        except Exception as e:  # noqa: BLE001  (브라우저 오류 본문에는 교사가 쓴 글이 들어갈 수 있다)
+            log.error("초안을 PDF 로 만들지 못했다 (draft %s): %s", draft_id, type(e).__name__)
+            events.put({"error": "PDF 를 만들지 못했어요. 잠시 뒤에 다시 받아 주세요.", "code": "ERROR"})
+
+    db.spawn(work, "draft-pdf")
+
+    def gen():
+        while True:
+            try:
+                ev = events.get(timeout=5)
+            except queue.Empty:
+                yield ": making\n\n"
+                continue
+            yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+            if "done" in ev or "error" in ev:
+                return
+
+    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@app.get("/api/drafts/{draft_id}/pdf")
+def draft_file(draft_id: int, download: str = "") -> Response:
+    """같은 서버 프로세스에서 찍어 둔 PDF 를 첨부로 내준다. GET 은 새 파일을 만들지 않는다."""
+    from . import draftfile, export
+
+    headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
+    try:
+        got = draftfile.fetch(draft_id, download)
+    except export.ExportError as e:
+        return HTMLResponse(f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                            f'<p style="font:16px/1.6 sans-serif;margin:24px">{html.escape(str(e))}</p>'
+                            f'<p style="font:16px/1.6 sans-serif;margin:24px"><a href="/">돌아가기</a></p>',
+                            status_code=export.STATUS.get(e.code, 500), headers=headers)
+    return Response(got["data"], media_type=export.FORMATS["pdf"]["mime"], headers={**headers, "Content-Disposition": export.disposition(got["name"], "pdf")})
 
 
 @app.get("/api/usage")

@@ -36,6 +36,7 @@ class Ctx:
     tainted: bool = False
     call_id: str = ""
     progress: Callable[[str], None] | None = None   # 오래 걸리는 도구가 지금 무엇을 하는지 화면에 한 줄씩 알린다
+    turn_ui: list[dict] = field(default_factory=list)   # 이번 답에서 앞서 부른 도구의 화면 이벤트(아직 메시지로 적히지 않았다). 같은 답에서 보여 준 카드를 파일로 줄 때 읽는다
 
 
 @dataclass

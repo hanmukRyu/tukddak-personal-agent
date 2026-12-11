@@ -969,6 +969,54 @@ register(ToolSpec(
 ))
 
 
+def _draft_export_pdf(ctx: Ctx, a: dict) -> dict:
+    """대화에서 글로 써 드린 자료의 받기 카드를 붙인다. 내용은 모델에게서 받지 않고, 선생님이 본 카드나 메모를 서버가 그대로 읽어 적어 둔다(app/draftfile.py)."""
+    from . import draftfile
+
+    if str(a.get("format") or "pdf").lower() not in ("pdf",):
+        return {"status": "error", "ui_summary": "한글 파일로는 아직 못 만들어요",
+                "message": "대화에서 글로 써 드린 자료는 한글 파일(hwp, hwpx)로 아직 만들지 못한다. 선생님께 그렇게 말하고, PDF 로는 지금 바로 받을 수 있다고 권한다. "
+                           "선생님이 한글 파일만 말했으면 PDF 받기 카드를 먼저 붙이지 않고 PDF 로 받을지 묻는다. 한글 파일이나 PDF 를 말했으면 format 을 pdf 로 다시 부른다."}
+    found, titles = draftfile.find(ctx.thread_id, note_id=a.get("note_id"), card_title=a.get("card_title"), turn_ui=ctx.turn_ui)
+    if not found:
+        if a.get("note_id"):
+            hint = "그 번호의 메모가 없다. 이 대화에서 저장한 메모의 번호(note_save 의 결과)를 넘긴다."
+        elif titles:
+            hint = "그 제목으로 보여 준 카드가 없다. 최근에 보여 준 카드의 제목: " + ", ".join(f"'{t}'" for t in titles) + ". 이 가운데 하나를 card_title 로 넘긴다."
+        else:
+            hint = ("파일로 줄 글이 아직 없다. 써 드린 자료를 다시 지어내 넘기지 않는다. 어느 자료를 말하는지 선생님께 묻거나, "
+                    "아직 쓰지 않은 자료이면 먼저 써서 보여 드린 뒤에 이 도구를 부른다.")
+        return {"status": "error", "message": hint, "ui_summary": "파일로 줄 글을 찾지 못했어요"}
+    draft_id = draftfile.save(ctx.thread_id, found)
+    what = "보여 드린 카드" if found["kind"] == "card" else "메모"
+    apart = draftfile.splits_answers(draftfile.get(draft_id))
+    return {"status": "ok", "title": found["title"], "format": "pdf", "from": what, "answers_on_their_own_page": apart,
+            "message": f"PDF 받기 카드를 붙였다. 선생님이 카드의 버튼을 누르면 '{found['title']}'({what})의 글이 그대로 PDF 로 나온다. 문항, 정답, 해설은 화면에서 보신 것과 같다. "
+                       + ("정답과 해설은 문제와 다른 쪽에 찍힌다. " if apart else "쪽을 따로 나누지 않고 화면에서 본 순서대로 찍힌다(정답이 다른 쪽에 나온다고 말하지 않는다). ")
+                       + "파일의 내용을 답에서 다시 읊지 않는다. 메일로 보내 주지는 못한다.",
+            "ui_summary": "PDF 받기 카드를 붙였어요",
+            "ui_card": {"kind": "file", "format": "pdf", "title": found["title"], "draft_id": draft_id, "sub": "PDF · 대화에서 보신 그대로"}}
+
+
+register(ToolSpec(
+    name="draft_export_pdf", version="v1", tier="T0",
+    description="이 대화에서 내가 글로 써 드린 자료(시험지, 평가지, 워크시트, 수업 계획안, 안내문, 피드백)를 PDF 로 받는 카드를 붙인다. "
+                "선생님이 그런 자료를 PDF 로, 파일로, 인쇄할 수 있게 달라고 하면 쓴다. 한글에 붙여 넣어 저장하라고 돌려보내지 않는다. "
+                "뚝딱에서 만든 자료(변형문제, 워크북, 동형모의고사)는 이 도구가 아니라 tukddak_export_file 로 받는다. "
+                "내용은 넘기지 않는다. 서버가 선생님이 화면에서 본 카드(show_card)나 메모(note_save)의 글을 그대로 PDF 로 찍는다(다시 쓰지 않으므로 문항과 정답이 달라지지 않는다). "
+                "어느 자료인지는 card_title(보여 준 카드의 제목 그대로)이나 note_id(저장한 메모의 번호)로 알려 준다. 같은 자료를 카드로도 보여 주고 메모에도 저장했으면 card_title 을 넘긴다. "
+                "둘 다 비우면 가장 최근에 보여 줬거나 저장한 것이다. 받기 전에 고칠 것이 있으면 먼저 고쳐서 다시 보여 준 뒤에 부른다. "
+                "한글 파일(hwp, hwpx)은 아직 만들지 못한다. 선생님이 한글 파일이나 PDF 를 말했으면 PDF 로 붙이고 한글 파일은 아직 안 된다고 한 마디 덧붙인다. "
+                "한글 파일만 말했으면 format 을 hwpx 로 불러 그 결과가 알려 주는 대로 답한다.",
+    parameters={"type": "object", "properties": {
+        "card_title": {"type": "string", "description": "파일로 줄 카드의 제목(show_card 의 title 그대로)"},
+        "note_id": {"type": "integer", "description": "파일로 줄 메모의 번호"},
+        "format": {"type": "string", "enum": ["pdf", "hwpx"], "description": "pdf(기본). hwpx 는 아직 만들지 못한다"}}},
+    handler=_draft_export_pdf,
+    preview=lambda a: "PDF 받기 카드: " + str(a.get("card_title") or (f"메모 #{a['note_id']}" if a.get("note_id") else "방금 써 드린 자료")),
+))
+
+
 def _export_file(ctx: Ctx, a: dict) -> dict:
     """받기 카드를 붙인다. 파일은 선생님이 카드의 버튼을 누를 때 뚝딱에서 지금의 자료로 만든다(여기서 미리 만들지 않는다)."""
     from . import export
@@ -977,7 +1025,9 @@ def _export_file(ctx: Ctx, a: dict) -> dict:
     label = export.FORMATS[fmt]["label"]
     task_id = a.get("task_id") or export.latest_task(ctx.thread_id)
     if not task_id:
-        return {"status": "error", "message": "파일로 줄 자료가 아직 없다. 이 앱에서 만든 자료만 파일로 줄 수 있다.", "ui_summary": "받을 자료가 없어요"}
+        return {"status": "error", "ui_summary": "받을 자료가 없어요",
+                "message": "뚝딱에서 만든 자료가 아직 없다. 이 도구는 뚝딱에서 만든 자료(변형문제, 워크북)만 파일로 준다. "
+                           "대화에서 내가 글로 써 드린 자료(시험지, 워크시트, 수업 계획안)를 파일로 달라는 것이면 draft_export_pdf 를 부른다."}
     try:
         options = export.validate_options(fmt, {k: v for k, v in a.items() if k not in ("format", "task_id")})
     except export.ExportError as e:

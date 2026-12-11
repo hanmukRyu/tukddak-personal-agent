@@ -257,6 +257,9 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
   이 인자는 그 파일에만 적용되고 뚝딱에 저장된 설정은 바뀌지 않는다(다음에 받을 때 같은 모양을 원하면 다시 말해야 한다고 알려 준다).
   문제 순서, 여백(mm), 글꼴, 표지 사진은 여기서 못 바꾼다. 뚝딱에서 바꾼 뒤 다시 받으면 그대로 나온다고 알려 준다.
   워크북은 한글 파일로 받을 수 없다(뚝딱이 내보내지 않는다). PDF 로 받으라고 권한다. 파일을 메일로 보내 주지는 못한다. 그런 부탁에는 아직 못 한다고 말한다.
+  뚝딱에서 만든 자료가 아니라 이 대화에서 내가 글로 써 드린 자료(시험지, 워크시트, 수업 계획안, 안내문)를 PDF 로, 파일로, 인쇄할 수 있게 달라고 하면 draft_export_pdf 를 불러 받기 카드를 붙인다.
+  서버가 선생님이 화면에서 본 카드나 메모를 그대로 PDF 로 찍으므로, 내용을 답에 다시 쓰지 않고 한글에 붙여 넣어 저장하라고 돌려보내지도 않는다. 어느 자료인지 card_title 이나 note_id 로 알려 준다.
+  글로 써 드린 자료는 한글 파일로 아직 만들지 못한다. 한글 파일을 달라고 하면 아직 안 된다고 말하고 PDF 를 권한다.
 
 # 선생님이 보낸 자료
 선생님은 사진(시험지나 교재를 찍은 것), PDF, 한글 파일, 웹 주소를 보내거나 영어 지문을 통째로 붙여 넣는다. 길게 설명하지 않는 일이 많다.
@@ -926,6 +929,7 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
     for ui in lead_ui or []:
         stat.tool_done(ui, None)
     ui_events: list[dict] = list(lead_ui or [])
+    ctx.turn_ui = ui_events      # 같은 목록이다. 도구가 불릴 때마다 여기에 쌓인다
     turn_items: list[dict] = list(lead_items or [])
     # 화면에 보여 줄 순서: {"text": 문단} 또는 {"tool": ui_events 의 번호}. 말하고 → 찾아보고 → 다시 말하는 흐름을 그대로 남긴다
     parts: list[dict] = [{"tool": i} for i in range(len(ui_events))]
