@@ -469,3 +469,62 @@ create table if not exists credit_orders (
 );
 alter table credit_orders add column if not exists claimed_at timestamptz;
 create index if not exists credit_orders_user on credit_orders (user_id, id desc);
+
+-- 선생님의 맥(뚝딱 조교 맥 앱. app/device.py). 계정마다 한 대다.
+create table if not exists devices (
+  user_id text primary key,
+  device_id text not null,                   -- 맥 앱이 만든 기기 번호(UUID)
+  key_hash text not null,                    -- 맥 앱이 키체인에 둔 열쇠의 해시. 시킬 일을 가져가고 결과를 돌려줄 때 확인한다
+  name text not null default '',
+  app_version text not null default '',
+  capabilities jsonb not null default '{}',  -- 맥 앱의 설정에서 켠 것: {"folders": ["문서"], "notes": true, "calendar": true}
+  paused boolean not null default false,
+  created_at timestamptz not null,
+  last_seen_at timestamptz not null,         -- 마지막으로 시킬 일을 물어 온 때(켜져 있는지, 오래 오지 않았는지를 이것으로 본다)
+  calendar_from timestamptz,                 -- 맥이 보내 둔 일정 사본의 기간
+  calendar_to timestamptz,
+  calendar_synced_at timestamptz
+);
+-- 이 맥을 등록한 실제 시각. created_at 은 데모 시계(db.now())로 적혀서, 실제 시각으로 적히는 활동 기록(audit_log.created_at)과 견줄 수 없다.
+alter table devices add column if not exists registered_at timestamptz not null default now();
+-- 맥에게 시킨 일. 도구가 적고 맥 앱이 가져가 결과를 돌려준다.
+create table if not exists device_requests (
+  id bigserial primary key,
+  user_id text not null,
+  device_id text not null,
+  op text not null,                          -- files.search | files.read | notes.search | notes.read | calendar.list | calendar.add | calendar.update | calendar.delete
+  args jsonb not null default '{}',
+  status text not null default 'pending',    -- pending | taken | done | failed
+  result jsonb,
+  error jsonb,
+  created_at timestamptz not null,
+  expires_at timestamptz not null,
+  done_at timestamptz
+);
+create index if not exists device_requests_waiting on device_requests (user_id, device_id, status);
+-- 맥 캘린더의 사본. 맥이 꺼져 있어도 일정을 읽게 한다(브리핑, 첫 화면). 쓰기는 맥에 직접 시킨다.
+create table if not exists device_calendar_events (
+  id bigserial primary key,                  -- 비서와 화면이 쓰는 일정 번호
+  user_id text not null,
+  eid text not null,                         -- 맥의 일정 번호
+  occurrence timestamptz not null,           -- 그 회차의 원래 시작 시각(되풀이되는 일정에서 한 번을 가린다)
+  summary text not null default '',
+  start_at timestamptz not null,
+  end_at timestamptz not null,
+  all_day boolean not null default false,
+  location text,
+  calendar text not null default '',         -- 맥에서 이 일정이 든 캘린더의 이름
+  editable boolean not null default true,
+  from_others boolean not null default false, -- 남이 만든 일정(초대받은 일정, 구독 캘린더). 제목과 장소는 남이 쓴 글이다
+  attendees jsonb not null default '[]',
+  created_by_agent boolean not null default false,
+  unique (user_id, eid, occurrence)
+);
+create index if not exists device_calendar_events_when on device_calendar_events (user_id, start_at);
+-- 맥 캘린더의 일정 번호는 10억부터 센다(app/calendar.py 의 DEVICE_EVENT_ID_BASE). 데모 캘린더(fake_calendar_events)의 번호와 겹치면
+-- 대화에 남은 옛 번호(되돌리기 단추, 비서가 본 event_id, 첫 화면 제안의 근거)가 다른 캘린더의 일정을 가리킨다.
+alter sequence device_calendar_events_id_seq start with 1000000000;
+select setval('device_calendar_events_id_seq', 1000000000, false) where (select last_value from device_calendar_events_id_seq) < 1000000000;
+-- 신뢰 표시가 맥에서 읽은 것만으로 생겼는가(맥의 파일·메모·일정). 바깥 내용(웹, 보낸 자료)이 들어오면 false 로 돌아간다.
+-- 맥 도구는 바깥 내용이 들어온 대화에서만 확인 카드를 거친다(app/mactools.py).
+alter table threads add column if not exists tainted_by_mac_only boolean not null default false;

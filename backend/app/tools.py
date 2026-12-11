@@ -193,8 +193,10 @@ def _list(ctx: Ctx, a: dict) -> dict:
     end = parse_dt(a["end_date"]) if a.get("end_date") else start + timedelta(days=7)
     if end <= start:
         end = start + timedelta(days=1)
-    evs = get_calendar().list(start, end)
-    return {"status": "ok", "events": evs, "ui_summary": f"일정 {len(evs)}개를 확인했어요" if evs else "일정을 확인했어요"}
+    cal = get_calendar()
+    evs = cal.list(start, end)
+    notes = cal.reading_notes(evs, start, end) if hasattr(cal, "reading_notes") else {}      # 맥 캘린더: 남이 만든 일정이 섞였는지, 맥에 묻지 못한 기간이 있는지
+    return {"status": "ok", "events": evs, **notes, "ui_summary": f"일정 {len(evs)}개를 확인했어요" if evs else "일정을 확인했어요"}
 
 
 register(ToolSpec(
@@ -205,6 +207,28 @@ register(ToolSpec(
     handler=_list,
     preview=lambda a: "일정 조회",
 ))
+
+
+def _calendar(run):
+    """캘린더에 쓰는 도구를 부르고, 쓰지 못한 까닭(맥 캘린더인데 맥 앱이 꺼져 있다 등)을 모델이 전할 말로 돌려준다."""
+    def handler(ctx: Ctx, a: dict) -> dict:
+        from .calendar import Unavailable
+
+        try:
+            return run(ctx, a)
+        except Unavailable as e:
+            return {"status": "error", "message": str(e), "ui_summary": e.shown or "캘린더에 쓰지 못했어요"}
+    return handler
+
+
+def _invite_prepare(ctx: Ctx, a: dict) -> dict:
+    """맥 캘린더로는 초대를 보낼 수 없다. 확인 카드를 띄우기 전에 그렇다고 돌려준다(승인한 뒤에야 안 된다고 하지 않게)."""
+    from .calendar import DeviceCalendar
+
+    if isinstance(get_calendar(), DeviceCalendar):
+        raise Refused("선생님의 캘린더는 맥 캘린더인데, 맥 캘린더로는 다른 사람에게 초대를 보낼 수 없다. 그렇다고 말하고, "
+                              "참석자 없이 선생님의 일정으로만 넣어 둘지 여쭌다(calendar_add_event).", ui_summary="맥 캘린더로는 초대를 보낼 수 없어요")
+    return a
 
 
 def _fake_calendar_note() -> str | None:
@@ -247,7 +271,7 @@ register(ToolSpec(
     parameters={"type": "object", "properties": {
         "summary": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"},
         "location": {"type": "string"}}, "required": ["summary", "start", "end"]},
-    handler=_add,
+    handler=_calendar(_add),
     preview=lambda a: f"내 일정 추가: {a.get('summary')} {_fmt_range(a['start'], a['end']) if a.get('start') and a.get('end') else ''}",
 ))
 
@@ -294,7 +318,7 @@ register(ToolSpec(
     parameters={"type": "object", "properties": {
         "event_id": {"type": "string"}, "summary": {"type": "string"}, "start": {"type": "string"},
         "end": {"type": "string"}, "location": {"type": "string"}}, "required": ["event_id"]},
-    handler=_update,
+    handler=_calendar(_update),
     preview=lambda a: f"일정 수정: #{a.get('event_id')} " + " ".join(f"{k}={a[k]}" for k in ("summary", "start", "location") if a.get(k)),
     ask="참석자가 있는 일정이에요. 바꿀까요?", done="일정을 바꿨어요", doing="일정을 바꾸는 중", note=_fake_calendar_note, rows=lambda a: _change_rows(a),
 ))
@@ -313,7 +337,7 @@ register(ToolSpec(
         "summary": {"type": "string"}, "start": {"type": "string"}, "end": {"type": "string"},
         "location": {"type": "string"}, "attendees": {"type": "array", "items": {"type": "string"}}},
         "required": ["summary", "start", "end", "attendees"]},
-    handler=_invite,
+    handler=_calendar(_invite), prepare=_invite_prepare,
     preview=lambda a: (f"초대 보내기: {a.get('summary')} "
                        f"{_fmt_range(a['start'], a['end']) if a.get('start') and a.get('end') else ''} "
                        f"→ {', '.join(a.get('attendees') or [])}"),
@@ -339,7 +363,7 @@ register(ToolSpec(
     description="캘린더 일정을 삭제한다. 되돌리기 어려워 사용자 승인이 필요하다. 일정을 옮기거나 고치려는 것이면 삭제하지 말고 calendar_update_event 를 쓴다.",
     parameters={"type": "object", "properties": {"event_id": {"type": "string"}, "summary": {"type": "string"}},
                 "required": ["event_id"]},
-    handler=_cancel,
+    handler=_calendar(_cancel),
     preview=lambda a: f"일정 삭제: #{a.get('event_id')} {a.get('summary') or ''}",
     ask="이 일정을 지울까요?", done="일정을 지웠어요", doing="일정을 지우는 중", rows=lambda a: _cancel_rows(a),
 ))
@@ -1881,7 +1905,10 @@ register(ToolSpec(
 ))
 
 
+from . import mactools  # noqa: E402,F401  (맥 도구 등록. 맥을 연결한 계정에서만 보인다)
+
+
 def tool_definitions() -> list[dict[str, Any]]:
     from .gateway import REGISTRY
 
-    return [s.openai_tool() for s in REGISTRY.values() if not s.internal]
+    return [s.openai_tool() for s in REGISTRY.values() if not s.internal and s.offered()]

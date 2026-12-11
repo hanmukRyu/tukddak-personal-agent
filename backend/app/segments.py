@@ -170,14 +170,17 @@ def timeline(limit: int = PAGE, before: int | None = None) -> dict:
 
 def _undone(undo: dict[str, set[int]]) -> list[str]:
     """'되돌리기'가 붙은 일 가운데 이미 없어진 것("종류:번호"). 화면이 그 카드를 '되돌렸어요'로 보여 준다(다시 들어와도 되돌리기 버튼이 되살아나지 않게).
-    일정은 이 앱의 캘린더(가짜)일 때만 안다. 구글 캘린더의 일정은 여기서 확인하지 않는다."""
-    from .calendar import get_calendar
+    일정은 이 서버의 DB 에 있을 때만 안다(가짜 캘린더, 맥 캘린더의 사본). 구글 캘린더의 일정은 여기서 확인하지 않는다."""
+    from .calendar import DEVICE_EVENT_ID_BASE, local_table
 
-    tables = {"memory": "memories", "note": "notes", **({"calendar_event": "fake_calendar_events"} if get_calendar().is_fake else {})}
+    local = local_table()
+    tables = {"memory": "memories", "note": "notes", **({"calendar_event": local} if local else {})}
     gone: list[str] = []
     for kind, table in tables.items():
         ids = undo[kind]
-        if ids:      # 표 이름은 위의 셋뿐이다
+        if kind == "calendar_event":      # 지금 쓰는 캘린더에서 넣은 일정만 본다. 다른 캘린더에서 넣은 것은 여기 없다고 해서 되돌린 것이 아니다
+            ids = {i for i in ids if (int(i) >= DEVICE_EVENT_ID_BASE) == (local == "device_calendar_events")}
+        if ids:      # 표 이름은 위의 것들뿐이다(코드에 적힌 이름이다)
             alive = {r["id"] for r in db.q(f"select id from {table} where user_id=:u and id = any(:i)", u=db.uid(), i=list(ids))}
             gone += [f"{kind}:{i}" for i in sorted(ids - alive)]
     return gone

@@ -85,6 +85,13 @@ class ToolSpec:
     internal: bool = False
     # 읽는 도구(그 결과를 봐야 다음 일을 할 수 있다). 확인 카드로 승인받아 실행됐으면 그 결과로 대화를 이어 간다(app/followup.py).
     resume: bool = False
+    # 어떤 계정에서만 쓰는 도구(예: 맥을 연결한 계정의 mac_*). 없으면 모두에게 있다. False 인 계정에는 모델에게도 화면에도 내놓지 않고, 불러도 없는 도구로 답한다.
+    available: Callable[[], bool] | None = None
+    # 결과가 믿지 않는 내용일 때 그것이 어디서 왔는지. "mac" 은 선생님의 맥에서 읽은 것이다(mark_tainted).
+    taint_source: str = "outside"
+
+    def offered(self) -> bool:
+        return self.available is None or bool(self.available())
 
     def definition_hash(self) -> str:
         blob = json.dumps([self.name, self.version, self.description, self.parameters], ensure_ascii=False, sort_keys=True)
@@ -138,6 +145,11 @@ def _hash_args(args: dict) -> str:
 
 def audit(spec_name: str, version: str, tier: str, args: dict, outcome: str, ctx: Ctx,
           approval_id: int | None = None, detail: dict | None = None) -> None:
+    if spec_name.startswith("calendar_"):      # 어느 캘린더로 한 일인지 남긴다. 맥 앱의 '이 맥에서 한 일'이 맥 캘린더로 한 것만 고른다(main.mac_status)
+        from .calendar import local_table
+
+        if local_table() == "device_calendar_events":
+            detail = {**(detail or {}), "calendar": "mac"}
     db.q(
         """insert into audit_log (user_id, thread_id, tool, tool_version, tier, args_hash, outcome, approval_id, tainted, detail)
            values (:u,:t,:tool,:v,:tier,:h,:o,:a,:tn,cast(:d as jsonb))""",
@@ -174,9 +186,23 @@ def run_once(step_key: str, tool: str, fn: Callable[[], dict[str, Any]]) -> dict
     return res
 
 
-def mark_tainted(thread_id: int | None) -> None:
-    if thread_id:
-        db.q("update threads set tainted=true where id=:i and user_id=:u", i=thread_id, u=db.uid())
+def mark_tainted(thread_id: int | None, source: str = "outside") -> None:
+    """이 대화에 믿지 않는 내용이 들어왔다고 표시한다. source 가 "mac" 이면 선생님의 맥에서 읽은 것이다(파일, 메모, 일정).
+    맥에서 읽은 것만으로 표시된 대화는 따로 적어 둔다(tainted_by_mac_only). 바깥 내용(웹, 보낸 자료)이 들어오면 그 표시는 풀린다."""
+    if not thread_id:
+        return
+    if source == "mac":
+        db.q("update threads set tainted_by_mac_only = (not tainted or tainted_by_mac_only), tainted=true where id=:i and user_id=:u", i=thread_id, u=db.uid())
+    else:
+        db.q("update threads set tainted=true, tainted_by_mac_only=false where id=:i and user_id=:u", i=thread_id, u=db.uid())
+
+
+def outside_tainted(ctx: "Ctx") -> bool:
+    """바깥 내용(웹에서 읽은 것, 선생님이 채팅에 보낸 자료)이 들어온 대화인가. 맥에서 읽은 것만으로 표시된 대화는 아니다."""
+    row = db.one("select tainted, tainted_by_mac_only from threads where id=:i", i=ctx.thread_id) if ctx.thread_id else None
+    if row and row["tainted"]:
+        return not row["tainted_by_mac_only"]
+    return ctx.tainted
 
 
 def _failed(name: str, out: dict[str, Any], shown: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -189,7 +215,7 @@ def _failed(name: str, out: dict[str, Any], shown: str | None = None) -> tuple[d
 def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """모델이 부른 도구를 실행한다. (모델에게 줄 결과, 화면 이벤트) 를 돌려준다."""
     spec = REGISTRY.get(name)
-    if spec is None or spec.internal:
+    if spec is None or spec.internal or not spec.offered():
         return _failed(name, {"status": "error", "message": f"'{name}' 라는 도구는 없어요. 도구 목록에 있는 이름만 쓰세요."})
     missing = [k for k in spec.parameters.get("required", []) if k not in args]
     if missing:
@@ -255,8 +281,9 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
         return _failed(name, {"status": "error", "message": f"도구 실행 중 오류: {e}"})
 
     # 결과에 신뢰할 수 없는 외부 내용이 실렸다: 늘 그런 도구(웹 읽기)이거나, 이번 결과가 그렇다고 알렸다(지난 구간에서 웹을 읽고 한 말을 찾아온 경우)
-    if spec.untrusted_output or res.pop("taints", False):
-        mark_tainted(ctx.thread_id)
+    taints = res.pop("taints", False)
+    if spec.untrusted_output or taints:
+        mark_tainted(ctx.thread_id, "mac" if taints == "mac" or (spec.untrusted_output and spec.taint_source == "mac") else "outside")
         ctx.tainted = True
     if res.get("status") == "error":      # 도구가 스스로 못 했다고 답했다(예: 뚝딱 로그인 만료). 화면에도 한 것처럼 보이지 않게 한다
         audit(spec.name, spec.version, tier, args, "error", ctx, detail={"error": str(res.get("message") or "")[:200]})

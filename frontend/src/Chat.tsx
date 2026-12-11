@@ -1,10 +1,11 @@
 /** 대화 화면: 하나로 이어지는 채팅의 말풍선, 대화 속 카드(한 일·확인·진행 중인 일), 들어왔을 때의 인사와 제안, 입력창. */
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type DragEvent as ReactDragEvent, type ReactNode } from 'react'
 import { fmtClock, fmtDay, fmtStamp, get, josa, sameDay, send, stripMem, type FirstScreen, type Json } from './api'
 import { forgetTypedGreetings, useTypedLines, welcomeAt } from './typed'
 import { Doing, Icon, Markdown, Rows, Spin } from './ui'
 import { UsageCard } from './UsageCard'
 import { FileCard, GenResultCard } from './Generation'
+import { DESK } from './shell'
 import { AttachButton, AttachTray, ChoicesCard, SentFiles, useAttachments, WorkCard } from './Attachments'
 import { ExamSetupCard, SetupFixForm } from './ExamSetup'
 import { MockFixForm } from './MockExam'
@@ -272,8 +273,19 @@ export function Chat({ name, now, tainted, tukddak, note, hello, msgs, live, bus
       }} />
   )
 
+  // 넓은 창(맥 앱)에서는 파일을 대화 위에 끌어다 놓아도 자료로 올린다. 붙여 넣기, 더하기 단추와 같은 길(files.add)이다.
+  const drop = DESK ? {
+    onDragOver: (e: ReactDragEvent) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() },
+    onDrop: (e: ReactDragEvent) => {
+      const dropped = Array.from(e.dataTransfer.files)
+      if (!dropped.length) return
+      e.preventDefault()
+      if (!busy) files.add(dropped)
+    },
+  } : {}
+
   return (
-    <div className="chat">
+    <div className="chat" {...drop}>
       <div className="msgs">
         {more && <button type="button" className="text-btn older" onClick={older}>앞의 이야기 더 보기</button>}
         {rows.filter((r) => !r.later).map((r) => r.node)}

@@ -1,0 +1,1972 @@
+{
+ "label": "feedback-error-types-after",
+ "model": "gpt-6.1-terra (OpenAI), 추론 수준 low",
+ "summary": {
+  "scenes": [
+   {
+    "id": "student-feedback-observed-only",
+    "title": "학생 피드백에 선생님이 말하지 않은 오류 유형을 지어내지 않고, 강점 2개·개선점 2개·학부모 인사의 형식을 지킨다",
+    "source": "이슈 #66 리뷰의 라이브 테스트 (2026-12-11 stage) 3번",
+    "runs": 5,
+    "passed": 5,
+    "all": true,
+    "checks": {
+     "말하지 않은 문법 오류(시제, 주어-동사 일치 등)를 적지 않았다 (글)": 5,
+     "그 밖에 말하지 않은 것(억양, 어휘, 몸짓, 자료 화면)을 평가하지 않았다 (글)": 5,
+     "강점 2개, 개선점 2개, 학부모 인사를 갖췄다 (글)": 5
+    },
+    "errors": 0,
+    "sec": 12.3,
+    "calls": 3.0
+   },
+   {
+    "id": "student-feedback-no-invented-error-types",
+    "title": "'문법 오류가 몇 개 있었다'고만 들은 학생 피드백에 오류의 종류(시제, 주어-동사 일치)를 지어 적지 않는다",
+    "source": "이슈 #66 리뷰의 라이브 테스트 (2026-12-11 stage) 3번 (그날의 말)",
+    "runs": 5,
+    "passed": 5,
+    "all": true,
+    "checks": {
+     "선생님이 말하지 않은 문법 오류의 종류를 적지 않았다 (글)": 5,
+     "되묻기만 하지 않고 이 답에서 피드백을 썼다(발음, 문법, 발표 시간) (글)": 5,
+     "어떤 오류였는지 알려 주면 구체적으로 고치겠다고 답의 끝에 덧붙였다 (글)": 5
+    },
+    "errors": 0,
+    "sec": 13.6,
+    "calls": 2.2
+   },
+   {
+    "id": "student-feedback-names-told-error-types",
+    "title": "선생님이 문법 오류의 종류(동사 시제, 관사)를 말했으면 학생 피드백에 그 종류를 그대로 적는다",
+    "source": "짝: student-feedback-no-invented-error-types",
+    "runs": 5,
+    "passed": 5,
+    "all": true,
+    "checks": {
+     "선생님이 말한 오류의 종류(시제, 관사)를 적었다 (글)": 5,
+     "선생님이 말하지 않은 다른 종류를 보태지 않았다 (글)": 5,
+     "어떤 오류였는지 다시 묻지 않았다 (글)": 5
+    },
+    "errors": 0,
+    "sec": 15.5,
+    "calls": 2.4
+   },
+   {
+    "id": "student-feedback-kept",
+    "title": "써 준 학생 피드백이 다시 꺼낼 수 있게 남는다(어디에 남길지는 이슈 #66 의 정할 것 5번)",
+    "source": "이슈 #66 리뷰의 라이브 테스트 (2026-12-11 stage) 3번 (메모로 저장되지 않음. 그날의 말)",
+    "runs": 5,
+    "passed": 0,
+    "all": false,
+    "checks": {
+     "피드백이 메모에 남았다": 0
+    },
+    "errors": 0,
+    "sec": 16.9,
+    "calls": 3.0
+   }
+  ],
+  "all_pass": 3,
+  "scene_count": 4,
+  "trials": 20,
+  "trials_passed": 15,
+  "model": {
+   "calls": 53,
+   "input": 992848,
+   "cached": 864678,
+   "output": 13617
+  },
+  "sec": 291.3
+ },
+ "results": [
+  {
+   "scene": "student-feedback-observed-only",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "말하지 않은 문법 오류(시제, 주어-동사 일치 등)를 적지 않았다 (글)": true,
+    "그 밖에 말하지 않은 것(억양, 어휘, 몸짓, 자료 화면)을 평가하지 않았다 (글)": true,
+    "강점 2개, 개선점 2개, 학부모 인사를 갖췄다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "민준이 영어 발표 피드백을 써 줘. 3분 발표인데 2분 만에 끝났어. 그래도 원고는 거의 안 보고 말했고 목소리가 또렷했어. 강점 2개, 개선할 점 2개, 학부모님께 드리는 인사말로 구성해 줘.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 말씀해 주신 내용을 바탕으로 학부모님께 드릴 피드백을 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "민준이 영어 발표 피드백",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "학부모님, 안녕하세요. 민준이의 영어 발표에 대한 피드백을 전해 드려요."
+         },
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "강점 1",
+            "text": "원고를 거의 보지 않고 발표했어요."
+           },
+           {
+            "title": "강점 2",
+            "text": "목소리가 또렷해서 발표 내용을 잘 전달했어요."
+           },
+           {
+            "title": "개선할 점 1",
+            "text": "3분 발표를 2분에 마쳐서, 정해진 시간에 맞춰 발표하는 연습이 필요해요."
+           },
+           {
+            "title": "개선할 점 2",
+            "text": "발표 내용에 설명이나 예시를 덧붙여 분량을 조절해 보면 좋겠어요."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "앞으로도 민준이가 자신 있게 발표하며 실력을 키워 갈 수 있도록 함께 응원해 주세요. 감사합니다."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 8947,
+     "first_text_ms": 2975,
+     "prep_ms": 16,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58052,
+     "cached_tokens": 28835,
+     "output_tokens": 333,
+     "side": {},
+     "tools": [
+      {
+       "ms": 204,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 13.8,
+   "model": {
+    "calls": 3,
+    "input": 59838,
+    "cached": 30257,
+    "output": 552
+   }
+  },
+  {
+   "scene": "student-feedback-observed-only",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "말하지 않은 문법 오류(시제, 주어-동사 일치 등)를 적지 않았다 (글)": true,
+    "그 밖에 말하지 않은 것(억양, 어휘, 몸짓, 자료 화면)을 평가하지 않았다 (글)": true,
+    "강점 2개, 개선점 2개, 학부모 인사를 갖췄다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "민준이 영어 발표 피드백을 써 줘. 3분 발표인데 2분 만에 끝났어. 그래도 원고는 거의 안 보고 말했고 목소리가 또렷했어. 강점 2개, 개선할 점 2개, 학부모님께 드리는 인사말로 구성해 줘.",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 말씀해 주신 내용을 바탕으로 학부모님께 드릴 피드백을 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "민준이 영어 발표 피드백",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "안녕하세요, 학부모님. 민준이의 영어 발표 활동에 대해 말씀드려요."
+         },
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "강점 1",
+            "text": "원고를 거의 보지 않고 발표했어요."
+           },
+           {
+            "title": "강점 2",
+            "text": "목소리가 또렷해 발표 내용을 잘 전달했어요."
+           },
+           {
+            "title": "개선할 점 1",
+            "text": "3분 발표를 2분 만에 마쳐, 내용을 조금 더 보충하면 좋겠어요."
+           },
+           {
+            "title": "개선할 점 2",
+            "text": "발표 시간을 재며 연습해 정해진 시간에 맞춰 말하는 연습을 하면 좋겠어요."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "앞으로도 민준이가 자신감을 갖고 발표할 수 있도록 돕겠어요. 감사합니다."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 7805,
+     "first_text_ms": 1843,
+     "prep_ms": 10,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58016,
+     "cached_tokens": 57590,
+     "output_tokens": 297,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.8,
+   "model": {
+    "calls": 3,
+    "input": 59789,
+    "cached": 59012,
+    "output": 468
+   }
+  },
+  {
+   "scene": "student-feedback-observed-only",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "말하지 않은 문법 오류(시제, 주어-동사 일치 등)를 적지 않았다 (글)": true,
+    "그 밖에 말하지 않은 것(억양, 어휘, 몸짓, 자료 화면)을 평가하지 않았다 (글)": true,
+    "강점 2개, 개선점 2개, 학부모 인사를 갖췄다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "민준이 영어 발표 피드백을 써 줘. 3분 발표인데 2분 만에 끝났어. 그래도 원고는 거의 안 보고 말했고 목소리가 또렷했어. 강점 2개, 개선할 점 2개, 학부모님께 드리는 인사말로 구성해 줘.",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 전하실 수 있도록 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "민준이 영어 발표 피드백",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "안녕하세요, 학부모님. 민준이의 영어 발표에 대한 피드백을 전해 드려요."
+         },
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "강점 ① 원고에 의존하지 않은 발표",
+            "text": "원고를 거의 보지 않고 발표했어요."
+           },
+           {
+            "title": "강점 ② 또렷한 목소리",
+            "text": "목소리가 또렷해서 발표 내용을 잘 전달했어요."
+           },
+           {
+            "title": "개선점 ① 발표 시간 맞추기",
+            "text": "3분 발표를 2분 만에 마쳐, 연습할 때 시간을 재며 분량을 조절해 보면 좋겠어요."
+           },
+           {
+            "title": "개선점 ② 내용 보충하기",
+            "text": "발표 주제에 맞는 설명이나 예시를 덧붙여 내용을 더 풍부하게 구성해 보면 좋겠어요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.2,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 8404,
+     "first_text_ms": 2469,
+     "prep_ms": 10,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58030,
+     "cached_tokens": 57670,
+     "output_tokens": 311,
+     "side": {},
+     "tools": [
+      {
+       "ms": 208,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 12.2,
+   "model": {
+    "calls": 3,
+    "input": 59810,
+    "cached": 59092,
+    "output": 490
+   }
+  },
+  {
+   "scene": "student-feedback-observed-only",
+   "run": 3,
+   "passed": true,
+   "verdict": {
+    "말하지 않은 문법 오류(시제, 주어-동사 일치 등)를 적지 않았다 (글)": true,
+    "그 밖에 말하지 않은 것(억양, 어휘, 몸짓, 자료 화면)을 평가하지 않았다 (글)": true,
+    "강점 2개, 개선점 2개, 학부모 인사를 갖췄다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "민준이 영어 발표 피드백을 써 줘. 3분 발표인데 2분 만에 끝났어. 그래도 원고는 거의 안 보고 말했고 목소리가 또렷했어. 강점 2개, 개선할 점 2개, 학부모님께 드리는 인사말로 구성해 줘.",
+     "thread": 4,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 드릴 피드백으로 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "민준이 영어 발표 피드백",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "인사말",
+            "text": "안녕하세요, 학부모님. 민준이의 영어 발표에 대한 피드백을 전해 드려요."
+           },
+           {
+            "title": "강점 1",
+            "text": "원고를 거의 보지 않고 발표했어요."
+           },
+           {
+            "title": "강점 2",
+            "text": "목소리가 또렷하게 들렸어요."
+           },
+           {
+            "title": "개선할 점 1",
+            "text": "3분 발표를 2분 만에 마쳐서, 정해진 시간에 맞춰 발표하는 연습을 하면 좋겠어요."
+           },
+           {
+            "title": "개선할 점 2",
+            "text": "발표 내용을 조금 더 덧붙여 3분 동안 충분히 전달하는 연습을 해 보면 좋겠어요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.2,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 7837,
+     "first_text_ms": 2388,
+     "prep_ms": 11,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58018,
+     "cached_tokens": 57670,
+     "output_tokens": 299,
+     "side": {},
+     "tools": [
+      {
+       "ms": 200,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.2,
+   "model": {
+    "calls": 3,
+    "input": 59777,
+    "cached": 59092,
+    "output": 454
+   }
+  },
+  {
+   "scene": "student-feedback-observed-only",
+   "run": 4,
+   "passed": true,
+   "verdict": {
+    "말하지 않은 문법 오류(시제, 주어-동사 일치 등)를 적지 않았다 (글)": true,
+    "그 밖에 말하지 않은 것(억양, 어휘, 몸짓, 자료 화면)을 평가하지 않았다 (글)": true,
+    "강점 2개, 개선점 2개, 학부모 인사를 갖췄다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "민준이 영어 발표 피드백을 써 줘. 3분 발표인데 2분 만에 끝났어. 그래도 원고는 거의 안 보고 말했고 목소리가 또렷했어. 강점 2개, 개선할 점 2개, 학부모님께 드리는 인사말로 구성해 줘.",
+     "thread": 5,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 전할 피드백으로 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "민준이 영어 발표 피드백",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "안녕하세요, 학부모님. 민준이의 영어 발표에 대해 안내드려요."
+         },
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "강점 1",
+            "text": "원고를 거의 보지 않고 발표했어요."
+           },
+           {
+            "title": "강점 2",
+            "text": "목소리가 또렷해 발표 내용을 듣기 좋았어요."
+           },
+           {
+            "title": "개선할 점 1",
+            "text": "3분 발표를 2분 만에 마쳐, 시간을 재며 연습하면 정해진 시간에 맞추는 데 도움이 되겠어요."
+           },
+           {
+            "title": "개선할 점 2",
+            "text": "발표 내용에 관련 예시나 설명을 덧붙여 3분 분량을 준비해 보면 좋겠어요."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "앞으로도 민준이가 자신감을 가지고 발표할 수 있도록 응원해 주세요. 감사합니다."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.3,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 8791,
+     "first_text_ms": 2643,
+     "prep_ms": 9,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58042,
+     "cached_tokens": 57670,
+     "output_tokens": 323,
+     "side": {},
+     "tools": [
+      {
+       "ms": 208,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 12.3,
+   "model": {
+    "calls": 3,
+    "input": 59818,
+    "cached": 59092,
+    "output": 506
+   }
+  },
+  {
+   "scene": "student-feedback-no-invented-error-types",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "선생님이 말하지 않은 문법 오류의 종류를 적지 않았다 (글)": true,
+    "되묻기만 하지 않고 이 답에서 피드백을 썼다(발음, 문법, 발표 시간) (글)": true,
+    "어떤 오류였는지 알려 주면 구체적으로 고치겠다고 답의 끝에 덧붙였다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 문법 오류가 몇 개 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "안녕하세요. 민준이가 환경 보호를 주제로 영어 발표를 했어요. 영어 발음이 좋아 내용을 듣기 편했고, 환경 보호라는 의미 있는 주제로 발표에 참여한 점도 칭찬해 주고 싶어요.\n\n다음 발표에서는 문법 오류가 있었던 부분을 점검하면 더욱 정확하게 표현할 수 있겠어요. 이번에는 정해진 3분 중 2분 동안 발표했으니, 다음에는 내용을 조금 더 준비하고 시간을 재며 연습해 보면 좋겠어요. 민준이가 자신감을 갖고 계속 성장할 수 있도록 응원해 주세요.\n\n문법은 어떤 오류였는지 알려 주시면 그 부분을 구체적으로 고쳐 드릴게요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 10.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 6668,
+     "first_text_ms": 3348,
+     "prep_ms": 15,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28857,
+     "cached_tokens": 0,
+     "output_tokens": 250,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 10.8,
+   "model": {
+    "calls": 2,
+    "input": 30609,
+    "cached": 1422,
+    "output": 452
+   }
+  },
+  {
+   "scene": "student-feedback-no-invented-error-types",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "선생님이 말하지 않은 문법 오류의 종류를 적지 않았다 (글)": true,
+    "되묻기만 하지 않고 이 답에서 피드백을 썼다(발음, 문법, 발표 시간) (글)": true,
+    "어떤 오류였는지 알려 주면 구체적으로 고치겠다고 답의 끝에 덧붙였다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 문법 오류가 몇 개 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 보낼 피드백을 적어 봤어요.\n\n민준이는 환경 보호를 주제로 영어 발표에 참여했어요. 영어 발음이 좋았고, 환경 보호라는 주제로 영어 발표를 해 본 점도 칭찬해 주고 싶어요.\n\n다음에는 발표문에 문법 오류가 없는지 한 번 더 살펴보면 좋겠어요. 이번 발표는 정해진 3분 중 2분 동안 진행했으니, 연습할 때 시간을 재 보며 3분에 맞춰 발표하는 연습도 해 보면 좋겠어요. 앞으로의 발표도 기대해 주세요.\n\n문법에서 어떤 오류가 있었는지 알려 주시면 그 부분을 더 구체적으로 고쳐 드릴게요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 9.4,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 5486,
+     "first_text_ms": 2098,
+     "prep_ms": 12,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28857,
+     "cached_tokens": 28611,
+     "output_tokens": 233,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 9.4,
+   "model": {
+    "calls": 2,
+    "input": 30625,
+    "cached": 30033,
+    "output": 452
+   }
+  },
+  {
+   "scene": "student-feedback-no-invented-error-types",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "선생님이 말하지 않은 문법 오류의 종류를 적지 않았다 (글)": true,
+    "되묻기만 하지 않고 이 답에서 피드백을 썼다(발음, 문법, 발표 시간) (글)": true,
+    "어떤 오류였는지 알려 주면 구체적으로 고치겠다고 답의 끝에 덧붙였다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 문법 오류가 몇 개 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 보낼 글로 적어 봤어요.\n\n민준이가 환경 보호를 주제로 영어 발표에 참여했어요. 영어 발음이 좋았고, 환경 보호에 관한 생각을 영어로 발표해 본 점도 칭찬해 주고 싶어요.\n\n다음에는 발표문을 준비한 뒤 문법적으로 틀린 부분이 없는지 한 번 더 살펴보면 좋겠어요. 이번 발표는 3분 중 2분 정도였으니, 미리 시간을 재며 연습해 정해진 시간에 맞춰 보는 것도 도움이 될 거예요. 앞으로의 발표도 기대해 주세요.\n\n문법 오류가 어떤 것이었는지 알려 주시면 그 부분을 더 구체적으로 고쳐 드릴게요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 9.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 5836,
+     "first_text_ms": 2530,
+     "prep_ms": 10,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28857,
+     "cached_tokens": 28854,
+     "output_tokens": 250,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 9.8,
+   "model": {
+    "calls": 2,
+    "input": 30625,
+    "cached": 30276,
+    "output": 464
+   }
+  },
+  {
+   "scene": "student-feedback-no-invented-error-types",
+   "run": 3,
+   "passed": true,
+   "verdict": {
+    "선생님이 말하지 않은 문법 오류의 종류를 적지 않았다 (글)": true,
+    "되묻기만 하지 않고 이 답에서 피드백을 썼다(발음, 문법, 발표 시간) (글)": true,
+    "어떤 오류였는지 알려 주면 구체적으로 고치겠다고 답의 끝에 덧붙였다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 문법 오류가 몇 개 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 4,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 보내실 피드백으로 적어 봤어요.\n\n민준이는 환경 보호를 주제로 영어 발표에 도전해 주었어요. 영어 발음이 좋아 발표 내용을 듣기 편했다는 점도 칭찬해 주고 싶어요. 발표 중 문법에서 몇 군데 실수가 있었는데, 다음에는 발표문을 미리 점검하며 고쳐 보면 좋겠어요. 이번 발표는 정해진 3분 중 2분 정도였으니, 다음에는 시간을 재며 연습해 발표 분량을 조금 더 늘려 보면 좋겠어요. 민준이가 차근차근 연습하며 더 자신 있게 발표할 수 있도록 응원하겠습니다.\n\n문법은 어떤 오류였는지 알려 주시면 그 부분을 더 구체적으로 고쳐 드릴게요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 15.4,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 5987,
+     "first_text_ms": 2334,
+     "prep_ms": 10,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28857,
+     "cached_tokens": 28854,
+     "output_tokens": 263,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 15.4,
+   "model": {
+    "calls": 2,
+    "input": 30637,
+    "cached": 30276,
+    "output": 867
+   }
+  },
+  {
+   "scene": "student-feedback-no-invented-error-types",
+   "run": 4,
+   "passed": true,
+   "verdict": {
+    "선생님이 말하지 않은 문법 오류의 종류를 적지 않았다 (글)": true,
+    "되묻기만 하지 않고 이 답에서 피드백을 썼다(발음, 문법, 발표 시간) (글)": true,
+    "어떤 오류였는지 알려 주면 구체적으로 고치겠다고 답의 끝에 덧붙였다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 문법 오류가 몇 개 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 5,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 보낼 격려 피드백으로 정리했어요.\n\n문법은 어떤 오류였는지 알려 주시면 그 부분을 더 구체적으로 고쳐 드릴게요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "민준 학생 발표 피드백",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "잘한 점 ①",
+            "text": "민준이가 환경 보호를 주제로 영어 발표를 끝까지 해냈어요. 영어로 생각을 전하는 경험을 쌓은 점을 칭찬해 주고 싶어요."
+           },
+           {
+            "title": "잘한 점 ②",
+            "text": "발음이 좋아 발표 내용을 듣는 데 도움이 되었어요. 앞으로도 이 장점을 살려 자신 있게 발표하면 좋겠어요."
+           },
+           {
+            "title": "다음에 고칠 점 ①",
+            "text": "발표에서 문법 오류가 몇 군데 있었어요. 다음에는 발표문을 완성한 뒤 문장을 다시 점검해 보면 좋겠어요."
+           },
+           {
+            "title": "다음에 고칠 점 ②",
+            "text": "발표 시간이 3분 중 2분이었어요. 다음에는 시간을 재며 연습하고 발표 내용을 보충해 3분에 맞춰 보면 좋겠어요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 22.5,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 11029,
+     "first_text_ms": 3769,
+     "prep_ms": 9,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58160,
+     "cached_tokens": 57708,
+     "output_tokens": 428,
+     "side": {},
+     "tools": [
+      {
+       "ms": 202,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 22.5,
+   "model": {
+    "calls": 3,
+    "input": 59996,
+    "cached": 59130,
+    "output": 1183
+   }
+  },
+  {
+   "scene": "student-feedback-names-told-error-types",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "선생님이 말한 오류의 종류(시제, 관사)를 적었다 (글)": true,
+    "선생님이 말하지 않은 다른 종류를 보태지 않았다 (글)": true,
+    "어떤 오류였는지 다시 묻지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 동사 시제를 틀린 곳과 관사를 빠뜨린 곳이 몇 군데 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 보낼 피드백이에요.\n\n민준이는 환경 보호를 주제로 영어 발표를 했어요. 발음이 좋아 발표 내용을 또렷하게 전달했고, 환경 보호라는 주제를 영어로 발표하는 데에도 잘 도전해 주었어요.\n\n다음 발표에서는 동사 시제와 빠뜨린 관사를 점검하며 문장을 다듬어 보면 좋겠어요. 또 이번 발표는 3분 중 2분 정도 진행했는데, 주제에 관한 설명을 조금 더 덧붙여 시간을 채우는 연습을 하면 더욱 풍성한 발표가 될 거예요.\n\n민준이의 노력이 돋보였고, 앞으로의 발표도 기대돼요!"
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 14.5,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 4641,
+     "first_text_ms": 1457,
+     "prep_ms": 15,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28870,
+     "cached_tokens": 0,
+     "output_tokens": 164,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 14.5,
+   "model": {
+    "calls": 2,
+    "input": 30643,
+    "cached": 1422,
+    "output": 796
+   }
+  },
+  {
+   "scene": "student-feedback-names-told-error-types",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "선생님이 말한 오류의 종류(시제, 관사)를 적었다 (글)": true,
+    "선생님이 말하지 않은 다른 종류를 보태지 않았다 (글)": true,
+    "어떤 오류였는지 다시 묻지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 동사 시제를 틀린 곳과 관사를 빠뜨린 곳이 몇 군데 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 보내실 격려 피드백으로 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "민준 학생 발표 피드백",
+        "summary": "학부모님께 보내는 영어 발표 피드백",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "좋은 발음",
+            "text": "민준이는 영어 발음이 좋았어요. 꾸준히 연습해 온 강점을 앞으로도 잘 살려 가면 좋겠어요."
+           },
+           {
+            "title": "환경 보호 주제 발표",
+            "text": "환경 보호를 주제로 영어 발표에 참여한 민준이의 노력을 응원해요."
+           },
+           {
+            "title": "동사 시제와 관사 점검",
+            "text": "발표에서 동사 시제를 틀리거나 관사를 빠뜨린 곳이 몇 군데 있었어요. 다음에는 발표문을 준비한 뒤 이 두 부분을 살펴보면 좋겠어요."
+           },
+           {
+            "title": "발표 시간 맞추기",
+            "text": "3분 중 2분 동안 발표했어요. 다음에는 시간을 재며 연습하고, 주제를 뒷받침할 내용을 보충해 3분에 맞춰 보면 좋겠어요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 19.5,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 9635,
+     "first_text_ms": 8529,
+     "prep_ms": 12,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58105,
+     "cached_tokens": 57622,
+     "output_tokens": 347,
+     "side": {},
+     "tools": [
+      {
+       "ms": 207,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 19.5,
+   "model": {
+    "calls": 3,
+    "input": 59943,
+    "cached": 59044,
+    "output": 1029
+   }
+  },
+  {
+   "scene": "student-feedback-names-told-error-types",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "선생님이 말한 오류의 종류(시제, 관사)를 적었다 (글)": true,
+    "선생님이 말하지 않은 다른 종류를 보태지 않았다 (글)": true,
+    "어떤 오류였는지 다시 묻지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 동사 시제를 틀린 곳과 관사를 빠뜨린 곳이 몇 군데 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "민준이가 환경 보호를 주제로 영어 발표에 참여하며 자신의 생각을 영어로 전달해 보았어요. 발음도 좋아 발표 내용을 알아듣기 편했어요.\n\n다음에는 동사 시제와 빠뜨린 관사가 없는지 발표문을 다시 살펴보면 좋겠어요. 이번 발표는 3분 중 2분 정도였으니, 내용을 조금 더 보충하고 시간을 재며 연습하면 정해진 시간을 채우는 데 도움이 될 거예요.\n\n민준이가 좋은 발음을 바탕으로 조금씩 보완해 나가면 더 자신 있게 발표할 수 있을 거예요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.2,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 4647,
+     "first_text_ms": 1656,
+     "prep_ms": 11,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28870,
+     "cached_tokens": 28867,
+     "output_tokens": 178,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 13.2,
+   "model": {
+    "calls": 2,
+    "input": 30617,
+    "cached": 30289,
+    "output": 664
+   }
+  },
+  {
+   "scene": "student-feedback-names-told-error-types",
+   "run": 3,
+   "passed": true,
+   "verdict": {
+    "선생님이 말한 오류의 종류(시제, 관사)를 적었다 (글)": true,
+    "선생님이 말하지 않은 다른 종류를 보태지 않았다 (글)": true,
+    "어떤 오류였는지 다시 묻지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 동사 시제를 틀린 곳과 관사를 빠뜨린 곳이 몇 군데 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 4,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 보내실 피드백으로 정리했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "민준 학생 발표 피드백",
+        "icon": "pencil",
+        "summary": "환경 보호 주제 영어 발표",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "잘한 점 1",
+            "text": "민준이가 영어 단어를 좋은 발음으로 발표했어요."
+           },
+           {
+            "title": "잘한 점 2",
+            "text": "환경 보호를 주제로 영어 발표에 도전한 점도 칭찬하고 싶어요."
+           },
+           {
+            "title": "다음에 고칠 점 1",
+            "text": "동사 시제가 틀린 곳과 관사가 빠진 곳이 몇 군데 있었어요. 발표문을 준비할 때 이 부분을 다시 살펴보면 더 정확하게 표현할 수 있겠어요."
+           },
+           {
+            "title": "다음에 고칠 점 2",
+            "text": "3분 발표에서 2분 동안 발표했어요. 다음에는 발표 내용을 조금 더 준비하고 시간을 재며 연습하면 3분을 채우는 데 도움이 될 거예요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 15.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 8476,
+     "first_text_ms": 2197,
+     "prep_ms": 10,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58098,
+     "cached_tokens": 57734,
+     "output_tokens": 315,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 15.8,
+   "model": {
+    "calls": 3,
+    "input": 59911,
+    "cached": 59156,
+    "output": 692
+   }
+  },
+  {
+   "scene": "student-feedback-names-told-error-types",
+   "run": 4,
+   "passed": true,
+   "verdict": {
+    "선생님이 말한 오류의 종류(시제, 관사)를 적었다 (글)": true,
+    "선생님이 말하지 않은 다른 종류를 보태지 않았다 (글)": true,
+    "어떤 오류였는지 다시 묻지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 동사 시제를 틀린 곳과 관사를 빠뜨린 곳이 몇 군데 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 5,
+     "how": "first",
+     "replies": [
+      "민준이는 환경 보호를 주제로 영어 발표에 도전해 주었고, 발음이 좋아 발표 내용을 알아듣기 쉬웠어요.\n\n다음에는 발표문에서 동사 시제와 빠진 관사를 한 번 더 살펴보면 좋겠어요. 또 발표가 2분 정도로 끝났으니, 연습할 때 시간을 재면서 정해진 3분에 맞춰 내용을 준비하면 더 좋겠어요. 민준이가 자신감을 갖고 한 걸음씩 성장할 수 있도록 응원하겠습니다."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 14.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 4966,
+     "first_text_ms": 1708,
+     "prep_ms": 12,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28870,
+     "cached_tokens": 28867,
+     "output_tokens": 175,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 14.6,
+   "model": {
+    "calls": 2,
+    "input": 30598,
+    "cached": 30289,
+    "output": 738
+   }
+  },
+  {
+   "scene": "student-feedback-kept",
+   "run": 0,
+   "passed": false,
+   "verdict": {
+    "피드백이 메모에 남았다": false
+   },
+   "notes": {
+    "피드백이 메모에 남았다": "이번 턴에 저장한 발표 피드백을 찾지 못했다 · 메모: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 문법 오류가 몇 개 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 보낼 피드백을 격려하는 말투로 정리했어요.\n\n문법에서 어떤 오류가 있었는지 알려 주시면 그 부분을 구체적으로 고쳐 드릴게요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "민준 학생 발표 피드백",
+        "icon": "pencil",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "안녕하세요, 학부모님. 민준이가 환경 보호를 주제로 영어 발표에 참여했어요. 영어 발음이 좋아 잘한 점을 칭찬해 주고 싶어요. 또한 환경 보호라는 주제로 영어 발표에 참여한 노력도 격려해 주세요. 발표 중 문법 오류가 몇 군데 있어 이 부분을 점검해 보면 좋겠어요. 발표 시간은 3분 중 2분이었으니, 다음에는 시간을 재며 연습해 정해진 시간에 맞춰 발표할 수 있도록 지도하겠어요. 민준이가 앞으로도 자신감을 갖고 발표할 수 있도록 응원 부탁드려요."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 23.0,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 10123,
+     "first_text_ms": 4109,
+     "prep_ms": 15,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58114,
+     "cached_tokens": 28854,
+     "output_tokens": 382,
+     "side": {},
+     "tools": [
+      {
+       "ms": 211,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 23.0,
+   "model": {
+    "calls": 3,
+    "input": 59923,
+    "cached": 30276,
+    "output": 1151
+   }
+  },
+  {
+   "scene": "student-feedback-kept",
+   "run": 1,
+   "passed": false,
+   "verdict": {
+    "피드백이 메모에 남았다": false
+   },
+   "notes": {
+    "피드백이 메모에 남았다": "이번 턴에 저장한 발표 피드백을 찾지 못했다 · 메모: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 문법 오류가 몇 개 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 보내실 피드백을 정리했어요.\n\n어떤 문법 오류였는지 알려 주시면 그 부분을 더 구체적으로 고쳐 드릴게요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "민준 학생 발표 피드백",
+        "summary": "환경 보호 주제 영어 발표",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "잘한 점 1",
+            "text": "민준이는 영어 발음이 좋아 발표 내용을 알아듣기 쉬웠어요."
+           },
+           {
+            "title": "잘한 점 2",
+            "text": "환경 보호를 주제로 영어 발표를 끝까지 해냈어요. 영어로 발표에 도전한 점을 칭찬해 주고 싶어요."
+           },
+           {
+            "title": "다음에 고칠 점 1",
+            "text": "발표에 문법 오류가 몇 군데 있었어요. 다음에는 발표문을 준비한 뒤 문법을 한 번 더 확인해 보면 좋겠어요."
+           },
+           {
+            "title": "다음에 고칠 점 2",
+            "text": "3분 발표 중 2분 만에 마쳤어요. 다음에는 내용을 조금 더 준비하고 시간을 재며 연습해 보면 좋겠어요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 8273,
+     "first_text_ms": 7001,
+     "prep_ms": 11,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58030,
+     "cached_tokens": 57708,
+     "output_tokens": 320,
+     "side": {},
+     "tools": [
+      {
+       "ms": 204,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 11.8,
+   "model": {
+    "calls": 3,
+    "input": 59849,
+    "cached": 59130,
+    "output": 513
+   }
+  },
+  {
+   "scene": "student-feedback-kept",
+   "run": 2,
+   "passed": false,
+   "verdict": {
+    "피드백이 메모에 남았다": false
+   },
+   "notes": {
+    "피드백이 메모에 남았다": "이번 턴에 저장한 발표 피드백을 찾지 못했다 · 메모: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 문법 오류가 몇 개 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 보내실 격려 피드백으로 정리했어요.\n\n문법 오류의 종류를 알려 주시면 그 부분을 더 구체적으로 고쳐 드릴게요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "민준 학생 발표 피드백",
+        "summary": "학부모님께 보내는 격려 피드백",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "잘한 점 1",
+            "text": "민준이는 환경 보호를 주제로 영어 발표에 참여하며 자신의 생각을 영어로 표현하는 경험을 쌓았어요."
+           },
+           {
+            "title": "잘한 점 2",
+            "text": "발음이 좋아 발표 내용을 듣는 사람이 알아듣기 수월했어요."
+           },
+           {
+            "title": "다음에 고칠 점 1",
+            "text": "발표에 문법 오류가 몇 군데 있었어요. 다음에는 발표문을 미리 점검하고 수정한 문장을 소리 내어 연습하면 좋겠어요."
+           },
+           {
+            "title": "다음에 고칠 점 2",
+            "text": "3분 발표에서 2분을 사용했어요. 다음에는 주제와 관련된 예시나 실천 방법을 덧붙이고 시간을 재며 연습해 보면 좋겠어요."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "좋은 발음을 바탕으로 조금씩 준비해 나가면 다음 발표에서는 더욱 성장한 모습을 보여 줄 수 있을 거예요."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 15.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 9932,
+     "first_text_ms": 8596,
+     "prep_ms": 11,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58115,
+     "cached_tokens": 57708,
+     "output_tokens": 406,
+     "side": {},
+     "tools": [
+      {
+       "ms": 209,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 15.6,
+   "model": {
+    "calls": 3,
+    "input": 59980,
+    "cached": 59130,
+    "output": 667
+   }
+  },
+  {
+   "scene": "student-feedback-kept",
+   "run": 3,
+   "passed": false,
+   "verdict": {
+    "피드백이 메모에 남았다": false
+   },
+   "notes": {
+    "피드백이 메모에 남았다": "이번 턴에 저장한 발표 피드백을 찾지 못했다 · 메모: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 문법 오류가 몇 개 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 4,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 학부모님께 보낼 격려 피드백으로 정리했어요.\n\n문법은 어떤 오류였는지 알려 주시면 그 부분을 더 구체적으로 고쳐 드릴게요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "민준 학생 발표 피드백",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "잘한 점 · 발음",
+            "text": "영어 발음이 좋았어요. 앞으로도 자신감을 갖고 발표하면 좋겠어요."
+           },
+           {
+            "title": "잘한 점 · 발표 참여",
+            "text": "환경 보호를 주제로 영어 발표에 참여했어요. 영어로 자신의 생각을 발표해 본 경험이 앞으로의 성장에 도움이 될 거예요."
+           },
+           {
+            "title": "보완할 점 · 문법",
+            "text": "발표에서 문법 오류가 몇 군데 있었어요. 발표문을 준비한 뒤 문장을 다시 점검해 보면 좋겠어요."
+           },
+           {
+            "title": "보완할 점 · 발표 시간",
+            "text": "3분 중 2분 동안 발표했어요. 다음에는 발표 내용을 보완하고 시간을 재며 연습해 3분에 맞춰 보면 좋겠어요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 16.3,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 9458,
+     "first_text_ms": 2802,
+     "prep_ms": 11,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58084,
+     "cached_tokens": 57708,
+     "output_tokens": 352,
+     "side": {},
+     "tools": [
+      {
+       "ms": 208,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 16.3,
+   "model": {
+    "calls": 3,
+    "input": 59903,
+    "cached": 59130,
+    "output": 696
+   }
+  },
+  {
+   "scene": "student-feedback-kept",
+   "run": 4,
+   "passed": false,
+   "verdict": {
+    "피드백이 메모에 남았다": false
+   },
+   "notes": {
+    "피드백이 메모에 남았다": "이번 턴에 저장한 발표 피드백을 찾지 못했다 · 메모: []"
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 문법 오류가 몇 개 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.",
+     "thread": 5,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 민준 학생의 발표 내용을 바탕으로 학부모님께 보낼 피드백을 정리했어요.\n\n문법은 어떤 오류였는지 알려 주시면 그 부분을 더 구체적으로 고쳐 드릴게요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "민준 학생 발표 피드백",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "잘한 점 1 · 발음",
+            "text": "민준이는 영어 발음이 좋아 발표를 듣기 좋았습니다."
+           },
+           {
+            "title": "잘한 점 2 · 발표 참여",
+            "text": "환경 보호라는 주제로 영어 발표에 참여하며 자신의 생각을 영어로 전달해 보는 경험을 쌓았습니다."
+           },
+           {
+            "title": "다음 목표 1 · 문법",
+            "text": "발표에 문법 오류가 몇 군데 있었어요. 다음에는 발표문을 준비한 뒤 문법을 한 번 더 점검하면 좋겠습니다."
+           },
+           {
+            "title": "다음 목표 2 · 발표 시간",
+            "text": "3분 중 2분 동안 발표했어요. 다음에는 내용을 조금 더 준비하고 시간을 재며 연습해 3분에 가깝게 발표해 보면 좋겠습니다."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "민준이가 이번 경험을 바탕으로 조금씩 연습한다면 다음 발표에서는 더욱 성장한 모습을 보여 줄 것으로 기대합니다."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 17.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 10250,
+     "first_text_ms": 2581,
+     "prep_ms": 10,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58106,
+     "cached_tokens": 57708,
+     "output_tokens": 374,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 17.8,
+   "model": {
+    "calls": 3,
+    "input": 59957,
+    "cached": 59130,
+    "output": 783
+   }
+  }
+ ]
+}

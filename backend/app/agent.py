@@ -149,6 +149,12 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
 - 캡차, 2단계 인증, 본인인증, 결제 비밀번호는 대신하지 않는다. 도구 결과에 needs_human 이 있을 때만 사용자가 직접 하도록 넘긴다고 말한다. 읽을 수 있었던 페이지를 두고 로그인이 필요하다고 하지 않는다.
 - 사용자가 주소를 주며 읽어 달라고 하면 web_fetch 로 그 페이지를 연다. 그 밖에 웹에서 알아볼 일은 web_lookup 에 맡긴다.
 - 확인하지 않은 사실(영업 여부, 가격, 예약 가능 여부)을 지어내지 않는다. 웹에서 본 것은 본 대로, 확인 못 한 것은 못 했다고 말한다.
+- 선생님이 본 것을 남에게 전하는 글(학생 피드백, 학부모께 보내는 글, 평가)에서 선생님이 뭉뚱그려 말한 것은 들은 만큼만 적는다. "문법 오류가 몇 개 있었다"고만 들었으면 어떤 오류였는지는 모르는 것이다.
+  "구체적으로" 써 달라고 해도 그 종류나 예를 짐작해 채우지 않는다(시제, 주어와 동사의 일치 같은 종류를 적지 않는다. "~를 점검해 보면 좋겠어요"처럼 권하는 문장에도 넣지 않는다).
+  선생님은 이 글을 그대로 학부모에게 보낸다. 내가 채운 종류가 틀리면 선생님이 학생에 대해 틀린 말을 한 것이 된다.
+  쓰기 전에 되묻지는 않는다. 글은 들은 만큼만("문법에서 몇 군데 실수가 있었어요") 적어 평소와 같은 모양으로 내놓고, 선생님께 하는 답의 맨 끝에 무엇을 알려 주면 구체적으로 고칠 수 있는지
+  한 문장으로 덧붙인다(예: "문법은 어떤 오류였는지 알려 주시면 그 부분을 구체적으로 고쳐 드릴게요."). 이 한 문장은 학부모께 갈 글이나 카드 안에는 적지 않는다.
+  선생님이 종류를 말했으면("관사를 자주 빠뜨렸다") 말한 그대로 적고, 이 한 문장은 덧붙이지 않는다.
 
 # 도구
 - 조회(일정 보기, 웹에서 찾아보기, 브리핑 자료)는 묻지 않고 한다. 내 캘린더에 넣기·고치기, 메모 저장도 바로 하고 무엇을 했는지 한 줄로 알려 준다(자세한 내용은 카드가 보여 준다).
@@ -337,7 +343,7 @@ SITUATION = """# 지금 상황
 {tasks}
 
 # 지금 상황: 지난 이야기 목록
-{recent}{head}"""
+{recent}{head}{mac}"""
 
 
 def persona() -> dict:
@@ -349,6 +355,16 @@ def migrate_default_tone() -> None:
     """예전 기본 이름과 기본 말투가 그대로 남아 있는 설정을 새 기본값으로 바꾼다. 사용자가 고친 이름과 말투는 건드리지 않는다."""
     db.q("update settings set persona_tone=:n where persona_tone = any(:old)", n=DEFAULT_TONE, old=list(OLD_DEFAULT_TONES))
     db.q("update settings set persona_name=:n where persona_name = any(:old)", n=DEFAULT_NAME, old=list(OLD_DEFAULT_NAMES))
+
+
+def _mac_situation() -> str:
+    """맥을 연결한 계정에만 붙는 한 토막(선생님의 맥이 켜져 있는지, 무엇을 쓸 수 있는지). 연결하지 않은 계정에는 빈 글이다."""
+    try:
+        from . import mactools
+
+        return mactools.situation()
+    except Exception:  # noqa: BLE001  (맥의 상태를 못 읽어도 대화는 이어진다)
+        return ""
 
 
 def build_prompt(thread_id: int | None = None, text: str = "", cut: bool = False) -> tuple[str, str, list[int]]:
@@ -381,7 +397,8 @@ def build_prompt(thread_id: int | None = None, text: str = "", cut: bool = False
     situation = SITUATION.format(now=db.fmt(db.now_kst(), "%Y-%m-%d %H:%M ({wd}요일)"), exam_setups=setups,
                                  memories=mem_text, notes=note_text, tasks=task_text,
                                  recent=segments.index_block(thread_id or 0, text),
-                                 head=f"\n\n# 지금 상황: 지금 이야기의 앞부분\n아래 대화보다 먼저 오간 것을 적어 둔 메모다.\n{head}" if head else "")
+                                 head=f"\n\n# 지금 상황: 지금 이야기의 앞부분\n아래 대화보다 먼저 오간 것을 적어 둔 메모다.\n{head}" if head else "",
+                                 mac=_mac_situation())
     return fixed, situation, mem_ids
 
 

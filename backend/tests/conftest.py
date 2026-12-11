@@ -42,7 +42,7 @@ if os.getenv("TEST_NOW_KST"):
 
 TABLES = ["messages", "threads", "memories", "tasks", "approvals", "side_effect_ledger", "proactive_cards",
           "notifications", "handoffs", "fake_calendar_events", "kv", "notes", "link_previews", "usage_profiles", "attachments", "material_works", "exam_setups",
-          "starters", "starter_views", "starter_runs", "credit_orders", "turn_log"]
+          "starters", "starter_views", "starter_runs", "credit_orders", "turn_log", "devices", "device_requests", "device_calendar_events"]
 
 
 # 느린 테스트. 빠른 묶음(pytest -m "not slow")에서 빠지고, PR 검사는 빠른 묶음만 돌린다(.github/workflows/checks.yml).
