@@ -62,6 +62,7 @@ class Scene:
     if_asked: str | None = None                   # 마지막 말에 비서가 되물었고 아직 바라는 카드가 없으면, 선생님이 한 번 하는 답
     if_asked_for: tuple[str, ...] = ("grade",)      # 어떤 종류의 되물음에만 그 답을 할지(grade, course)
     wants_card: tuple[str, ...] = ()              # if_asked 를 쓸지 가리는 데 본다: 이 도구의 확인 카드가 이미 떴으면 답하지 않는다
+    item_check: bool = False                      # 만든 문항을 풀어 보는 확인(app/itemcheck.py)을 켠다. 다른 장면에서는 꺼 둔다(모델 호출이 늘지 않게)
 
 
 def say(text: str) -> tuple:
@@ -484,10 +485,11 @@ def _wait_tasks(user: str, timeout: float = 180) -> None:
 
 
 def run_trial(scene: Scene, run: int, world: Any) -> dict:
-    from app import browser, db, memory, vault
+    from app import browser, db, itemcheck, memory, vault
     from evals import tukddak_stub as stub
 
     world.reset(item_sec=0.05)
+    itemcheck.ENABLED = scene.item_check
     who = {"teacher": stub.TEACHER, "newbie": stub.NEWBIE, "veteran": stub.VETERAN}[scene.teacher]
     user = f"regress-{scene.id}-{run}-{int(time.time() * 1000) % 10**7}"
     db.ensure_user(user)

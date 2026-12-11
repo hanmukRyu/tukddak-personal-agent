@@ -7,6 +7,8 @@
 
 만들기는 시간이 지나면 저절로 진행된다(문항 하나에 item_sec 초). 시험에서는 world 의 손잡이로 상황을 만든다:
   fail_next = n      다음 작업에서 n 문항이 실패한다(끝나면 그만큼 환불된다)
+  wrong_key = (3,)   변형문제의 그 번호 문항은 정답표가 틀리게 나온다(지문에서 나오는 답과 다른 번호). 만든 문항 확인이 잡는지 볼 때 쓴다
+  solvable = True    변형문제를 실제로 풀 수 있는 서로 다른 문항(SOLVABLE)으로 낸다. 실제 모델이 풀어 보는 평가에서 쓴다
   item_sec = 0.2     문항 하나가 만들어지는 시간
   expire_tokens()    지금까지 내준 접근 토큰을 모두 만료시킨다(갱신 토큰으로 새로 받아야 한다)
   revoke_refresh()   갱신 토큰도 못 쓰게 한다(다시 로그인해야 한다)
@@ -41,6 +43,27 @@ VETERAN, NEWBIE = "33333333-aaaa-4bbb-8ccc-000000000003", "44444444-aaaa-4bbb-8c
 EMAILS = {"teacher@example.com": TEACHER, "other@example.com": OTHER, "veteran@example.com": VETERAN, "new@example.com": NEWBIE}
 VET_A, VET_B, VET_SOURCE = (f"{p}-0000-4000-8000-000000000003" for p in ("aaaaaaaa", "aaaaaaab", "bbbbbbbb"))
 PROJECT, EXT_SOURCE, MATERIAL, LESSON = (f"{p}-0000-4000-8000-000000000001" for p in ("aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd"))
+# 실제로 풀 수 있는 서로 다른 객관식 문항(world.solvable). 지문은 이 흉내 서버를 위해 새로 쓴 글이다. 정답은 지문에서 하나로 나온다.
+_IDEAS = ("People often assume that a new idea arrives in a flash. In reality, most ideas grow slowly. A scientist may spend years testing a small guess "
+          "before it becomes a theory, and a writer may rewrite a single chapter many times. ")
+_TREES = ("City planners once treated street trees as decoration. Recent studies show they do real work. A row of mature trees can lower the temperature "
+          "of a street by several degrees in summer, and their roots absorb rainwater that would otherwise flood the drains. Trees also trap dust from traffic. "
+          "For these reasons, many cities now count trees as part of their basic infrastructure, like pipes and roads.")
+SOLVABLE = [
+    {"instruction": "다음 빈칸에 들어갈 말로 가장 적절한 것은?", "passage": _IDEAS + "What looks like sudden insight is usually the result of <u>________</u>.",
+     "choices": ["sudden luck", "repeated attempts", "natural talent", "strict rules", "quiet rooms"], "answer": "2",
+     "full_details": "생각은 천천히 자라고 여러 번 고쳐 쓴다고 했으므로 ②가 알맞다."},
+    {"instruction": "다음 글의 제목으로 가장 적절한 것은?", "passage": _TREES,
+     "choices": ["Street Trees: More Than Decoration", "Why Cities Are Removing Old Trees", "The History of City Planning", "How to Plant a Tree at Home",
+                 "Traffic Problems in Modern Cities"], "answer": "1", "full_details": "가로수가 장식이 아니라 실제로 일을 한다는 글이므로 ①이 알맞다."},
+    {"instruction": "다음 빈칸에 들어갈 말로 가장 적절한 것은?",
+     "passage": "Electric cars produce no exhaust on the road. <u>________</u>, the electricity they use is often made by burning coal or gas, so they are not completely clean.",
+     "choices": ["Therefore", "For example", "However", "In addition", "As a result"], "answer": "3", "full_details": "앞뒤 내용이 반대이므로 ③이 알맞다."},
+    {"instruction": "다음 글의 내용과 일치하지 않는 것은?", "passage": _TREES,
+     "choices": ["예전에는 가로수를 장식으로 여겼다.", "다 자란 나무는 여름에 거리의 기온을 낮춘다.", "나무 뿌리는 빗물을 흡수한다.", "나무는 교통에서 나오는 먼지를 늘린다.",
+                 "많은 도시가 나무를 기반 시설로 본다."], "answer": "4", "full_details": "나무는 먼지를 붙잡는다고 했으므로 ④가 일치하지 않는다."},
+]
+
 SENTENCE = ("People often assume that a new idea arrives in a flash, but most of them grow slowly out of repeated attempts, "
             "small failures, and conversations that seemed unimportant at the time. ")
 
@@ -93,6 +116,8 @@ class World:
         self.alias: str | None = None   # 평가용: 토큰의 주인 대신 이 선생님으로 본다(한 토큰으로 기록이 있는 선생님과 처음 온 선생님을 번갈아 본다)
         self.rest_down = False   # True 면 표 읽기가 500 을 낸다(뚝딱의 데이터베이스가 잠깐 답하지 않는 상황)
         self.item_sec, self.fail_next, self.down = 0.15, 0, False
+        self.wrong_key: tuple[int, ...] = ()      # 정답표가 틀리게 나오는 문항 번호(1부터)
+        self.solvable = False                     # True 면 변형문제를 SOLVABLE 의 문항으로 낸다(실제 모델이 풀 수 있다)
         self.lose_reply = False  # True 면 접수는 하고(차감, 작업 생성) 답은 500 으로 준다. 요청이 처리된 뒤 답이 끊긴 상황이다
         self.cancel_down = 0     # 이만큼의 cancel-task 요청에 500 을 준다
         self.exempt_until: dict[str, str] = {}      # 크레딧이 차감되지 않는 계정(user → 그때까지). 뚝딱의 credit-balance 가 exempt_until 로 알려 준다
@@ -418,18 +443,27 @@ class World:
                      "section_types": t["metadata"].get("section_types"), "deleted_at": None, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
             self.worksheet_sheets.append(sheet)
             t["target_id"], t["target_type"] = sheet["id"], "WORKBOOK" if workbook else "VARIATION"
+            seen_passage: dict[str, int] = {}
             for n, i in enumerate(ok):
                 item = i["metadata"]["item"]
                 if workbook:
                     self.workbook_items.append({"id": str(uuid.uuid4()), "sheet_id": sheet["id"], "section_type": item["section_type"], "variant_id": item["variant_id"],
                                                 "display_order": n, "generation_status": "success", "content": self._workbook_content(item)})
                 else:
+                    # 같은 지문으로 만든 문항이 글자까지 같지는 않게, 빈칸의 자리를 문항마다 달리한다(진짜 뚝딱은 문항마다 다른 곳을 묻는다)
+                    again = seen_passage.get(item["passage"], 0)
+                    seen_passage[item["passage"]] = again + 1
+                    made = {"instruction": "다음 글의 빈칸에 들어갈 말로 가장 적절한 것은?", "passage": item["passage"][:max(60, 160 - 12 * again)] + " <u>________</u>.",
+                            "choices": ["sudden luck", "repeated attempts", "natural talent", "strict rules", "quiet rooms"], "answer": "2",
+                            "full_details": "앞 문장에서 생각이 천천히 자란다고 했으므로 ②가 알맞다."}
+                    if self.solvable:
+                        made = dict(SOLVABLE[n % len(SOLVABLE)])
+                    if n + 1 in self.wrong_key:
+                        made["answer"] = "5" if made["answer"] != "5" else "1"
                     self.worksheet_sheet_items.append({
                         "id": str(uuid.uuid4()), "sheet_id": sheet["id"], "display_order": n, "type": f"유형 {item['question_type_id']}",
-                        "question_type_id": item["question_type_id"], "difficulty": 3, "instruction": "다음 글의 빈칸에 들어갈 말로 가장 적절한 것은?",
-                        "passage": item["passage"][:160] + " <u>________</u>.", "passage_sub": None,
-                        "choices": ["sudden luck", "repeated attempts", "natural talent", "strict rules", "quiet rooms"], "answer": "2",
-                        "full_details": "앞 문장에서 생각이 천천히 자란다고 했으므로 ②가 알맞다.", "word_bank": None, "condition_text": None, "answer_space": None,
+                        "question_type_id": item["question_type_id"], "difficulty": 3, **made, "passage_sub": None,
+                        "word_bank": None, "condition_text": None, "answer_space": None,
                         "answer_text": None, **(item.get("source") or {})})
         t["status"] = "done" if ok or workbook else "error"
         # 종류별로, 실제로 만든 수만큼만 남기고 나머지를 돌려준다.

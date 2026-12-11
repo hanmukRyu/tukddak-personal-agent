@@ -112,6 +112,9 @@ def answer(schema: dict, input: str, has_images: bool) -> dict | None:
         time.sleep(float(os.getenv("FAKE_READ_SEC", "0")))       # 화면 검증에서 '읽는 중'을 눈으로 볼 수 있게
         text = data.get("글자층") or data.get("글") or ""
         return _from_text(text) if len(text.strip()) > 40 else _from_name(str(data.get("파일 이름") or ""))
+    if "answers" in props and "questions" in data and "also_fits" in json.dumps(schema):      # 만든 문항 확인(app/itemcheck.py): 늘 ②를 답으로 본다
+        return {"answers": [{"id": str(q.get("id")), "answer": 2 if q.get("choices") else 0, "also_fits": [],
+                             "reason": "(가짜 풀이) 'most ideas grow slowly'가 근거예요.", "confidence": "high"} for q in data["questions"]]}
     if "answers" in props and "questions" in data:              # 풀이
         return {"answers": [{"id": str(q.get("id")), "answer": q.get("official_answer") or ("②" if q.get("choices") else "(가짜 풀이) 서술형 답"),
                              "reason": "(가짜 풀이) 지문의 'keep growing in directions nobody planned'가 근거예요. ①은 반대되는 내용이라 답이 될 수 없어요.",

@@ -85,23 +85,40 @@ def _dbos():
     DBOS.destroy()
 
 
+def wipe_tables(retries: int = 5) -> None:
+    """표를 비운다. 앞 테스트가 뒤에 남긴 일(끝난 일의 알림을 적는 워크플로 스레드)이 아직 표를 쓰고 있으면 truncate 와 서로를 기다리다
+    Postgres 가 한쪽을 끊는다(deadlock detected). 끊긴 쪽이 truncate 면 그 테스트가 준비 단계에서 오류로 끝났다(GitHub 의 검사에서 2026-12-11 에 여러 번).
+    남은 일은 곧 끝나므로 잠깐 기다렸다 다시 비운다. 교착이 아닌 오류는 그대로 올린다."""
+    from sqlalchemy.exc import OperationalError
+
+    for attempt in range(retries + 1):
+        try:
+            with db.engine().begin() as c:
+                c.exec_driver_sql("truncate " + ", ".join(TABLES) + " restart identity cascade")
+                c.exec_driver_sql("alter table audit_log disable trigger audit_log_no_update")
+                c.exec_driver_sql("truncate audit_log restart identity")
+                c.exec_driver_sql("alter table audit_log enable trigger audit_log_no_update")
+            return
+        except OperationalError as e:
+            if "deadlock detected" not in str(e) or attempt >= retries:
+                raise
+            time.sleep(0.3 * (attempt + 1))
+
+
 @pytest.fixture(autouse=True)
 def clean():
-    with db.engine().begin() as c:
-        c.exec_driver_sql("truncate " + ", ".join(TABLES) + " restart identity cascade")
-        c.exec_driver_sql("alter table audit_log disable trigger audit_log_no_update")
-        c.exec_driver_sql("truncate audit_log restart identity")
-        c.exec_driver_sql("alter table audit_log enable trigger audit_log_no_update")
+    wipe_tables()
     db.q("delete from settings where user_id <> 'demo'")    # 로그인 테스트가 만든 사용자
     db.q("delete from routines where user_id <> 'demo'")
     db.q("delete from connections")
     db.q("delete from site_logins")
     db.ensure_user("demo")
-    from app import main, starter, steward
+    from app import itemcheck, main, starter, steward
 
     main._known_users.clear()
     steward.ENABLED = False      # 뚝딱 담당(사용 기록 정리)은 그것을 보는 테스트에서만 켠다. 다른 테스트의 대화와 제안에 섞이지 않게
     starter.ENABLED = False      # 첫 화면 담당도 그것을 보는 테스트에서만 켠다(다른 테스트가 세는 모델 호출에 섞이지 않게)
+    itemcheck.ENABLED = False    # 만든 문항 확인도 그것을 보는 테스트에서만 켠다(tests/test_itemcheck.py)
     db.q("update settings set memory_enabled=true, time_offset_minutes=0, proactive_daily_cap=3, starter_revision=0")
     fake = llm.FakeLLM()
     llm.set_llm(fake)

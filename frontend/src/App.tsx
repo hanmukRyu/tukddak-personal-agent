@@ -10,7 +10,7 @@ import { themeVars } from './theme'
 import { Icon } from './ui'
 import { Mascot, type MascotState } from './Mascot'
 import { usePoll } from './hooks'
-import { jobTag, runningJobs } from './jobs'
+import { heldCount, jobTag, runningJobs } from './jobs'
 import { ChargeHost, chargeToast, useChargeReturn } from './Charge'
 import { useHold } from './fresh'
 import { DESK, macState } from './shell'
@@ -267,6 +267,7 @@ export default function App() {
     : !usageNote && (!status || status.usage?.running) ? 'wait' : null
   const color: string | undefined = settings?.persona_color
   const waiting = approvals.filter((a) => a.status === 'pending').length + handoffs.filter((h) => h.status === 'open').length
+    + tasks.filter((t) => heldCount(t) > 0).length      // 만든 문항 가운데 한 번 봐 달라고 한 것이 있는 자료
   // 뒤에서 도는 일(승인받아 실행 중인 일, 작업 카드, 기록 정리). 캐릭터의 자세, 이름표 아래 꼬리표, 맡긴 일 탭의 점이 이것 하나를 본다.
   // 기록 정리는 정리한 글이 대화에 오면 끝난 것이다(상태는 10초에 한 번 읽어서, 그것만 보면 글이 온 뒤에도 꼬리표가 남는다).
   const jobs = runningJobs(approvals, tasks, !!status?.usage?.running && !usageNote)

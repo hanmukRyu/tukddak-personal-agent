@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import db, gateway, tukddak
+from . import db, gateway, itemcheck, tukddak
 from .config import settings
 from .gateway import Refused
 from .tukddak import LoginExpired, NotConnected, TukddakError
@@ -1322,6 +1322,7 @@ def finish(task_id: int, remote: dict | None) -> dict:
     if kind == "workbook":
         items = [x for x in items if x.get("generation_status") == "success"]
     made = len(items)
+    review = itemcheck.safe_review(items, kind, task_id) if made else None      # 개수만 세지 않고 객관식 문항을 한 번 풀어 본다(이슈 #66 의 5번)
     cancelled = bool(inp.get("cancel_requested")) and made < total      # 다 만들어졌으면 그만둔 것이 아니다
     try:
         money = _money(remote, expect_refund=made < total) if remote else {"charged": int(inp.get("credits") or 0), "refunded": 0, "refund_seen": True}
@@ -1339,7 +1340,7 @@ def finish(task_id: int, remote: dict | None) -> dict:
                "total": total, "made": made, "missing": total - made, "reasons": reasons, "cancelled": cancelled, "stalled": bool(inp.get("stalled")),
                **money, "net": money["charged"] - money["refunded"], "balance": balance, "sheet_id": sheet_id if made else None,
                "url": f"{settings.tukddak_web_url}/worksheet?project={inp['project_id']}&sheet={sheet_id}" if made and sheet_id else None,
-               "first": view_items(items[:1], kind)[0] if items else None}
+               "first": view_items(items[:1], kind)[0] if items else None, **({"review": review} if review else {})}
     name = KIND_LABEL[kind]
     refund = (f"{money['refunded']:,}크레딧은 돌려드렸어요." if money["refunded"] else
               "환불은 조금 뒤에 뚝딱에 반영돼요." if not money["refund_seen"] else "")
@@ -1361,13 +1362,16 @@ def finish(task_id: int, remote: dict | None) -> dict:
     else:
         status = "done"
         headline = f"{name} {made}{unit} 다 만들었어요."
+    if made and itemcheck.headline(review, unit):
+        headline += " " + itemcheck.headline(review, unit)
     outcome["headline"] = headline
     step = {"done": "다 만들었어요", "cancelled": "그만뒀어요", "failed": "만들지 못했어요"}[status]
     db.q("""update tasks set status=:s, progress=100, outcome=cast(:o as jsonb), result=:r, steps = steps || cast(:st as jsonb), updated_at=now()
             where id=:i""", s=status, o=outcome, r=headline, st=db.jsonb([{"at": db.now_kst().strftime("%H:%M:%S"), "text": step}]), i=task_id)
     facts = (f"{headline}\n(자료: {row['title']}. 요청 {total}{unit}, 완성 {made}{unit}, 차감 {money['charged']}크레딧, 환불 {money['refunded']}크레딧"
              + (f", 남은 잔액 {balance}크레딧" if balance is not None else "") + ")"
-             + ("\n못 만든 이유(뚝딱이 알려 준 것): " + " / ".join(reasons) if reasons else ""))
+             + ("\n못 만든 이유(뚝딱이 알려 준 것): " + " / ".join(reasons) if reasons else "")
+             + ("\n" + itemcheck.facts(review) if review else ""))
     workflows.add_event_message(row["thread_id"], facts, {**outcome, "kind": "generation_done", "material": kind, "task_id": task_id, "status": status})
     db.notify("task_done", {"done": "다 만들었어요", "cancelled": "그만뒀어요", "failed": "만들지 못했어요"}[status], headline,
               {"task_id": task_id, "thread_id": row["thread_id"]})
@@ -1433,7 +1437,8 @@ def items_for(task_id: int) -> dict:
     items = tukddak.sheet_items(row["outcome"]["sheet_id"], kind)
     if kind == "workbook":
         items = [x for x in items if x.get("generation_status") == "success"]
-    return {"title": row["title"], "kind": kind, "url": row["outcome"].get("url"), "items": view_items(items, kind)}
+    return {"title": row["title"], "kind": kind, "url": row["outcome"].get("url"),
+            "items": itemcheck.marks(row["outcome"].get("review"), view_items(items, kind), items)}
 
 
 # ---------------------------------------------------------------- 먼저 건네는 제안

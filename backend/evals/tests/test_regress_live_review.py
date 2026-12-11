@@ -46,7 +46,7 @@ def shown(*lines):
 
 def test_scenes_are_listed():
     ids = [s.id for s in pick(None)]
-    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 28
+    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 30
 
 
 def scene_checks(name, t):

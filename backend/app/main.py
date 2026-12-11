@@ -722,6 +722,16 @@ def cancel_task(task_id: int) -> dict:
     return {"ok": workflows.cancel_task(task_id)}
 
 
+@app.post("/api/generations/{task_id}/review/seen")
+def generation_review_seen(task_id: int) -> dict:
+    """확인해 달라던 문항을 선생님이 봤다. 맡긴 일의 '확인이 필요해요'에서 내린다(보류한 문항과 까닭은 결과 카드에 그대로 남는다)."""
+    got = db.q("""update tasks set outcome = jsonb_set(outcome, '{review,seen}', 'true'::jsonb), updated_at=now()
+                  where id=:i and user_id=:u and kind='generation' and outcome->'review' is not null returning id""", i=task_id, u=db.uid())
+    if not got:
+        raise HTTPException(404)
+    return {"ok": True}
+
+
 @app.get("/api/generations/{task_id}/items")
 def generation_items(task_id: int) -> dict:
     """뚝딱에서 만든 자료의 문항(휴대폰에서 넘겨 보는 화면용). 선생님의 뚝딱 로그인으로 지금 읽어 온다."""

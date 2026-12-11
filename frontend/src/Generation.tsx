@@ -139,6 +139,7 @@ export function GenResultCard({ o, taskId }: { o: Json; taskId: number }) {
         <div><b>{o.title}</b><small className="muted">{sub}</small></div>
       </div>
       {o.reasons?.length > 0 && <small className="muted reasons">{o.reasons.join(' ')}</small>}
+      {made > 0 && <ReviewNote r={o.review} unit={o.unit} />}
       {made > 0 && o.first && <div className="card-detail"><Question q={o.first} short /></div>}
       {(o.charged > 0 || o.refunded > 0) && (
         <small className="muted">크레딧 {Number(o.net).toLocaleString()} 사용{o.refunded > 0 ? ` (${Number(o.refunded).toLocaleString()} 환불)` : ''}{o.balance != null ? ` · 남은 크레딧 ${Number(o.balance).toLocaleString()}` : ''}</small>
@@ -153,6 +154,26 @@ export function GenResultCard({ o, taskId }: { o: Json; taskId: number }) {
       )}
       {made > 0 && o.url && <a className="text-btn open-web" href={o.url} target="_blank" rel="noreferrer">뚝딱에서 열기 (PC)</a>}
       {viewing && <Viewer taskId={taskId} title={o.title} url={o.url} hwpx={hwpx} onClose={() => setViewing(false)} />}
+    </div>
+  )
+}
+
+/** 만든 문항을 풀어 본 결과: 선생님이 한 번 봐야 할 문항과 그 까닭. 틀렸다고 하지 않고 확인해 달라고 한다(풀어 본 쪽도 틀릴 수 있다).
+ *  보류가 없으면 몇 문항을 풀어 봤는지만 적는다. 풀어 보지 않은 문항이 있으면 그것도 적는다(다 봤다고 읽히지 않게). */
+export function ReviewNote({ r, unit }: { r?: Json; unit: string }) {
+  if (!r) return null
+  const held: Json[] = r.held ?? []
+  const rest: number = (r.skipped ?? 0) + (r.unsure ?? 0)
+  if (held.length === 0) {
+    if (!r.solved) return null
+    return <small className="muted review-line">객관식 {r.solved}{unit}을 풀어 봤고 정답표와 다른 답은 없었어요{rest > 0 ? ` · ${rest}${unit}은 풀어 보지 않았어요` : ''}</small>
+  }
+  return (
+    <div className="review-held" role="note">
+      <b>{held.length}{unit}은 한 번 확인해 주세요</b>
+      <ul>{held.slice(0, 6).map((h) => <li key={h.no}><span>{h.no}번</span>{h.why}</li>)}</ul>
+      {held.length > 6 && <small className="muted">그 밖에 {held.length - 6}{unit}이 더 있어요. 문항 넘겨 보기에서 볼 수 있어요.</small>}
+      <small className="muted">정답표와 견줘 풀어 본 결과예요. 틀렸다는 뜻은 아니에요{rest > 0 ? ` · ${rest}${unit}은 풀어 보지 않았어요` : ''}</small>
     </div>
   )
 }
@@ -182,7 +203,15 @@ function Viewer({ taskId, title, url, hwpx, onClose }: { taskId: number; title: 
       <div className="viewer-body">
         {error && <p className="empty">{error}</p>}
         {items && items.length === 0 && !error && <p className="empty">볼 수 있는 문항이 없어요.</p>}
+        {q?.check?.state === 'held' && (
+          <div className="review-held" role="note">
+            <b>한 번 확인해 주세요</b>
+            <p>{q.check.why}</p>
+            {q.check.note && <small className="muted">{q.check.note}</small>}
+          </div>
+        )}
         {q && <Question q={q} answer={answer} />}
+        {q?.check?.state === 'ok' && <small className="muted review-line">풀어 보니 정답표와 같은 답이 나왔어요</small>}
         {q && (q.answer || q.explanation) && (
           <button type="button" className="text-btn" onClick={() => setAnswer(!answer)}>{answer ? '정답과 해설 접기' : '정답과 해설 보기'}</button>
         )}
