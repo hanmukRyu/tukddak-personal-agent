@@ -23,6 +23,19 @@ STAGE_ENV = {
 }
 LOGIN_EMAILS = "first@example.invalid,second@example.invalid"
 SERVICE_URL = "https://offline-agent.invalid"
+PUBLIC_URL = "https://offline-agent-123.asia-northeast3.run.app"
+EXPECTED_ENV = STAGE_ENV | {"REQUIRE_LOGIN": "1", "PUBLIC_BASE_URL": PUBLIC_URL,
+                            "BROWSER_MODE": "playwright", "LOGIN_ALLOWED_EMAILS": LOGIN_EMAILS}
+EXPECTED_SECRETS = {
+    "DATABASE_URL": "offline-agent-database-url:latest",
+    "DBOS_SYSTEM_DATABASE_URL": "offline-agent-dbos-url:latest",
+    "OPENAI_API_KEY": "tukddak-staging-openai-key:latest",
+    "GEMINI_API_KEY": "exam-agent-gemini-key:latest",
+    "SESSION_SECRET": "offline-agent-session-secret:latest",
+    "TOKEN_ENCRYPTION_KEY": "offline-agent-token-key:latest",
+    "LOGIN_SEAL_PRIVATE_KEY": "offline-agent-login-seal-key:latest",
+    "TOSS_SECRET_KEY": "offline-agent-toss-secret-key:latest",
+}
 
 FAKE_GCLOUD = r'''
 import json, os, sys
@@ -59,9 +72,14 @@ elif not quiet and args[:3] == ["run", "revisions", "describe"] and args[4:] == 
     result = cloud["revisions"][args[3]]
 elif not quiet and (args == ["builds", "list", "--ongoing"] or args[:2] == ["logging", "read"]):
     result = []
+elif not quiet and args == ["projects", "describe", project]:
+    result = {"projectNumber": "123"}
 elif quiet and args[:2] == ["secrets", "describe"]:
     assert args[2] in [f"{service}-{s}" for s in ("token-key", "login-seal-key", "toss-secret-key")]
 elif quiet and args == ["projects", "describe", project, "--format=value(projectNumber)"]:
+    if os.environ.get("CHANGE_ENV_AFTER_GUARD"):
+        env_file = root / "candidate/.env"
+        env_file.write_text(env_file.read_text().replace("LLM_MODEL=fixture-model\n", "LLM_MODEL=unapproved-model\n"))
     print("123")
 elif quiet and args[:2] == ["builds", "submit"]:
     _, _, tag, image, timeout, source = args
@@ -80,8 +98,15 @@ elif quiet and args[:3] == ["run", "deploy", service]:
     assert secrets["TOSS_SECRET_KEY"] == f"{service}-toss-secret-key:latest"
     prefix, sep, serialized = flags["--set-env-vars"].split("^", 2)
     assert not prefix and sep == "|", sys.argv
-    env = [dict(zip(("name", "value"), entry.split("=", 1))) for entry in serialized.split(sep)]
-    spec = {"containers": [{"image": "offline-image@sha256:" + "f" * 64, "env": env}]}
+    env = dict(entry.split("=", 1) for entry in serialized.split(sep))
+    (root / "published.json").write_text(json.dumps({"env": env, "secrets": secrets}))
+    entries = [
+        {"name": name, "value": value} for name, value in env.items()
+    ] + [
+        {"name": name, "valueFrom": {"secretKeyRef": {"name": secret, "key": version}}}
+        for name, ref in secrets.items() for secret, version in [ref.rsplit(":", 1)]
+    ]
+    spec = {"containers": [{"image": "offline-image@sha256:" + "f" * 64, "env": entries}]}
     revision = "deployed-revision"
     cloud["revisions"][revision] = {
         "metadata": {"name": revision, "creationTimestamp": "2022-01-01T00:00:00Z",
@@ -128,7 +153,8 @@ class DeploySkillFlowTests(unittest.TestCase):
         self.state = self.root / "approval.json"
         self.bin.mkdir()
         (self.repo / "ops").mkdir(parents=True)
-        shutil.copyfile(ROOT / "ops/deploy-gcloud.sh", self.repo / "ops/deploy-gcloud.sh")
+        for name in ("deploy-gcloud.sh", "deploy_config.py"):
+            shutil.copyfile(ROOT / "ops" / name, self.repo / "ops" / name)
         (self.repo / "Dockerfile").write_text("FROM scratch\n")
         (self.repo / ".gitignore").write_text("/.env\n")
         (self.repo / ".env").write_text("".join(f"{k}={v}\n" for k, v in STAGE_ENV.items()))
@@ -172,12 +198,11 @@ os.execv({git!r}, [{git!r}, *args])
         script.chmod(0o755)
 
     def seed_cloud(self, sha):
-        spec = {"containers": [{
-            "image": f"offline-image:{sha}",
-            "env": [{"name": k, "value": v} for k, v in
-                    (STAGE_ENV | {"LOGIN_ALLOWED_EMAILS": LOGIN_EMAILS,
-                                  "TOSS_CLIENT_KEY": "test_old_fixture"}).items()],
-        }]}
+        env = [{"name": k, "value": v} for k, v in (EXPECTED_ENV | {"TOSS_CLIENT_KEY": "test_old_fixture"}).items()]
+        for name, ref in EXPECTED_SECRETS.items():
+            secret, version = ref.rsplit(":", 1)
+            env.append({"name": name, "valueFrom": {"secretKeyRef": {"name": secret, "key": version}}})
+        spec = {"containers": [{"image": f"offline-image:{sha}", "env": env}]}
         ready = {"type": "Ready", "status": "True"}
         status = {
             "latestCreatedRevisionName": "old-revision",
@@ -207,9 +232,9 @@ os.execv({git!r}, [{git!r}, *args])
     def assert_pass(self, result):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def approve(self):
+    def approve(self, **env):
         result = self.run_cmd(sys.executable, CHECKER, "before", "--env", "staging",
-                              "--record-state", self.state)
+                              "--record-state", self.state, **env)
         self.assert_pass(result)
         self.assertIn("TOSS_CLIENT_KEY", result.stdout)
         self.assertTrue(self.state.is_file())
@@ -219,9 +244,14 @@ os.execv({git!r}, [{git!r}, *args])
                             DEPLOY_CHECK_SCRIPT=str(CHECKER), DEPLOY_CHECK_STATE=str(self.state),
                             DEPLOY_CHECK_ENV="staging", **env)
 
+    def cloud_calls(self):
+        return [json.loads(line)[:2] for line in (self.root / "gcloud.jsonl").read_text().splitlines()]
+
     def test_approved_same_sha_config_change_passes_after_check_on_new_revision(self):
         self.approve()
         self.assert_pass(self.deploy())
+        published = json.loads((self.root / "published.json").read_text())
+        self.assertEqual(published, {"env": EXPECTED_ENV, "secrets": EXPECTED_SECRETS})
         result = self.run_cmd(sys.executable, CHECKER, "after", "--env", "staging",
                               "--expect-state", self.state)
         self.assert_pass(result)
@@ -232,6 +262,23 @@ os.execv({git!r}, [{git!r}, *args])
         result = self.deploy(DRIFT_DURING_BUILD="1")
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("검토했던 배포 입력이나 서버 상태가 바뀌었어요", result.stdout)
-        calls = [json.loads(line)[:2] for line in (self.root / "gcloud.jsonl").read_text().splitlines()]
+        calls = self.cloud_calls()
         self.assertIn(["builds", "submit"], calls)
         self.assertNotIn(["run", "deploy"], calls)
+
+    def test_ci_bypass_added_after_approval_blocks_before_build(self):
+        self.approve(SKIP_CHECKS="0")
+        result = self.deploy(SKIP_CHECKS="1")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("검토했던 배포 입력이나 서버 상태가 바뀌었어요", result.stdout)
+        self.assertNotIn(["builds", "submit"], self.cloud_calls())
+
+    def test_env_change_after_last_guard_cannot_publish_unapproved_model(self):
+        self.approve()
+        result = self.deploy(CHANGE_ENV_AFTER_GUARD="1")
+        self.assertIn("LLM_MODEL=unapproved-model\n", (self.repo / ".env").read_text())
+        if ["run", "deploy"] in self.cloud_calls():
+            published = json.loads((self.root / "published.json").read_text())
+            self.assertEqual(published["env"]["LLM_MODEL"], STAGE_ENV["LLM_MODEL"])
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)

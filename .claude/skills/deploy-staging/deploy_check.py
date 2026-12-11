@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import stat
 import subprocess
 import sys
@@ -33,8 +34,13 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-ENV_KEYS = ("LLM_MODEL", "LLM_SMALL_MODEL", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY")   # 비면 로그인이나 모델이 안 되는 서버가 된다
-FROM_ENV_FILE = ENV_KEYS + ("TOSS_CLIENT_KEY",)
+MANIFEST_PATH = Path("ops/deploy_config.py")
+MANIFEST = Path(__file__).resolve().parents[3] / MANIFEST_PATH
+MANIFEST_DIGEST = hashlib.sha256(MANIFEST.read_bytes()).hexdigest()
+CONFIG = runpy.run_path(str(MANIFEST))
+ENV_KEYS = CONFIG["ENV_KEYS"]
+FROM_ENV_FILE = CONFIG["FROM_ENV_FILE"]
+read_env = CONFIG["read_env"]
 SQL_NOTE = "run.googleapis.com/cloudsql-instances"
 # stage 서버에 올릴 설정을 개발용 .env 와 따로 둘 때의 자리. stage 에만 켜는 값(크레딧 충전의 TOSS_CLIENT_KEY)이 여기 있다.
 # 개발용 .env 에 넣으면 app/config.py 가 그것을 읽어 로컬 테스트와 로컬 서버까지 바뀐다.
@@ -80,41 +86,8 @@ def deploy_script(root):
     return (Path(root) / "ops" / "deploy-gcloud.sh").read_text(encoding="utf-8")
 
 
-def deploy_env_names(script):
-    """지원하는 리터럴 envs 형식만 읽는다. 셸을 실행하거나 키 목록을 추정하지 않는다."""
-    active = "\n".join(line for line in script.splitlines() if not line.lstrip().startswith("#"))
-    assignments = re.findall(r"(?<![\w$])envs\+?=", active)
-    literal = re.findall(r'^\s*envs="\^\|\^([^"\n]+)"\s*$', active, re.M)
-    setter = re.findall(r'--set-env-vars(?:=|\s)', active)
-    if len(assignments) == len(literal) == len(setter) == 1 and '--set-env-vars="$envs"' in active:
-        entries = re.split(r"\|(?=[A-Z_][A-Z0-9_]*=)", literal[0])
-        names = set()
-        for entry in entries:
-            name, _, value = entry.partition("=")
-            if (not re.fullmatch(r"[A-Z_][A-Z0-9_]*", name) or name in names
-                    or not re.fullmatch(r"[a-zA-Z0-9_.:-]+|\$\{url\}|\$\{LOGIN_ALLOWED_EMAILS:-\}|"
-                                        rf"\$\(env_of {re.escape(name)}(?: \|\| true)?\)", value)
-                    or (name in FROM_ENV_FILE and not value.startswith("$(env_of "))
-                    or (name == "LOGIN_ALLOWED_EMAILS" and value != '${LOGIN_ALLOWED_EMAILS:-}')):
-                break
-            names.add(name)
-        else:
-            if names >= {*FROM_ENV_FILE, "LOGIN_ALLOWED_EMAILS"}:
-                return names
-    raise RuntimeError("ops/deploy-gcloud.sh 에서 배포할 환경 변수 목록을 안전하게 읽지 못했어요.")
-
-
-def read_env(path):
-    """스크립트의 env_of 와 같은 방식으로 읽는다: 그 이름으로 시작하는 마지막 줄의 '=' 뒤 전부."""
-    if not os.path.exists(path):
-        return None
-    values = {}
-    # grep/tail/cut 은 LF 만 줄 끝으로 취급한다.
-    for line in Path(path).read_bytes().decode("utf-8").split("\n"):
-        m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line)
-        if m:
-            values[m.group(1)] = m.group(2)
-    return values
+def read_deploy_env(root):
+    return read_env(os.environ.get("DEPLOY_ENV_FILE") or Path(root) / ".env")
 
 
 def gcloud_json(project, *args):
@@ -133,7 +106,26 @@ def plain_env(spec):
 
 
 def secret_env(spec):
-    return {e["name"]: e["valueFrom"]["secretKeyRef"]["name"] for e in container(spec).get("env", []) if "valueFrom" in e}
+    refs = {}
+    for env in container(spec).get("env", []):
+        if "valueFrom" in env:
+            ref = env["valueFrom"]["secretKeyRef"]
+            refs[env["name"]] = f"{ref['name']}:{ref.get('key', '')}"
+    return refs
+
+
+def env_projection(spec):
+    return {"env": plain_env(spec), "secrets": secret_env(spec)}
+
+
+def config_diff(previous, desired):
+    before, after = set(previous["env"]) | set(previous["secrets"]), set(desired["env"]) | set(desired["secrets"])
+    removed = sorted(before - after)
+    updated = sorted(
+        key for key in after
+        if any(previous[kind].get(key) != desired[kind].get(key) for kind in desired)
+    )
+    return updated, removed
 
 
 def image_sha(image):
@@ -229,21 +221,40 @@ def current_revision(state, live):
     return name if state["traffic"][name] == 100 and ready(rev, name, state) else ""
 
 
-def intended_env(env):
-    return {**{k: env.get(k, "") for k in FROM_ENV_FILE}, "LOGIN_ALLOWED_EMAILS": os.environ.get("LOGIN_ALLOWED_EMAILS", "")}
+def intended_config(a, cfg, env):
+    data, _ = gcloud_json(cfg["project"], "projects", "describe", cfg["project"])
+    number = str(data.get("projectNumber", "")) if isinstance(data, dict) else ""
+    if not re.fullmatch(r"[0-9]+", number):
+        raise RuntimeError("배포 대상 프로젝트 번호를 읽지 못했어요.")
+    url = f"https://{cfg['service']}-{number}.{cfg['region']}.run.app"
+    return CONFIG["build_config"](
+        env, cfg["service"], url, os.environ.get("DEPLOY_ENV") or a.env,
+        os.environ.get("LOGIN_ALLOWED_EMAILS", ""),
+    )
 
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def deployment_input(a, cfg, env, script):
+def bypasses():
+    return {name: os.environ.get(name) == "1" for name in ("SKIP_CHECKS", "ALLOW_DIRTY")}
+
+
+def deployment_input(a, cfg, env, desired, script):
     return {
         "root": cfg["root"], "env": a.env, "open_login": a.open_login, "candidate": a.sha,
         "target": [cfg[key] for key in ("project", "region", "service", "instance")],
-        "config": digest([env, intended_env(env), os.environ.get("DEPLOY_ENV") or a.env]),
+        "stage": [cfg[key] for key in ("default_project", "default_region", "default_service")],
+        "config": digest([env, desired, os.environ.get("DEPLOY_ENV") or a.env]),
+        "bypasses": bypasses(), "manifest": MANIFEST_DIGEST,
         "deployer": hashlib.sha256(script.encode()).hexdigest(), "checker": HELPER_DIGEST,
     }
+
+
+def candidate_module_matches(root):
+    path = Path(root) / MANIFEST_PATH
+    return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == MANIFEST_DIGEST
 
 
 def load_state(path):
@@ -254,7 +265,7 @@ def load_state(path):
             if not stat.S_ISREG(mode) or stat.S_IMODE(mode) != 0o600:
                 raise ValueError
             state = json.load(f)
-            if not isinstance(state, dict) or state.get("version") != 1:
+            if not isinstance(state, dict) or state.get("version") != 2:
                 raise ValueError
             if not isinstance(state["input"], dict) or type(state["setup"]) is not bool or not isinstance(state["revision"], str):
                 raise ValueError
@@ -336,11 +347,22 @@ def before(a, cfg):
     project, region, service, instance = cfg["project"], cfg["region"], cfg["service"], cfg["instance"]
     sha = a.sha
     script = deploy_script(cfg["root"])
-    names = deploy_env_names(script)
     if a.record_state or a.expect_state:
-        if not re.search(r"^check_approved_state\(\) \{", script, re.M) or len(re.findall(r"^  check_approved_state$", script, re.M)) != 2:
+        active = "\n".join(line for line in script.splitlines() if not line.lstrip().startswith("#"))
+        if (str(MANIFEST_PATH) not in active or not re.search(r"^check_approved_state\(\) \{", active, re.M)
+                or len(re.findall(r"^  check_approved_state$", active, re.M)) != 2):
             raise RuntimeError("이 커밋의 ops/deploy-gcloud.sh 는 검토 상태를 배포 전에 확인하지 않아요.")
+        if not candidate_module_matches(cfg["root"]):
+            raise RuntimeError("올릴 커밋의 배포 설정 모듈이 점검 쪽과 달라요.")
     baseline = load_state(a.expect_state) if a.expect_state else None
+    pinned = os.environ.get("DEPLOY_CANDIDATE_SHA")
+    if pinned and pinned != sha:
+        say("실패", "배포 스크립트가 고정한 커밋과 현재 HEAD 가 달라요.")
+        return
+    if a.record_state:
+        for name, enabled in bypasses().items():
+            if enabled:
+                say("주의", f"{name}=1 로 배포 전 검사를 건너뛰어요. 뜻한 변경인지 확인해 주세요.")
 
     # 1. 올릴 커밋
     fetch_origin()
@@ -355,7 +377,7 @@ def before(a, cfg):
         say("주의", f"main 에 없는 커밋이에요({git('rev-list', '--count', f'{main}..{sha}')}커밋 앞). 올리면 그동안 서버에는 main 이 없어요.")
 
     # 2. 이 폴더의 .env
-    env = read_env(os.path.join(cfg["root"], ".env"))
+    env = read_deploy_env(cfg["root"])
     has_env = env is not None
     if not has_env:
         say("실패", ".env 가 없어요. 이대로 올리면 로그인과 모델 설정이 빈 서버가 돼요. folder 로 배포용 폴더를 꺼내 주세요.")
@@ -374,10 +396,7 @@ def before(a, cfg):
     forced = os.environ.get("DEPLOY_ENV", "")
     if forced and forced != a.env:
         say("실패", f"셸의 DEPLOY_ENV 가 {a.env} 배포와 맞지 않아요.")
-    desired = intended_env(env)
-    invalid = [k for k, v in desired.items() if any(c in v for c in "|\n\x00")]
-    if invalid:
-        say("실패", "배포 환경 변수의 구분 문자 또는 널 문자가 설정값에 있어요: " + ", ".join(invalid))
+    desired = intended_config(a, cfg, env)
 
     # 3. 대상
     if a.env == "prod":
@@ -385,7 +404,7 @@ def before(a, cfg):
             say("실패", f"운영 배포인데 대상이 stage 서비스({service})예요. SERVICE 를 운영 서비스 이름으로 주어야 해요.")
         if instance == cfg["default_instance"]:
             say("실패", f"운영 배포인데 DB 인스턴스가 stage 것({instance})이에요. INSTANCE 를 운영 인스턴스로 주어야 해요.")
-        if not any(email.strip() for email in desired["LOGIN_ALLOWED_EMAILS"].split(",")):
+        if not any(email.strip() for email in desired["env"]["LOGIN_ALLOWED_EMAILS"].split(",")):
             say("주의" if a.open_login else "실패", "LOGIN_ALLOWED_EMAILS 가 비어 있어요. 이대로 올리면 뚝딱 운영 계정이면 누구나 들어와요."
                 + ("" if a.open_login else " 빠뜨린 것이면 변수를 주고, 누구나 들어오게 하기로 정한 것이면 --open-login 을 붙여 주세요."))
     elif service != cfg["default_service"] or instance != cfg["default_instance"]:
@@ -426,17 +445,20 @@ def before(a, cfg):
 
         # 5. 이 .env 로 올리면 바뀌는 설정
         if has_env:
-            existing = [plain_env(state["template"]), *(plain_env(r["spec"]) for r in live.values())]
-            changed = [k for k, value in desired.items() if any(v.get(k, "") != value for v in existing)]
-            removed = sorted(set().union(*existing) - names)
-            if any(v.get("SUPABASE_URL") not in ("", None, desired["SUPABASE_URL"]) for v in existing):
+            existing = [env_projection(spec) for spec in (state["template"], *(r["spec"] for r in live.values()))]
+            changed, removed = set(), set()
+            for current in existing:
+                altered, dropped = config_diff(current, desired)
+                changed.update(altered)
+                removed.update(dropped)
+            if any(v["env"].get("SUPABASE_URL") not in ("", None, desired["env"]["SUPABASE_URL"]) for v in existing):
                 say("실패", "이 .env 로 올리면 이 서비스가 로그인하는 Supabase 가 바뀌어요. stage 와 운영이 섞이는 길이에요.")
             if changed:
-                say("주의", "이 .env 로 올리면 서버에서 바뀌는 설정: " + ", ".join(changed) + ". 뜻한 변경인지 확인해 주세요.")
+                say("주의", "이 .env 로 올리면 서버에서 바뀌거나 추가되는 설정: " + ", ".join(sorted(changed)) + ". 뜻한 변경인지 확인해 주세요.")
             if removed:
-                say("주의", "배포하면 서버에서 삭제되는 환경 변수: " + ", ".join(removed) + ". 뜻한 삭제인지 확인해 주세요.")
+                say("주의", "배포하면 서버에서 삭제되는 환경 변수: " + ", ".join(sorted(removed)) + ". 뜻한 삭제인지 확인해 주세요.")
             if not changed and not removed:
-                say("OK", "확인한 .env·로그인 설정 변경이나 환경 변수 삭제는 없어요.")
+                say("OK", "확인한 환경 변수나 비밀값 연결 변경은 없어요.")
 
     builds, _ = gcloud_json(project, "builds", "list", "--ongoing")
     if not isinstance(builds, list):
@@ -447,12 +469,13 @@ def before(a, cfg):
         say("주의", f"이 서비스의 이미지를 지금 빌드하는 중인 것이 {len(mine)}개 있어요. 다른 세션이 배포하는 중일 수 있어요.")
 
     if a.env == "prod" and service != cfg["default_service"]:
-        stage, err = describe(project, region, cfg["default_service"])
+        stage_project, stage_region = cfg["default_project"], cfg["default_region"]
+        stage, err = describe(stage_project, stage_region, cfg["default_service"])
         if stage is None and "Cannot find service" not in err:
             say("실패", "stage 의 트래픽을 확인할 수 없어요. gcloud 로그인이나 권한을 봐 주세요.")
         if stage:
             stage_state = service_state(stage)
-            stage_live = serving(project, region, stage_state)
+            stage_live = serving(stage_project, stage_region, stage_state)
         stage_rev = current_revision(stage_state, stage_live) if stage_state else ""
         on_stage = stage_live[stage_rev]["sha"] if stage_rev else ""
         if on_stage == sha:
@@ -466,7 +489,7 @@ def before(a, cfg):
 
     if a.record_state or baseline:
         reviewed = {
-            "version": 1, "input": deployment_input(a, cfg, env, script), "setup": a.setup,
+            "version": 2, "input": deployment_input(a, cfg, env, desired, script), "setup": a.setup,
             "revision": state["created"] if state else "",
             "review": digest([main, state, live, history, mine, stage_state, stage_live]),
         }
@@ -508,12 +531,14 @@ def fetch(url, timeout=90):
 
 def after(a, cfg):
     project, region, service = cfg["project"], cfg["region"], cfg["service"]
-    env = read_env(os.path.join(cfg["root"], ".env"))
+    env = read_deploy_env(cfg["root"])
     if env is None or any(not env.get(k) for k in ENV_KEYS):
         say("실패", "이 폴더의 .env 에서 의도한 배포 설정을 확인하지 못했어요.")
         return
     baseline = load_state(a.expect_state) if a.expect_state else None
-    if baseline and (baseline["input"] != deployment_input(a, cfg, env, deploy_script(cfg["root"]))
+    desired = intended_config(a, cfg, env)
+    if baseline and (not candidate_module_matches(cfg["root"])
+                     or baseline["input"] != deployment_input(a, cfg, env, desired, deploy_script(cfg["root"]))
                      or (a.setup and not baseline["setup"])):
         say("실패", "커밋, 폴더, 대상 또는 설정이 검토했던 배포 입력과 달라요.")
         return
@@ -541,12 +566,12 @@ def after(a, cfg):
     live_sha = live[current]["sha"]
     spec = live[current]["spec"]
     say("OK" if live_sha == a.sha else "실패", f"서버의 커밋: {live_sha[:7] or '알 수 없음'} (이 폴더의 커밋: {a.sha[:7]})")
-    live_env = plain_env(spec)
-    mismatch = [k for k, v in intended_env(env).items() if live_env.get(k, "") != v]
+    changed, removed = config_diff(env_projection(spec), desired)
+    mismatch = sorted(set(changed + removed))
     if mismatch:
         say("실패", "트래픽을 받는 리비전의 설정이 배포 입력과 달라요: " + ", ".join(mismatch))
     else:
-        say("OK", "트래픽을 받는 리비전의 .env·로그인 설정이 배포 입력과 맞아요.")
+        say("OK", "트래픽을 받는 리비전의 환경 변수와 비밀값 연결이 배포 입력과 맞아요.")
     revs = revisions(project, region, service)
 
     # 2. 로그인 설정과 첫 화면
@@ -624,6 +649,7 @@ def main():
         os.chdir(root)
         d = script_defaults(root)
         cfg = {"root": root, "prod_mark": d["PROD_MARK"], "default_service": d["SERVICE"], "default_instance": d["INSTANCE"],
+               "default_project": d["PROJECT_ID"], "default_region": d["REGION"],
                "project": os.environ.get("PROJECT_ID") or d["PROJECT_ID"], "region": os.environ.get("REGION") or d["REGION"],
                "service": os.environ.get("SERVICE") or d["SERVICE"], "instance": os.environ.get("INSTANCE") or d["INSTANCE"]}
         if a.when in ("folder", "cleanup"):

@@ -5,6 +5,8 @@ import copy
 import importlib.util
 import io
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,8 +26,13 @@ OLD_REV = "stage-00001"
 NEW_REV = "stage-00002"
 
 
-def revision(name, sha=CANDIDATE, *, ready=True, env=None, digest_image=False):
+def revision(name, sha=CANDIDATE, *, ready=True, config=None, digest_image=False):
     image = f"example.invalid/image:{sha}"
+    config = config or {"env": {}, "secrets": {}}
+    refs = []
+    for key, value in config["secrets"].items():
+        secret, version = value.rsplit(":", 1)
+        refs.append({"name": key, "valueFrom": {"secretKeyRef": {"name": secret, "key": version}}})
     return {
         "metadata": {
             "name": name,
@@ -34,7 +41,7 @@ def revision(name, sha=CANDIDATE, *, ready=True, env=None, digest_image=False):
         },
         "spec": {"containers": [{
             "image": "example.invalid/image@sha256:1234" if digest_image else image,
-            "env": [{"name": k, "value": v} for k, v in (env or {}).items()],
+            "env": [{"name": k, "value": v} for k, v in config["env"].items()] + refs,
         }]},
         "status": {"conditions": [{"type": "Ready", "status": "True" if ready else "False"}]},
     }
@@ -59,15 +66,24 @@ class DeployCheckTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.state = Path(tmp.name) / "review.json"
+        root = self.state.with_name("candidate")
+        (root / "ops").mkdir(parents=True)
+        (root / check.MANIFEST_PATH).write_bytes(check.MANIFEST.read_bytes())
+        (root / "ops/deploy-gcloud.sh").write_text(
+            'check_approved_state() {\n  true\n}\n'
+            'prepare() {\n  check_approved_state\n}\n'
+            'deploy() {\n  check_approved_state\n  python3 ops/deploy_config.py env\n}\n'
+        )
         self.cfg = dict(
-            root=str(ROOT), prod_mark="production", default_service="stage",
+            root=str(root), prod_mark="production", default_service="stage",
+            default_project="stage-project", default_region="stage-region",
             default_instance="stage-db", project="test-project", region="test-region",
             service="stage", instance="stage-db",
         )
         self.env = {k: "offline-fixture" for k in check.FROM_ENV_FILE}
         self.env["SUPABASE_URL"] = "https://staging.example.invalid"
-        self.old = revision(OLD_REV, env={**self.env, "LOGIN_ALLOWED_EMAILS": ""})
-        self.new = revision(NEW_REV, env={**self.env, "LOGIN_ALLOWED_EMAILS": ""})
+        self.old = revision(OLD_REV, config=self.config())
+        self.new = revision(NEW_REV, config=self.config())
         self.revlist = [self.old]
         self.describe = {"stage": (service(self.old), "")}
         self.images = {OLD_REV: self.old, NEW_REV: self.new}
@@ -75,12 +91,14 @@ class DeployCheckTests(unittest.TestCase):
         self.builds = []
         self.errors = {}
         self.git_calls = []
+        self.cloud_calls = []
+        self.read_paths = []
         self.args = SimpleNamespace(
             sha=CANDIDATE, env="staging", open_login=False, setup=False,
             record_state=None, expect_state=None,
         )
         for target, replacement in {
-            "read_env": lambda *_: self.env.copy(),
+            "read_env": self.read_env,
             "git": self.git,
             "run": self.run_command,
             "gcloud_json": self.gcloud,
@@ -99,6 +117,15 @@ class DeployCheckTests(unittest.TestCase):
             return self.main
         return ""
 
+    def config(self, service="stage", deploy_env="staging"):
+        return check.CONFIG["build_config"](
+            self.env, service, f"https://{service}-123.test-region.run.app", deploy_env, "",
+        )
+
+    def read_env(self, path):
+        self.read_paths.append(Path(path))
+        return self.env.copy()
+
     def run_command(self, *args, check=True):
         if args[:2] == ("git", "fetch") and "fetch" in self.errors:
             if check:
@@ -108,6 +135,9 @@ class DeployCheckTests(unittest.TestCase):
         return SimpleNamespace(returncode=0)
 
     def gcloud(self, project, *args):
+        self.cloud_calls.append((project, *args))
+        if args[:2] == ("projects", "describe"):
+            return {"projectNumber": "123"}, ""
         if args[:3] == ("run", "services", "describe"):
             return self.describe[args[3]]
         if args[:3] == ("run", "revisions", "describe"):
@@ -131,8 +161,8 @@ class DeployCheckTests(unittest.TestCase):
         self.args.env = "prod"
         self.cfg.update(service="prod", instance="prod-db")
         self.env["SUPABASE_URL"] = "https://production.example.invalid"
-        self.describe["prod"] = (service(revision("prod-rev", env=self.env)), "")
-        self.images["prod-rev"] = revision("prod-rev", env=self.env)
+        self.images["prod-rev"] = revision("prod-rev", config=self.config("prod", "prod"))
+        self.describe["prod"] = (service(self.images["prod-rev"]), "")
 
     def record(self):
         self.args.record_state = str(self.state)
@@ -181,15 +211,69 @@ class DeployCheckTests(unittest.TestCase):
         self.assertNotIn("do-not-print-this-value", out)
         self.assertNotIn("서버의 설정은 그대로", out)
 
-    def test_replacement_parser_fails_closed_on_runtime_overrides(self):
-        script = (ROOT / "ops/deploy-gcloud.sh").read_text()
-        names = check.deploy_env_names(script)
-        self.assertIn("TOSS_CLIENT_KEY", names)
-        self.assertNotIn("LLM_BASE_URL", names)
-        with self.assertRaises(RuntimeError):
-            check.deploy_env_names(script + '\nenvs="$something"\n')
-        with self.assertRaises(RuntimeError):
-            check.deploy_env_names(script.replace("LLM_MODEL=$(env_of LLM_MODEL)", "LLM_MODEL=$(env_of LLM_SMALL_MODEL)"))
+    def test_manifest_diff_includes_plain_constants_and_secret_refs(self):
+        current = self.old["spec"]["containers"][0]["env"]
+        next(e for e in current if e["name"] == "REQUIRE_LOGIN")["value"] = "hidden-config"
+        next(e for e in current if e["name"] == "GEMINI_API_KEY")["valueFrom"]["secretKeyRef"]["key"] = "42"
+        current += [
+            {"name": "LEGACY_SECRET", "valueFrom": {"secretKeyRef": {"name": "hidden-legacy", "key": "latest"}}},
+        ]
+        out = self.call()
+        for name in ("REQUIRE_LOGIN", "GEMINI_API_KEY", "LEGACY_SECRET"):
+            self.assertIn(name, out)
+        self.assertNotIn("hidden-", out)
+
+    def test_prod_promotion_reads_default_stage_coordinates(self):
+        self.configure_prod()
+        os.environ["LOGIN_ALLOWED_EMAILS"] = "teacher@example.invalid"
+        self.call()
+        self.assertIn(
+            ("stage-project", "run", "services", "describe", "stage", "--region=stage-region"),
+            self.cloud_calls,
+        )
+
+    def test_revalidation_binds_bypasses_and_pinned_head_and_reads_snapshot(self):
+        os.environ["SKIP_CHECKS"] = "1"
+        self.args.record_state = str(self.state)
+        out = self.call()
+        self.assertIn("SKIP_CHECKS", out)
+        self.args.record_state = None
+        self.args.expect_state = str(self.state)
+        frozen = self.state.with_name("frozen.env")
+        os.environ["DEPLOY_ENV_FILE"] = str(frozen)
+        self.call()
+        self.assertFalse(check.FAILED)
+        self.assertIn(frozen, self.read_paths)
+        os.environ["ALLOW_DIRTY"] = "1"
+        self.call()
+        self.assertTrue(check.FAILED)
+        del os.environ["ALLOW_DIRTY"]
+        os.environ["DEPLOY_CANDIDATE_SHA"] = PREVIOUS
+        self.call()
+        self.assertTrue(check.FAILED)
+
+    def test_guard_rejects_candidate_manifest_not_used_by_checker(self):
+        (Path(self.cfg["root"]) / check.MANIFEST_PATH).write_text("# changed candidate module\n")
+        self.args.record_state = str(self.state)
+        with self.assertRaisesRegex(RuntimeError, "배포 설정 모듈"):
+            self.call()
+        self.assertFalse(self.state.exists())
+
+    def test_shared_manifest_serializes_env_and_optional_test_secret(self):
+        env_file = self.state.with_name("fixture.env")
+        env_file.write_text("TOSS_CLIENT_KEY=old\nTOSS_CLIENT_KEY=test_fixture\nTOSS_SECRET_KEY=do-not-emit\n")
+        cli = (sys.executable, str(ROOT / "ops/deploy_config.py"))
+        args = ("--", str(env_file), "stage", "https://example.invalid", "staging", "first@example.invalid,second@example.invalid")
+        actual = subprocess.check_output([*cli, "env", *args], text=True).strip()
+        self.assertTrue(actual.startswith("^|^"))
+        self.assertIn("|TOSS_CLIENT_KEY=test_fixture|", actual)
+        self.assertIn("LOGIN_ALLOWED_EMAILS=first@example.invalid,second@example.invalid", actual)
+        bindings = subprocess.check_output([*cli, "secrets", *args], text=True).strip()
+        self.assertIn("TOSS_SECRET_KEY=stage-toss-secret-key:latest", bindings)
+        self.assertNotIn("do-not-emit", bindings)
+        env_file.write_text("TOSS_CLIENT_KEY=live_fixture\n")
+        bindings = subprocess.check_output([*cli, "secrets", *args], text=True).strip()
+        self.assertNotIn("TOSS_SECRET_KEY", bindings)
 
     def test_revision_list_error_is_not_empty_history(self):
         self.errors["revisions"] = "permission denied"
@@ -275,6 +359,19 @@ class DeployCheckTests(unittest.TestCase):
                 self.assertTrue(check.FAILED, out)
                 self.assertIn(key, out)
                 self.assertNotIn("unexpected-value", out)
+
+    def test_after_rejects_wrong_secret_version_or_extra_plain_setting(self):
+        self.record()
+        self.describe["stage"] = (service(self.new), "")
+        self.revlist.insert(0, self.new)
+        current = self.new["spec"]["containers"][0]["env"]
+        next(e for e in current if e["name"] == "OPENAI_API_KEY")["valueFrom"]["secretKeyRef"]["key"] = "12"
+        current.append({"name": "LEGACY_SETTING", "value": "do-not-print"})
+        out = self.call("after")
+        self.assertTrue(check.FAILED, out)
+        self.assertIn("OPENAI_API_KEY", out)
+        self.assertIn("LEGACY_SETTING", out)
+        self.assertNotIn("do-not-print", out)
 
 
 if __name__ == "__main__":

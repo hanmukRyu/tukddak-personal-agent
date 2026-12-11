@@ -18,6 +18,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+deploy_mode="${1:-deploy}"
+snapshot=""
+input_snapshot=""
+if [ "$deploy_mode" = deploy ] || [ "$deploy_mode" = setup ]; then
+  # 공유 stage.env 를 다시 읽지 않는다. 검사와 실제 배포는 이 호출만의 같은 사본을 쓴다.
+  input_snapshot="$(mktemp -d "${TMPDIR:-/tmp}/tukddak-deploy-input.XXXXXXXX")"
+  trap '[ -z "$snapshot" ] || rm -rf -- "$snapshot"; rm -rf -- "$input_snapshot"' EXIT
+  cp -- "${DEPLOY_ENV_FILE:-.env}" "$input_snapshot/.env"
+  chmod 400 "$input_snapshot/.env"
+  export DEPLOY_ENV_FILE="$input_snapshot/.env"
+  DEPLOY_CANDIDATE_SHA="$(git rev-parse --verify HEAD)"
+  export DEPLOY_CANDIDATE_SHA
+fi
+
 PROJECT_ID="${PROJECT_ID:-gen-lang-client-0669769536}"
 REGION="${REGION:-asia-northeast3}"
 SERVICE="${SERVICE:-tukddak-personal-agent}"
@@ -32,7 +46,7 @@ S_TOKEN="${SERVICE}-token-key"   # 선생님의 뚝딱 로그인 토큰과 맡�
 S_SEAL="${SERVICE}-login-seal-key"   # 선생님이 맡긴 사이트 비밀번호(화면에서 암호화한 봉투)를 여는 개인키(RSA-3072). 로그인 부품(backend/app/loginbox)만 읽는다. 바꾸면 모두 다시 맡겨야 한다
 S_TOSS="${SERVICE}-toss-secret-key"   # 토스 테스트 비밀 열쇠(test_…). 테스트 열쇠로 충전 화면을 붙였을 때만 쓴다. 라이브 결제의 승인은 뚝딱이 하므로 비밀 열쇠가 필요 없다
 G() { gcloud --project="$PROJECT_ID" --quiet "$@"; }
-env_of() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- ; }
+env_of() { grep -E "^$1=" "${DEPLOY_ENV_FILE:-.env}" | tail -1 | cut -d= -f2- ; }
 
 # 모델 키. 뚝딱 에이전트처럼 OpenAI 와 Gemini 를 직접 부르고, 키도 뚝딱 에이전트의 비밀값을 그대로 읽는다(.env 의 키를 따로 올리지 않는다).
 #   OpenAI: stage 는 tukddak-staging-openai-key, 운영은 exam-agent-openai-key (Doppler tukddak 의 stg·prd OPENAI_API_KEY 와 같은 값)
@@ -41,15 +55,16 @@ env_of() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- ; }
 if [ -z "${DEPLOY_ENV:-}" ]; then
   case "$(env_of SUPABASE_URL)" in *wrkrikojpklgpqeytkou*) DEPLOY_ENV=prod ;; *) DEPLOY_ENV=staging ;; esac
 fi
-case "$DEPLOY_ENV" in
-  staging) S_OPENAI="tukddak-staging-openai-key" ;;
-  prod) S_OPENAI="exam-agent-openai-key" ;;
-  *) echo "DEPLOY_ENV 는 staging 또는 prod 여야 해요: ${DEPLOY_ENV}"; exit 1 ;;
-esac
-S_GEMINI="exam-agent-gemini-key"
+model_keys="$(python3 ops/deploy_config.py model-secrets "$DEPLOY_ENV")"
+read -r S_OPENAI S_GEMINI <<< "$model_keys"
 
 put_secret() {   # put_secret <이름>  (값은 표준 입력으로)
-  G secrets describe "$1" >/dev/null 2>&1 || G secrets create "$1" --replication-policy=automatic >/dev/null
+  if [ "$deploy_mode" = setup ]; then
+    # 계정이 지워진 부분 설치여도 남아 있는 연결 비밀값에 새 암호를 덮지 않는다.
+    G secrets create "$1" --replication-policy=automatic >/dev/null
+  else
+    G secrets describe "$1" >/dev/null 2>&1 || G secrets create "$1" --replication-policy=automatic >/dev/null
+  fi
   G secrets versions add "$1" --data-file=- >/dev/null
   G secrets add-iam-policy-binding "$1" --member="serviceAccount:${SA}" --role=roles/secretmanager.secretAccessor >/dev/null
   echo "  비밀값 올림: $1"
@@ -64,7 +79,9 @@ setup() {
     exit 1
   fi
   echo "== 서비스 계정"
-  G iam service-accounts describe "$SA" >/dev/null 2>&1 || G iam service-accounts create "$SERVICE" --display-name="뚝딱 개인 비서 (Cloud Run)" >/dev/null
+  # 프로젝트·서비스별 첫 설치를 원자적으로 선점한다. DB 인스턴스가 다른 경쟁 설치도 막는다.
+  # 기존 계정은 부분 설치/복구일 수 있으므로 자동 재사용하지 않는다.
+  G iam service-accounts create "$SERVICE" --display-name="뚝딱 개인 비서 (Cloud Run)" >/dev/null
   G projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:${SA}" --role=roles/cloudsql.client --condition=None >/dev/null
   echo "== 데이터베이스와 사용자"
   for db in agent agent_dbos_sys; do
@@ -147,33 +164,32 @@ check_approved_state() {
 }
 
 prepare_deployment() {
-  preflight
+  # 검사 우회 변수도 승인 입력이다. CI/dirty 검사에서 사용하기 전에 바뀌지 않았는지 본다.
   check_approved_state
+  preflight
   # 작업 폴더, ignored 파일(.env, .local 등), 이후의 HEAD 변경이 빌드에 섞이지 않게 한다.
   snapshot="$(mktemp -d "${TMPDIR:-/tmp}/tukddak-deploy.XXXXXXXX")"
-  trap 'rm -rf -- "$snapshot"' EXIT
   git archive --format=tar "$sha" | tar -xf - -C "$snapshot"
 }
 
 deploy() {
-  local tag="$sha" number url secrets envs toss=""
+  local tag="$sha" number url secrets envs
   G secrets describe "$S_TOKEN" >/dev/null 2>&1 || { echo "토큰 보관 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
   G secrets describe "$S_SEAL" >/dev/null 2>&1 || { echo "맡긴 비밀번호를 여는 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
   echo "== 이미지 빌드 (${tag}) · 모델 키: ${DEPLOY_ENV} (${S_OPENAI}, ${S_GEMINI})"
   G builds submit --tag "${IMAGE}:${tag}" --timeout=1800 "$snapshot" >/dev/null
   # 빌드하는 동안 다른 세션이 배포했거나 설정 파일이 바뀌었으면 Cloud Run 을 덮지 않는다.
   check_approved_state
-  # 긴 빌드가 끝나고 재검증한 뒤에 값을 읽는다. 이전에 읽은 값을 재검증 결과와 섞지 않는다.
+  # 아래 값은 재검증한 호출 전용 사본에서만 읽는다. 공유 .env 의 이후 저장은 섞이지 않는다.
   # 크레딧 충전(app/credits.py): .env 에 TOSS_CLIENT_KEY 가 없으면 꺼진 채로 올라간다. 테스트 열쇠(test_…)면 비밀 열쇠도 있어야 켜진다.
   # (.env 에 그 줄이 아예 없으면 env_of 의 grep 이 실패한다. set -e 아래에서 스크립트가 말없이 멈추지 않게 || true 를 붙인다.)
   case "$(env_of TOSS_CLIENT_KEY || true)" in
-    test_*) G secrets describe "$S_TOSS" >/dev/null 2>&1 || { echo "토스 테스트 비밀 열쇠가 없어요. .env 에 TOSS_SECRET_KEY 를 넣고 ops/deploy-gcloud.sh secrets 를 돌려 주세요."; exit 1; }
-            toss=",TOSS_SECRET_KEY=${S_TOSS}:latest" ;;
+    test_*) G secrets describe "$S_TOSS" >/dev/null 2>&1 || { echo "토스 테스트 비밀 열쇠가 없어요. .env 에 TOSS_SECRET_KEY 를 넣고 ops/deploy-gcloud.sh secrets 를 돌려 주세요."; exit 1; } ;;
   esac
   number="$(G projects describe "$PROJECT_ID" --format='value(projectNumber)')"
   url="https://${SERVICE}-${number}.${REGION}.run.app"
-  secrets="DATABASE_URL=${S_DB}:latest,DBOS_SYSTEM_DATABASE_URL=${S_DBOS}:latest,OPENAI_API_KEY=${S_OPENAI}:latest,GEMINI_API_KEY=${S_GEMINI}:latest,SESSION_SECRET=${S_SESSION}:latest,TOKEN_ENCRYPTION_KEY=${S_TOKEN}:latest,LOGIN_SEAL_PRIVATE_KEY=${S_SEAL}:latest${toss}"
-  envs="^|^REQUIRE_LOGIN=1|PUBLIC_BASE_URL=${url}|BROWSER_MODE=playwright|LLM_MODEL=$(env_of LLM_MODEL)|LLM_SMALL_MODEL=$(env_of LLM_SMALL_MODEL)|SUPABASE_URL=$(env_of SUPABASE_URL)|SUPABASE_PUBLISHABLE_KEY=$(env_of SUPABASE_PUBLISHABLE_KEY)|LOGIN_ALLOWED_EMAILS=${LOGIN_ALLOWED_EMAILS:-}|TOSS_CLIENT_KEY=$(env_of TOSS_CLIENT_KEY || true)"
+  secrets="$(python3 ops/deploy_config.py secrets -- "$DEPLOY_ENV_FILE" "$SERVICE" "$url" "$DEPLOY_ENV" "${LOGIN_ALLOWED_EMAILS:-}")"
+  envs="$(python3 ops/deploy_config.py env -- "$DEPLOY_ENV_FILE" "$SERVICE" "$url" "$DEPLOY_ENV" "${LOGIN_ALLOWED_EMAILS:-}")"
   # OpenGateway 는 잠시 꺼 둔다. 다시 켜려면 아래 두 줄의 주석을 푼다(주소가 들어가면 앱은 모든 모델을 게이트웨이로 보낸다).
   # secrets="${secrets},LLM_API_KEY=${S_LLM}:latest"
   # envs="${envs}|LLM_BASE_URL=$(env_of LLM_BASE_URL)"
@@ -192,11 +208,10 @@ deploy() {
   echo "소셜 로그인이 돌아오려면 뚝딱 Supabase 의 Redirect URLs 에 위 주소가 들어 있어야 해요."
 }
 
-deploy_mode="${1:-deploy}"
 case "$deploy_mode" in
-  setup) sha="$(git rev-parse --verify HEAD)"; prepare_deployment; setup; deploy ;;
+  setup) sha="$DEPLOY_CANDIDATE_SHA"; prepare_deployment; setup; deploy ;;
   secrets) secrets_only ;;
-  deploy) sha="$(git rev-parse --verify HEAD)"; prepare_deployment; deploy ;;
+  deploy) sha="$DEPLOY_CANDIDATE_SHA"; prepare_deployment; deploy ;;
   check) sha="$(git rev-parse --verify HEAD)"; preflight ;;
   *) echo "쓰는 법: ops/deploy-gcloud.sh [setup|secrets|deploy|check]"; exit 1 ;;
 esac
