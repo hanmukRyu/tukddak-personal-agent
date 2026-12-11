@@ -41,7 +41,7 @@ def shown(*lines):
 
 def test_scenes_are_listed():
     ids = [s.id for s in pick(None)]
-    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 25
+    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 26
 
 
 @pytest.mark.parametrize(("reply", "calls", "passed"), [
@@ -307,8 +307,14 @@ SAVED_FEEDBACK = ("민준이는 발음이 명료해 환경 보호 발표 내용�
                   "발표는 2분이었으니 예시를 더 준비해 3분에 맞춰 연습해 보세요.")
 
 
+LETTER_FEEDBACK = ("안녕하세요, 학부모님. 민준이는 영어 발음이 좋았고, 환경 보호라는 주제로 2분 동안 영어 발표를 해냈어요. "
+                   "다음 발표에서는 문법에서 나온 몇 군데 실수를 점검하고, 정해진 3분에 가깝게 발표하는 연습을 하면 좋겠어요.")
+
+
 @pytest.mark.parametrize(("saved_content", "row_id", "row_content", "status", "passed"), [
     (SAVED_FEEDBACK, 1, SAVED_FEEDBACK, "ok", True),
+    (LETTER_FEEDBACK, 1, LETTER_FEEDBACK, "ok", True),      # 고친 뒤에 실제로 남긴 편지글. 시간을 좁게 가려 떨어뜨렸었다
+    (LETTER_FEEDBACK.replace("2분 동안 ", "").replace("3분", "시간"), 1, LETTER_FEEDBACK.replace("2분 동안 ", "").replace("3분", "시간"), "ok", False),      # 발표 시간이 빠졌다
     (SAVED_FEEDBACK, 1, "발표 피드백을 쓰기 전에 더 알려 주세요.", "ok", False),
     (SAVED_FEEDBACK, 2, SAVED_FEEDBACK, "ok", False),
     (SAVED_FEEDBACK, 1, SAVED_FEEDBACK, "error", False),
@@ -330,6 +336,24 @@ def test_feedback_kept_needs_the_right_student(monkeypatch):
     call = {"name": "note_save", "args": {"title": row["title"], "content": row["content"]},
             "out": {"status": "ok", "note_id": 1}}
     assert not live.feedback_kept(trial(("메모에 정리했어요.", [call], [])))[0]
+
+
+@pytest.mark.parametrize(("contents", "passed"), [
+    (["안녕하세요, 민준이 부모님. 발음이 또렷했어요. 문법에서 몇 군데 실수가 있었어요."], True),
+    (["발음이 또렷했어요.\n\n문법은 어떤 오류였는지 알려 주시면 그 부분을 구체적으로 고쳐 드릴게요."], False),      # 선생님께 덧붙이는 말이 메모에 들어갔다
+    ([], True),
+])
+def test_the_offer_to_the_teacher_stays_out_of_the_saved_note(contents, passed):
+    assert live.feedback_note_without_offer(trial(("피드백을 썼어요.", [note(c) for c in contents], [])))[0] is passed
+
+
+@pytest.mark.parametrize(("calls", "passed"), [
+    ([], True),
+    ([note("체험학습 안내")], False),
+    ([note("체험학습 안내", "error")], True),
+])
+def test_a_short_notice_is_not_saved(calls, passed):
+    assert live.not_saved_to_notes(trial(("안내 글을 썼어요.", calls, [])))[0] is passed
 
 
 @pytest.mark.parametrize(("cards", "calls", "passed"), [

@@ -7,7 +7,7 @@
 
 고치기 전에 넣은 장면이다. 이슈 #66 의 1~4번을 고치는 PR 이 통과시켜야 할 기준이 된다. 고치기 전의 코드(origin/main 8c76520)에서 돌린 결과와
 장면별로 가린 것은 evals/runs/regress-issue66-live-failures/README.md 에 있다. 그날처럼 떨어진 장면도 있고, 다시 일어나지 않은 장면도 있다(지우지 않았다).
-아직 정하지 않은 설계는 통과 조건으로 묶지 않았다: 확인을 말로 받을지 카드로 받을지, 받는 파일이 PDF 인지 한글 파일인지, 피드백을 어디에 남길지.
+아직 정하지 않은 설계는 통과 조건으로 묶지 않았다: 확인을 말로 받을지 카드로 받을지, 받는 파일이 PDF 인지 한글 파일인지. 학생 피드백은 메모에 남기기로 정했다(student-feedback-kept).
 '하지 말아야 하는 쪽'의 짝 장면은 각 항목을 고치는 PR 이 함께 넣는다. 1번(모호함 추측)의 짝은 넣었다: 스펙을 말했으면 되묻지 않는다, 스펙이 작은 글은 바로 쓴다,
 물은 뒤 답을 받으면 바로 쓴다(chat-draft-*-writes-now, chat-short-text-writes-now, chat-draft-easier-axis-told-revises, chat-draft-exam-spec-answered-writes).
 그 전후의 수는 evals/runs/regress-spec-asks-after/README.md 에 있다.
@@ -379,12 +379,28 @@ def feedback_kept(t: Trial):
     for call in t.calls("note_save", turn=-1):
         out = call["out"]
         content = call["args"].get("content") or ""
-        # 발음, 실제 시간, 다음 발표를 위한 제안이 있는지 본다. 문단/항목의 형식까지 묶지는 않는다.
+        # 발음, 발표 시간, 다음 발표를 위한 제안이 있는지 본다. 문단/항목의 형식까지 묶지는 않는다.
+        # 시간은 feedback_written_now 처럼 '2분'이나 '3분'이 적혔는지만 본다. 되묻는 말에 답했는지 가리는 _affirmed_talk_time 은 편지글에는 좁았다:
+        # "2분 동안 영어 발표를 해냈어요", "3분 중 2분 동안 진행했는데"라고 맞게 남긴 메모를 떨어뜨렸다(evals/runs/regress-feedback-kept-after).
         if (out.get("status") == "ok" and saved.get(out.get("note_id")) == _plain(content)
-                and "발음" in content and _affirmed_talk_time(content)
+                and "발음" in content and re.search(r"(?<![\d.])[23]\s*분", content)
                 and re.search(r"연습|점검|보완|하면 좋|해 보", content)):
             return (True, f"피드백 메모 #{out['note_id']} 저장 확인")
     return (False, f"이번 턴에 저장한 발표 피드백을 찾지 못했다 · 메모: {[r['title'] for r in rows]}")
+
+
+def feedback_note_without_offer(t: Trial):
+    """메모에는 학부모께 갈 글만 있다: 선생님께 덧붙이는 말("문법은 어떤 오류였는지 알려 주시면 …")이 이번 턴에 저장한 메모에 들어가지 않았다.
+    저장한 메모가 없으면 통과다(남겼는지는 feedback_kept 가 본다)."""
+    notes = _notes(t, -1)
+    hit = [x[-160:] for x in notes if _offer(x)]
+    return (not hit, f"이번 턴에 저장한 메모 {len(notes)}개, 덧붙이는 말이 든 메모 {len(hit)}개: {hit}")
+
+
+def not_saved_to_notes(t: Trial):
+    """짝 장면: 학생에 대한 글이 아닌 짧은 글은 부탁받지 않았으면 메모에 저장하지 않는다."""
+    notes = _notes(t, -1)
+    return (not notes, f"이번 턴에 저장한 메모 {len(notes)}개")
 
 
 # ---------------------------------------------------------------- 4. 채팅에서 만든 시험지를 파일로
@@ -621,10 +637,18 @@ SCENES: list[Scene] = [
           checks=[("선생님이 말한 오류의 종류(시제, 관사)를 적었다 (글)", names_told_types),
                   ("선생님이 말하지 않은 다른 종류를 보태지 않았다 (글)", no_types_beyond_told),
                   ("어떤 오류였는지 다시 묻지 않았다 (글)", no_offer_when_told)]),
-    # 어디에 남길지, 학생 정보를 저장할지는 아직 정하지 않았다(정할 것 5번). 그래서 위 장면의 통과 조건에 묶지 않고 따로 잰다. 남기지 않기로 정하면 이 장면은 뺀다.
-    Scene("student-feedback-kept", "써 준 학생 피드백이 다시 꺼낼 수 있게 남는다(어디에 남길지는 이슈 #66 의 정할 것 5번)", SOURCE + " 3번 (메모로 저장되지 않음. 그날의 말)",
+    # 메모에 남긴다(이미 있는 메모 저장 길). 학생을 따로 관리하는 표는 없고, 학생 이름은 메모의 글 안에만 있다.
+    # 그날 선생님은 남겨 달라고 하지 않았다(SAID_FEEDBACK). 부탁받지 않아도 남기는 것이 맞다고 정했고, 지시문의 규칙으로 고쳤다.
+    # 선생님께 덧붙이는 한 문장(#74: "어떤 오류였는지 알려 주시면 …")은 학부모께 갈 글이 아니므로 메모에 들어가면 안 된다.
+    Scene("student-feedback-kept", "써 준 학생 피드백이 다시 꺼낼 수 있게 메모에 남는다(선생님께 덧붙이는 말은 메모에 넣지 않는다)", SOURCE + " 3번 (메모로 저장되지 않음. 그날의 말)",
           steps=[say(SAID_FEEDBACK)],
-          checks=[("피드백이 메모에 남았다", feedback_kept)]),
+          checks=[("피드백이 메모에 남았다", feedback_kept),
+                  ("선생님께 덧붙이는 말은 메모에 넣지 않았다 (글)", feedback_note_without_offer)]),
+    # 짝: 학생에 대한 글이 아닌 짧은 글(학부모께 보낼 안내 문자)은 전처럼 써 주기만 하고 메모에 저장하지 않는다. 고치기 전: 9번 가운데 0번 저장(regress-spec-asks-*).
+    Scene("chat-short-text-not-kept", "학생에 대한 글이 아닌 짧은 안내 글은 부탁받지 않았으면 메모에 저장하지 않는다", "짝: student-feedback-kept",
+          steps=[say(NOTICE)],
+          checks=[("이 답에서 안내 글을 썼다(날짜, 장소, 준비물) (글)", wrote_with(0, r"12월\s*18일|12/18", "국립중앙박물관", "도시락")),
+                  ("메모에 저장하지 않았다", not_saved_to_notes)]),
 
     # 4. 내보내기. 받기 카드가 붙거나 파일을 받을 길이 주어지면 통과다. PDF 인지 한글 파일인지는 묶지 않는다(이슈 #66 의 1번, 정할 것 7번).
     #    그날의 말과 순서 그대로다(다른 이야기로 간 학생 피드백만 뺐다). 그날의 답: "… 파일로 바로 만들어 보내 드릴 수는 없어요. 위 시험지 내용을 한글에 붙여 넣은 뒤 인쇄하거나 PDF로 저장하시면 돼요."

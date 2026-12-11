@@ -526,7 +526,7 @@ def _note_save(ctx: Ctx, a: dict) -> dict:
 
 register(ToolSpec(
     name="note_save", version="v1", tier="T1", side_effect=True,
-    description="사용자가 나중에 다시 볼 목록이나 정리(장보기 목록, 준비물, 여행 계획, 회의 안건)를 메모로 저장한다. "
+    description="사용자가 나중에 다시 볼 목록이나 정리(장보기 목록, 준비물, 여행 계획, 회의 안건)와 학생 한 명에 대해 써 준 글(학생 피드백)을 메모로 저장한다. "
                 "그런 것을 만들어 주었으면 묻지 않고 저장해 둔다. 고칠 때는 note_id 를 넣어 전체 내용을 다시 쓴다. content 는 마크다운.",
     parameters={"type": "object", "properties": {
         "title": {"type": "string"}, "content": {"type": "string"}, "note_id": {"type": "integer"}},
