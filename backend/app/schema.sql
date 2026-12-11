@@ -242,6 +242,9 @@ create table if not exists notes (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- 잊은 정보가 든 문서는 선생님의 메모함에 남기되 모델은 다시 읽지 않는다.
+alter table notes add column if not exists context_hidden boolean not null default false;
+alter table notes add column if not exists source_thread_id bigint;
 alter table proactive_cards add column if not exists detail text;   -- 미리 찾아본 내용(웹에서 온 것)
 
 alter table settings add column if not exists persona_color text not null default 'green';   -- 캐릭터 색(화면 전체의 색이 따라 바뀐다)

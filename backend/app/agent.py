@@ -181,10 +181,10 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
 - 웹에서 찾아봤으면 찾은 후보를 이름과 함께 보여 준다. 확인하지 못한 점(룸, 예약 가능 여부)은 덧붙이되, 그 때문에 후보 자체를 감추지 않는다.
 - 일정: 끝나는 시각이 없으면 1시간으로 잡는다. 답에 시간대를 보여 주면 되고, 따로 길게 설명하지 않는다. 이미 있는 일정을 옮기거나 고칠 때는 새로 만들지 말고 calendar_update_event 를 쓴다. 일정은 "12/2(수) 15:00–16:00"처럼 쓴다.
 - 목록이나 계획(장보기 목록, 준비물, 여행 일정, 회의 안건)을 만들어 주었으면 note_save 로 저장해 두고, 다시 찾으면 note_get 으로 꺼낸다.
-- 학생 한 명에 대해 써 드린 글(학생 피드백, 그 학생의 학부모께 보내는 글, 평가)은 부탁받지 않아도 쓴 그 답에서 note_save 로 메모에 남긴다. 카드로 보여 줬든 답의 글로 썼든 같다.
+- 학생 한 명에 대해 써 드릴 글(학생 피드백, 그 학생의 학부모께 보내는 글, 평가)은 부탁받지 않아도 이 답의 마지막 도구로 note_save(show_content=true) 로 메모에 남긴다. 다른 요청을 모두 처리한 뒤 부른다.
   선생님은 이 글을 나중에 다시 꺼내 보내고, 다음 피드백을 쓸 때 지난 것과 견준다. 보여 주기만 하면 대화가 지나간 뒤에 다시 찾을 수 없다.
-  제목에는 학생 이름과 무엇에 대한 글인지 적는다(예: "민준 영어 발표 피드백"). 메모에는 선생님께 보여 드린 글을 그대로 넣는다. 답의 끝에 선생님께 덧붙이는 말("문법은 어떤 오류였는지 알려 주시면 …")은 메모에 넣지 않는다.
-  그 글을 고쳐 달라고 하면 새 메모를 만들지 않고 note_id 로 그 메모를 고친다. 저장했다는 것은 답에서 한 마디로만 알린다(메모 카드가 붙는다).
+  제목에는 학생 이름과 무엇에 대한 글인지 적는다. content 에 학부모께 갈 본문을 한 번만 쓴다. 앱이 저장한 본문을 그대로 답으로 보여 주므로 먼저 답의 글이나 show_card 로 따로 쓰지 않는다. 선생님께 덧붙이는 말("문법은 어떤 오류였는지 알려 주시면 …")은 teacher_followup 에 따로 쓴다(메모에는 넣지 않는다).
+  그 글을 고쳐 달라고 하면 새 메모를 만들지 않고 note_id 와 show_content=true 로 그 메모를 고친다. 저장 사실은 메모 카드가 알린다. 저장에 실패하면 성공했다고 말하지 않는다.
 - 사용자가 답을 기다리고 있는 추천(식당, 카페, 선물, 코스)은 web_lookup 으로 바로 찾아 답한다. task_start_research 는 사용자가 시간이 걸려도 된다고 했거나 여러 곳을 꼼꼼히 견줘야 할 때만 쓰고, 결과가 오기 전에는 결과를 지어내지 않는다.
 - 사용자가 할 일과 마감을 말하면 memory_remember(kind=todo, due)로 하나씩 적어 둔다. 끝냈다고 하면 memory_update(status=done)로 표시한다.
 - 사용자가 잊어 달라는 대상이 분명할 때만 memory_forget 을 쓴다. 잊으라는 것만 잊고 나머지는 남긴다(회사 이름을 잊으라면 이직했다는 사실은 남긴다).
@@ -385,7 +385,8 @@ def _mac_situation() -> str:
         return ""
 
 
-def build_prompt(thread_id: int | None = None, text: str = "", cut: bool = False) -> tuple[str, str, list[int]]:
+def build_prompt(thread_id: int | None = None, text: str = "", cut: bool = False,
+                 *, note_context_ids: set[int] | None = None) -> tuple[str, str, list[int]]:
     """지시문과 지금 상황. 지시문은 이름과 말투가 같으면 글자 하나 다르지 않고, 바뀌는 값은 모두 지금 상황에 있다.
     text 는 선생님의 이번 말(낱말이 겹치는 옛 구간을 지난 이야기 목록에 올리는 데 쓴다), cut 은 지금 구간의 앞부분이 입력에서 빠졌는지다."""
     from . import segments
@@ -402,9 +403,24 @@ def build_prompt(thread_id: int | None = None, text: str = "", cut: bool = False
     doing_text = "\n".join(f"- 승인받아 하는 중: {a['what'] or a['doing']} ({a['doing'] + '. ' if a['what'] else ''}{a['takes'] + '. ' if a['takes'] else ''}끝나면 결과가 이 대화에 남는다)"
                            for a in gateway.running_approvals())
     task_text = "\n".join(x for x in (task_text, doing_text) if x) or "(없음)"
-    notes = db.q("select id, title, updated_at from notes where user_id=:u order by updated_at desc limit 12", u=db.uid())
+    notes = db.q("select id, title, updated_at from notes where user_id=:u and not context_hidden order by updated_at desc limit 12", u=db.uid())
+    if note_context_ids is not None:
+        note_context_ids.update(n["id"] for n in notes)
     note_text = "\n".join(f"- [note:{n['id']}] {n['title'][:80]} ({db.fmt(n['updated_at'].astimezone(db.KST), '%m/%d')})" for n in notes) or "(없음)"
     head = segments.head_notes(thread_id)[:segments.HEAD_NOTES] if cut and thread_id else ""
+    if note_context_ids is not None:
+        indexed = segments._pick([story for story in segments._all() if story["id"] != (thread_id or 0)],
+                                 text, segments.INDEX_RECENT, segments.INDEX_RELEVANT)
+        stories = [story["id"] for story in indexed]
+        if head and thread_id:
+            stories.append(thread_id)
+        if mem_ids:
+            for remembered in db.q("select source_thread_id, meta from memories where user_id=:u and id=any(:ids)",
+                                   u=db.uid(), ids=mem_ids):
+                note_context_ids.update(i for i in (remembered["meta"] or {}).get("source_note_ids", []) if type(i) is int)
+                if remembered["source_thread_id"] is not None:
+                    stories.append(remembered["source_thread_id"])
+        note_context_ids.update(_story_note_dependencies(stories))
     try:
         from . import examsetup
 
@@ -609,7 +625,30 @@ def _replay_tool_items(items: list[dict], thread_id: int | None = None) -> Itera
     from . import materials
 
     names = _tool_calls(items)
+    # Saved tool outputs are caches, not authority to reopen a forgotten note.
+    note_ids = {}
     for item in items:
+        cid = item.get("call_id")
+        if names.get(cid) not in ("note_save", "note_get"):
+            continue
+        if item.get("type") == "function_call":
+            try:
+                args = item.get("arguments") or {}
+                args = json.loads(args) if isinstance(args, str) else args
+                nid = args.get("note_id")
+            except (TypeError, ValueError, AttributeError):
+                nid = None
+        else:
+            out = _tool_output_dict(item)
+            nid = out.get("note_id") or (out.get("note") or {}).get("id")
+        if isinstance(nid, int) and not isinstance(nid, bool) or isinstance(nid, str) and nid.isdecimal():
+            note_ids[cid] = int(nid)
+    visible = {r["id"] for r in db.q("select id from notes where user_id=:u and id=any(:ids) and not context_hidden",
+                                    u=db.uid(), ids=list(note_ids.values()))} if note_ids else set()
+    hidden_calls = {cid for cid, name in names.items() if name in ("note_save", "note_get") and note_ids.get(cid) not in visible}
+    for item in items:
+        if item.get("call_id") in hidden_calls:
+            continue
         if item.get("type") != "function_call_output":
             yield item
             continue
@@ -642,10 +681,33 @@ def history(thread_id: int) -> list[dict[str, Any]]:
     return history_window(thread_id)[0]
 
 
-def history_window(thread_id: int) -> tuple[list[dict[str, Any]], bool]:
+def _note_dependencies(rows: list[dict]) -> set[int]:
+    """Server-recorded ancestry only; note-like markers in user text are not provenance."""
+    ids: set[int] = set()
+    for row in rows:
+        meta = row.get("meta") or {}
+        ids.update(i for i in meta.get("note_context_ids", []) if type(i) is int)
+        for write in meta.get("note_writes", []):
+            ids.update(i for i in [write.get("note_id"), *write.get("source_note_ids", [])] if type(i) is int)
+        for ui in meta.get("tools", []):
+            card = ui.get("card") or {}
+            if ui.get("status") == "ok" and card.get("kind") == "note" and type(card.get("note_id")) is int:
+                ids.add(card["note_id"])
+    return ids
+
+
+def _story_note_dependencies(story_ids: list[int]) -> set[int]:
+    if not story_ids:
+        return set()
+    return _note_dependencies(db.q("""select m.meta from messages m join threads t on t.id=m.thread_id
+                                      where t.user_id=:u and not t.closed and t.id=any(:ids)""",
+                                   u=db.uid(), ids=story_ids))
+
+
+def history_window(thread_id: int, *, note_context_ids: set[int] | None = None) -> tuple[list[dict[str, Any]], bool]:
     """모델에 넘길 대화 기록과, 이 구간의 앞부분이 빠졌는지. 최근 턴은 도구 호출과 결과까지 다시 넣어, 다음 턴이 그 결과를 이어 쓸 수 있게 한다.
     구간이 아무리 길어도 최근 HISTORY_MESSAGES 개, HISTORY_CHARS 자를 넘지 않는다(빠진 앞부분은 구간 메모가 대신하고, chat_recall 로 찾을 수 있다)."""
-    items, cut, _start = _window(thread_id)
+    items, cut, _start = _window(thread_id, note_context_ids=note_context_ids)
     return items, cut
 
 
@@ -677,9 +739,11 @@ def _notices_before_the_question(rows: list[dict]) -> list[dict]:
     return out
 
 
-def _window(thread_id: int) -> tuple[list[dict[str, Any]], bool, int | None]:
+def _window(thread_id: int, *, note_context_ids: set[int] | None = None) -> tuple[list[dict[str, Any]], bool, int | None]:
     from . import segments
 
+    if not db.one("select id from threads where id=:t and user_id=:u and not closed", t=thread_id, u=db.uid()):
+        return [], False, None
     rows = db.q(
         """select id, role, content, meta, created_at from
              (select * from messages where thread_id=:t order by id desc limit :n) x order by id""",
@@ -729,10 +793,13 @@ def _window(thread_id: int) -> tuple[list[dict[str, Any]], bool, int | None]:
         first += 1
     total = db.one("select count(*) as n from messages where thread_id=:t", t=thread_id)["n"]
     cut = first > 0 or clipped or total > len(rows)
-    return _with_recent(thread_id, [r["id"] for r in rows[first:]], groups[first:]), cut, rows[first]["id"] if rows else None
+    if note_context_ids is not None:
+        note_context_ids.update(_note_dependencies(rows[first:]))
+    return _with_recent(thread_id, [r["id"] for r in rows[first:]], groups[first:], note_context_ids=note_context_ids), cut, rows[first]["id"] if rows else None
 
 
-def _with_recent(thread_id: int, ids: list[int], groups: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+def _with_recent(thread_id: int, ids: list[int], groups: list[list[dict[str, Any]]],
+                 *, note_context_ids: set[int] | None = None) -> list[dict[str, Any]]:
     """이 구간의 대화 사이사이에, 다른 구간에서 최근에 오간 말을 쓰인 자리에 맞춰 옮겨 적는다(segments.recent). 선생님이 화면에서 보는 채팅의 끝부분과 같은 순서다.
     옮겨 적은 묶음은 선생님이 한 말이 아니라는 머리말을 단 한 덩어리다(앱 알림과 같은 방식). 이 구간의 맨 끝 메시지(대개 선생님의 이번 말)는 늘 맨 끝에 둔다.
     글자 수 상한(HISTORY_CHARS)과는 따로 센다: 옮겨 적는 양에 제 상한이 있다(segments.RECENT_CHARS)."""
@@ -743,6 +810,8 @@ def _with_recent(thread_id: int, ids: list[int], groups: list[list[dict[str, Any
     for n, (mid, group) in enumerate(zip(ids, groups)):
         run = others if n == len(groups) - 1 else [m for m in others if m["id"] < mid]
         if run:
+            if note_context_ids is not None:
+                note_context_ids.update(_note_dependencies(run))
             out.append({"role": "user", "content": segments.recent_block(run)})
             others = others[len(run):]
         out += group
@@ -776,14 +845,25 @@ class NotYours(Exception):
     """다른 사람의 대화이거나 없는 대화."""
 
 
+class ClosedThread(Exception):
+    """A forgotten story remains readable by its owner, but cannot become model input again."""
+
+
+def require_open_thread(thread_id: int) -> None:
+    row = db.one("select closed from threads where id=:t and user_id=:u", t=thread_id, u=db.uid())
+    if not row:
+        raise NotYours(thread_id)
+    if row["closed"]:
+        raise ClosedThread(thread_id)
+
+
 def own_thread(thread_id: int) -> bool:
     return bool(db.one("select 1 as x from threads where id=:t and user_id=:u", t=thread_id, u=db.uid()))
 
 
 def ensure_thread(thread_id: int | None, first_text: str) -> int:
     if thread_id:
-        if not own_thread(thread_id):
-            raise NotYours(thread_id)
+        require_open_thread(thread_id)
         return thread_id
     title = first_text.strip().replace("\n", " ")[:30] or "새 이야기"
     return db.one("insert into threads (user_id, title, created_at, updated_at) values (:u,:t,:n,:n) returning id",
@@ -851,7 +931,7 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
     """구간 thread_id 에서 한 턴을 실행하며 화면 이벤트를 낸다: text / tool_start / tool / approval / done / error.
     routed 는 이 구간을 어떻게 골랐는지다(segments.route 의 how, ms). 선생님의 메시지에 함께 적어 둔다.
     received 는 서버가 그 말을 받은 때에 잡아 둔 자리다({id, at}. main.chat). 주면 그 번호와 시각으로 적는다."""
-    from . import materials, workflows
+    from . import materials, starter, workflows
 
     # 턴 기록의 시간은 서버가 이 말을 받은 때부터 잰다(구간 가리기, 아래의 기다림, 자료 읽기가 모두 선생님이 기다린 시간이다).
     waited = max(0.0, (db.now() - received["at"]).total_seconds()) if received else ((routed or {}).get("ms") or 0) / 1000
@@ -864,6 +944,7 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
 
     followup.wait(thread_id)      # 승인받은 읽기의 결과로 비서가 답을 쓰는 중이면 그 답이 남은 뒤에 이 말을 받는다
 
+    require_open_thread(thread_id)
     sent, pasted_id = yield from _receive(thread_id, user_text, attachment_ids or [])
     meta = {"attachments": [materials.chip(a) for a in sent]} if sent else {}
     if pasted_id is not None:
@@ -880,8 +961,10 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
         gateway.mark_tainted(thread_id)
         yield {"type": "attachments", "items": meta["attachments"]}
 
-    inp, cut = history_window(thread_id)
-    yield from _respond(thread_id, inp, user_text, cut, stat=stat)
+    privacy_revision = starter.privacy_state()["starter_revision"]
+    context_note_ids: set[int] = set()
+    inp, cut = history_window(thread_id, note_context_ids=context_note_ids)
+    yield from _respond(thread_id, inp, user_text, cut, stat=stat, privacy_revision=privacy_revision, context_note_ids=context_note_ids)
 
 
 AFTER_APPROVAL = ("선생님이 확인 카드를 승인해서 방금 실행된 결과다. 승인을 기다리느라 멈췄던 일을 이 결과로 이어서 한다"
@@ -896,8 +979,13 @@ def continue_after_approval(thread_id: int, approval_id: int, tool: str, args: d
     확인 카드를 거치는데, 예전에는 승인한 뒤에 결과만 알림으로 남고 대화 모델이 다시 돌지 않았다. 그래서 "확인해 주시면 이어서 할게요"라는
     말이 지켜지지 않고 대화가 거기서 끊겼다(2026-12-04, 찾아 드린 강연으로 변형문제를 만들던 대화).
     여기서는 그 결과를 모델이 방금 그 도구를 불러 받은 것처럼 입력 끝에 붙이고 한 턴을 돈다. 바로 실행됐을 때와 같은 길이다."""
+    from . import starter
+
+    require_open_thread(thread_id)
+    privacy_revision = starter.privacy_state()["starter_revision"]
     spec = gateway.REGISTRY[tool]
-    inp, cut = history_window(thread_id)
+    context_note_ids: set[int] = set()
+    inp, cut = history_window(thread_id, note_context_ids=context_note_ids)
     call_id = f"approved_{approval_id}"
     ui = {"type": "tool", "name": tool, "status": "ok", "tier": "T2", "summary": result.get("ui_summary") or spec.preview(args), "card": result.get("ui_card")}
     if result.get("ui_steps"):
@@ -909,20 +997,23 @@ def continue_after_approval(thread_id: int, approval_id: int, tool: str, args: d
     inp += [call, {"type": "function_call_output", "call_id": call_id, "output": now}]
     kept = _saved_tool_output(tool, call_id, model_out, json.dumps(model_out, ensure_ascii=False, default=str))
     yield from _respond(thread_id, inp, "", cut, lead_items=[call, kept], lead_ui=[ui], meta={"followup": approval_id},
-                        stat=turnlog.Turn(thread_id, "followup"))
+                        stat=turnlog.Turn(thread_id, "followup"), privacy_revision=privacy_revision, context_note_ids=context_note_ids)
 
 
 def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: bool, lead_items: list[dict] | None = None,
-             lead_ui: list[dict] | None = None, meta: dict | None = None, stat: turnlog.Turn | None = None) -> Iterator[dict[str, Any]]:
+             lead_ui: list[dict] | None = None, meta: dict | None = None, stat: turnlog.Turn | None = None,
+             *, privacy_revision: int, context_note_ids: set[int]) -> Iterator[dict[str, Any]]:
     """모델과 도구를 번갈아 돌려 비서의 답 하나를 만들고 저장한다. lead_items 와 lead_ui 는 이 답에 앞서 이미 실행된 도구의 기록이다
     (확인 카드로 승인받아 실행한 것). 답의 맨 앞에 함께 남겨, 다음 턴이 그 결과를 이어 쓸 수 있게 한다.
     stat 은 이 답이 만들어지는 동안의 숫자를 모으는 자리다(모델 호출, 토큰, 시간, 도구 결과). 답을 적은 뒤 턴 기록 한 줄로 남긴다(app/turnlog.py)."""
-    from . import workflows
+    from . import starter, workflows
 
+    require_open_thread(thread_id)
     stat = stat or turnlog.Turn(thread_id, "turn", user_text)
-    instructions, situation, injected_ids = build_prompt(thread_id, user_text, cut)
+    instructions, situation, injected_ids = build_prompt(thread_id, user_text, cut, note_context_ids=context_note_ids)
     th = db.one("select tainted from threads where id=:t", t=thread_id)
-    ctx = gateway.Ctx(thread_id=thread_id, tainted=bool(th and th["tainted"]))
+    ctx = gateway.Ctx(thread_id=thread_id, tainted=bool(th and th["tainted"]),
+                      privacy_revision=privacy_revision, note_context_ids=context_note_ids)
     tools = tool_definitions()
     llm = get_llm()
     stat.model = llm.name
@@ -936,11 +1027,20 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
     final_text = ""
     try:
         for _ in range(MAX_TOOL_ROUNDS):
+            if starter.privacy_state()["starter_revision"] != privacy_revision:
+                stopped = "기억 설정이 바뀌어 이 답을 멈췄어요. 새 이야기에서 다시 요청해 주세요."
+                prefix = "\n\n" if final_text else ""
+                final_text += prefix + stopped
+                parts.append({"text": stopped})
+                yield {"type": "text", "delta": prefix + stopped}
+                break
             result = None
             for attempt in range(4):
                 sent = False
                 stat.calling_model()
                 try:
+                    if starter.privacy_state()["starter_revision"] != privacy_revision:
+                        raise ClosedThread(thread_id)
                     for kind, payload in llm.stream(instructions=instructions, input=[situation_item(situation), *inp], tools=tools):
                         if kind == "text":
                             sent = True
@@ -964,13 +1064,24 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
             if not result.tool_calls:
                 break
             inp += result.raw_items
+            display_notes = {}
+            display_batch_ok = True
+            display_batch = all(tc.name == "note_save" and tc.arguments.get("show_content") is True for tc in result.tool_calls)
             for tc in result.tool_calls:
                 ctx.call_id = tc.call_id
                 yield {"type": "tool_start", "name": tc.name}
                 began = time.monotonic()
-                model_out, ui = yield from _call_with_progress(ctx, tc.name, tc.arguments, stat.side)
+                if tc.name == "note_save" and tc.arguments.get("show_content") is True and not display_batch:
+                    # Reads/errors in this batch still need a model round before feedback can finish the turn.
+                    model_out = {"status": "error", "message": "먼저 다른 도구의 결과를 확인하고 답에 반영한 뒤, 마지막에 show_content 메모 저장만 별도로 호출하세요. 아직 저장하지 않았어요."}
+                    ui = {"type": "tool", "name": tc.name, "status": "asked", "summary": "다른 결과를 확인한 뒤 피드백을 저장해요"}
+                else:
+                    model_out, ui = yield from _call_with_progress(ctx, tc.name, tc.arguments, stat.side)
+                display_batch_ok = display_batch_ok and model_out.get("status") == "ok"
                 stat.tool_done(ui, int((time.monotonic() - began) * 1000))
                 ui_events.append(ui)
+                if ui.get("status") == "ok" and (ui.get("card") or {}).get("kind") == "note":
+                    context_note_ids.add(ui["card"]["note_id"])
                 parts.append({"tool": len(ui_events) - 1})
                 yield ui
                 output = json.dumps(model_out, ensure_ascii=False, default=str)
@@ -978,8 +1089,32 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                 turn_items.append({"type": "function_call", "call_id": tc.call_id, "name": tc.name,
                                    "arguments": json.dumps(tc.arguments, ensure_ascii=False)})
                 turn_items.append(_saved_tool_output(tc.name, tc.call_id, model_out, output))
+                if tc.name == "chat_recall" and model_out.get("status") == "ok":
+                    context_note_ids.update(_story_note_dependencies([r["story"] for r in model_out.get("found", [])
+                                                                      if type(r.get("story")) is int]))
                 if tc.name == "persona_update" and model_out.get("status") == "ok":
-                    instructions, situation, _ = build_prompt(thread_id, user_text, cut)   # 바뀐 이름·말투를 이 답부터 쓴다
+                    instructions, situation, _ = build_prompt(thread_id, user_text, cut, note_context_ids=context_note_ids)   # 바뀐 이름·말투를 이 답부터 쓴다
+                if tc.name == "note_save" and tc.arguments.get("show_content") is True and model_out.get("status") == "ok":
+                    followup = tc.arguments.get("teacher_followup")
+                    display_notes[model_out["note_id"]] = followup if isinstance(followup, str) else ""
+            # Finish feedback from the persisted copy, not a second model-authored draft.
+            # Process the whole tool batch first, so unrelated actions are never silently dropped.
+            displayed = False
+            for nid, followup in (display_notes.items() if display_batch_ok else ()):
+                note = db.one("select content from notes where id=:i and user_id=:u and not context_hidden", i=nid, u=db.uid())
+                if not note:
+                    continue
+                for text, audience in ((note["content"], "parent"), (split_memory_marks(followup)[0], "teacher")):
+                    if not text:
+                        continue
+                    prefix = "\n\n" if final_text else ""
+                    final_text += prefix + text
+                    parts.append({"text": text, "audience": audience, **({"note_id": nid} if audience == "parent" else {})})
+                    stat.text_out()
+                    yield {"type": "text", "delta": prefix + text}
+                displayed = True
+            if displayed:
+                break
         else:
             stat.hit_round_cap = True
             final_text += "\n\n(도구를 너무 많이 불러서 여기서 멈췄어요.)"
@@ -1003,12 +1138,24 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
     memory.touch(used_ids)
     used = db.q("select id, content from memories where id = any(:ids) and user_id=:u", ids=used_ids, u=db.uid()) if used_ids else []
     shown = showcard.shown(ui_events)      # 보여 준 카드의 내용을 글로도 남긴다(지난 이야기 찾기와 오래된 턴의 모델 입력이 읽는다)
-    msg = db.one(
-        "insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n) returning id",
-        t=thread_id, c=clean or "(응답 없음)",
-        m={"tools": ui_events, "used_memories": used, "items": turn_items, "parts": parts, **({"shown": shown} if shown else {}), **(meta or {})}, n=db.now(),
-    )
-    db.q("update threads set updated_at=:n where id=:t", t=thread_id, n=db.now())
+    context_note_ids.update(ui["card"]["note_id"] for ui in ui_events
+                            if ui.get("status") == "ok" and (ui.get("card") or {}).get("kind") == "note")
+    with db.transaction():
+        # Serialize persistence with forget: whichever commits second observes the note dependency.
+        privacy = starter.privacy_state(lock=True)
+        visible_notes = {r["id"] for r in db.q("select id from notes where user_id=:u and id=any(:ids) and not context_hidden",
+                                             u=db.uid(), ids=list(context_note_ids))} if context_note_ids else set()
+        if context_note_ids - visible_notes or privacy["starter_revision"] != privacy_revision:
+            db.q("update threads set private=true, closed=true where id=:t and user_id=:u", t=thread_id, u=db.uid())
+            if privacy["starter_revision"] == privacy_revision:
+                starter.revoke_personal()
+        msg = db.one(
+            "insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n) returning id",
+            t=thread_id, c=clean or "(응답 없음)",
+            m={"tools": ui_events, "used_memories": used, "items": turn_items, "parts": parts, "note_context_ids": sorted(context_note_ids),
+               **({"shown": shown} if shown else {}), **(meta or {})}, n=db.now(),
+        )
+        db.q("update threads set updated_at=:n where id=:t", t=thread_id, n=db.now())
     turnlog.write(stat, msg["id"], clean)
     yield {"type": "done", "message_id": msg["id"], "text": clean, "used_memories": used, "tainted": ctx.tainted}
     # 답을 보낸 뒤 백그라운드에서 링크 미리보기를 받아 오고, 이 대화의 기억을 정리한다.
@@ -1017,6 +1164,7 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
     except Exception:  # noqa: BLE001
         pass
     try:
-        workflows.start_extract(thread_id, f"m{msg['id']}")
+        if db.one("select id from threads where id=:t and user_id=:u and not closed", t=thread_id, u=db.uid()):
+            workflows.start_extract(thread_id, f"m{msg['id']}")
     except Exception:  # noqa: BLE001
         pass

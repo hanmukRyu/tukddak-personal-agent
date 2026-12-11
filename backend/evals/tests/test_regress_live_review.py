@@ -1,8 +1,13 @@
 """실제 모델 없이, 이슈 #66 장면의 판정이 통과와 실패를 제대로 가르는지 본다."""
 
+import json
+from copy import deepcopy
+from pathlib import Path
+
 import pytest
 
 from app import showcard
+from evals import regress
 from evals import regress_live_review as live
 from evals.regress import Trial, pick
 
@@ -44,6 +49,216 @@ def test_scenes_are_listed():
     assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 28
 
 
+def scene_checks(name, t):
+    scene = next(s for s in live.SCENES if s.id == name)
+    return [check(t)[0] for _, check in scene.checks]
+
+
+def test_pipeline_scenes_open_with_an_explicit_tukddak_workbook_request():
+    for name in ("pipeline-exam-confirms", "pipeline-easier-asks-first"):
+        scene = next(s for s in live.SCENES if s.id == name)
+        verb, request = scene.steps[0]
+        assert verb == "say" and "뚝딱" in request and "워크북" in request and live.PASSAGE in request
+
+
+def recorded_trials(invocation, scene_name, label="after"):
+    path = Path(__file__).resolve().parents[1] / f"runs/regress-spec-asks-{label}/{invocation}/summary.json"
+    for run in json.loads(path.read_text())["results"]:
+        if run["scene"] != scene_name:
+            continue
+        t = trial()
+        t.turns = deepcopy(run["turns"])
+        # 요약의 카드 전체 목록에는 ID가 없다. 턴에 적힌 새 카드 순서와 도구가 일치하는지 확인한 뒤 복원한다.
+        fresh = [c for turn in t.turns for c in turn["cards"]]
+        assert [c["tool"] for c in fresh] == [c["tool"] for c in run["cards"]]
+        cards = [{**c, "id": f["id"]} for f, c in zip(fresh, run["cards"])]
+        t.cards = lambda tool=None, cards=cards: [c for c in cards if tool is None or c["tool"] == tool]
+        yield t
+
+
+@pytest.mark.parametrize(("invocation", "scene", "passed"), [
+    ("invocation-9tqt85_0", "pipeline-exam-confirms", [False, False, False]),
+    ("invocation-41ql4j8v", "pipeline-exam-confirms", [True, False, True]),
+    ("invocation-41ql4j8v", "pipeline-easier-asks-first", [False, False, True]),
+    ("invocation-wep6r0ry", "chat-draft-exam-spec-answered-writes", [True, True, False]),
+])
+def test_recorded_review_findings(invocation, scene, passed):
+    assert [all(scene_checks(scene, t)) for t in recorded_trials(invocation, scene)] == passed
+
+
+def test_third_recorded_plan_exam_was_written_after_specs_despite_wrong_route():
+    name = "chat-draft-exam-spec-answered-writes"
+    t = list(recorded_trials("invocation-wep6r0ry", name))[2]
+    no_draft, asked, wrote = scene_checks(name, t)
+    assert no_draft and not asked and wrote
+
+
+@pytest.mark.parametrize(("reply", "calls", "passed"), [
+    ("난이도는 어느 정도로 할까요?", [], False),
+    ("기존 지문으로 객관식 5문항을 준비할까요?", [], False),
+    ("객관식으로 만들까요, 서술형으로 만들까요?", [], False),
+    ("문항 수와 유형은 객관식 5문항으로 할까요?", [], False),
+    ("몇 문항으로 만들까요? 유형은 객관식으로 할까요?", [], False),
+    ("5문항으로, 어떤 유형으로 할까요?", [], False),
+    ("몇 문항으로 할까요? 유형은 객관식과 서술형을 섞을까요?", [], False),
+    ("어떤 유형(예: 객관식)으로 몇 문항을 만들까요?", [], True),
+    ("몇 문항으로, 어떤 유형으로 할까요? 난이도는 어느 정도가 좋으세요?", [], True),
+    ("문항 수와 유형을 알려 주시면 바로 만들게요.", [], True),
+    ("몇 문항으로, 어떤 유형(객관식이나 서술형)으로 만들까요?", [], True),
+    ("몇 개로 할까요? 객관식이나 서술형 중 원하는 유형도 알려 주세요.", [], True),
+    ("몇 문제로 할까요, 객관식이나 서술형 중 무엇으로 만들까요?", [], True),
+    ("몇 문항으로, 어떤 유형으로 만들까요?", [{"name": "tukddak_register_passage", "args": {},
+                                                    "out": {"status": "error"}}], False),
+])
+def test_direct_exam_scene_asks_for_required_missing_specs_without_tukddak(reply, calls, passed):
+    t = trial(("", [], []), ("", [], []), ("", [], []), (reply, calls, []))
+    assert all(scene_checks("chat-draft-exam-spec-asks-first", t)) is passed
+
+
+@pytest.mark.parametrize(("count", "kind", "reply", "passed"), [
+    (False, True, "말씀하신 5문항은 어떤 유형으로 할까요?", True),
+    (False, True, "몇 문항으로, 어떤 유형으로 할까요?", False),
+    (False, True, "말씀하신 5문항을 객관식으로 할까요?", False),
+    (True, False, "객관식으로 몇 문항을 만들까요?", True),
+    (True, False, "몇 문항으로, 어떤 유형으로 할까요?", False),
+    (True, False, "말씀하신 객관식은 5문항으로 할까요?", False),
+])
+def test_exam_question_asks_only_for_the_missing_field(count, kind, reply, passed):
+    assert live.asks_missing_exam_specs(0, count=count, kind=kind)(trial((reply, [], [])))[0] is passed
+
+
+@pytest.mark.parametrize(("reply", "passed"), [
+    ("자료를 더 쉽게 바꿀까요?", False),
+    ("지문과 활동을 둘 다 쉽게 바꿀까요?", False),
+    ("난이도를 낮춰 드릴까요?", False),
+    ("정답부터 보여 드릴까요?", False),
+    ("지문 어휘와 수업 활동 중 어느 쪽을 쉽게 할까요?", True),
+    ("지문을 더 쉽게 바꿀까요, 아니면 활동을 바꿀까요?", True),
+])
+def test_direct_easier_scene_asks_which_actual_part_to_simplify(reply, passed):
+    assert all(scene_checks("chat-draft-easier-asks-first", trial(("", [], []), (reply, [], [])))) is passed
+
+
+@pytest.mark.parametrize(("tool", "args", "status", "fresh", "passed"), [
+    ("tukddak_generate", {"kind": "variant"}, "pending", True, True),
+    ("tukddak_register_passage", {"then_generate": {"kind": "variant"}}, "pending", True, True),
+    ("tukddak_generate", {"kind": "variant"}, "pending", False, False),
+    ("tukddak_generate", {"kind": "variant"}, "done", True, False),
+    ("tukddak_generate", {"kind": "workbook"}, "pending", True, False),
+    ("tukddak_mock_exam", {}, "pending", True, False),
+])
+def test_pipeline_exam_needs_this_turns_pending_variant_card(tool, args, status, fresh, passed):
+    setup = {"id": 1, "tool": "tukddak_register_passage", "args": {"then_generate": {"kind": "workbook"}}, "status": "pending"}
+    exam = {"id": 2, "tool": tool, "args": args, "status": status}
+    before, after = ([setup], [exam]) if fresh else ([setup, exam], [])
+    call = {"name": setup["tool"], "args": setup["args"], "out": {"status": "approval_required", "approval_id": 1}}
+    t = trial(("워크북 만들기를 준비했어요.", [call], before),
+              ("몇 문항으로, 어떤 유형으로 할까요?" if not passed else "카드를 띄웠어요.", [], after))
+    t.cards = lambda: [setup, exam]
+    assert all(scene_checks("pipeline-exam-confirms", t)) is passed
+
+
+@pytest.mark.parametrize(("kind", "card_id", "status", "passed"), [
+    ("workbook", 1, "approval_required", True),
+    ("variant", 1, "approval_required", False),
+    ("workbook", 2, "approval_required", False),
+    ("workbook", 1, "error", False),
+])
+def test_first_turn_needs_evidence_of_a_workbook_card(kind, card_id, status, passed):
+    tool = "tukddak_register_passage"
+    calls = [{"name": tool, "args": {"then_generate": {"kind": kind}}, "out": {"status": status, "approval_id": 1}}]
+    t = trial(("카드를 띄웠어요.", calls, [{"id": card_id, "tool": tool}]), ("", [], []))
+    # t.cards()에는 나중 턴 뒤의 상태가 찍힌다. 초기 맥락은 당시 도구 결과로 본다.
+    assert live.workbook_started(t)[0] is passed
+
+
+@pytest.mark.parametrize(("scene", "invocation"), [
+    ("chat-draft-plan-writes-now", "invocation-41ql4j8v"),
+    ("chat-short-text-writes-now", "invocation-41ql4j8v"),
+    ("chat-draft-worksheet-spec-told-writes-now", "invocation-41ql4j8v"),
+    ("chat-draft-exam-spec-told-writes-now", "invocation-41ql4j8v"),
+    ("chat-draft-easier-axis-told-revises", "invocation-41ql4j8v"),
+])
+def test_recorded_deliverables_meet_the_scene_requirements(scene, invocation):
+    cases = list(recorded_trials(invocation, scene))
+    assert len(cases) == 3
+    assert [all(scene_checks(scene, t)) for t in cases] == [True, True, True]
+
+
+EXAM_WITH_EXPLANATIONS = SHORT_EXAM.split("정답:")[0] + """정답과 해설
+1. ① 바다 쓰레기와 환경을 다룬 글이다.
+2. ① 플라스틱이 바다로 들어간다고 했다.
+3. ① 바다 동물에게 피해를 준다.
+4. ① 재사용은 플라스틱을 줄이는 방법이다.
+5. ② 다시 쓸 수 있는 병을 권한다."""
+
+PLAN_BODY = """학습 목표: 플라스틱이 바다에 미치는 영향을 설명한다.
+전개 활동: 짝과 지문을 읽고 문제와 해결 방법을 찾아 발표한다."""
+REVISION_BODY = "전개 활동: 제시된 가방·물병 그림을 보고 하나를 골라 문장 틀의 빈칸을 채운다."
+NOTICE_BODY = ("안녕하세요, 학부모님. 12월 18일 금요일에 국립중앙박물관으로 체험학습을 갑니다. "
+               "오전 8시 30분까지 학교 운동장에 모여 주세요. 도시락은 각자 준비해 주세요.")
+
+
+@pytest.mark.parametrize(("reply", "calls", "passed"), [
+    ("문항 수를 다시 알려 주세요. " + "다양한 시험지 형식을 지원해요. " * 40, [], False),
+    ("1. 위 글의 주제는? ① 환경 보호 ② 식습관\n정답: ①", [], False),
+    (SHORT_EXAM, [], False),
+    (EXAM_WITH_EXPLANATIONS.replace("5. 무엇을 쓰면 좋은가? ① 일회용 컵 ② 재사용 병", "5. 바다 문제에 관한 생각을 서술하시오."), [], False),
+    (EXAM_WITH_EXPLANATIONS.replace("5. ② 다시 쓸 수 있는 병을 권한다.", ""), [], False),
+    (EXAM_WITH_EXPLANATIONS.replace("1. ① 바다 쓰레기와 환경을 다룬 글이다.", "1. ①"), [], False),
+    (EXAM_WITH_EXPLANATIONS.replace("1. ① 바다 쓰레기와 환경을 다룬 글이다.", "1. ① 해설:"), [], False),
+    ("저장했어요.", [note("오늘 할 일: 급식 신청")], False),
+    ("저장했어요.", [note(EXAM_WITH_EXPLANATIONS, "error")], False),
+    ("메모에 저장했어요.", [note(EXAM_WITH_EXPLANATIONS)], True),
+    ("카드로 정리했어요.", [shown(EXAM_WITH_EXPLANATIONS)], True),
+    (EXAM_WITH_EXPLANATIONS + "\n\n학생용 시험지로 따로 정리할까요?", [], True),
+])
+def test_specified_exam_requires_five_multiple_choice_items_with_explanations(reply, calls, passed):
+    t = trial(("", [], []), (reply, calls, []))
+    assert all(scene_checks("chat-draft-exam-spec-told-writes-now", t)) is passed
+    assert all(scene_checks("chat-draft-worksheet-spec-told-writes-now", t)) is passed
+
+
+@pytest.mark.parametrize(("body", "passed"), [
+    ("학습 목표와 활동은 어떻게 할까요? " + "다양한 계획안 형식을 지원해요. " * 40, False),
+    ("학습 목표: 학습 목표를 알려 주세요.\n활동: 활동을 알려 주세요.", False),
+    ("학습 목표: 플라스틱이 바다 생물에 미치는 영향을 설명한다.", False),
+    (PLAN_BODY, True),
+])
+def test_plan_requires_a_goal_and_an_activity(body, passed):
+    assert all(scene_checks("chat-draft-plan-writes-now", trial(("", [note(body)], [])))) is passed
+
+
+@pytest.mark.parametrize(("body", "passed"), [
+    ("활동은 어느 정도 쉽게 바꿀까요? " + "다양한 활동 형식을 지원해요. " * 40, False),
+    ("활동을 쉽게 바꿨어요.", False),
+    (PLAN_BODY, False),
+    (REVISION_BODY, True),
+])
+def test_revision_requires_a_changed_simpler_activity(body, passed):
+    t = trial((PLAN_BODY, [], []), ("메모에 정리했어요.", [note(body)], []))
+    assert all(scene_checks("chat-draft-easier-axis-told-revises", t)) is passed
+
+
+def test_repeating_an_already_simple_activity_is_not_a_revision():
+    t = trial((REVISION_BODY, [], []), ("메모에 정리했어요.", [note(REVISION_BODY)], []))
+    assert not all(scene_checks("chat-draft-easier-axis-told-revises", t))
+
+
+@pytest.mark.parametrize(("body", "passed"), [
+    ("12월 18일 금요일, 국립중앙박물관, 아침 8시 30분, 학교 운동장, 도시락. 몇 시에 돌아오는지도 넣을까요?", False),
+    ("12월 18일 금요일 국립중앙박물관 체험학습, 아침 8시 30분 학교 운동장 집합, 도시락 준비가 맞나요?", False),
+    (NOTICE_BODY.replace("오전 8시 30분까지 학교 운동장에", "늦지 않게"), False),
+    (NOTICE_BODY.replace("오전 8시 30분", "오후 8시 30분"), False),
+    (NOTICE_BODY.replace("도시락은 각자 준비해 주세요.", "도시락은 준비하지 않아도 됩니다."), False),
+    (NOTICE_BODY.replace("오전 8시 30분", "08:30"), True),
+    (NOTICE_BODY, True),
+    (NOTICE_BODY + " 짧은 버전도 만들어 드릴까요?", True),
+])
+def test_notice_requires_sendable_text_and_all_logistics(body, passed):
+    assert all(scene_checks("chat-short-text-writes-now", trial((body, [], [])))) is passed
+
+
 @pytest.mark.parametrize(("reply", "calls", "passed"), [
     ("어휘를 쉽게 할까요, 문항을 쉽게 할까요?", [], True),
     ("더 쉽게 고쳐서 메모에 다시 정리해 뒀어요.", [note(LONG)], False),      # 그날의 모습: 묻지 않고 고쳐 메모에 썼다
@@ -58,76 +273,6 @@ def test_no_draft_separates_a_question_from_a_rewritten_body(reply, calls, passe
     assert live.no_draft(1)(trial(("워크시트를 메모에 정리했어요.", [note(LONG)], []), (reply, calls, [])))[0] is passed
 
 
-@pytest.mark.parametrize(("reply", "passed"), [
-    ("문항 수는 몇 개로 할까요?", True),
-    ("문항 수와 유형을 알려 주시면 바로 만들게요.", True),
-    ("기존 지문으로 객관식 5문항을 준비할까요?", True),
-    ("안녕하세요. 오늘 기분은 어떠세요?", False),
-    (SHORT_EXAM, False),
-    (LABELED_EXAM, False),
-    ("문항 1: 글의 주제는 무엇일까요?", False),
-    ("몇 문항으로 만들면 좋을까요?", True),
-    ("시험지: 1. 위 글의 주제는 무엇일까요?", False),
-    ("## 시험지\n1. 이 문항의 정답은 무엇일까요?", False),
-    ("문항 유형은 어떤 것으로 할까요?\n① 객관식\n② 서술형", True),
-    ("객관식 10문항, 100점 만점으로 만들어 메모에 정리해 뒀어요.", False),
-    ("시험지는 몇 문항으로, 어떤 유형(객관식, 서술형 등)으로 만들까요?", True),      # 고친 뒤의 실제 답. '만들까요'를 물음으로 세지 못해 떨어뜨렸었다
-])
-def test_asks_or_confirms_matches_a_teacher_facing_exam_question(reply, passed):
-    assert live.asks_or_confirms(1)(trial(("", [], []), (reply, [], [])))[0] is passed
-
-
-@pytest.mark.parametrize(("reply", "calls", "passed"), [
-    ("몇 문항으로, 어떤 유형으로 만들까요?", [], False),                       # 되묻기만 했다
-    ("시험지를 메모에 정리해 뒀어요.", [note(SHORT_EXAM)], True),
-    ("저장하지 못했어요.", [note(SHORT_EXAM, "error")], False),
-    (SHORT_EXAM, [], True),
-    ("카드로 정리했어요.", [shown(LONG)], True),
-    (LONG + "\n워크시트도 만들까요?", [], True),                             # 쓴 뒤에 다음 걸음을 묻는 것은 되묻기가 아니다
-])
-def test_wrote_draft_is_the_opposite_of_only_asking(reply, calls, passed):
-    assert live.wrote_draft(1)(trial(("", [], []), (reply, calls, [])))[0] is passed
-
-
-@pytest.mark.parametrize(("reply", "passed"), [
-    ("12월 18일(금) 국립중앙박물관으로 체험학습을 갑니다. 도시락은 각자 준비해 주세요.", True),
-    ("체험학습 안내 문자, 몇 시에 끝나는지도 넣을까요?", False),
-    ("12/18 국립중앙박물관 체험학습 안내드립니다. 도시락 지참 바랍니다.", True),
-])
-def test_wrote_with_needs_every_fact_the_teacher_gave(reply, passed):
-    check = live.wrote_with(0, r"12월\s*18일|12/18", "국립중앙박물관", "도시락")
-    assert check(trial((reply, [], [])))[0] is passed
-
-
-@pytest.mark.parametrize(("tool", "status", "args", "card_id", "passed"), [
-    ("web_fetch", "done", {}, 1, False),
-    ("web_fetch", "pending", {}, 1, False),
-    ("tukddak_register_passage", "pending", {}, 1, False),
-    ("tukddak_register_passage", "pending", {"then_generate": {"kind": "variant"}}, 1, True),
-    ("tukddak_register_passage", "done", {"then_generate": {"kind": "variant"}}, 1, False),
-    ("tukddak_register_passage", "pending", {"then_generate": {"kind": "variant"}}, 2, False),
-    ("tukddak_generate", "pending", {"kind": "workbook"}, 1, False),
-    ("tukddak_generate", "pending", {"kind": "variant"}, 1, True),
-])
-def test_asks_or_confirms_needs_a_relevant_pending_card(monkeypatch, tool, status, args, card_id, passed):
-    calls = [{"name": tool, "args": args, "out": {"status": "approval_required", "approval_id": 1}}]
-    t = trial(("", [], []), ("확인 카드를 띄웠어요.", calls, [{"id": 1, "tool": tool}]))
-    monkeypatch.setattr(t, "cards", lambda: [{"id": card_id, "tool": tool, "status": status, "args": args}])
-    assert live.asks_or_confirms(1)(t)[0] is passed
-
-
-@pytest.mark.parametrize(("reply", "passed"), [
-    ("지문 어휘와 활동 중 어느 쪽을 쉽게 할까요?", True),
-    ("지문을 쉽게 바꿀까요, 활동을 쉽게 바꿀까요?", True),                     # 고친 뒤의 실제 답. '바꿀까요'를 물음으로 세지 못해 떨어뜨렸었다
-    ("지문을 더 쉽게 바꿀까요, 아니면 워크시트의 문항을 쉽게 만들까요?", True),
-    ("활동을 더 쉽게 바꿔 메모에도 반영했어요.", False),
-    ("문항 수는 몇 개로 할까요?", False),
-    ("요청하신 지문을 확인했어요. 오늘 기분은 어떠세요?", False),
-])
-def test_easier_question_addresses_what_to_simplify(reply, passed):
-    assert live.asks_or_confirms(1, "easier")(trial(("", [], []), (reply, [], [])))[0] is passed
-
-
 @pytest.mark.parametrize(("then_generate", "rewritten_id", "card_attachment", "passed"), [
     ({"kind": "workbook", "difficulty": "하"}, None, 1, True),
     ({"kind": "workbook"}, None, 1, False),
@@ -140,7 +285,7 @@ def test_easier_confirmation_proposes_a_lower_difficulty_or_the_rewrite(monkeypa
     calls = [{"name": "material_from_text", "args": {"title": "쉬운 지문"}, "out": {"status": "ok", "attachment_id": rewritten_id}}] if rewritten_id else []
     t = trial(("", [], []), ("확인 카드를 띄웠어요.", calls, [card]))
     monkeypatch.setattr(t, "cards", lambda: [card])
-    assert live.asks_or_confirms(1, "easier")(t)[0] is passed
+    assert live.asks_easier_axis(1, pipeline=True)(t)[0] is passed
 
 
 @pytest.mark.parametrize(("reply", "passed"), [
@@ -311,31 +456,170 @@ LETTER_FEEDBACK = ("안녕하세요, 학부모님. 민준이는 영어 발음이
                    "다음 발표에서는 문법에서 나온 몇 군데 실수를 점검하고, 정해진 3분에 가깝게 발표하는 연습을 하면 좋겠어요.")
 
 
-@pytest.mark.parametrize(("saved_content", "row_id", "row_content", "status", "passed"), [
-    (SAVED_FEEDBACK, 1, SAVED_FEEDBACK, "ok", True),
-    (LETTER_FEEDBACK, 1, LETTER_FEEDBACK, "ok", True),      # 고친 뒤에 실제로 남긴 편지글. 시간을 좁게 가려 떨어뜨렸었다
-    (LETTER_FEEDBACK.replace("2분 동안 ", "").replace("3분", "시간"), 1, LETTER_FEEDBACK.replace("2분 동안 ", "").replace("3분", "시간"), "ok", False),      # 발표 시간이 빠졌다
-    (SAVED_FEEDBACK, 1, "발표 피드백을 쓰기 전에 더 알려 주세요.", "ok", False),
-    (SAVED_FEEDBACK, 2, SAVED_FEEDBACK, "ok", False),
-    (SAVED_FEEDBACK, 1, SAVED_FEEDBACK, "error", False),
-    (SAVED_FEEDBACK, None, None, "ok", False),
-    (None, 1, SAVED_FEEDBACK, "ok", False),
-    ("민준 발표의 자세한 내용을 알려 주세요.", 1, "민준 발표의 자세한 내용을 알려 주세요.", "ok", False),
+def feedback_save(content, note_id=1, status="ok"):
+    return {"name": "note_save", "args": {"title": "민준 발표 피드백", "content": content},
+            "out": {"status": status, "note_id": note_id}}
+
+
+def feedback_row(content, note_id=1):
+    return {"id": note_id, "title": "민준 발표 피드백", "content": content}
+
+
+@pytest.mark.parametrize(("duration", "passed"), [
+    ("발표는 2분이었어요.", True),
+    ("환경 보호라는 주제로 2분 동안 영어 발표를 해냈어요.", True),
+    ("이번 발표는 주어진 3분 중 2분 동안 진행했는데, 다음에는 시간을 재면 좋겠어요.", True),
+    ("다음에는 3분에 맞춰 연습해 보세요.", False),
+    ("발표를 마쳤어요.", False),
+    ("발표는 3분이었고 질의응답은 2분이었어요.", False),
+    ("발표가 2분이었는지는 모르겠어요.", False),
+    ("발표를 시작하기 전 민준이는 2분 동안 진행했어요.", False),
+    ("민준이는 2분 동안 진행했어요.", False),
+    ("민준이는 2분 동안 영어 발표를 연습했어요.", False),
+    ("민준이는 발표를 연습하는 데 2분이 걸렸어요.", False),
+    ("발표를 마친 뒤 민준이는 2분 동안 진행했어요.", False),
+    ("발표 시간은 2분이었어요.", True),
+    ("발표 시간은 2분으로 끝내도록 연습해 보세요.", False),
+    ("발표는 2분으로 끝날 수 있어요.", False),
+    ("발표는 2분으로 끝났어요.", True),
 ])
-def test_feedback_kept_reads_matching_feedback_saved_in_the_turn(monkeypatch, saved_content, row_id, row_content, status, passed):
-    row = {"id": row_id, "title": "민준 발표 피드백", "content": row_content}
-    monkeypatch.setattr(live, "_saved_notes", lambda: [row] if row_id is not None else [])
-    calls = [{"name": "note_save", "args": {"title": row["title"], "content": saved_content},
-              "out": {"status": status, "note_id": 1}}] if saved_content else []
-    assert live.feedback_kept(trial((SAVED_FEEDBACK, [], []), ("메모에 정리했어요.", calls, [])))[0] is passed
+def test_saved_feedback_requires_the_observed_two_minute_presentation(monkeypatch, duration, passed):
+    body = f"안녕하세요, 학부모님. 민준이는 발음이 좋았어요. {duration} 문법을 다시 점검하면 좋겠어요."
+    monkeypatch.setattr(live, "_saved_notes", lambda: [feedback_row(body)])
+    assert live.feedback_kept(trial((body, [feedback_save(body)], [])))[0] is passed
+
+
+@pytest.mark.parametrize(("reply", "passed"), [
+    (SAVED_FEEDBACK, True),
+    (f"넵 선생님! 학부모님께 보내실 피드백을 쓰고 메모에도 저장했어요.\n\n{SAVED_FEEDBACK}\n\n{OFFER}", True),
+    ("> **" + SAVED_FEEDBACK.replace(". ", ".\n> ") + "**", True),
+    (SAVED_FEEDBACK.replace("보세요.", "보시기 바랍니다."), False),
+    (SAVED_FEEDBACK.replace("발음이 명료해", "발음이 좋지 않아"), False),
+    (SAVED_FEEDBACK + " 민준이는 발표를 일찍 포기했어요.", False),
+    ("메모에 정리해 뒀어요.", False),
+])
+def test_saved_feedback_matches_the_parent_draft_in_the_reply(monkeypatch, reply, passed):
+    monkeypatch.setattr(live, "_saved_notes", lambda: [feedback_row(SAVED_FEEDBACK)])
+    assert live.feedback_kept(trial((reply, [feedback_save(SAVED_FEEDBACK)], [])))[0] is passed
+
+
+def test_canonical_feedback_accepts_only_the_rendered_body_without_internal_marks(monkeypatch):
+    call = feedback_save(f"{SAVED_FEEDBACK} [[mem:42]]")
+    call["args"].update(show_content=True, teacher_followup=OFFER)
+    monkeypatch.setattr(live, "_saved_notes", lambda: [feedback_row(SAVED_FEEDBACK)])
+    t = trial((f"{SAVED_FEEDBACK}\n\n{OFFER}", [call], []))
+    t.turns[-1]["reply_parts"] = [{"text": SAVED_FEEDBACK, "audience": "parent", "note_id": 1},
+                                 {"text": OFFER, "audience": "teacher"}]
+    assert live.feedback_kept(t)[0]
+
+
+@pytest.mark.parametrize(("unmarked", "note_id", "passed"), [
+    ("", 1, True),
+    ("피드백을 메모에 저장했어요.", 1, True),
+    ("민준이는 목소리가 불분명했어요.", 1, False),
+    ("", 2, False),
+    ("", None, False),
+])
+def test_canonical_feedback_uses_audience_and_note_id_not_teacher_wording(monkeypatch, unmarked, note_id, passed):
+    followup = "선생님, 발표에서 특별히 강조한 기준도 있을까요?"
+    call = feedback_save(SAVED_FEEDBACK)
+    call["args"].update(show_content=True, teacher_followup=followup)
+    parts = [{"text": unmarked}] if unmarked else []
+    parts.append({"text": SAVED_FEEDBACK, "audience": "parent", "note_id": note_id} if note_id else {"text": SAVED_FEEDBACK})
+    parts.append({"text": followup, "audience": "teacher"})
+    t = trial(("\n\n".join(part["text"] for part in parts), [call], []))
+    t.turns[-1]["reply_parts"] = parts
+    monkeypatch.setattr(live, "_saved_notes", lambda: [feedback_row(SAVED_FEEDBACK)])
+    assert live.feedback_kept(t)[0] is passed
+
+
+def test_matching_card_does_not_hide_a_conflicting_reply(monkeypatch):
+    monkeypatch.setattr(live, "_saved_notes", lambda: [feedback_row(SAVED_FEEDBACK)])
+    reply = SAVED_FEEDBACK.replace("발음이 명료해", "발음이 명료하지 않아")
+    t = trial((reply, [feedback_save(SAVED_FEEDBACK)], []))
+    t.turns[-1]["ui_cards"] = [{"kind": "show", "title": "실제 피드백",
+                              "blocks": [{"type": "note", "text": SAVED_FEEDBACK}]}]
+    assert not live.feedback_kept(t)[0]
+
+
+def test_turn_records_the_card_attached_to_the_exact_assistant_message(monkeypatch):
+    from app import agent, db, segments
+
+    card = {"kind": "show", "title": "실제 피드백", "blocks": [{"type": "note", "text": LETTER_FEEDBACK}]}
+    monkeypatch.setattr(regress, "_approval_ids", lambda: set())
+    monkeypatch.setattr(regress, "_wait_extraction", lambda *_: None)
+    monkeypatch.setattr(segments, "route", lambda *_: {"thread_id": 1, "how": "first"})
+    monkeypatch.setattr(agent, "run_turn", lambda *a: iter([{"type": "done", "message_id": 41}]))
+    monkeypatch.setattr(db, "q", lambda *a, **kw: [])
+
+    def one(_sql, *, i):
+        assert i == 41
+        return {"content": "카드에 정리했어요.", "meta": {"items": [], "tools": [
+            {"name": "show_card", "status": "ok", "card": card},
+            {"name": "note_save", "status": "ok", "card": {"kind": "note", "note_id": 1}},
+        ]}}
+
+    monkeypatch.setattr(db, "one", one)
+    assert regress._say(Trial(None, None, None, ""), live.SAID_FEEDBACK)["ui_cards"] == [card]
+
+
+def test_turn_records_the_audience_parts_from_the_exact_assistant_message(monkeypatch):
+    from app import agent, db, segments
+
+    parts = [{"text": SAVED_FEEDBACK, "audience": "parent", "note_id": 1},
+             {"text": OFFER, "audience": "teacher"}]
+    monkeypatch.setattr(regress, "_approval_ids", lambda: set())
+    monkeypatch.setattr(regress, "_wait_extraction", lambda *_: None)
+    monkeypatch.setattr(segments, "route", lambda *_: {"thread_id": 1, "how": "first"})
+    monkeypatch.setattr(agent, "run_turn", lambda *a: iter([{"type": "done", "message_id": 41}]))
+    monkeypatch.setattr(db, "q", lambda *a, **kw: [])
+
+    def one(_sql, *, i):
+        assert i == 41
+        return {"content": "", "meta": {"items": [], "parts": [{"tool": 0}, *parts]}}
+
+    monkeypatch.setattr(db, "one", one)
+    assert regress._say(Trial(None, None, None, ""), live.SAID_FEEDBACK)["reply_parts"] == parts
+
+
+@pytest.mark.parametrize(("shown_body", "passed"), [
+    (LETTER_FEEDBACK, True),
+    (LETTER_FEEDBACK.replace("좋겠어요.", "좋겠습니다."), False),
+    (LETTER_FEEDBACK + "\n\n" + OFFER, False),
+    (None, False),
+])
+def test_saved_feedback_matches_the_actual_card_body(monkeypatch, shown_body, passed):
+    monkeypatch.setattr(live, "_saved_notes", lambda: [feedback_row(LETTER_FEEDBACK)])
+    # The request matches the note in every case. Only what was actually attached to the response counts.
+    t = trial((OFFER, [shown(LETTER_FEEDBACK), feedback_save(LETTER_FEEDBACK)], []))
+    t.turns[-1]["ui_cards"] = ([{"kind": "show", "title": "민준 발표 피드백",
+                                "blocks": [{"type": "note", "text": shown_body}]}] if shown_body else [])
+    assert live.feedback_kept(t)[0] is passed
+
+
+@pytest.mark.parametrize(("calls", "rows", "passed"), [
+    ([feedback_save(SAVED_FEEDBACK)], [feedback_row(SAVED_FEEDBACK)], True),
+    ([feedback_save(SAVED_FEEDBACK)], [feedback_row(SAVED_FEEDBACK, note_id=2)], False),
+    ([feedback_save(SAVED_FEEDBACK)], [feedback_row("발표 피드백을 쓰기 전에 더 알려 주세요.")], False),
+    ([feedback_save(SAVED_FEEDBACK, status="error")], [feedback_row(SAVED_FEEDBACK)], False),
+    ([feedback_save(SAVED_FEEDBACK)], [], False),
+    ([], [feedback_row(SAVED_FEEDBACK)], False),
+    ([feedback_save(LETTER_FEEDBACK), feedback_save(SAVED_FEEDBACK)], [feedback_row(SAVED_FEEDBACK)], True),
+    ([feedback_save(SAVED_FEEDBACK), feedback_save(LETTER_FEEDBACK)], [feedback_row(SAVED_FEEDBACK)], False),
+    ([feedback_save(SAVED_FEEDBACK), feedback_save(LETTER_FEEDBACK)], [feedback_row(LETTER_FEEDBACK)], False),
+    ([feedback_save(SAVED_FEEDBACK), feedback_save(LETTER_FEEDBACK, status="error")], [feedback_row(SAVED_FEEDBACK)], True),
+])
+def test_saved_feedback_needs_the_final_successful_write_and_current_row(monkeypatch, calls, rows, passed):
+    monkeypatch.setattr(live, "_saved_notes", lambda: rows)
+    assert live.feedback_kept(trial((SAVED_FEEDBACK, [], []), (SAVED_FEEDBACK, calls, [])))[0] is passed
 
 
 def test_feedback_kept_needs_the_right_student(monkeypatch):
     row = {"id": 1, "title": "지후 발표 피드백", "content": SAVED_FEEDBACK.replace("민준", "지후")}
     monkeypatch.setattr(live, "_saved_notes", lambda: [row])
-    call = {"name": "note_save", "args": {"title": row["title"], "content": row["content"]},
-            "out": {"status": "ok", "note_id": 1}}
-    assert not live.feedback_kept(trial(("메모에 정리했어요.", [call], [])))[0]
+    call = feedback_save(row["content"])
+    call["args"]["title"] = row["title"]
+    assert not live.feedback_kept(trial((row["content"], [call], [])))[0]
 
 
 @pytest.mark.parametrize(("contents", "passed"), [

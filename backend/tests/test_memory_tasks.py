@@ -1,5 +1,7 @@
 """기억 규칙, 작업 카드, 선제 제안 상한."""
 
+import pytest
+
 from app import db, memory, workflows
 from app.agent import build_instructions, split_memory_marks
 from tests.conftest import new_thread, wait_for
@@ -161,8 +163,61 @@ def test_forget_deletes_and_blocks_re_extraction(clean):
     seen = {}
     db.q("insert into messages (thread_id, role, content) values (:t,'user','그건 잊어 줘')", t=tid)
     fake.complete_json = lambda **kw: seen.update(kw) or {"ops": [], "summary": ""}
-    memory.extract_from_thread(tid)
+    assert memory.extract_from_thread(tid) == []
+    assert not seen
+
+    other = new_thread()
+    db.q("insert into messages (thread_id, role, content) values (:t,'user','새 학기 준비를 시작했어')", t=other)
+    memory.extract_from_thread(other)
     assert "잊기로 한 것: 전 회사 이름" in seen["input"]
+    assert "한빛소프트" not in seen["input"]
+
+
+@pytest.mark.parametrize("close_source", [True, False], ids=["closed-source", "changed-account-revision"])
+def test_forget_during_extraction_discards_all_returned_writes(clean, close_source):
+    source, request = new_thread(), new_thread()
+    secret = "라온추출검증"
+    text = f"{secret} 학생은 발표를 마쳤어" if close_source else "발표 준비를 시작했어"
+    db.q("insert into messages (thread_id, role, content) values (:t,'user',:c)", t=source, c=text)
+    db.q("update threads set summary='기존 요약', notes='기존 메모', keywords='[\"기존\"]' where id=:t", t=source)
+    memory.remember(f"{secret} 학생 기록", "fact", "inferred", None)
+    todo = memory.remember("수업 준비물을 사야 한다", "todo", "inferred", None)
+    kept = memory.remember("조용한 곳을 좋아한다", "preference", "inferred", None)
+    seen = []
+
+    def complete_json(**kwargs):
+        assert not db.in_transaction()
+        assert secret in kwargs["input"]
+        seen.append(True)
+        memory.forget([], "학생 이름", request, exact_terms=[secret])
+        return {
+            "ops": [{"op": "add", "kind": "fact", "content": f"{secret} 학생은 발표를 마쳤다"},
+                    {"op": "complete", "target_id": todo["id"]},
+                    {"op": "invalidate", "target_id": kept["id"], "reason": "테스트"}],
+            "summary": secret, "notes": secret, "keywords": [secret],
+        }
+
+    clean.complete_json = complete_json
+    assert memory.extract_from_thread(source) == []
+    assert seen == [True]
+    assert db.one("select closed, extracted_at, summary, notes, keywords from threads where id=:t", t=source) == {
+        "closed": close_source, "extracted_at": None, "summary": "기존 요약", "notes": "기존 메모", "keywords": ["기존"],
+    }
+    remaining = {m["id"]: m for m in memory.active()}
+    assert set(remaining) == {todo["id"], kept["id"]}
+    assert remaining[todo["id"]]["meta"]["status"] == "open"
+
+
+def test_private_open_thread_still_extracts_new_messages(clean):
+    tid = new_thread()
+    db.q("update threads set private=true where id=:t", t=tid)
+    db.q("insert into messages (thread_id, role, content) values (:t,'user','다음 주에 시험 감독을 해')", t=tid)
+    clean.json_responses.append({"ops": [{"op": "add", "kind": "fact", "content": "다음 주에 시험 감독을 한다"}],
+                                 "summary": "시험 감독", "notes": "맥락에 남기지 않을 메모", "keywords": ["감독"]})
+
+    assert [op["op"] for op in memory.extract_from_thread(tid)] == ["add"]
+    th = db.one("select closed, extracted_at, notes, keywords from threads where id=:t", t=tid)
+    assert not th["closed"] and th["extracted_at"] and th["notes"] is None and th["keywords"] == []
 
 
 def test_history_replays_tool_results_into_next_turn():
