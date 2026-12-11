@@ -19,6 +19,8 @@ description: 뚝딱비서(tukddak-personal-agent)를 stage 서버(Cloud Run)에 
 |---|---|
 | Cloud Run 서비스 | `tukddak-personal-agent` (프로젝트와 리전은 `ops/deploy-gcloud.sh` 의 기본값) |
 | 로그인 | 뚝딱 stage Supabase |
+| stage 서버의 설정 | `~/.config/tukddak-personal-agent/stage.env` (저장소 밖. 배포 스크립트가 읽는 값만 있다). 없으면 맨 위 폴더의 `.env` |
+| 크레딧 충전 | 켜져 있다(2026-12-11). 위 설정 파일의 `TOSS_CLIENT_KEY`(뚝딱 웹과 같은 라이브 열쇠)로 켠다 |
 | 배포 스크립트 | `ops/deploy-gcloud.sh` (확인 → 이미지 빌드 → 배포. 6~7분) |
 | 점검 스크립트 | `.claude/skills/deploy-staging/deploy_check.py` (배포용 폴더를 꺼내고, 배포 전후를 본다. 서버는 읽기만 한다) |
 | 서버를 같이 쓰는 사람 | 여러 세션이 이 서버 하나에 올린다. 나중에 올린 것이 앞의 것을 덮는다 |
@@ -51,7 +53,9 @@ python3 .claude/skills/deploy-staging/deploy_check.py folder                    
 python3 .claude/skills/deploy-staging/deploy_check.py folder --sha <브랜치나 커밋>   # 다른 것을 올릴 때
 ```
 
-`.worktrees/deploy-<커밋 7자>-<시각>` 에 그 커밋을 따로 꺼내고, 맨 위 폴더의 `.env` 가 가리키는 파일을 `.env` 로 잇는다. 끝에 찍히는 `배포용 폴더: …` 와 `점검 스크립트: …` 의 두 경로를 적어 둔다. 지금 폴더가 이미 그 커밋이고 `.env` 가 있어도 이렇게 한다. 일하던 폴더의 고치던 파일이 섞이지 않고, 맨 위 폴더를 `git pull` 로 건드릴 일도 없다.
+`.worktrees/deploy-<커밋 7자>-<시각>` 에 그 커밋을 따로 꺼내고 `.env` 를 잇는다. 잇는 파일은 stage 서버의 설정 파일(`~/.config/tukddak-personal-agent/stage.env`)이고, 그 파일이 없으면 맨 위 폴더의 `.env` 다. 무엇을 이었는지는 `.env 로 이은 파일: …` 줄에 나온다. 끝에 찍히는 `배포용 폴더: …` 와 `점검 스크립트: …` 의 두 경로를 적어 둔다.
+
+stage 서버에만 켜는 값은 개발용 `.env` 가 아니라 stage 설정 파일에 둔다. `backend/app/config.py` 가 폴더의 `.env` 를 읽으므로, 개발용 `.env` 에 넣으면 로컬 서버와 로컬 테스트까지 바뀐다(`TOSS_CLIENT_KEY` 를 넣고 빠른 테스트를 돌리면 다섯 개가 실패한다. 2026-12-11 확인). stage 설정 파일 없이 개발용 `.env` 로 올리면 그 값들이 서버에서 빠지고, Step 2 의 점검이 `서버에서 바뀌는 설정: TOSS_CLIENT_KEY` 로 알린다. 지금 폴더가 이미 그 커밋이고 `.env` 가 있어도 이렇게 한다. 일하던 폴더의 고치던 파일이 섞이지 않고, 맨 위 폴더를 `git pull` 로 건드릴 일도 없다.
 
 `.worktrees/` 에 다른 `deploy-…` 폴더가 보여도 내가 이 대화에서 만든 것이 아니면 건드리지 않는다.
 

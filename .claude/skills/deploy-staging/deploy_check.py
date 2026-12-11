@@ -6,7 +6,8 @@
   cd <배포용 폴더> && python3 <점검 스크립트> after   [--env staging|prod]
   python3 <점검 스크립트> cleanup <배포용 폴더>
 
-folder : 올릴 커밋을 .worktrees/deploy-… 에 따로 꺼내고 .env 를 잇는다. 만든 폴더와 이 스크립트의 절대 경로를 찍는다
+folder : 올릴 커밋을 .worktrees/deploy-… 에 따로 꺼내고 .env 를 잇는다(stage 는 ~/.config/tukddak-personal-agent/stage.env 가 있으면 그것,
+         없으면 맨 위 폴더의 .env. 운영은 --env-file 로 준다). 만든 폴더와 이 스크립트의 절대 경로를 찍는다
          (올릴 커밋에는 이 스크립트가 없을 수 있어서, 뒤의 명령은 그 절대 경로로 돌린다).
 before : (돌린 폴더의) 올릴 커밋과 origin/main 의 관계, .env, 지금 서버에 올라가 있는 커밋, 이 .env 로 올리면 바뀌는 설정.
 after  : 새 리비전이 트래픽을 받는지, 올린 커밋인지, 로그인 설정이 비지 않았는지, 로그의 오류, 직전 리비전과 달라진 설정.
@@ -31,6 +32,9 @@ import urllib.request
 ENV_KEYS = ("LLM_MODEL", "LLM_SMALL_MODEL", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY")   # 비면 로그인이나 모델이 안 되는 서버가 된다
 FROM_ENV_FILE = ENV_KEYS + ("TOSS_CLIENT_KEY",)
 SQL_NOTE = "run.googleapis.com/cloudsql-instances"
+# stage 서버에 올릴 설정을 개발용 .env 와 따로 둘 때의 자리. stage 에만 켜는 값(크레딧 충전의 TOSS_CLIENT_KEY)이 여기 있다.
+# 개발용 .env 에 넣으면 app/config.py 가 그것을 읽어 로컬 테스트와 로컬 서버까지 바뀐다.
+STAGE_ENV_FILE = "~/.config/tukddak-personal-agent/stage.env"
 FAILED = []
 
 
@@ -135,15 +139,21 @@ def folder(a, cfg):
     base = base_of(cfg["root"])
     run("git", "fetch", "origin", "--quiet", check=False)
     sha = git("rev-parse", "--verify", f"{a.sha or 'origin/main'}^{{commit}}")
-    source = os.path.realpath(os.path.expanduser(a.env_file) if a.env_file else os.path.join(base, ".env"))
+    if a.env == "prod" and not a.env_file:
+        say("실패", "운영 배포용 폴더에는 --env-file 로 운영 .env 를 알려 주어야 해요. 폴더를 만들지 않았어요.")
+        return
+    stage_file = os.path.expanduser(STAGE_ENV_FILE)
+    picked = a.env_file or (stage_file if os.path.isfile(stage_file) else os.path.join(base, ".env"))
+    source = os.path.realpath(os.path.expanduser(picked))
     if not os.path.isfile(source):
-        say("실패", f".env 로 이을 파일이 없어요: {source}. 폴더를 만들지 않았어요." + ("" if a.env_file else " 맨 위 폴더에 .env 가 없으면 --env-file 로 알려 주세요."))
+        say("실패", f".env 로 이을 파일이 없어요: {source}. 폴더를 만들지 않았어요." + ("" if a.env_file else f" {STAGE_ENV_FILE} 도 맨 위 폴더의 .env 도 없으면 --env-file 로 알려 주세요."))
         return
     name = f"deploy-{'prod-' if a.env == 'prod' else ''}{sha[:7]}-{datetime.datetime.now():%H%M%S}"
     path = os.path.join(base, ".worktrees", name)
     run("git", "worktree", "add", "--detach", path, sha)
     os.symlink(source, os.path.join(path, ".env"))
     say("OK", f"커밋 {sha[:7]} {git('log', '-1', '--format=%s', sha)[:70]}")
+    say("OK", f".env 로 이은 파일: {source}")
     print(f"배포용 폴더: {path}")
     print(f"점검 스크립트: {os.path.realpath(__file__)}")
     print("이 뒤의 명령은 모두 cd <배포용 폴더> && python3 <점검 스크립트> … 로 한 줄에 돌려요. 끝나면 cleanup 으로 지워요.")
@@ -373,7 +383,7 @@ def main():
     p.add_argument("--env", choices=("staging", "prod"), default="staging")
     p.add_argument("--sha", default="", help="folder 에서 꺼낼 커밋이나 브랜치(기본 origin/main). before·after 는 돌린 폴더의 HEAD 를 본다")
     p.add_argument("--open-login", action="store_true", help="운영에서 LOGIN_ALLOWED_EMAILS 를 비워 두기로 정했을 때")
-    p.add_argument("--env-file", default="", help="folder 에서 .env 로 이을 파일(기본: 맨 위 폴더의 .env 가 가리키는 파일)")
+    p.add_argument("--env-file", default="", help=f"folder 에서 .env 로 이을 파일(stage 의 기본: {STAGE_ENV_FILE}, 없으면 맨 위 폴더의 .env. 운영은 꼭 준다)")
     a = p.parse_args()
     try:
         root = git("rev-parse", "--show-toplevel")
