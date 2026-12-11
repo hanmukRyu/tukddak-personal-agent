@@ -372,3 +372,41 @@ def test_two_changes_to_one_material_at_once_both_stay_in_the_result(tk, on, mon
     r = tk.c.get("/api/tasks").json()[0]["outcome"]["review"]
     assert (r["solved"], r["skipped"]) == (2, 2) and len(r["ok"]) == 2
     assert done_card(tk, task)["review"]["solved"] == 2
+
+
+def test_a_check_goes_only_onto_the_item_that_was_solved(monkeypatch):
+    """리뷰(#83, 네 번째): 바꾼 직후에 뚝딱에서 그 문항이 또 바뀌었으면, 다시 읽은 문항은 우리가 풀어 본 문항이 아니다. 풀어 본 결과를 붙이지 않는다."""
+    from tests.test_itemcheck import q, solved_as
+
+    monkeypatch.setattr(itemcheck, "ENABLED", True)
+    solved_as(monkeypatch, {})
+    items = [q(id="a"), q(id="b", passage="Other passage.")]
+    r = itemcheck.review(items, "variant")
+    applied = dict(items[0], passage="What we solved.")
+    a = {"item_id": "a", "number": 1, "was_solvable": True, "check": {"state": "ok"}, "applied_fp": itemcheck.fingerprint(applied)}
+    same = itemedit.review_after(r, a, [applied, items[1]])
+    assert (same["solved"], same["skipped"], len(same["ok"])) == (2, 0, 2)
+    later = [dict(applied, passage="Edited again on the web."), items[1]]
+    other = itemedit.review_after(r, a, later)
+    assert (other["solved"], other["skipped"], len(other["ok"])) == (1, 1, 1)
+    assert [v.get("check", {}).get("state") for v in itemcheck.marks(other, [{} for _ in later], later)] == [None, "ok"]
+
+
+def test_a_material_made_without_the_check_still_keeps_the_new_items_mark(tk, on, monkeypatch):  # noqa: F811
+    """리뷰(#83, 네 번째): 문항 확인 없이 만든 자료(확인을 넣기 전의 자료)도, 다시 만든 문항이 정답표와 다르면 그 표시가 결과에 남아야 한다."""
+    task = made(tk)
+    assert task["outcome"].get("review") is None
+    monkeypatch.setattr(itemcheck, "ENABLED", True)
+    tk.world.regen_candidate = {"answer": "5"}
+    card = edit(tk, number=2, request="더 어렵게")
+    assert dict(card["rows"])["확인"] == "풀어 보니 ②이 답으로 나왔어요(정답표는 ⑤)."
+    press(tk, card)
+    o = tk.c.get("/api/tasks").json()[0]["outcome"]
+    assert [(h["no"], h["kind"]) for h in o["review"]["held"]] == [(2, "answer")] and (o["review"]["solved"], o["review"]["skipped"]) == (1, 3)
+    assert o["headline"] == "변형문제 4문항 다 만들었어요. 1문항은 한 번 확인해 주세요(2번)."
+    card_now = done_card(tk, task)
+    assert card_now["review"]["held"][0]["no"] == 2 and card_now["headline"] == o["headline"]
+    said = [m for m in tk.c.get(f"/api/threads/{tk.thread}/messages").json() if m["meta"].get("kind") == "generation_done"][0]["content"]
+    assert "문항 확인: 선생님이 한 번 봐야 할 문항 — 2번" in said      # 대화 모델이 읽는 글에도 남는다
+    view = tk.c.get(f"/api/generations/{task['id']}/items").json()["items"]
+    assert [v.get("check", {}).get("state") for v in view] == [None, "held", None, None]
