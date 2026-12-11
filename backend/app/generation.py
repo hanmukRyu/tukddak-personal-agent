@@ -729,9 +729,12 @@ def plan(a: dict) -> dict:
             out["difficulty_guessed"] = SETUP_SOURCE
             if len(mixed) > 1:
                 out["difficulties"] = mixed
-        if (SETUP_SOURCE in (out.get("types_guessed"), out.get("difficulty_guessed")) or a.get("_from_setup")) and setup.get("basis"):
+        carried = bool(a.get("_from_setup")) and a["_from_setup"] == setup_stamp(setup)
+        if (SETUP_SOURCE in (out.get("types_guessed"), out.get("difficulty_guessed")) or carried) and setup.get("basis"):
             # 기출로 정해 둔 값을 썼다. 무엇을 근거로 한 값인지 카드와 답에서 밝힐 수 있게 함께 싣는다(app/examsetup.py 의 Profile)
-            # (_from_setup: 크레딧에 맞춰 줄인 계획은 유형을 적어서 다시 세운다(_fit). 그 유형이 기출 세팅에서 온 것이었으면 근거는 그대로 밝힌다)
+            # (_from_setup: 유형과 난이도를 적어서 계획을 다시 세우는 길이 있다: 크레딧에 맞춰 줄일 때(_fit), 줄여 만든 뒤 남은 부탁, 제안 카드의 '만들기'.
+            #  그 값이 기출 세팅에서 온 것이었으면 그때의 세팅 표(setup_stamp)를 함께 넘긴다. 세팅이 그대로일 때만 근거를 밝힌다.
+            #  그 사이 다시 분석했거나 선생님이 고쳤으면, 옛 값에 지금 세팅의 근거를 붙이지 않는다)
             out["setup_basis"] = {k: setup[k] for k in ("setup_id", "basis", "weak", "edited", "analyzed_at", "updated_at", "line") if k in setup}
         slots = split(len(passages), counts, seed)
         charges = _variant_charges(passages, slots, owned)
@@ -787,6 +790,11 @@ def _cost(charges: dict[str, int]) -> int:
 
 # ---------------------------------------------------------------- 크레딧이 모자랄 때: 지금 잔액으로 만들 수 있는 구성
 
+def setup_stamp(b: dict | None) -> str:
+    """기출 세팅의 그때 모습을 가리키는 표: 세팅 번호와 마지막으로 바뀐 때. 다시 분석했거나 선생님이 고치면 달라진다."""
+    return f"{b['setup_id']}@{b.get('updated_at') or ''}" if b and b.get("setup_id") else ""
+
+
 def _fit(a: dict, out: dict, passages: list[dict], owned: set, balance: int) -> dict | None:
     """모자란 계획(out)을 지금 잔액으로 만들 수 있게 줄인 부탁을 계산한다. 하나도 만들 수 없으면 None.
     돌려주는 것은 plan() 에 다시 넣을 인자다(args). 숫자는 그 plan() 이 다시 계산하므로 확인 카드와 실제 차감이 어긋나지 않는다.
@@ -795,7 +803,7 @@ def _fit(a: dict, out: dict, passages: list[dict], owned: set, balance: int) -> 
     rest 는 줄인 것을 만든 뒤 남는 부탁이다(충전한 뒤 이어서 만들 때 쓴다). 남는 것을 한 번의 부탁으로 적을 수 없으면 None.
     변형문제의 rest: 유형마다 부탁한 수에서 줄여 만든 수를 뺀 것. 지문마다 한 문항씩도 못 채운 부탁이면 줄인 구성이 쓰지 않은 지문만 남긴다."""
     keep = {k: a[k] for k in ("difficulty", "level", "folder", "_difficulties") if a.get(k)}
-    base = {"kind": out["kind"], "refs": out["refs"], **keep, **({"_from_setup": True} if out.get("setup_basis") else {})}
+    base = {"kind": out["kind"], "refs": out["refs"], **keep, **({"_from_setup": setup_stamp(out["setup_basis"])} if out.get("setup_basis") else {})}
     if out["kind"] == "workbook":
         sections = [t["section"] for t in out["types"]]
         can = balance // RATE["workbook"]
@@ -1513,7 +1521,8 @@ def accept_card(card: dict) -> dict:
              m={"tools": tools or [], "parts": [{"text": text}] + [{"tool": i} for i in range(len(tools or []))], "from_card": card["id"]}, n=db.now())
 
     types = [{"type_id": t["type_id"], "count": t["count"]} for t in shown["types"]] if shown["kind"] == "variant" else [t["section"] for t in shown["types"]]
-    asked = {"kind": shown["kind"], "refs": shown["refs"], "types": types, "difficulty": shown.get("difficulty"), "level": shown.get("level"), "folder": shown["folder"]["key"]}
+    asked = {"kind": shown["kind"], "refs": shown["refs"], "types": types, "difficulty": shown.get("difficulty"), "level": shown.get("level"), "folder": shown["folder"]["key"],
+             **({"_from_setup": setup_stamp(shown["setup_basis"])} if shown.get("setup_basis") else {})}      # 카드에 보여 준 값이 기출 세팅에서 온 것이었다
     try:
         fresh = plan({**asked, "_seed": shown.get("_seed"), "_difficulties": shown.get("difficulties")})
     except Refused as e:

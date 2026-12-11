@@ -736,6 +736,8 @@ def _generate_prepare(ctx: Ctx, a: dict) -> dict:
     args = {k: a.get(k) for k in ("kind", "refs", "types", "count", "difficulty", "level", "folder")}   # 그 밖의 값(크레딧 등)은 받지 않는다
     if a.get("_require_all_refs"):
         args["_require_all_refs"] = True
+    if isinstance(a.get("_from_setup"), str):      # 서버가 다시 세우는 계획(줄여 만든 뒤 남은 부탁)이 넘기는 기출 세팅의 표. 지금 세팅과 같을 때만 쓰인다(generation.plan)
+        args["_from_setup"] = a["_from_setup"]
     try:
         planned = generation.plan(args)
     except Refused as e:

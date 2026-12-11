@@ -313,6 +313,50 @@ def test_a_cut_down_card_keeps_the_basis_when_only_the_types_came_from_the_setup
     assert "줄인 곳" in dict(plain["card"]["rows"]) and "근거" not in dict(plain["card"]["rows"])
 
 
+def test_the_suggestion_card_keeps_the_basis_when_it_plans_again(tk):  # noqa: F811
+    """리뷰(#84, 세 번째): 제안 카드의 '만들기'는 카드에 보여 준 유형과 난이도를 적어서 계획을 다시 세운다. 그때 근거 줄이 빠졌다.
+    그대로 시작할 때도, 잔액이 줄어 줄인 확인 카드를 띄울 때도 근거는 남는다."""
+    from tests.test_credit_short import set_balance
+
+    def press(shown: dict) -> dict:
+        out = generation.accept_card({"id": 1, "title": "변형문제", "body": "3과 변형문제를 만들어 둘까요?", "action": {"args": shown}})
+        return dict(generation.rows_of(db.one("select args from approvals where id=:i", i=out["approval_id"])["args"]))
+
+    run_setup(tk)
+    with db.acting_as(TEACHER):
+        shown = generation.plan({"kind": "variant", "refs": EXT, "folder": "한빛고등학교 2학년"})
+        line = dict(generation.rows_of(shown))["근거"]
+        assert press(shown)["근거"] == line                                   # 그대로 시작한다
+        set_balance(tk, 100)
+        cut = press(shown)
+        assert "줄인 곳" in cut and cut["근거"] == line                       # 잔액이 줄어 줄인 카드
+        # 제안을 준비한 뒤에 선생님이 세팅을 고쳤다: 카드에 보여 준 값은 이제 그 세팅의 값이 아니다. 지금 세팅의 근거를 대지 않는다
+        examsetup.update(shown["setup_basis"]["setup_id"], difficulties=["중"])
+        assert "근거" not in press(shown)
+
+
+def test_what_is_left_after_a_cut_down_card_names_the_basis_only_while_the_setup_is_the_same(tk):  # noqa: F811
+    """리뷰(#84, 세 번째): 줄여서 만든 뒤 남은 부탁은 충전한 뒤에 다시 계획한다(만들기 도구의 준비 걸음을 거친다).
+    기출 세팅이 그대로면 근거를 밝히고, 그 사이 세팅이 바뀌었으면 옛 값에 새 세팅의 근거를 붙이지 않는다."""
+    from tests.test_credit_short import make, set_balance
+
+    run_setup(tk)
+    set_balance(tk, 100)
+    got = make(tk, kind="variant", refs=EXT, folder="한빛고등학교 2학년", difficulty="중")
+    rest = db.one("select args from approvals where id=:i", i=got["card"]["id"])["args"]["_fit"]["rest"]
+    set_balance(tk, 5000)
+    spec = gateway.REGISTRY["tukddak_generate"]
+    with db.acting_as(TEACHER):
+        again = spec.prepare(gateway.Ctx(thread_id=tk.thread, call_id="rest-1"), rest)
+        assert dict(generation.rows_of(again))["근거"] == dict(got["card"]["rows"])["근거"]
+        examsetup.update(again["setup_basis"]["setup_id"], type_ids=[12])      # 세팅이 바뀌었다
+        later = spec.prepare(gateway.Ctx(thread_id=tk.thread, call_id="rest-2"), rest)
+        assert "setup_basis" not in later and "근거" not in dict(generation.rows_of(later))
+        # 모델이 이 값을 지어 넣어도 지금 세팅의 표와 다르면 근거는 붙지 않는다
+        forged = spec.prepare(gateway.Ctx(thread_id=tk.thread, call_id="rest-3"), {**rest, "_from_setup": "1@아무 값"})
+        assert "setup_basis" not in forged
+
+
 def test_a_weak_setup_says_so_where_it_is_used(tk):  # noqa: F811
     """근거가 약한 세팅(유형이 모두 한두 문항뿐)을 기본값으로 쓰면 카드와 모델에게 주는 글에 그렇다고 적는다."""
     tk.world.exam_types = stub.EXAM_TYPES_SMALL
