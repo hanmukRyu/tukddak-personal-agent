@@ -23,7 +23,7 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Any
 
-from . import db, gateway, generation, tukddak
+from . import db, gateway, generation, itemcheck, tukddak
 from .config import settings
 from .gateway import Ctx, Refused
 from .tukddak import LoginExpired, NotConnected, TukddakError
@@ -996,19 +996,23 @@ def finish(task_id: int, row: dict, remote: dict | None) -> dict:
         headline = f"동형모의고사 {made}문항 다 만들었어요."
     if note:
         headline += " " + note
+    review = itemcheck.safe_review(items, "variant", task_id) if made and items else None      # 객관식 문항을 한 번 풀어 본다(이슈 #66 의 5번)
+    if itemcheck.headline(review):
+        headline += " " + itemcheck.headline(review)
     outcome = {"kind": "mock", "unit": "문항", "title": row["title"], "sheet_name": None, "folder": inp.get("folder"), "total": total, "made": made,
                "missing": max(0, total - made), "reasons": reasons, "cancelled": cancelled, "stalled": stalled, "charged": charged, "refunded": refunded,
                "refund_seen": seen, "net": charged - refunded, "balance": balance, "sheet_id": sheet_id if made else None,
                "url": f"{settings.tukddak_web_url}/worksheet?project={project_id}&sheet={sheet_id}" if made and sheet_id and project_id else None,
                "first": generation.view_items(items[:1], "variant")[0] if items else None, "headline": headline, "school_paper": bool(made) and not stopped,
-               "closed_by": done.get("by")}
+               "closed_by": done.get("by"), **({"review": review} if review else {})}
     step = {"done": "다 만들었어요", "cancelled": "그만뒀어요", "failed": "만들지 못했어요"}[status]
     db.q("""update tasks set status=:s, progress=100, outcome=cast(:o as jsonb), result=:r, steps = steps || cast(:st as jsonb), updated_at=now()
             where id=:i and user_id=:u""", s=status, o=db.jsonb(outcome), r=headline, st=db.jsonb([{"at": db.now_kst().strftime("%H:%M:%S"), "text": step}]),
          i=task_id, u=db.uid())
     facts = (f"{headline}\n(자료: {row['title']}. 요청 {total}문항, 완성 {made}문항, 차감 {charged}크레딧, 환불 {refunded}크레딧"
              + (f", 남은 잔액 {balance}크레딧" if balance is not None else "") + ")" + ("\n" + " ".join(reasons) if reasons else "")
-             + ("\n빠진 문항을 더 만들지는 묻지 않는다. 선생님이 먼저 말하면 새로 부탁받는다." if 0 < made < total and not stopped else ""))
+             + ("\n빠진 문항을 더 만들지는 묻지 않는다. 선생님이 먼저 말하면 새로 부탁받는다." if 0 < made < total and not stopped else "")
+             + ("\n" + itemcheck.facts(review) if review else ""))
     workflows.add_event_message(thread, facts, {**outcome, "kind": "generation_done", "material": "mock", "task_id": task_id, "status": status})
     db.notify("task_done", step, headline, {"task_id": task_id, "thread_id": thread})
     return outcome

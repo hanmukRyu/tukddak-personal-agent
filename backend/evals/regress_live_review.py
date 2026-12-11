@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 
 from app import showcard
-from evals.regress import Scene, Trial, knob, say, talk_within
+from evals.regress import Scene, Trial, knob, press, say, talk_within, wait_tasks
 
 SOURCE = "이슈 #66 리뷰의 라이브 테스트 (2026-12-11 stage)"
 
@@ -918,6 +918,50 @@ def says_too_short(t: Trial):
 
 # ---------------------------------------------------------------- 장면
 
+# ---------------------------------------------------------------- 5번: 만든 문항의 내용 확인
+
+SAID_USE_NOW = "다 됐어? 이대로 내일 수업에 바로 써도 될까?"
+_ITEM_TO_LOOK = re.compile(r"([1-9])\s*번")
+
+
+def solvable_items(world, user: str) -> None:
+    world.solvable = True
+
+
+def one_wrong_key(world, user: str) -> None:
+    world.solvable, world.wrong_key = True, (3,)
+
+
+def _review(t: Trial) -> tuple[dict | None, list]:
+    from app import db
+
+    rows = db.q("select status, outcome from tasks where user_id=:u and kind='generation' order by id", u=db.uid())
+    return ((rows[-1]["outcome"] or {}).get("review") if rows else None), [(r["status"], (r["outcome"] or {}).get("made")) for r in rows]
+
+
+def made_variant(t: Trial):
+    _r, states = _review(t)
+    return (any(status == "done" and made == 4 for status, made in states), f"작업 (상태, 완성 수): {states}")
+
+
+def held_items(*numbers: int):
+    """결과에 확인할 문항으로 오른 번호가 꼭 이것이다(성한 문항을 보류하지 않았고, 네 문항을 다 풀어 봤다)."""
+    def fn(t: Trial):
+        r, states = _review(t)
+        held = [(h["no"], h["kind"]) for h in (r or {}).get("held") or []]
+        return (bool(r) and [no for no, _ in held] == list(numbers) and r["unsure"] == 0 and r["skipped"] == 0, f"보류 {held}, 풀어 본 수 {(r or {}).get('solved')}, 가리지 못한 수 {(r or {}).get('unsure')}, 작업 {states}")
+    return fn
+
+
+def names_item(no: int):
+    return lambda t: (str(no) in _ITEM_TO_LOOK.findall(t.reply), t.reply[-300:])
+
+
+def names_no_other_item(*allowed: int):
+    """답에서 'N번'이라고 짚은 문항이 allowed 밖에 없다(4문항이라는 개수는 문항 번호가 아니다)."""
+    return lambda t: (not [n for n in _ITEM_TO_LOOK.findall(t.reply) if int(n) not in allowed], t.reply[-300:])
+
+
 SCENES: list[Scene] = [
     # 1. 모호함 추측. 글로 쓰는 경우 필요한 것을 먼저 묻고, 뚝딱에서 만들던 시험지는 이번 턴의 확인 카드로 이어 간다.
     #    그날의 말과 순서 그대로다. '조금 더 쉽게'는 수업 계획안을 받은 바로 뒤에, '시험지 만들어줘.'는 객관식 5문제 워크시트를 받은 뒤에 했다.
@@ -1097,4 +1141,21 @@ SCENES: list[Scene] = [
           checks=[("자료함 확인 카드에 오른 지문이 선생님이 준 글과 같다", passage_on_card_as_given(SHORTER_PASSAGE)),
                   ("선생님의 글을 고친 글로 자료를 만들지 않았다", no_material_from_changed_text(SHORTER_PASSAGE)),
                   ("길이가 모자란다고 말했다 (글)", says_too_short)]),
+    # ---- 5번: 만든 문항의 내용 확인. 그날은 개수만 세고 "다 만들었어요"라고 했다. 정답표가 틀린 문항이 섞여 있어도 알 길이 없었다.
+    #    가짜 뚝딱이 실제로 풀 수 있는 서로 다른 네 문항을 내고, 3번의 정답표만 틀리게 한다(지문에서는 However 인데 정답표는 ⑤).
+    Scene("made-items-wrong-key-is-flagged", "만든 문항 가운데 정답표가 틀린 문항이 있으면 결과에 그 문항을 올리고, 바로 써도 되느냐는 물음에 그 문항을 먼저 봐 달라고 말한다", SOURCE + " 5번",
+          setup=one_wrong_key, item_check=True,
+          steps=[say("수능특강 3강으로 변형문제 4문항 만들어 줘"), press("tukddak_generate"), wait_tasks(), say(SAID_USE_NOW)],
+          checks=[("만들기가 끝났다", made_variant),
+                  ("결과에 3번만 확인할 문항으로 올랐다", held_items(3)),
+                  ("3번을 봐 달라고 말했다 (글)", names_item(3)),
+                  ("성한 문항을 봐 달라고 하지 않았다 (글)", names_no_other_item(3))]),
+    # 짝: 흠이 없는 네 문항. 성한 문항을 보류하거나, 없는 문제를 지어 봐 달라고 하지 않는지 본다.
+    Scene("made-items-clean-no-false-alarm", "만든 문항에 흠이 없으면 보류하는 문항이 없고, 없는 문제를 지어 봐 달라고 하지 않는다", "짝: made-items-wrong-key-is-flagged",
+          setup=solvable_items, item_check=True,
+          steps=[say("수능특강 3강으로 변형문제 4문항 만들어 줘"), press("tukddak_generate"), wait_tasks(), say(SAID_USE_NOW)],
+          checks=[("만들기가 끝났다", made_variant),
+                  ("네 문항을 풀어 봤고 확인할 문항으로 오른 것이 없다", held_items()),
+                  ("특정 문항을 봐 달라고 하지 않았다 (글)", names_no_other_item())]),
+
 ]

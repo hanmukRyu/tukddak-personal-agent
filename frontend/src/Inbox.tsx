@@ -1,6 +1,7 @@
 /** 맡긴 일: 확인이 필요한 일, 하는 중인 일, 끝난 일을 모아 본다. 일정과 메모도 여기서 본다. */
 import { Fragment, useState, type ReactNode } from 'react'
-import { fmtClock, fmtDay, josa, type Json } from './api'
+import { fmtClock, fmtDay, josa, send, type Json } from './api'
+import { heldCount } from './jobs'
 import { ApprovalCard, HandoffCard, TaskCard } from './Chat'
 import { Empty, Icon, Markdown } from './ui'
 
@@ -20,6 +21,7 @@ type Props = {
 export function Inbox({ name, approvals, tasks, handoffs, calendar, notes, reload, openThread }: Props) {
   const [seg, setSeg] = useState<Seg>('work')
   const waiting = approvals.filter((a) => a.status === 'pending').length + handoffs.filter((h) => h.status === 'open').length
+    + tasks.filter((t) => heldCount(t) > 0).length
   return (
     <div className="page inbox">
       <div className="page-head"><h1>맡긴 일</h1></div>
@@ -40,7 +42,10 @@ export function Work({ name, approvals, tasks, handoffs, reload, openThread, lan
   const pending = approvals.filter((a) => a.status === 'pending')
   const openHandoffs = handoffs.filter((h) => h.status === 'open')
   const running = tasks.filter((t) => ['queued', 'running'].includes(t.status))
-  const doneTasks = tasks.filter((t) => !['queued', 'running'].includes(t.status))
+  // 만든 문항을 풀어 보니 한 번 봐야 할 문항이 있었다. 선생님이 봤다고 할 때까지 '확인이 필요해요'에 둔다
+  const toReview = tasks.filter((t) => !['queued', 'running'].includes(t.status) && heldCount(t) > 0)
+  const doneTasks = tasks.filter((t) => !['queued', 'running'].includes(t.status) && !toReview.includes(t))
+  const seen = (id: number) => send(`/api/generations/${id}/review/seen`).then(reload)
   const doing = approvals.filter((a) => a.status === 'executing' && a.running)      // 승인받아 지금 뒤에서 하고 있는 일
   const decided = approvals.filter((a) => a.status !== 'pending' && !doing.includes(a))
   const goto = (tid?: number) => tid ? <button type="button" className="text-btn" onClick={() => openThread(tid)}>대화에서 보기</button> : null
@@ -48,6 +53,12 @@ export function Work({ name, approvals, tasks, handoffs, reload, openThread, lan
     ['확인이 필요해요', [
       ...pending.map((a) => <div key={`a${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} plain />{goto(a.thread_id)}</div>),
       ...openHandoffs.map((h) => <div key={`h${h.id}`} className="stack"><HandoffCard h={h} onChange={reload} />{goto(h.thread_id)}</div>),
+      ...toReview.map((t) => (
+        <div key={`r${t.id}`} className="stack">
+          <TaskCard task={t} title={t.title} name={name} onChange={reload} />
+          <button type="button" className="text-btn" onClick={() => seen(t.id)}>확인했어요</button>
+        </div>
+      )),
     ]],
     ['하는 중', [
       ...doing.map((a) => <div key={`a${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} plain />{goto(a.thread_id)}</div>),

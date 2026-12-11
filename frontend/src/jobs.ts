@@ -29,3 +29,9 @@ export function jobTag(jobs: Job[]): string | null {
   if (!tags.length) return null
   return tags.length > 1 ? `${tags[0]} 외 ${tags.length - 1}건` : tags[0]
 }
+
+/** 끝난 자료 만들기에서, 선생님이 아직 보지 않은 '한 번 확인해 주세요' 문항의 수. 맡긴 일의 '확인이 필요해요'와 탭의 숫자가 이것을 본다. */
+export function heldCount(t: Json): number {
+  const r = t.kind === 'generation' && !['queued', 'running'].includes(t.status) ? t.outcome?.review : null
+  return r && !r.seen ? (r.held?.length ?? 0) : 0
+}
