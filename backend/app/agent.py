@@ -700,6 +700,8 @@ def _notices_before_the_question(rows: list[dict]) -> list[dict]:
 def _window(thread_id: int) -> tuple[list[dict[str, Any]], bool, int | None]:
     from . import segments
 
+    if not db.one("select id from threads where id=:t and user_id=:u and not closed", t=thread_id, u=db.uid()):
+        return [], False, None
     rows = db.q(
         """select id, role, content, meta, created_at from
              (select * from messages where thread_id=:t order by id desc limit :n) x order by id""",
@@ -796,14 +798,25 @@ class NotYours(Exception):
     """다른 사람의 대화이거나 없는 대화."""
 
 
+class ClosedThread(Exception):
+    """A forgotten story remains readable by its owner, but cannot become model input again."""
+
+
+def require_open_thread(thread_id: int) -> None:
+    row = db.one("select closed from threads where id=:t and user_id=:u", t=thread_id, u=db.uid())
+    if not row:
+        raise NotYours(thread_id)
+    if row["closed"]:
+        raise ClosedThread(thread_id)
+
+
 def own_thread(thread_id: int) -> bool:
     return bool(db.one("select 1 as x from threads where id=:t and user_id=:u", t=thread_id, u=db.uid()))
 
 
 def ensure_thread(thread_id: int | None, first_text: str) -> int:
     if thread_id:
-        if not own_thread(thread_id):
-            raise NotYours(thread_id)
+        require_open_thread(thread_id)
         return thread_id
     title = first_text.strip().replace("\n", " ")[:30] or "새 이야기"
     return db.one("insert into threads (user_id, title, created_at, updated_at) values (:u,:t,:n,:n) returning id",
@@ -884,6 +897,7 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
 
     followup.wait(thread_id)      # 승인받은 읽기의 결과로 비서가 답을 쓰는 중이면 그 답이 남은 뒤에 이 말을 받는다
 
+    require_open_thread(thread_id)
     sent, pasted_id = yield from _receive(thread_id, user_text, attachment_ids or [])
     meta = {"attachments": [materials.chip(a) for a in sent]} if sent else {}
     if pasted_id is not None:
@@ -916,6 +930,7 @@ def continue_after_approval(thread_id: int, approval_id: int, tool: str, args: d
     확인 카드를 거치는데, 예전에는 승인한 뒤에 결과만 알림으로 남고 대화 모델이 다시 돌지 않았다. 그래서 "확인해 주시면 이어서 할게요"라는
     말이 지켜지지 않고 대화가 거기서 끊겼다(2026-12-04, 찾아 드린 강연으로 변형문제를 만들던 대화).
     여기서는 그 결과를 모델이 방금 그 도구를 불러 받은 것처럼 입력 끝에 붙이고 한 턴을 돈다. 바로 실행됐을 때와 같은 길이다."""
+    require_open_thread(thread_id)
     spec = gateway.REGISTRY[tool]
     inp, cut = history_window(thread_id)
     call_id = f"approved_{approval_id}"
@@ -937,10 +952,12 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
     """모델과 도구를 번갈아 돌려 비서의 답 하나를 만들고 저장한다. lead_items 와 lead_ui 는 이 답에 앞서 이미 실행된 도구의 기록이다
     (확인 카드로 승인받아 실행한 것). 답의 맨 앞에 함께 남겨, 다음 턴이 그 결과를 이어 쓸 수 있게 한다.
     stat 은 이 답이 만들어지는 동안의 숫자를 모으는 자리다(모델 호출, 토큰, 시간, 도구 결과). 답을 적은 뒤 턴 기록 한 줄로 남긴다(app/turnlog.py)."""
-    from . import workflows
+    from . import starter, workflows
 
+    require_open_thread(thread_id)
     stat = stat or turnlog.Turn(thread_id, "turn", user_text)
     instructions, situation, injected_ids = build_prompt(thread_id, user_text, cut)
+    context_note_ids = {int(n) for n in re.findall(r"\[note:(\d+)\]", situation)}
     th = db.one("select tainted from threads where id=:t", t=thread_id)
     ctx = gateway.Ctx(thread_id=thread_id, tainted=bool(th and th["tainted"]))
     tools = tool_definitions()
@@ -984,11 +1001,19 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                 break
             inp += result.raw_items
             display_notes = {}
+            display_batch_ok = True
+            display_batch = all(tc.name == "note_save" and tc.arguments.get("show_content") is True for tc in result.tool_calls)
             for tc in result.tool_calls:
                 ctx.call_id = tc.call_id
                 yield {"type": "tool_start", "name": tc.name}
                 began = time.monotonic()
-                model_out, ui = yield from _call_with_progress(ctx, tc.name, tc.arguments, stat.side)
+                if tc.name == "note_save" and tc.arguments.get("show_content") is True and not display_batch:
+                    # Reads/errors in this batch still need a model round before feedback can finish the turn.
+                    model_out = {"status": "error", "message": "먼저 다른 도구의 결과를 확인하고 답에 반영한 뒤, 마지막에 show_content 메모 저장만 별도로 호출하세요. 아직 저장하지 않았어요."}
+                    ui = {"type": "tool", "name": tc.name, "status": "asked", "summary": "다른 결과를 확인한 뒤 피드백을 저장해요"}
+                else:
+                    model_out, ui = yield from _call_with_progress(ctx, tc.name, tc.arguments, stat.side)
+                display_batch_ok = display_batch_ok and model_out.get("status") == "ok"
                 stat.tool_done(ui, int((time.monotonic() - began) * 1000))
                 ui_events.append(ui)
                 parts.append({"tool": len(ui_events) - 1})
@@ -1006,16 +1031,16 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
             # Finish feedback from the persisted copy, not a second model-authored draft.
             # Process the whole tool batch first, so unrelated actions are never silently dropped.
             displayed = False
-            for nid, followup in display_notes.items():
+            for nid, followup in (display_notes.items() if display_batch_ok else ()):
                 note = db.one("select content from notes where id=:i and user_id=:u and not context_hidden", i=nid, u=db.uid())
                 if not note:
                     continue
-                for text in (note["content"], split_memory_marks(followup)[0]):
+                for text, audience in ((note["content"], "parent"), (split_memory_marks(followup)[0], "teacher")):
                     if not text:
                         continue
                     prefix = "\n\n" if final_text else ""
                     final_text += prefix + text
-                    parts.append({"text": text})
+                    parts.append({"text": text, "audience": audience, **({"note_id": nid} if audience == "parent" else {})})
                     stat.text_out()
                     yield {"type": "text", "delta": prefix + text}
                 displayed = True
@@ -1044,12 +1069,22 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
     memory.touch(used_ids)
     used = db.q("select id, content from memories where id = any(:ids) and user_id=:u", ids=used_ids, u=db.uid()) if used_ids else []
     shown = showcard.shown(ui_events)      # 보여 준 카드의 내용을 글로도 남긴다(지난 이야기 찾기와 오래된 턴의 모델 입력이 읽는다)
-    msg = db.one(
-        "insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n) returning id",
-        t=thread_id, c=clean or "(응답 없음)",
-        m={"tools": ui_events, "used_memories": used, "items": turn_items, "parts": parts, **({"shown": shown} if shown else {}), **(meta or {})}, n=db.now(),
-    )
-    db.q("update threads set updated_at=:n where id=:t", t=thread_id, n=db.now())
+    context_note_ids.update(ui["card"]["note_id"] for ui in ui_events
+                            if ui.get("status") == "ok" and (ui.get("card") or {}).get("kind") == "note")
+    with db.transaction():
+        # Serialize persistence with forget: whichever commits second observes the note dependency.
+        starter.privacy_state(lock=True)
+        visible_notes = {r["id"] for r in db.q("select id from notes where user_id=:u and id=any(:ids) and not context_hidden",
+                                             u=db.uid(), ids=list(context_note_ids))} if context_note_ids else set()
+        if context_note_ids - visible_notes:
+            db.q("update threads set private=true, closed=true where id=:t and user_id=:u", t=thread_id, u=db.uid())
+            starter.revoke_personal()
+        msg = db.one(
+            "insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n) returning id",
+            t=thread_id, c=clean or "(응답 없음)",
+            m={"tools": ui_events, "used_memories": used, "items": turn_items, "parts": parts, **({"shown": shown} if shown else {}), **(meta or {})}, n=db.now(),
+        )
+        db.q("update threads set updated_at=:n where id=:t", t=thread_id, n=db.now())
     turnlog.write(stat, msg["id"], clean)
     yield {"type": "done", "message_id": msg["id"], "text": clean, "used_memories": used, "tainted": ctx.tainted}
     # 답을 보낸 뒤 백그라운드에서 링크 미리보기를 받아 오고, 이 대화의 기억을 정리한다.

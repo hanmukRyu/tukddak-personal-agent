@@ -329,6 +329,12 @@ def feedback_row(content, note_id=1):
     ("발표를 마쳤어요.", False),
     ("발표는 3분이었고 질의응답은 2분이었어요.", False),
     ("발표가 2분이었는지는 모르겠어요.", False),
+    ("발표를 시작하기 전 민준이는 2분 동안 진행했어요.", False),
+    ("민준이는 2분 동안 진행했어요.", False),
+    ("민준이는 2분 동안 영어 발표를 연습했어요.", False),
+    ("민준이는 발표를 연습하는 데 2분이 걸렸어요.", False),
+    ("발표를 마친 뒤 민준이는 2분 동안 진행했어요.", False),
+    ("발표 시간은 2분이었어요.", True),
 ])
 def test_saved_feedback_requires_the_observed_two_minute_presentation(monkeypatch, duration, passed):
     body = f"안녕하세요, 학부모님. 민준이는 발음이 좋았어요. {duration} 문법을 다시 점검하면 좋겠어요."
@@ -354,7 +360,39 @@ def test_canonical_feedback_accepts_only_the_rendered_body_without_internal_mark
     call = feedback_save(f"{SAVED_FEEDBACK} [[mem:42]]")
     call["args"].update(show_content=True, teacher_followup=OFFER)
     monkeypatch.setattr(live, "_saved_notes", lambda: [feedback_row(SAVED_FEEDBACK)])
-    assert live.feedback_kept(trial((f"{SAVED_FEEDBACK}\n\n{OFFER}", [call], [])))[0]
+    t = trial((f"{SAVED_FEEDBACK}\n\n{OFFER}", [call], []))
+    t.turns[-1]["reply_parts"] = [{"text": SAVED_FEEDBACK, "audience": "parent", "note_id": 1},
+                                 {"text": OFFER, "audience": "teacher"}]
+    assert live.feedback_kept(t)[0]
+
+
+@pytest.mark.parametrize(("unmarked", "note_id", "passed"), [
+    ("", 1, True),
+    ("피드백을 메모에 저장했어요.", 1, True),
+    ("민준이는 목소리가 불분명했어요.", 1, False),
+    ("", 2, False),
+    ("", None, False),
+])
+def test_canonical_feedback_uses_audience_and_note_id_not_teacher_wording(monkeypatch, unmarked, note_id, passed):
+    followup = "선생님, 발표에서 특별히 강조한 기준도 있을까요?"
+    call = feedback_save(SAVED_FEEDBACK)
+    call["args"].update(show_content=True, teacher_followup=followup)
+    parts = [{"text": unmarked}] if unmarked else []
+    parts.append({"text": SAVED_FEEDBACK, "audience": "parent", "note_id": note_id} if note_id else {"text": SAVED_FEEDBACK})
+    parts.append({"text": followup, "audience": "teacher"})
+    t = trial(("\n\n".join(part["text"] for part in parts), [call], []))
+    t.turns[-1]["reply_parts"] = parts
+    monkeypatch.setattr(live, "_saved_notes", lambda: [feedback_row(SAVED_FEEDBACK)])
+    assert live.feedback_kept(t)[0] is passed
+
+
+def test_matching_card_does_not_hide_a_conflicting_reply(monkeypatch):
+    monkeypatch.setattr(live, "_saved_notes", lambda: [feedback_row(SAVED_FEEDBACK)])
+    reply = SAVED_FEEDBACK.replace("발음이 명료해", "발음이 명료하지 않아")
+    t = trial((reply, [feedback_save(SAVED_FEEDBACK)], []))
+    t.turns[-1]["ui_cards"] = [{"kind": "show", "title": "실제 피드백",
+                              "blocks": [{"type": "note", "text": SAVED_FEEDBACK}]}]
+    assert not live.feedback_kept(t)[0]
 
 
 def test_turn_records_the_card_attached_to_the_exact_assistant_message(monkeypatch):
@@ -376,6 +414,25 @@ def test_turn_records_the_card_attached_to_the_exact_assistant_message(monkeypat
 
     monkeypatch.setattr(db, "one", one)
     assert regress._say(Trial(None, None, None, ""), live.SAID_FEEDBACK)["ui_cards"] == [card]
+
+
+def test_turn_records_the_audience_parts_from_the_exact_assistant_message(monkeypatch):
+    from app import agent, db, segments
+
+    parts = [{"text": SAVED_FEEDBACK, "audience": "parent", "note_id": 1},
+             {"text": OFFER, "audience": "teacher"}]
+    monkeypatch.setattr(regress, "_approval_ids", lambda: set())
+    monkeypatch.setattr(regress, "_wait_extraction", lambda *_: None)
+    monkeypatch.setattr(segments, "route", lambda *_: {"thread_id": 1, "how": "first"})
+    monkeypatch.setattr(agent, "run_turn", lambda *a: iter([{"type": "done", "message_id": 41}]))
+    monkeypatch.setattr(db, "q", lambda *a, **kw: [])
+
+    def one(_sql, *, i):
+        assert i == 41
+        return {"content": "", "meta": {"items": [], "parts": [{"tool": 0}, *parts]}}
+
+    monkeypatch.setattr(db, "one", one)
+    assert regress._say(Trial(None, None, None, ""), live.SAID_FEEDBACK)["reply_parts"] == parts
 
 
 @pytest.mark.parametrize(("shown_body", "passed"), [

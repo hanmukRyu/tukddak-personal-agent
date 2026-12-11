@@ -82,7 +82,9 @@ def test_keeps_teacher_followup_in_the_reply_but_not_the_note(client, clean):
 
     (note,) = _notes(client)
     assert (note["title"], note["content"]) == (TITLE, BODY)
-    assert _parts(msg) == [note["content"], FOLLOWUP]
+    parent, teacher = [p for p in msg["meta"]["parts"] if "text" in p]
+    assert parent == {"text": note["content"], "audience": "parent", "note_id": note["id"]}
+    assert teacher == {"text": FOLLOWUP, "audience": "teacher"}
     assert "".join(_deltas(events)) == done["text"] == msg["content"] == f"{BODY}\n\n{FOLLOWUP}"
 
 
@@ -131,15 +133,72 @@ def test_failed_update_does_not_display_an_unsaved_draft_and_allows_an_explanati
         assert db.one("select content from notes where id=:i", i=note_id)["content"] == "기존 본문"
 
 
-def test_finishes_another_tool_queued_in_the_same_response_before_ending(client, clean):
-    card = ToolCall("", "show_card", {
-        "title": "수업 순서", "blocks": [{"type": "note", "text": "짝 발표 뒤에 전체 발표"}],
-    })
-    unused = LLMResult(REWRITE)
-    events, _, msg = _turn(client, clean, new_thread(), LLMResult("", [_save(), card]), unused)
+def _model_tool_output(clean, round_index, call_id):
+    assert len(clean.seen_inputs) > round_index, "the model stopped before reading the tool results"
+    (out,) = [item for item in clean.seen_inputs[round_index]
+              if item.get("type") == "function_call_output" and item["call_id"] == call_id]
+    return json.loads(out["output"])
 
-    assert [(e["name"], e["status"]) for e in events if e["type"] == "tool"] == [("note_save", "ok"), ("show_card", "ok")]
-    assert [p["tool"] for p in msg["meta"]["parts"] if "tool" in p] == [0, 1]
+
+@pytest.mark.parametrize("feedback_first", [True, False], ids=["feedback-first", "calendar-first"])
+def test_mixed_batch_defers_feedback_but_executes_the_other_write_once(client, clean, feedback_first):
+    add = ToolCall("add-event", "calendar_add_event", {
+        "summary": "발표 연습", "start": "2030-01-02T15:00:00+09:00", "end": "2030-01-02T16:00:00+09:00",
+    })
+    original = _save(call_id="defer-note", content="함께 호출해서 저장되지 않을 본문")
+    batch = [original, add] if feedback_first else [add, original]
+    unused = LLMResult(REWRITE)
+    events, done, _ = _turn(client, clean, new_thread(), LLMResult("", batch),
+                            LLMResult("", [_save(call_id="retry-note")]), unused)
+
+    assert [e["status"] for e in events if e.get("name") == add.name and e["type"] == "tool"] == ["ok"]
+    (event,) = db.q("select summary from fake_calendar_events where user_id=:u", u=db.uid())
+    assert event["summary"] == "발표 연습"
+    add_output = _model_tool_output(clean, 1, add.call_id)
+    assert add_output["status"] == "ok" and add_output["event"]["summary"] == event["summary"]
+    deferred = _model_tool_output(clean, 1, original.call_id)
+    assert deferred["status"] == "error" and "마지막" in deferred["message"]
+    (note,) = _notes(client)
+    assert note["content"] == done["text"] == BODY
+    assert clean.script == [unused]
+
+
+def test_mixed_batch_lets_the_model_relay_result_only_calendar_data_before_the_draft(client, clean):
+    title = "합창 발표 연습"
+    list_events = ToolCall("list-events", "calendar_list", {"start_date": "2030-01-02", "end_date": "2030-01-03"})
+    db.q("""insert into fake_calendar_events (user_id, summary, start_at, end_at)
+            values (:u,:s,'2030-01-02T15:00:00+09:00','2030-01-02T16:00:00+09:00')""", u=db.uid(), s=title)
+    relay = f"1월 2일 오후 3시에 {title} 일정이 있어요."
+    unused = LLMResult(REWRITE)
+    events, done, msg = _turn(client, clean, new_thread(), LLMResult("", [_save(), list_events]),
+                              LLMResult(relay, [_save()]), unused)
+
+    listed = next(e for e in events if e["type"] == "tool" and e["name"] == list_events.name)
+    assert listed["status"] == "ok" and title not in str(listed)
+    listing = _model_tool_output(clean, 1, list_events.call_id)
+    assert listing["status"] == "ok" and [event["summary"] for event in listing["events"]] == [title]
+    assert "".join(_deltas(events)) == done["text"] == f"{relay}\n\n{BODY}"
+    assert _parts(msg) == [relay, BODY]
+    assert clean.script == [unused]
+
+
+def test_partly_failed_display_batch_can_be_repaired_using_the_successful_note_id(client, clean):
+    tid = new_thread()
+    note_id = _seed_note(tid, "수정 전 피드백")
+    good = _save(call_id="first-save", note_id=note_id, content="먼저 저장했지만 아직 보여 주면 안 되는 본문")
+    bad = _save(call_id="missing-note", note_id=999999)
+    retry = _save(call_id="repair-note", note_id=note_id)
+    unused = LLMResult(REWRITE)
+    explanation = "다른 메모는 찾지 못했어요."
+    events, done, msg = _turn(client, clean, tid, LLMResult("", [good, bad]),
+                              LLMResult(explanation, [retry]), unused)
+
+    assert _model_tool_output(clean, 1, good.call_id)["note_id"] == note_id
+    assert _model_tool_output(clean, 1, bad.call_id)["status"] == "error"
+    (note,) = _notes(client)
+    assert (note["id"], note["content"]) == (note_id, BODY)
+    assert "".join(_deltas(events)) == done["text"] == f"{explanation}\n\n{BODY}"
+    assert _parts(msg) == [explanation, BODY]
     assert clean.script == [unused]
 
 

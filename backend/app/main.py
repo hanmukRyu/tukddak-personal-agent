@@ -308,6 +308,11 @@ def chat(body: ChatIn) -> StreamingResponse:
         raise HTTPException(400, "빈 메시지")
     if body.thread_id is not None and not agent.own_thread(body.thread_id):
         raise HTTPException(404)
+    if body.thread_id is not None:
+        try:
+            agent.require_open_thread(body.thread_id)
+        except agent.ClosedThread:
+            raise HTTPException(409, "잊기로 한 이야기는 다시 이어갈 수 없어요. 새 메시지로 시작해 주세요.") from None
     if body.first_screen is not None:      # 인사와 제안이 떠 있는 동안 보낸 말이다. 제안을 눌렀는지, 직접 썼는지를 첫 화면 담당이 적어 둔다
         try:
             starter.first_message(body.text, body.first_screen.view, body.first_screen.picked)

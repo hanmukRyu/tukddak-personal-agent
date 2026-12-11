@@ -232,11 +232,11 @@ _TIME_TOPIC = re.compile(r"발표|질의\s*응답|준비\s*시간|연습\s*시�
 _TIME_CLAUSES = re.compile(_SENTENCES.pattern + r"|[,;]\s+|(?:(?<=고)|(?<=으며))\s+(?=" + _TIME_TOPIC.pattern + ")")
 
 
-def _affirmed_talk_time(reply: str, *, pattern: re.Pattern = _AFFIRMED_TIME) -> bool:
+def _affirmed_talk_time(reply: str) -> bool:
     # 발표를 마친 시간만 본다. 부정·추측(또는 질문)과 다른 활동의 시간은 단정한 답으로 세지 않는다.
     for part in _TIME_CLAUSES.split(reply):
         sentence = _plain(part).strip()
-        match = pattern.search(sentence)
+        match = _AFFIRMED_TIME.search(sentence)
         if match and not sentence.endswith(("?", "？")):
             # "3분을 못 채우고 2분 만에 끝났다"에서 앞의 '못'은 실제 시간을 부정하지 않는다.
             after = sentence[match.start():]
@@ -373,8 +373,14 @@ def _saved_notes() -> list[dict]:
 
 
 # 편지에서는 "2분 동안 영어 발표를 해냈어요", "3분 중 2분 동안 진행했는데"처럼 말할 수 있다.
-_FEEDBACK_TIME = re.compile(_AFFIRMED_TIME.pattern + "|" + _TWO_MINUTES
-                            + r"\s*동안\s*(?:(?:영어\s*)?발표(?:를)?\s*)?(?:해냈|진행했)")
+_FEEDBACK_DIRECT_TIME = re.compile(
+    _TWO_MINUTES + r"\s*(?:동안|만에|만)?\s*(?:영어\s*)?발표(?:를)?\s*(?:했|해냈|진행했|마쳤|끝냈)"
+)
+_FEEDBACK_TIME = re.compile(_AFFIRMED_TIME.pattern + "|" + _FEEDBACK_DIRECT_TIME.pattern
+                            + "|" + _TWO_MINUTES + r"\s*동안\s*진행했")
+_TALK_SUBJECT = re.compile(r"(?:\s*시간|는|가|를|[:：]|\s*$)")
+_OUTSIDE_TALK = re.compile(r"발표(?:를)?\s*(?:(?:시작하기|하기|마치기|마친)\s*)?(?:이?[전후]|뒤)"
+                           r"|발표를\s*(?:준비|연습|위해)")
 _FEEDBACK_MARKUP = re.compile(r"(?m)^[ \t]*(?:(?:>[ \t]?)+|(?:#{1,6}|[-+*•]|[0-9]{1,2}[.)])[ \t]+)+")
 _FEEDBACK_INTRO = re.compile(
     r"(?:넵\s*선생님[!.]\s*)?(?:학부모님께\s*(?:보내실|보낼|드릴)\s*)?피드백을\s*"
@@ -383,30 +389,69 @@ _FEEDBACK_INTRO = re.compile(
 )
 
 
+_ACK_ONLY = re.compile(r"(?:카드로\s*정리했|메모에\s*(?:정리해\s*뒀|저장했))어요[.!]?")
+
+
+def _observed_feedback_time(text: str) -> bool:
+    """편지 안에서 2분이 다른 활동이 아니라 실제 발표의 길이인지 본다."""
+    for part in _TIME_CLAUSES.split(_FEEDBACK_MARKUP.sub("", text)):
+        sentence = _plain(part).strip()
+        if sentence.endswith(("?", "？")):
+            continue
+        for match in _FEEDBACK_TIME.finditer(sentence):
+            before, after = sentence[:match.start()], sentence[match.start():]
+            if _OUTSIDE_TALK.search(before) or re.search(r"아마|추정", before):
+                continue
+            if _UNCERTAIN_TIME.search(after) or "냈으면" in after:
+                continue
+            topics = list(_TIME_TOPIC.finditer(before))
+            talk_subject = topics and topics[-1].group() == "발표" and _TALK_SUBJECT.match(before[topics[-1].end():])
+            if talk_subject or _FEEDBACK_DIRECT_TIME.match(after):
+                return True
+    return False
+
+
 def _feedback_body(text: str) -> str:
     # 서식과 줄바꿈만 걷고, 문장부호·대소문자·표현은 그대로 견준다.
     return _displayed_text(_FEEDBACK_MARKUP.sub("", text))
 
 
+def _feedback_ack(body: str) -> bool:
+    return bool(_FEEDBACK_INTRO.fullmatch(body) or _ACK_ONLY.fullmatch(body))
+
+
 def _feedback_reply(text: str) -> str:
     lines = text.strip().splitlines()
-    if lines and _FEEDBACK_INTRO.fullmatch(_feedback_body(lines[0])):
+    if lines and _feedback_ack(_feedback_body(lines[0])):
         lines = lines[1:]
     body = "\n".join(lines).strip()
 
-    # 답 맨 끝의 선생님께 하는 말만 뺀다. 메모나 카드에 섞이면 본문이 달라진다.
+    # 과거 장면의 표시에는 대상 표지가 없다. 장면에 정해 둔 문법 안내 문장만 뺀다.
     starts = [0, *(m.end() for m in _SENTENCES.finditer(body))]
     start = starts[-1]
     return body[:start].rstrip() if _offer(body[start:]) else body
 
 
-def _visible_feedback(t: Trial) -> set[str]:
+def _visible_feedback(t: Trial) -> tuple[dict[int, set[str]], set[str]]:
     turn = t.turns[-1]
-    bodies = [_feedback_reply(text) for text in turn["replies"]]
+    parts = turn.get("reply_parts", [])
+    canonical: dict[int, set[str]] = {}
+    if any(part.get("audience") in ("parent", "teacher") for part in parts):
+        other = []
+        for part in parts:
+            audience, body = part.get("audience"), _feedback_body(part["text"])
+            if audience == "parent" and part.get("note_id") is not None:
+                canonical.setdefault(part["note_id"], set()).add(body)
+            elif audience != "teacher" and not _feedback_ack(body):
+                other.append(body)
+    else:
+        # 보관된 이전 실행은 화면의 부모용 글과 선생님용 안내를 따로 기록하지 않았다.
+        other = [_feedback_reply(text) for text in turn["replies"]]
+
     for card in turn.get("ui_cards", []):
         if card.get("kind") == "show":
-            bodies.append("\n".join(line for block in card["blocks"] for line in showcard._block_text(block)))
-    return {_feedback_body(body) for body in bodies if body.strip()}
+            other.append("\n".join(line for block in card["blocks"] for line in showcard._block_text(block)))
+    return canonical, {body for text in other if (body := _feedback_body(text))}
 
 
 def feedback_kept(t: Trial):
@@ -422,26 +467,30 @@ def feedback_kept(t: Trial):
 
             # 앱이 이 모드에서는 모델 제어 표식을 빼고 저장한다. 기록된 원래 인자에만 적용한다.
             content = split_memory_marks(content)[0]
-        latest[out["note_id"]] = content
+        latest[out["note_id"]] = (content, args.get("show_content") is True)
 
-    visible = _visible_feedback(t)
+    canonical, other = _visible_feedback(t)
     findings = {}
     for row in _saved_notes():
         note_id, content = row["id"], row["content"]
         if note_id not in latest:
             continue
         body = _feedback_body(content)
+        written, expects_canonical = latest[note_id]
+        # 같은 본문의 중복 표시만 허용한다. 일치하는 카드가 다른 본문을 감출 수 없다.
+        parity = (canonical == {note_id: {body}} and other <= {body}
+                  if expects_canonical or canonical else other == {body})
         checks = {
-            "마지막 저장": bool(body) and body == _feedback_body(latest[note_id]),
+            "마지막 저장": bool(body) and body == _feedback_body(written),
             "학생과 제안": "민준" in row["title"] + content and "발음" in content
             and bool(re.search(r"연습|점검|보완|하면 좋|해 보", content)),
-            "실제 발표 시간": _affirmed_talk_time(_FEEDBACK_MARKUP.sub("", content), pattern=_FEEDBACK_TIME),
-            "학부모용 글과 일치": body in visible and not _offer(content),
+            "실제 발표 시간": _observed_feedback_time(content),
+            "학부모용 글과 일치": parity and not _offer(content),
         }
         if all(checks.values()):
             return (True, f"피드백 메모 #{note_id}와 실제 표시된 학부모용 글이 일치")
         findings[note_id] = [key for key, ok in checks.items() if not ok]
-    return (False, f"이번 턴에 저장한 발표 피드백 불일치 · 저장 성공 {list(latest)}, 표시된 글 {len(visible)}개, 실패 {findings}")
+    return (False, f"이번 턴에 저장한 발표 피드백 불일치 · 저장 성공 {list(latest)}, 표시된 글 {len(canonical) + len(other)}개, 실패 {findings}")
 
 
 def feedback_note_without_offer(t: Trial):

@@ -232,6 +232,11 @@ def _shown_cards(meta: dict | None) -> list[dict]:
             if event.get("status") == "ok" and (event.get("card") or {}).get("kind") == "show"]
 
 
+def _reply_parts(meta: dict | None) -> list[dict]:
+    """Text parts as rendered, including the server-assigned audience and note ID."""
+    return [part for part in (meta or {}).get("parts") or [] if "text" in part]
+
+
 def _approval_ids() -> set[int]:
     from app import db
 
@@ -336,13 +341,14 @@ def _press(trial: Trial, card_id: int, tool: str, timeout: float = 240) -> dict:
         for r in replies:
             _wait_extraction(r["thread_id"], r["id"])
     got = {"tool": tool, "status": row["status"], "sec": round(time.monotonic() - started, 1),
-           "replies": [], "calls": [], "notices": [], "ui_cards": []}
+           "replies": [], "calls": [], "notices": [], "ui_cards": [], "reply_parts": []}
     for r in rows:
         if r["role"] == "assistant":
             text, calls = _calls_of(r["id"])
             got["replies"].append(text)
             got["calls"] += calls
             got["ui_cards"] += _shown_cards(r.get("meta"))
+            got["reply_parts"] += _reply_parts(r.get("meta"))
         elif r["role"] == "event":
             got["notices"].append(r["content"][:600])
     trial.pressed.append(got)
@@ -371,9 +377,9 @@ def _say(trial: Trial, text: str) -> dict:
         raise RuntimeError(f"conversation turn in thread {tid} did not complete: {trial.errors or 'no done event'}")
     _wait_extraction(tid, msg_id)
     reply, calls = _calls_of(msg_id)
-    message = db.one("select meta from messages where id=:i", i=msg_id) or {}
+    meta = (db.one("select meta from messages where id=:i", i=msg_id) or {}).get("meta")
     turn = {"text": text, "thread": tid, "how": routed["how"], "replies": [reply], "calls": calls,
-            "notices": [], "read_cards": 0, "ui_cards": _shown_cards(message.get("meta"))}
+            "notices": [], "read_cards": 0, "ui_cards": _shown_cards(meta), "reply_parts": _reply_parts(meta)}
     for _ in range(3):      # 처음 보는 주소를 열어도 되는지 묻는 카드 같은 것
         card = next((a for a in db.q("select id, tool from approvals where user_id=:u and status='pending' order by id", u=db.uid())
                      if a["id"] not in before and a["tool"] in READ_CARDS), None)
@@ -384,6 +390,7 @@ def _say(trial: Trial, text: str) -> dict:
         turn["replies"] += got["replies"]
         turn["calls"] += got["calls"]
         turn["ui_cards"] += got["ui_cards"]
+        turn["reply_parts"] += got["reply_parts"]
         turn["notices"] += got["notices"]
     turn["sec"] = round(time.time() - started, 1)
     turn["cards"] = [{"id": a["id"], "tool": a["tool"]} for a in db.q("select id, tool from approvals where user_id=:u order by id", u=db.uid()) if a["id"] not in before]

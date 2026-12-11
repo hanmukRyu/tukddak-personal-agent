@@ -243,7 +243,7 @@ def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: li
     """사용자가 잊어 달라고 한 것. 해당 기억을 지우거나(memory_ids) 잊을 부분만 빼고 다시 쓴다(rewrites).
     무엇을 잊기로 했는지(내용이 아니라 설명)만 남겨 추출이 다시 만들지 않게 한다.
     exact_terms(예: 회사 이름)는 이번 한 번만 써서, 그 낱말이 남은 기억과 대화 요약을 찾아 지우고 저장하지 않는다.
-    메모 문서는 그대로 두고, 잊을 말이 든 메모(또는 대화 전체를 잊을 때 그 대화에서 만든 메모)를 모델에서만 숨긴다.
+    메모 문서는 그대로 두고, 잊을 말이 든 메모(또는 대화 전체를 잊을 때 그 대화에서 쓰거나 고친 메모)를 모델에서만 숨긴다.
     그 말이 오간 구간은 닫는다(private + closed): 다시 이어지지 않고, 지난 이야기 목록과 찾기에서 빠진다(app/segments.py)."""
     from . import starter
 
@@ -287,8 +287,15 @@ def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: li
                            u=db.uid(), t=thread_id)
             changed_visibility = changed_visibility or bool(private)
             if not (memory_ids or rewrites or exact_terms):
-                hidden = db.q("""update notes set context_hidden=true where user_id=:u and source_thread_id=:t
-                                 and not context_hidden returning id""", u=db.uid(), t=thread_id)
+                # 최근 저장 구간과 그 이전의 저장 카드로 출처를 찾는다. 열기만 한 메모는 숨기지 않는다.
+                hidden = db.q("""update notes n set context_hidden=true from threads t
+                                 where t.id=:t and t.user_id=:u and n.user_id=t.user_id and not n.context_hidden
+                                   and (n.source_thread_id=t.id or exists (
+                                       select 1 from messages m where m.thread_id=t.id and m.role='assistant'
+                                         and jsonb_path_exists(m.meta,
+                                             '$.tools[*] ? (@.name == "note_save" && @.status == "ok" && @.card.kind == "note" && @.card.note_id == $nid)',
+                                             jsonb_build_object('nid', n.id))))
+                                 returning n.id""", u=db.uid(), t=thread_id)
                 hidden_notes.extend(r["id"] for r in hidden)
         if hidden_notes:
             # 열어 본 메모를 답으로 옮겨 적었을 수 있다. 연결이 남은 구간도 닫아 최근 대화와 찾기에서 뺀다.

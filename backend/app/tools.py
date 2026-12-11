@@ -122,6 +122,9 @@ register(ToolSpec(
 
 
 def _forget(ctx: Ctx, a: dict) -> dict:
+    if any(0 < len(term.strip()) < 2 for term in (a.get("exact_terms") or [])):
+        return {"status": "error", "message": "한 글자만으로는 잊을 대상을 구별하기 어려워요. 어느 메모나 이야기인지, 또는 더 구체적인 표현으로 알려 주세요.",
+                "ui_summary": "잊을 대상을 더 구체적으로 알려 주세요"}
     ids = [int(i) for i in (a.get("memory_ids") or [])]
     n = memory.forget(ids, a["what"], ctx.thread_id, rewrites=a.get("rewrites"), exact_terms=a.get("exact_terms"))
     return {"status": "ok", "deleted": n, "ui_summary": f"잊었어요: {a['what']}",
@@ -528,8 +531,8 @@ def _note_save(ctx: Ctx, a: dict) -> dict:
                                         t=ctx.thread_id, u=db.uid()):
             return {"status": "error", "message": "닫힌 이야기에는 메모를 저장하지 않아요.", "ui_summary": "메모를 저장하지 못했어요"}
         if a.get("note_id"):
-            row = db.one("update notes set title=:t, content=:c, updated_at=:n where id=:i and user_id=:u and not context_hidden returning id, title",
-                         t=a["title"], c=content, n=db.now(), i=int(a["note_id"]), u=db.uid())
+            row = db.one("update notes set title=:t, content=:c, source_thread_id=:th, updated_at=:n where id=:i and user_id=:u and not context_hidden returning id, title",
+                         t=a["title"], c=content, th=ctx.thread_id, n=db.now(), i=int(a["note_id"]), u=db.uid())
             if not row:
                 return {"status": "error", "message": "그 메모를 찾지 못했어요.", "ui_summary": "그 메모를 찾지 못했어요"}
             return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모를 고쳤어요 · {row['title']}",
@@ -545,7 +548,7 @@ register(ToolSpec(
     name="note_save", version="v1", tier="T1", side_effect=True,
     description="사용자가 나중에 다시 볼 목록이나 정리(장보기 목록, 준비물, 여행 계획, 회의 안건)와 학생 한 명에 대해 써 준 글(학생 피드백)을 메모로 저장한다. "
                 "그런 것을 만들어 주었으면 묻지 않고 저장해 둔다. 고칠 때는 note_id 를 넣어 전체 내용을 다시 쓴다. content 는 마크다운. "
-                "학생 피드백은 show_content=true 로 이 답의 마지막 도구로 저장한다. 저장된 본문을 앱이 그대로 보여 주고 답을 마친다. "
+                "학생 피드백은 show_content=true 로 이 답의 마지막 도구로 저장한다. 저장된 본문을 앱이 그대로 보여 주고 답을 마친다. 다른 도구의 결과를 먼저 확인하고 이 호출은 따로 한다. "
                 "본문을 먼저 답이나 show_card 로 쓰지 않는다. 선생님께만 덧붙일 말은 teacher_followup 에 따로 쓴다.",
     parameters={"type": "object", "properties": {
         "title": {"type": "string"}, "content": {"type": "string"}, "note_id": {"type": "integer"},
