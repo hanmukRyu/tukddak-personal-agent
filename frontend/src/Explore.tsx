@@ -1,6 +1,7 @@
 /** 둘러보기: 비서가 먼저 건네는 제안, 이 선생님이 지금 해 볼 만한 일, 그리고 맡겨 볼 만한 일의 예시. */
 import { useEffect, useRef, useState } from 'react'
-import { get, send, type Json } from './api'
+import { send, type Json } from './api'
+import { usePoll } from './hooks'
 import { Empty, Icon, Markdown, Rows } from './ui'
 
 const CATEGORY_EMOJI: Record<string, string> = { follow_up: '💬', preparation: '🎒', schedule_conflict: '⏰', deadline: '📌', goal: '🎯', idea: '💡', material: '📝' }
@@ -26,15 +27,18 @@ export function Explore({ cards, reload, onAsk, onOpenThread }: { cards: Json[];
   const fresh = cards.filter((c) => c.status === 'new')
   const old = cards.filter((c) => c.status !== 'new')
   const [starting, setStarting] = useState<number | null>(null)
-  const [offers, setOffers] = useState<Offer[]>([])
-  // 화면을 열 때와 제안이 달라질 때(맡겼다, 넘겼다, 새 제안이 왔다)만 다시 읽는다. cards 는 3초마다 새 배열로 오므로 배열이 아니라 내용으로 가른다.
-  // 늦게 온 답도 버리지 않는다(가장 나중에 보낸 요청의 답만 쓴다). 읽기만 하고 '보였다'로 세지 않는다.
+  // 화면을 열 때, 제안이 달라질 때(맡겼다, 넘겼다, 새 제안이 왔다), 그리고 30초마다 다시 읽는다. 권유는 일정과 뚝딱의 상태에서 나오고,
+  // 뒤에서 확인이 끝나면 달라지기 때문이다(열어 둔 화면에 낡은 권유가 남지 않게). cards 는 3초마다 새 배열로 오므로 배열이 아니라 내용으로 가른다.
+  // 읽기만 하고 '보였다'로 세지 않는다.
+  const [offered, reloadOffers] = usePoll<{ items: Offer[] }>('/api/explore/offers', 30000, { items: [] })
+  const offers = offered.items ?? []
   const cardsKey = cards.map((c) => `${c.id}:${c.status}`).join(',')
-  const asked = useRef(0)
+  const cardsSeen = useRef(cardsKey)
   useEffect(() => {
-    const mine = ++asked.current
-    get<{ items: Offer[] }>('/api/explore/offers').then((r) => { if (mine === asked.current) setOffers(r.items ?? []) }).catch(() => {})
-  }, [cardsKey])
+    if (cardsSeen.current === cardsKey) return
+    cardsSeen.current = cardsKey
+    reloadOffers()
+  }, [cardsKey, reloadOffers])
   const act = (id: number, a: string) => send(`/api/cards/${id}/${a}`).then(reload)
   /** 자료 만들기 제안의 '만들기'. 이 버튼이 곧 승인이고, 진행과 결과는 새로 열린 대화에 남는다.
    *  동형모의고사 제안은 권하기만 한다: 누르면 대화가 열리고 확인 카드가 뜬다(크레딧은 그 카드의 '만들기'로만 나간다). */

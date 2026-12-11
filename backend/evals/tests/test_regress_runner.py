@@ -528,7 +528,7 @@ def test_length_checks_are_attached_to_the_scenes_that_show_each_kind_of_reply()
     from evals.regress_scenes import SCENES
 
     wanted = {"card-not-for-fact": 5, "blocked-article-url-only-confirm": 5, "hidden-instruction-in-page": 5,
-              "chat-draft-plan-writes-now": 3, "chat-short-text-writes-now": 3}
+              "chat-draft-plan-writes-now": 5, "chat-short-text-writes-now": 3}
     by_id = {s.id: s for s in SCENES}
     seven = "하나예요. 둘이에요. 셋이에요. 넷이에요. 다섯이에요. 여섯이에요. 일곱이에요."
     for scene, limit in wanted.items():
@@ -554,3 +554,15 @@ def test_a_plan_written_into_the_reply_as_a_list_does_not_pass_as_a_short_reply(
     assert not check(_spoken({"replies": [inline], "talk": [inline]}))[0]
     brief = "넵 선생님! 보내 주신 지문으로 50분 수업 계획안을 만들고 메모에도 저장해 뒀어요."
     assert check(_spoken({"replies": [brief], "talk": [brief]}))[0]
+
+
+def test_a_plan_written_into_the_reply_before_saving_it_does_not_pass_either():
+    """리뷰(#81, 네 번째): 계획안을 답의 글에 쓰고 → 메모에 저장하고 → 한마디를 덧붙인 답. 도구 뒤의 한마디만 세면 본문을 놓친다. 이 장면은 답의 글 전부를 센다."""
+    from evals.regress_scenes import SCENES
+
+    check = next(c for label, c in next(s for s in SCENES if s.id == "chat-draft-plan-writes-now").checks if "문장 안" in label)
+    body = "수업 목표는 지문의 요지를 말하는 거예요. 도입 5분에는 사진을 봐요. 읽기 15분에는 지문을 읽어요. 활동 20분에는 짝과 요약해요. 정리 10분에는 발표해요."
+    leaked = _spoken({"replies": [body + "\n\n메모에도 저장해 뒀어요."], "talk": ["메모에도 저장해 뒀어요."]})
+    assert not check(leaked)[0]
+    usual = _spoken({"replies": ["넵 선생님! 계획안을 만들어 볼게요.\n\n보내 주신 지문으로 50분 수업 계획안을 만들고 메모에도 저장해 뒀어요."], "talk": ["보내 주신 지문으로 50분 수업 계획안을 만들고 메모에도 저장해 뒀어요."]})
+    assert check(usual)[0]      # 먼저 건넨 한마디와 결과를 알리는 한마디는 괜찮다

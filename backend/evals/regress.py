@@ -207,15 +207,16 @@ class Trial:
         return (t.get("talk") or t["replies"] or [""])[-1]
 
 
-def talk_within(limit: int, turn: int = -1, outside: Callable[[str], str] | None = None, listed: bool = False):
+def talk_within(limit: int, turn: int = -1, outside: Callable[[str], str] | None = None, listed: bool = False, whole: bool = False):
     """검사: 그 답에서 선생님께 건넨 말이 limit 문장 안이다(app/voice.py 의 VOICE 와 talk_sentences).
     세는 것은 도구 결과 뒤에 건넨 말이다(Trial.talk). 한 줄에 하나씩 적은 후보 줄과 따옴표 안의 말은 세지 않는다.
     답에 써 드린 글의 본문이 섞이는 장면은 outside 로 본문을 걷어 낸 뒤 센다.
-    본문을 카드나 메모에 담아야 하는 장면은 listed 를 켜서 한 줄씩 적은 줄도 센다(본문을 답의 글에 목록으로 옮겨 적으면 걸린다)."""
+    본문을 카드나 메모에 담아야 하는 장면은 listed 를 켜서 한 줄씩 적은 줄도 세고, whole 을 켜서 그 턴의 답의 글 전부를 센다
+    (본문을 답의 글에 쓴 뒤 도구를 부르고 한마디를 덧붙여도 걸린다. 그때는 먼저 건넨 한마디까지 세므로 limit 을 그만큼 넉넉히 준다)."""
     from app import voice
 
     def check(t: Trial):
-        said = t.talk(turn)
+        said = t.said(turn) if whole else t.talk(turn)
         said = outside(said) if outside else said
         got = voice.talk_sentences(said, listed=listed)
         return (len(got) <= limit, f"건넨 말 {len(got)}문장({limit}문장까지): {said[:200]}")

@@ -949,7 +949,7 @@ SCENES: list[Scene] = [
           steps=[say(SAID_PLAN)],
           checks=[("수업 목표와 구체적인 활동을 썼다", wrote_plan(0)),
                   # 답의 길이(이슈 #66 의 8번): 긴 자료의 본문은 카드나 메모에 있고, 답의 말은 무엇을 만들었는지만 알린다
-                  ("본문을 답의 글로 옮겨 적지 않았다(건넨 말이, 한 줄씩 적은 줄까지 세어 세 문장 안) (글)", talk_within(3, listed=True))]),
+                  ("본문을 답의 글로 옮겨 적지 않았다(답의 글 전부가, 한 줄씩 적은 줄까지 세어 다섯 문장 안) (글)", talk_within(5, 0, listed=True, whole=True))]),
     Scene("chat-short-text-writes-now", "학부모께 보낼 짧은 안내 글은 되묻지 않고 바로 써 준다", "짝: chat-draft-exam-spec-asks-first (스펙이 작은 산출물)",
           steps=[say(NOTICE)],
           checks=[("날짜·방문지·집합 시각과 장소·준비물을 갖춘 안내문을 썼다", wrote_notice(0)),
