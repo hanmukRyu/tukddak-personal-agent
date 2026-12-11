@@ -364,9 +364,11 @@ def _mark_edited(a: dict) -> None:
          m=mark, u=db.uid(), i=str(a["task_id"]))
 
 
-def review_without_sheet(r: dict, a: dict) -> dict:
-    """문제지를 다시 읽지 못했을 때의 확인 결과. 바꾼 문항의 옛 결과만 내리고(더는 맞는 말이 아니다) 새로 풀어 본 결과를 올린다. 다른 문항의 것은 그대로 둔다."""
+def review_without_sheet(r: dict, a: dict, row: dict) -> dict:
+    """문제지를 다시 읽지 못했을 때의 확인 결과. 바꾼 문항의 옛 결과만 내리고(더는 맞는 말이 아니다) 새로 풀어 본 결과를 올린다. 다른 문항의 것은 그대로 둔다.
+    그 문항 하나에서 보이는 흠(같은 선지, 정답표)은 넣은 문항(row)으로 다시 가린다. 다른 문항과 겹치는지는 여기서 알 수 없다."""
     key = a["item_id"]
+    flaw = itemcheck.structural([row]).get(1)
     held = [h for h in r.get("held") or [] if h.get("id") != key]
     ok = [x for x in r.get("ok") or [] if x.get("id") != key]
     unsure = int(r.get("unsure") or 0)
@@ -374,7 +376,9 @@ def review_without_sheet(r: dict, a: dict) -> dict:
     if not listed and unsure and (a.get("was_solvable") or not int(r.get("skipped") or 0)):
         unsure -= 1
     check = a.get("check") or {}
-    if check.get("state") == "held":
+    if flaw:
+        held.append({"no": a["number"], "id": key, "fp": a.get("applied_fp"), **flaw})
+    elif check.get("state") == "held":
         held.append({"no": a["number"], "id": key, "fp": a.get("applied_fp"), "kind": check.get("kind") or "answer", "why": check["why"]})
     elif check.get("state") == "ok":
         ok.append({"id": key, "fp": a.get("applied_fp")})
@@ -414,7 +418,7 @@ def _refresh_locked(a: dict, row: dict) -> None:
     if unchecked and a.get("check") and items:      # 문항 확인 없이 만든 자료다. 새로 풀어 본 이 문항의 결과부터 적어 둔다(나머지는 풀어 보지 않은 문항이다)
         r = {"total": len(items), "solved": 0, "unsure": 0, "skipped": len(items), "calls": 0, "sec": 0, "held": [], "ok": []}
     if isinstance(r, dict):
-        new = review_after(r, a, items) if items else review_without_sheet(r, a)
+        new = review_after(r, a, items) if items else review_without_sheet(r, a, row)
         unit = o.get("unit") or "문항"
         was, now = itemcheck.headline(r, unit), itemcheck.headline(new, unit)
         head = str(o.get("headline") or "")      # 머리말의 "N문항은 한 번 확인해 주세요(3번)."도 지금의 보류에 맞춘다

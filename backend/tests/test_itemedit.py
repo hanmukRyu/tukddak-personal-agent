@@ -520,3 +520,19 @@ def test_the_result_still_drops_the_old_check_when_the_sheet_cannot_be_read_agai
     assert done["meta"]["kind"] == "approval_done" and rows_of(tk, task)[1]["answer"] == "4"
     r = tk.c.get("/api/tasks").json()[0]["outcome"]["review"]
     assert (r["solved"], r["skipped"]) == (3, 1) and len(r["ok"]) == 3
+
+
+def test_a_flaw_in_the_changed_item_itself_stays_even_when_the_sheet_cannot_be_read(monkeypatch):
+    """리뷰(#83, 여덟 번째): 문제지를 다시 읽지 못해도, 바꾼 문항 하나에서 보이는 흠(같은 선지, 정답표)은 넣은 문항으로 다시 가릴 수 있다."""
+    from tests.test_itemcheck import q, solved_as
+
+    monkeypatch.setattr(itemcheck, "ENABLED", True)
+    solved_as(monkeypatch, {})
+    items = [q(id="a", choices=("A", "B", "B", "D", "E")), q(id="b", passage="Other passage.")]
+    r = itemcheck.review(items, "variant")
+    assert [(h["no"], h["kind"]) for h in r["held"]] == [(1, "same_choice")]
+    row = dict(items[0], answer="4")
+    new = itemedit.review_without_sheet(r, {"item_id": "a", "number": 1, "mode": "answer", "was_solvable": False, "applied_fp": itemcheck.fingerprint(row)}, row)
+    assert [(h["no"], h["kind"]) for h in new["held"]] == [(1, "same_choice")] and (new["solved"], new["skipped"]) == (1, 0)
+    now = [row, items[1]]
+    assert [v.get("check", {}).get("state") for v in itemcheck.marks(new, [{} for _ in now], now)] == ["held", "ok"]
