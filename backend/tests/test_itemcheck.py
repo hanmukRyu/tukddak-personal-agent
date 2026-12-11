@@ -237,3 +237,28 @@ def test_any_edit_to_the_item_drops_the_old_mark(on, monkeypatch):
         now = [{**base, **change}]
         assert "check" not in itemcheck.marks(r, generation.view_items(now, "variant"), now)[0], change
     assert itemcheck.marks(r, generation.view_items([base], "variant"), [dict(base)])[0]["check"]["state"] == "held"
+
+
+def test_questions_that_underline_different_words_are_not_duplicates():
+    """리뷰(#82, 두 번째): 같은 지문에서 밑줄 친 곳만 다른 두 문항은 다른 문항이다."""
+    a = q(id="a", passage="The <u>big</u> dog met a large cat.", instruction="밑줄 친 낱말의 뜻은?")
+    b = q(id="b", passage="The big dog met a <u>large</u> cat.", instruction="밑줄 친 낱말의 뜻은?")
+    assert itemcheck.structural([a, b]) == {}
+    assert itemcheck.structural([a, dict(a, id="c")])[2]["kind"] == "duplicate"
+
+
+def test_a_duplicate_mark_goes_when_the_other_question_is_gone_or_edited(on, monkeypatch):
+    """리뷰(#82, 두 번째): '1번과 같아요'는 1번이 그대로 있을 때만 맞는 말이다."""
+    from app import generation
+
+    items = [q(id="a"), q(id="b"), q(id="c", passage="Other passage.")]
+    solved_as(monkeypatch, {})
+    r = itemcheck.review(items, "variant")
+    assert [(h["no"], h["kind"]) for h in r["held"]] == [(2, "duplicate")]
+
+    def shown(now):
+        return [v.get("check", {}).get("why") or v.get("check", {}).get("state") for v in itemcheck.marks(r, generation.view_items(now, "variant"), now)]
+    assert shown(items) == ["ok", "1번과 지문·발문·선지가 같아요.", "ok"]
+    assert shown(items[1:]) == [None, "ok"]                                       # 1번을 지웠다: 남은 문항은 더는 겹치지 않는다
+    assert shown([dict(items[0], passage="Edited."), items[1], items[2]]) == [None, None, "ok"]      # 1번을 고쳤다
+    assert shown([items[2], items[0], items[1]]) == ["ok", "ok", "2번과 지문·발문·선지가 같아요."]      # 순서를 바꿨다: 지금의 번호로 말한다

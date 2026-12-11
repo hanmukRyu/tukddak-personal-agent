@@ -103,10 +103,10 @@ def structural(items: list[dict]) -> dict[int, dict]:
                 twice = next((i for i, c in enumerate(flat) if c and c in flat[:i]), None)
                 if twice is not None:
                     held[no] = {"kind": "same_choice", "why": f"{_mark(flat.index(flat[twice]) + 1)}와 {_mark(twice + 1)}의 선지가 같아요."}
-        same = tuple(tuple(_same(x) for x in v) if isinstance(v, list) else _same(v) for v in _whole(it))
-        if same[1] and (choices or same[0]):
+        same = fingerprint(it)      # 밑줄 친 곳만 달라도 다른 문항이다. 글자가 모두 같을 때만 겹친다고 본다
+        if str(it.get("passage") or "").strip() and (choices or str(it.get("instruction") or "").strip()):
             if same in seen and no not in held:
-                held[no] = {"kind": "duplicate", "why": f"{seen[same]}번과 지문·발문·선지가 같아요."}
+                held[no] = {"kind": "duplicate", "why": f"{seen[same]}번과 지문·발문·선지가 같아요.", "twin": seen[same]}
             seen.setdefault(same, no)
     return held
 
@@ -199,6 +199,10 @@ def review(items: list[dict], kind: str) -> dict | None:
     def ref(no: int) -> dict:
         return {"id": str(items[no - 1].get("id") or ""), "fp": fingerprint(items[no - 1])}
 
+    for h in held.values():      # 겹친다는 말은 짝이 그대로 있을 때만 맞다. 짝이 어느 문항인지 적어 둔다(marks 가 지금의 문항과 견준다)
+        if "twin" in h:
+            h["twin"] = ref(h["twin"])
+
     return {"total": len(items), "solved": len(todo) - unsure, "unsure": unsure, "skipped": len(items) - len(todo) - sum(1 for no in held if no not in todo),
             "calls": len(chunks), "sec": round(time.monotonic() - began, 1),
             "held": [{"no": no, **ref(no), **held[no]} for no in sorted(held)], "ok": [ref(no) for no in sorted(ok)]}
@@ -229,10 +233,16 @@ def marks(r: dict | None, views: list[dict], items: list[dict]) -> list[dict]:
     now = {str(it.get("id") or ""): fingerprint(it) for it in items}
     held = {h["id"]: h for h in r.get("held") or [] if h.get("id") and now.get(h["id"]) == h.get("fp")}
     ok = {o["id"] for o in r.get("ok") or [] if o.get("id") and now.get(o["id"]) == o.get("fp")}
+    order = {str(it.get("id") or ""): no for no, it in enumerate(items, 1)}
     for view, it in zip(views, items):
         key = str(it.get("id") or "")
         if key in held:
-            view["check"] = {"state": "held", "why": held[key]["why"], "note": held[key].get("note") or ""}
+            why, twin = held[key]["why"], held[key].get("twin")
+            if twin:      # 짝이 지워졌거나 고쳐졌으면 더는 겹치지 않는다. 그대로 있으면 지금의 번호로 말한다
+                if not twin.get("id") or now.get(twin["id"]) != twin.get("fp"):
+                    continue
+                why = f"{order[twin['id']]}번과 지문·발문·선지가 같아요."
+            view["check"] = {"state": "held", "why": why, "note": held[key].get("note") or ""}
         elif key in ok:
             view["check"] = {"state": "ok"}
     return views
