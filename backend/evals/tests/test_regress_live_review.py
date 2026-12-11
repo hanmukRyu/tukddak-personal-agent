@@ -483,11 +483,15 @@ def test_recorded_empty_feedback_replies_are_not_counted_as_shown(scene, on_scre
         assert [all(scene_checks(scene, t)) for t in trials] == on_screen
 
 
-def test_feedback_kept_passes_every_recorded_run_after_the_fix(monkeypatch):
-    """고친 뒤에 잰 다섯 번은 모두 메모에 남았고 화면의 글과 같았다. 처음 판정은 발표 시간의 말씨 때문에 셋을 떨어뜨렸다(읽어서 가렸다)."""
-    path = Path(__file__).resolve().parents[1] / "runs/regress-feedback-empty-reply-after/invocation-8r8oinde/summary.json"
+@pytest.mark.parametrize(("invocation", "recorded"), [
+    ("invocation-8r8oinde", [True, False, False, False, True]),
+    ("invocation-574h6p07", [True, False, True]),      # 리뷰 수정 뒤에 다시 잰 기록
+])
+def test_feedback_kept_passes_every_recorded_run_after_the_fix(monkeypatch, invocation, recorded):
+    """고친 뒤에 잰 여덟 번은 모두 메모에 남았고 화면의 글과 같았다. 그때의 판정은 발표 시간의 말씨 때문에 넷을 떨어뜨렸다(읽어서 가렸다)."""
+    path = Path(__file__).resolve().parents[1] / f"runs/regress-feedback-empty-reply-after/{invocation}/summary.json"
     runs = [r for r in json.loads(path.read_text())["results"] if r["scene"] == "student-feedback-kept"]
-    assert [r["passed"] for r in runs] == [True, False, False, False, True]
+    assert [r["passed"] for r in runs] == recorded
     for run in runs:
         t = trial()
         t.turns = deepcopy(run["turns"])
@@ -537,6 +541,8 @@ def feedback_row(content, note_id=1):
     # 고친 뒤에 잰 기록(regress-feedback-empty-reply-after)에서 떨어뜨린 맞는 말 셋
     ("이번 발표는 주어진 3분 중 2분 정도 진행했으니, 내용을 조금 더 보충하면 좋겠어요.", True),
     ("또 3분 중 2분 동안 발표했으므로, 내용을 조금 더 보태면 좋겠어요.", True),
+    ("이번 발표는 주어진 3분 중 2분으로 마쳤는데, 다음에는 내용을 조금 더 준비하면 좋겠어요.", True),      # 리뷰 수정 뒤에 다시 잰 기록
+    ("발표는 2분으로 마치도록 연습해 보세요.", False),
     ("발표는 2분 정도 진행하도록 연습해 보세요.", False),
     ("민준이는 2분 정도 진행했어요.", False),
 ])
