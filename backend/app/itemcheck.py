@@ -66,8 +66,16 @@ def answer_number(value: Any) -> int | None:
 
 
 def _same(text: Any) -> str:
-    """두 글이 같은 글인지 견줄 때 쓰는 모양. 빈칸의 수와 꾸밈 태그만 무시한다. 문장부호와 대소문자는 뜻을 바꾸므로 그대로 둔다(its 와 it's)."""
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", str(text if text is not None else ""))).strip()
+    """두 글이 같은 글인지 견줄 때 쓰는 모양. 빈칸의 수만 무시한다. 문장부호, 대소문자, 밑줄 친 자리는 뜻을 바꾸므로 그대로 둔다
+    (its 와 it's, <u>He</u> saw her 와 He saw <u>her</u>)."""
+    return re.sub(r"\s+", " ", str(text if text is not None else "")).strip()
+
+
+def _question(it: dict) -> str:
+    """같은 문항인지 가리는 값. 문항의 글이 모두 같고 정답도 같으면 같은 문항이다(정답은 "2"로 적든 "②"로 적든 같은 번호로 본다)."""
+    key = answer_number(it.get("answer"))
+    parts = [[_same(x) for x in v] if isinstance(v, list) else _same(v) for v in _whole(it)[:6]]
+    return json.dumps([parts, key if key is not None else [_same(it.get("answer")), _same(it.get("answer_text"))]], ensure_ascii=False)
 
 
 def _whole(it: dict) -> list:
@@ -103,7 +111,7 @@ def structural(items: list[dict]) -> dict[int, dict]:
                 twice = next((i for i, c in enumerate(flat) if c and c in flat[:i]), None)
                 if twice is not None:
                     held[no] = {"kind": "same_choice", "why": f"{_mark(flat.index(flat[twice]) + 1)}와 {_mark(twice + 1)}의 선지가 같아요."}
-        same = fingerprint(it)      # 밑줄 친 곳만 달라도 다른 문항이다. 글자가 모두 같을 때만 겹친다고 본다
+        same = _question(it)      # 밑줄 친 곳만 달라도 다른 문항이다. 글자가 모두 같을 때만 겹친다고 본다
         if str(it.get("passage") or "").strip() and (choices or str(it.get("instruction") or "").strip()):
             if same in seen and no not in held:
                 held[no] = {"kind": "duplicate", "why": f"{seen[same]}번과 지문·발문·선지가 같아요.", "twin": seen[same]}

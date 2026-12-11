@@ -45,7 +45,7 @@ def test_reads_the_answer_number_in_the_shapes_tukddak_writes():
 
 def test_a_key_that_does_not_fit_the_choices_and_twin_choices_are_held_without_a_model():
     held = itemcheck.structural([q(id="a"), q(id="b", answer="5", choices=("a", "b", "c", "d"), passage="P2"),
-                                 q(id="c", choices=("same", "other", "<u>same</u>", "d", "e"), passage="P3"), q(id="d", answer="", passage="P4"),
+                                 q(id="c", choices=("same", "other", " same  ", "d", "e"), passage="P3"), q(id="d", answer="", passage="P4"),
                                  q(id="e", answer="", answer_text="서술형 답", choices=(), passage="P5")])
     assert {no: h["kind"] for no, h in held.items()} == {2: "key", 3: "same_choice", 4: "key"}
     assert held[2]["why"] == "정답표는 ⑤인데 선지는 4개뿐이에요." and held[3]["why"] == "①와 ③의 선지가 같아요."
@@ -262,3 +262,11 @@ def test_a_duplicate_mark_goes_when_the_other_question_is_gone_or_edited(on, mon
     assert shown(items[1:]) == [None, "ok"]                                       # 1번을 지웠다: 남은 문항은 더는 겹치지 않는다
     assert shown([dict(items[0], passage="Edited."), items[1], items[2]]) == [None, None, "ok"]      # 1번을 고쳤다
     assert shown([items[2], items[0], items[1]]) == ["ok", "ok", "2번과 지문·발문·선지가 같아요."]      # 순서를 바꿨다: 지금의 번호로 말한다
+
+
+def test_choices_that_underline_different_words_are_not_twins_and_answer_spelling_does_not_hide_a_duplicate():
+    """리뷰(#82, 세 번째): 밑줄 친 곳이 다른 선지는 다른 선지다. 정답을 "2"로 적든 "②"로 적든 같은 문항은 겹치는 문항이다."""
+    assert itemcheck.structural([q(choices=("<u>He</u> saw her.", "He saw <u>her</u>.", "c", "d", "e"))]) == {}
+    assert itemcheck.structural([q(choices=("<u>same</u>", "b", "<u>same</u>", "d", "e"))])[1]["kind"] == "same_choice"
+    assert {no: h["kind"] for no, h in itemcheck.structural([q(id="a", answer="2"), q(id="b", answer="②")]).items()} == {2: "duplicate"}
+    assert itemcheck.structural([q(id="a", answer="2"), q(id="b", answer="3")]) == {}      # 정답이 다르면 다른 문항으로 두고 풀어 본다
