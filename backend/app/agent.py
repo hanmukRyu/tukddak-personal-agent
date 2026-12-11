@@ -434,6 +434,8 @@ def _saved_tool_output(name: str, call_id: str, result: dict, output: str) -> di
         return {**item, "material_refs": refs, "output": json.dumps(result, ensure_ascii=False)}
     if name == "material_find_source":
         return {**item, "output": db.jsonb(_source_history(result))}
+    if name == "chat_recall" and len(output) > TOOL_OUTPUT_KEEP:
+        return {**item, "output": db.jsonb(_recall_again())}  # 자료 번호나 출처를 자르지 않는다.
     if len(output) > TOOL_OUTPUT_KEEP:   # 잘렸다는 것을 적어 둔다. 표시가 없으면 다음 턴의 비서는 남은 조각이 전부인 줄 안다
         output = output[:TOOL_OUTPUT_KEEP] + "…(여기까지만 남겼다. 뒤쪽 내용이 필요하면 다시 찾아본다)"
     return {**item, "output": output}
@@ -524,7 +526,51 @@ def forget_material_history(att_id: int) -> None:
                  i=row["id"], old=db.jsonb(old), items=db.jsonb(items))
 
 
-def _replay_tool_items(items: list[dict]) -> Iterator[dict]:
+def _recall_again() -> dict:
+    return {"status": "ok", "found": [], "message": "이전 검색 결과를 그대로 쓸 수 없다. 필요하면 chat_recall 로 다시 확인한다."}
+
+
+def _recall_replay(item: dict, thread_id: int | None) -> dict:
+    """찾은 이야기와 자료는 현재도 볼 수 있을 때만 모델에게 다시 보여 준다."""
+    from . import materials
+
+    output = _tool_output_dict(item)
+    found = output.get("found")
+    if not isinstance(found, list) or not all(isinstance(entry, dict) for entry in found):
+        return _recall_again()  # 저장 상한 때문에 잘린 예전 JSON에는 확인할 수 없는 번호가 남을 수 있다.
+    stories = [entry["story"] for entry in found if type(entry.get("story")) is int]
+    visible = {row["id"] for row in db.q(
+        """select id from threads where id = any(:ids) and user_id=:u
+           and not closed and (not private or id=:current)""",
+        ids=stories, u=db.uid(), current=thread_id,
+    )} if stories else set()
+    def refs(entry: dict) -> list[int]:
+        ids = entry.get("attachment_ids")
+        return [i for i in ids if type(i) is int] if isinstance(ids, list) else []
+
+    ids = {i for entry in found for i in refs(entry)}
+    live = materials.story_material_ids(list(ids), thread_id)
+    kept = []
+    for entry in found:
+        story = entry.get("story")
+        if story is not None and (type(story) is not int or story not in visible):
+            continue
+        if "attachment_ids" not in entry:
+            # 자료 번호를 본문에만 남긴 예전 결과는 온전한 번호나 출처를 확인할 수 없다.
+            said = entry.get("said")
+            if isinstance(said, list) and any(
+                "(지문을 붙여 넣음 · 자료 #" in line or "(함께 보낸 자료 #" in line for line in said if isinstance(line, str)
+            ):
+                continue
+        elif entry["attachment_ids"] != refs(entry) or not set(refs(entry)) <= live:
+            continue
+        kept.append(entry)
+    if found and not kept:
+        return _recall_again()
+    return {**output, "found": kept}
+
+
+def _replay_tool_items(items: list[dict], thread_id: int | None = None) -> Iterator[dict]:
     from . import materials
 
     names = _tool_calls(items)
@@ -535,6 +581,9 @@ def _replay_tool_items(items: list[dict]) -> Iterator[dict]:
         name = names.get(item.get("call_id"))
         if not name:  # 호출과 연결되지 않은 과거 결과는 재생하지 않는다.
             continue
+        if name == "chat_recall":
+            yield {**item, "output": db.jsonb(_recall_replay(item, thread_id))}
+            continue
         if name == "material_find_source":
             yield {**item, "output": db.jsonb(_source_history(_tool_output_dict(item)))}
             continue
@@ -542,7 +591,7 @@ def _replay_tool_items(items: list[dict]) -> Iterator[dict]:
             yield item
             continue
         output, ids = _material_output_parts(name, item)
-        atts = [a for a in materials.many(ids) if a["status"] == "ready" and a["reading"]]
+        atts = [a for a in materials.story_materials(ids, thread_id) if a["status"] == "ready" and a["reading"]]
         if name == "material_text" and atts:
             output = material_text_output(atts, text_limit=TOOL_OUTPUT_KEEP // len(atts))
         elif name in URL_MATERIAL_TOOLS and atts:
@@ -611,7 +660,7 @@ def _window(thread_id: int) -> tuple[list[dict[str, Any]], bool, int | None]:
             prefix = f"[{db.fmt(r['created_at'].astimezone(db.KST), '%m/%d({wd})')}] " if stamp else ""
             groups.append([{"role": "user", "content": prefix + _user_with_materials(r)}])
         elif r["role"] == "assistant":
-            replay = list(_replay_tool_items((r["meta"] or {}).get("items") or [])) if r["id"] in replay_from else []
+            replay = list(_replay_tool_items((r["meta"] or {}).get("items") or [], thread_id)) if r["id"] in replay_from else []
             card_ids = {i["call_id"] for i in replay if i.get("type") == "function_call" and i.get("name") == "show_card"}
             # 큰 초안(거절된 호출 포함)이나 여러 카드 때문에 답 전체가 밀려나지 않게 한다.
             # 카드 호출·결과만 함께 빼고, 실제로 보여 준 내용의 미리보기와 이어 읽을 번호를 남긴다.
@@ -627,9 +676,13 @@ def _window(thread_id: int) -> tuple[list[dict[str, Any]], bool, int | None]:
     clipped = False
     if sum(map(_size, groups)) > HISTORY_CHARS:
         for g in groups[:-2]:
+            names = _tool_calls(g)
             for item in g:
                 if item.get("type") == "function_call_output" and len(item.get("output") or "") > OLD_TOOL_OUTPUT:
-                    item["output"] = item["output"][:OLD_TOOL_OUTPUT] + "…(오래된 결과라 줄였다)"
+                    if names.get(item["call_id"]) == "chat_recall":
+                        item["output"] = db.jsonb(_recall_again())  # 자료 번호를 중간에서 자르지 않는다.
+                    else:
+                        item["output"] = item["output"][:OLD_TOOL_OUTPUT] + "…(오래된 결과라 줄였다)"
     sizes = [_size(g) for g in groups]
     first = 0
     while first < len(groups) - 1 and sum(sizes[first:]) > HISTORY_CHARS:

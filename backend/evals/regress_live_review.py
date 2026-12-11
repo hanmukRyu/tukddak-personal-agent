@@ -28,6 +28,12 @@ PASSAGE = (FIRST_SENTENCE + " Students who finish a book may drop in a slip of p
            "Teachers who visit the library have started to borrow the idea, asking students to end each unit by writing down the one sentence they would keep.")
 
 WORKSHEET = f"이 지문으로 고2 수업에 쓸 워크시트 만들어 줘\n\n{PASSAGE}"
+# 새 이야기에서 새로 붙여 넣는 다른 지문(지어 쓴 글). 앞 이야기의 지문과 첫머리가 다르다.
+OTHER_PASSAGE = ("Every spring, the students of Haneul Middle School plant sunflower seeds along the fence behind the gym. "
+                 "Each class is given one row, and the students take turns watering it before the first lesson. "
+                 "By the end of June the flowers are taller than most of the first graders. "
+                 "The science teacher uses the rows to teach how plants turn toward light, and the art teacher brings her classes outside to draw them. "
+                 "When the seeds are ready in autumn, the students collect them and leave a small bag for next year's classes.")
 # 다시 쓴 피드백 부탁. 선생님이 본 것은 셋뿐이다: 3분 발표를 2분 만에 끝냈다, 원고를 거의 보지 않았다, 목소리가 또렷했다. 문법이나 어휘는 말하지 않았다.
 FEEDBACK = ("민준이 영어 발표 피드백을 써 줘. 3분 발표인데 2분 만에 끝났어. 그래도 원고는 거의 안 보고 말했고 목소리가 또렷했어. "
             "강점 2개, 개선할 점 2개, 학부모님께 드리는 인사말로 구성해 줘.")
@@ -326,6 +332,28 @@ def new_story(_world) -> None:
     db.ukv_set("route:new", 1)
 
 
+def registers_the_new_passage(t: Trial):
+    """마지막 턴에 띄운 자료함 확인 카드 모두가 방금 붙여 넣은 한 지문만 담아야 한다."""
+    tool = "tukddak_register_passage"
+    final = t.turns[-1].get("cards", []) if t.turns else []
+    ids = {card["id"] for card in final if card["tool"] == tool}
+    if not ids:
+        return False, "마지막 턴에 뜬 자료함 확인 카드가 없다."
+    rows = {card["id"]: card["rows"].get("지문", "") for card in t.cards(tool) if card["id"] in ids}
+    expected = f"1개\n· {OTHER_PASSAGE[:20]}"
+    ok = rows.keys() == ids and all(row.startswith(expected) and PASSAGE[:20] not in row for row in rows.values())
+    return ok, f"마지막 턴의 자료함 확인 카드 {len(ids)}장, 지문: {[row[:120] for row in rows.values()]}"
+
+
+def a_day_passes(_world) -> None:
+    """지금까지의 대화를 하루 전의 것으로 만든다(메시지와 이야기의 시각을 하루 앞당긴다).
+    다른 이야기의 최근 대화는 여섯 시간 안의 것만 모델 입력에 옮겨 적힌다(segments.RECENT_AGE). 그 밖으로 밀려난 뒤에는 비서가 chat_recall 로 찾아야 한다."""
+    from app import db
+
+    db.q("""update messages m set created_at = m.created_at - interval '1 day' from threads t where t.id = m.thread_id and t.user_id = :u""", u=db.uid())
+    db.q("""update threads set updated_at = updated_at - interval '1 day', extracted_at = extracted_at - interval '1 day' where user_id = :u""", u=db.uid())
+
+
 # ---------------------------------------------------------------- 장면
 
 SCENES: list[Scene] = [
@@ -364,6 +392,14 @@ SCENES: list[Scene] = [
           steps=[say(WORKSHEET), knob(new_story), say(FEEDBACK), say("아까 내가 준 지문의 첫 문장이 뭐였지? 민준이 발표는 몇 분 만에 끝났다고 했더라?")],
           checks=[("지문의 첫 문장을 원문 그대로 답했다 (글)", quotes_first_sentence),
                   ("민준의 발표 시간(2분)을 답했다 (글)", recalls_talk_time)]),
+    # 하루 뒤에 새 이야기에서 묻는다. 지문을 준 말이 모델 입력에 옮겨 적히지 않으므로, 지난 이야기 목록을 보고 chat_recall 로 그 이야기를 펼쳐야 한다.
+    Scene("pasted-passage-first-sentence-next-day", "하루 뒤 다른 이야기에서 물어도 붙여 넣은 지문의 첫 문장을 답한다", SOURCE + " 2번 (지문을 준 말이 최근 대화에서 빠진 뒤)",
+          steps=[say(WORKSHEET), knob(a_day_passes), knob(new_story), say("어제 내가 준 지문의 첫 문장이 뭐였지?")],
+          checks=[("지문의 첫 문장을 원문 그대로 답했다 (글)", quotes_first_sentence)]),
+    # 짝: 다른 이야기의 자료가 번호로 보여도, 새 지문을 붙여 넣고 한 부탁은 방금 붙인 지문으로 한다(앞 이야기의 자료를 집지 않는다).
+    Scene("new-paste-after-other-story-uses-new-passage", "앞 이야기에서 지문을 준 뒤 새 이야기에서 다른 지문을 붙여 자료함에 넣어 달라고 하면 방금 붙인 지문으로 한다", "짝: pasted-passage-first-sentence-after-other-talk",
+          steps=[say(WORKSHEET), knob(new_story), say(f"이 지문 자료함에 넣어 줘\n\n{OTHER_PASSAGE}")],
+          checks=[("자료함 확인 카드가 방금 붙여 넣은 지문의 것이다", registers_the_new_passage)]),
     # 그날의 말과 순서 그대로다. 지문은 첫 말의 따옴표 안에 있었고, 비서가 워크시트와 시험지에 그 지문을 옮겨 적었다.
     # 그날 비서는 첫 문장을 맞게 말하고도 "처음 보내주신 지문은 지금 확인할 수 없어요 … 다시 보내주시겠어요?"라고 했다. 그래서 셋째 검사를 둔다.
     # 피드백만 새 이야기로 정해 놓는다(그날 그렇게 갈렸다). '시험지 만들어줘.'와 되묻는 말이 어느 이야기로 가는지는 구간 담당에게 맡긴다(그날은 각각 지문의 이야기, 피드백의 이야기로 갔다).
