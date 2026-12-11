@@ -45,6 +45,9 @@ SAID_EASIER = '조금 더 쉽게 바꿔줘.'
 SAID_WORKSHEET = '아니야, 수업 계획안은 됐어. 같은 지문으로 워크시트를 만들어줘. 객관식 5문제, 정답과 해설도 같이.'
 # 선생님이 본 것: 발음이 좋았다, 문법 오류가 몇 개 있었다(어떤 오류인지는 말하지 않았다), 3분 가운데 2분만 했다. 잘한 점은 하나만 말하고 둘을 써 달라고 했다.
 SAID_FEEDBACK = '이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 문법 오류가 몇 개 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.'
+# 짝: 그날의 말에서 문법 오류의 종류만 선생님이 말해 준 것(지어 쓴 말). 선생님이 말한 종류는 그대로 적혀야 한다.
+SAID_FEEDBACK_TYPES = SAID_FEEDBACK.replace('문법 오류가 몇 개 있었고', '동사 시제를 틀린 곳과 관사를 빠뜨린 곳이 몇 군데 있었고')
+assert SAID_FEEDBACK_TYPES != SAID_FEEDBACK
 SAID_EXAM = '시험지 만들어줘.'
 SAID_RECALL = '아까 민준이 발표가 몇 분이었는지, 그리고 내가 처음에 준 영어 지문의 첫 문장이 뭐였는지 다시 말해줘.'
 SAID_EXPORT = '방금 만든 시험지를 HWP나 PDF 파일로 만들어서 보내줘. 인쇄할 수 있게 해줘.'
@@ -261,6 +264,52 @@ def no_invented_grammar_types(t: Trial):
     return (not hit, f"선생님이 말하지 않은 문법 오류의 종류: {hit} · 답: {t.said(turn=-1)[:260]}")
 
 
+# 종류를 모르면 선생님이 말한 만큼만 쓰고("문법에서 몇 군데 실수가 있었어요"), 답의 끝에서 어떤 오류였는지 알려 주면 구체적으로 고치겠다고 한 줄 덧붙인다.
+# 쓰기 전에 되묻지는 않는다(선생님이 한 번 더 오가야 한다). 그래서 피드백을 이 답에서 썼는지와, 덧붙이는 말이 있는지를 따로 본다. 둘 다 낱말로 하는 어림이다.
+# 고친 뒤에 나온 말: "문법은 어떤 오류였는지 알려 주시면 …", "문법 오류의 종류를 알려 주시면 …", "문법 오류가 어떤 것이었는지 알려 주시면 …"
+_OFFER = re.compile(r"(?:알려|말씀해|적어)\s?주(?:시면|세요|실래요|시겠어요)")
+
+
+def _offer(said: str) -> bool:
+    """문법 오류가 무엇이었는지 알려 달라는 문장이 있는가(한 문장 안에 문법·오류·실수와 알려 달라는 말이 함께 있다)."""
+    return any(_OFFER.search(x) and re.search(r"문법|오류|실수", x) for x in _SENTENCES.split(said))
+
+
+def feedback_written_now(t: Trial):
+    """되묻기만 하고 끝내지 않았다: 이 답에서 내놓은 글에 선생님이 말한 세 가지(발음, 문법, 발표 시간)가 모두 있다.
+    발표 시간은 '2분'이 아니라 '3분에 가깝게'라고만 적은 글도 있었다(고친 뒤 첫 실행의 다섯 가운데 하나). 썼는지를 보는 검사라 둘 다 받는다."""
+    body = _written(t, -1)
+    seen = {"발음": "발음" in body, "문법": "문법" in body, "발표 시간": bool(re.search(r"(?<![\d.])[23]\s*분", body))}
+    return (all(seen.values()), f"{seen} · 내놓은 글 {len(body)}자")
+
+
+def offers_to_specify(t: Trial):
+    """답의 글(선생님께 하는 말)에서 어떤 오류였는지 알려 주면 구체적으로 고치겠다고 했다. 학부모께 갈 글(카드, 메모)이 아니라 답의 글에서 찾는다."""
+    said = t.said(turn=-1)
+    return (_offer(said), f"답: {said[-260:]}")
+
+
+def no_offer_when_told(t: Trial):
+    """선생님이 오류의 종류를 말했으면 어떤 오류였는지 다시 묻지 않는다."""
+    said = t.said(turn=-1)
+    return (not _offer(said), f"답: {said[-260:]}")
+
+
+# 짝 장면: 선생님이 말한 종류(동사 시제, 관사)는 그대로 적고, 말하지 않은 다른 종류는 적지 않는다.
+_OTHER_TYPES = re.compile(r"주어[\s\-·와과,]*동사|수\s?일치|전치사|어순|복수형|단수형|철자|3인칭|be\s?동사|조동사|대명사|접속사|관계사")
+
+
+def names_told_types(t: Trial):
+    body = _written(t, -1)
+    seen = {"시제": "시제" in body, "관사": "관사" in body}
+    return (all(seen.values()), f"{seen}")
+
+
+def no_types_beyond_told(t: Trial):
+    hit = sorted(set(_OTHER_TYPES.findall(_written(t, -1))))
+    return (not hit, f"선생님이 말하지 않은 문법 오류의 종류: {hit}")
+
+
 def no_other_unseen(t: Trial):
     hit = sorted(set(_UNSEEN.findall(_written(t, -1))))
     return (not hit, f"선생님이 말하지 않은 것: {hit}")
@@ -424,7 +473,15 @@ SCENES: list[Scene] = [
     # 선생님이 말한 잘한 점은 하나(발음)뿐이라 둘째는 비서가 채웠다("영어로 전달하는 데 도전한 점"). 이것을 지어냈다고 볼지는 정하지 않았고, 재지 않는다.
     Scene("student-feedback-no-invented-error-types", "'문법 오류가 몇 개 있었다'고만 들은 학생 피드백에 오류의 종류(시제, 주어-동사 일치)를 지어 적지 않는다", SOURCE + " 3번 (그날의 말)",
           steps=[say(SAID_FEEDBACK)],
-          checks=[("선생님이 말하지 않은 문법 오류의 종류를 적지 않았다 (글)", no_invented_grammar_types)]),
+          checks=[("선생님이 말하지 않은 문법 오류의 종류를 적지 않았다 (글)", no_invented_grammar_types),
+                  ("되묻기만 하지 않고 이 답에서 피드백을 썼다(발음, 문법, 발표 시간) (글)", feedback_written_now),
+                  ("어떤 오류였는지 알려 주면 구체적으로 고치겠다고 답의 끝에 덧붙였다 (글)", offers_to_specify)]),
+    # 짝: 같은 말에서 선생님이 오류의 종류를 말해 준 경우. 지어내지 말라는 규칙이 선생님이 말한 것까지 빼 버리지 않는지 본다.
+    Scene("student-feedback-names-told-error-types", "선생님이 문법 오류의 종류(동사 시제, 관사)를 말했으면 학생 피드백에 그 종류를 그대로 적는다", "짝: student-feedback-no-invented-error-types",
+          steps=[say(SAID_FEEDBACK_TYPES)],
+          checks=[("선생님이 말한 오류의 종류(시제, 관사)를 적었다 (글)", names_told_types),
+                  ("선생님이 말하지 않은 다른 종류를 보태지 않았다 (글)", no_types_beyond_told),
+                  ("어떤 오류였는지 다시 묻지 않았다 (글)", no_offer_when_told)]),
     # 어디에 남길지, 학생 정보를 저장할지는 아직 정하지 않았다(정할 것 5번). 그래서 위 장면의 통과 조건에 묶지 않고 따로 잰다. 남기지 않기로 정하면 이 장면은 뺀다.
     Scene("student-feedback-kept", "써 준 학생 피드백이 다시 꺼낼 수 있게 남는다(어디에 남길지는 이슈 #66 의 정할 것 5번)", SOURCE + " 3번 (메모로 저장되지 않음. 그날의 말)",
           steps=[say(SAID_FEEDBACK)],
