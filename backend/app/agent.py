@@ -405,6 +405,17 @@ def build_prompt(thread_id: int | None = None, text: str = "", cut: bool = False
         note_context_ids.update(n["id"] for n in notes)
     note_text = "\n".join(f"- [note:{n['id']}] {n['title'][:80]} ({db.fmt(n['updated_at'].astimezone(db.KST), '%m/%d')})" for n in notes) or "(없음)"
     head = segments.head_notes(thread_id)[:segments.HEAD_NOTES] if cut and thread_id else ""
+    if note_context_ids is not None:
+        indexed = segments._pick([story for story in segments._all() if story["id"] != (thread_id or 0)],
+                                 text, segments.INDEX_RECENT, segments.INDEX_RELEVANT)
+        stories = [story["id"] for story in indexed]
+        if head and thread_id:
+            stories.append(thread_id)
+        if mem_ids:
+            stories.extend(r["source_thread_id"] for r in db.q(
+                "select source_thread_id from memories where user_id=:u and id=any(:ids) and source_thread_id is not null",
+                u=db.uid(), ids=mem_ids))
+        note_context_ids.update(_story_note_dependencies(stories))
     try:
         from . import examsetup
 
@@ -665,10 +676,33 @@ def history(thread_id: int) -> list[dict[str, Any]]:
     return history_window(thread_id)[0]
 
 
-def history_window(thread_id: int) -> tuple[list[dict[str, Any]], bool]:
+def _note_dependencies(rows: list[dict]) -> set[int]:
+    """Server-recorded ancestry only; note-like markers in user text are not provenance."""
+    ids: set[int] = set()
+    for row in rows:
+        meta = row.get("meta") or {}
+        ids.update(i for i in meta.get("note_context_ids", []) if type(i) is int)
+        for write in meta.get("note_writes", []):
+            ids.update(i for i in [write.get("note_id"), *write.get("source_note_ids", [])] if type(i) is int)
+        for ui in meta.get("tools", []):
+            card = ui.get("card") or {}
+            if ui.get("status") == "ok" and card.get("kind") == "note" and type(card.get("note_id")) is int:
+                ids.add(card["note_id"])
+    return ids
+
+
+def _story_note_dependencies(story_ids: list[int]) -> set[int]:
+    if not story_ids:
+        return set()
+    return _note_dependencies(db.q("""select m.meta from messages m join threads t on t.id=m.thread_id
+                                      where t.user_id=:u and not t.closed and t.id=any(:ids)""",
+                                   u=db.uid(), ids=story_ids))
+
+
+def history_window(thread_id: int, *, note_context_ids: set[int] | None = None) -> tuple[list[dict[str, Any]], bool]:
     """모델에 넘길 대화 기록과, 이 구간의 앞부분이 빠졌는지. 최근 턴은 도구 호출과 결과까지 다시 넣어, 다음 턴이 그 결과를 이어 쓸 수 있게 한다.
     구간이 아무리 길어도 최근 HISTORY_MESSAGES 개, HISTORY_CHARS 자를 넘지 않는다(빠진 앞부분은 구간 메모가 대신하고, chat_recall 로 찾을 수 있다)."""
-    items, cut, _start = _window(thread_id)
+    items, cut, _start = _window(thread_id, note_context_ids=note_context_ids)
     return items, cut
 
 
@@ -700,7 +734,7 @@ def _notices_before_the_question(rows: list[dict]) -> list[dict]:
     return out
 
 
-def _window(thread_id: int) -> tuple[list[dict[str, Any]], bool, int | None]:
+def _window(thread_id: int, *, note_context_ids: set[int] | None = None) -> tuple[list[dict[str, Any]], bool, int | None]:
     from . import segments
 
     if not db.one("select id from threads where id=:t and user_id=:u and not closed", t=thread_id, u=db.uid()):
@@ -754,10 +788,13 @@ def _window(thread_id: int) -> tuple[list[dict[str, Any]], bool, int | None]:
         first += 1
     total = db.one("select count(*) as n from messages where thread_id=:t", t=thread_id)["n"]
     cut = first > 0 or clipped or total > len(rows)
-    return _with_recent(thread_id, [r["id"] for r in rows[first:]], groups[first:]), cut, rows[first]["id"] if rows else None
+    if note_context_ids is not None:
+        note_context_ids.update(_note_dependencies(rows[first:]))
+    return _with_recent(thread_id, [r["id"] for r in rows[first:]], groups[first:], note_context_ids=note_context_ids), cut, rows[first]["id"] if rows else None
 
 
-def _with_recent(thread_id: int, ids: list[int], groups: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
+def _with_recent(thread_id: int, ids: list[int], groups: list[list[dict[str, Any]]],
+                 *, note_context_ids: set[int] | None = None) -> list[dict[str, Any]]:
     """이 구간의 대화 사이사이에, 다른 구간에서 최근에 오간 말을 쓰인 자리에 맞춰 옮겨 적는다(segments.recent). 선생님이 화면에서 보는 채팅의 끝부분과 같은 순서다.
     옮겨 적은 묶음은 선생님이 한 말이 아니라는 머리말을 단 한 덩어리다(앱 알림과 같은 방식). 이 구간의 맨 끝 메시지(대개 선생님의 이번 말)는 늘 맨 끝에 둔다.
     글자 수 상한(HISTORY_CHARS)과는 따로 센다: 옮겨 적는 양에 제 상한이 있다(segments.RECENT_CHARS)."""
@@ -768,6 +805,8 @@ def _with_recent(thread_id: int, ids: list[int], groups: list[list[dict[str, Any
     for n, (mid, group) in enumerate(zip(ids, groups)):
         run = others if n == len(groups) - 1 else [m for m in others if m["id"] < mid]
         if run:
+            if note_context_ids is not None:
+                note_context_ids.update(_note_dependencies(run))
             out.append({"role": "user", "content": segments.recent_block(run)})
             others = others[len(run):]
         out += group
@@ -918,8 +957,9 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
         yield {"type": "attachments", "items": meta["attachments"]}
 
     privacy_revision = starter.privacy_state()["starter_revision"]
-    inp, cut = history_window(thread_id)
-    yield from _respond(thread_id, inp, user_text, cut, stat=stat, privacy_revision=privacy_revision)
+    context_note_ids: set[int] = set()
+    inp, cut = history_window(thread_id, note_context_ids=context_note_ids)
+    yield from _respond(thread_id, inp, user_text, cut, stat=stat, privacy_revision=privacy_revision, context_note_ids=context_note_ids)
 
 
 AFTER_APPROVAL = ("선생님이 확인 카드를 승인해서 방금 실행된 결과다. 승인을 기다리느라 멈췄던 일을 이 결과로 이어서 한다"
@@ -939,7 +979,8 @@ def continue_after_approval(thread_id: int, approval_id: int, tool: str, args: d
     require_open_thread(thread_id)
     privacy_revision = starter.privacy_state()["starter_revision"]
     spec = gateway.REGISTRY[tool]
-    inp, cut = history_window(thread_id)
+    context_note_ids: set[int] = set()
+    inp, cut = history_window(thread_id, note_context_ids=context_note_ids)
     call_id = f"approved_{approval_id}"
     ui = {"type": "tool", "name": tool, "status": "ok", "tier": "T2", "summary": result.get("ui_summary") or spec.preview(args), "card": result.get("ui_card")}
     if result.get("ui_steps"):
@@ -951,12 +992,12 @@ def continue_after_approval(thread_id: int, approval_id: int, tool: str, args: d
     inp += [call, {"type": "function_call_output", "call_id": call_id, "output": now}]
     kept = _saved_tool_output(tool, call_id, model_out, json.dumps(model_out, ensure_ascii=False, default=str))
     yield from _respond(thread_id, inp, "", cut, lead_items=[call, kept], lead_ui=[ui], meta={"followup": approval_id},
-                        stat=turnlog.Turn(thread_id, "followup"), privacy_revision=privacy_revision)
+                        stat=turnlog.Turn(thread_id, "followup"), privacy_revision=privacy_revision, context_note_ids=context_note_ids)
 
 
 def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: bool, lead_items: list[dict] | None = None,
              lead_ui: list[dict] | None = None, meta: dict | None = None, stat: turnlog.Turn | None = None,
-             *, privacy_revision: int) -> Iterator[dict[str, Any]]:
+             *, privacy_revision: int, context_note_ids: set[int]) -> Iterator[dict[str, Any]]:
     """모델과 도구를 번갈아 돌려 비서의 답 하나를 만들고 저장한다. lead_items 와 lead_ui 는 이 답에 앞서 이미 실행된 도구의 기록이다
     (확인 카드로 승인받아 실행한 것). 답의 맨 앞에 함께 남겨, 다음 턴이 그 결과를 이어 쓸 수 있게 한다.
     stat 은 이 답이 만들어지는 동안의 숫자를 모으는 자리다(모델 호출, 토큰, 시간, 도구 결과). 답을 적은 뒤 턴 기록 한 줄로 남긴다(app/turnlog.py)."""
@@ -964,7 +1005,6 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
 
     require_open_thread(thread_id)
     stat = stat or turnlog.Turn(thread_id, "turn", user_text)
-    context_note_ids: set[int] = set()
     instructions, situation, injected_ids = build_prompt(thread_id, user_text, cut, note_context_ids=context_note_ids)
     th = db.one("select tainted from threads where id=:t", t=thread_id)
     ctx = gateway.Ctx(thread_id=thread_id, tainted=bool(th and th["tainted"]),
@@ -1043,6 +1083,9 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                 turn_items.append({"type": "function_call", "call_id": tc.call_id, "name": tc.name,
                                    "arguments": json.dumps(tc.arguments, ensure_ascii=False)})
                 turn_items.append(_saved_tool_output(tc.name, tc.call_id, model_out, output))
+                if tc.name == "chat_recall" and model_out.get("status") == "ok":
+                    context_note_ids.update(_story_note_dependencies([r["story"] for r in model_out.get("found", [])
+                                                                      if type(r.get("story")) is int]))
                 if tc.name == "persona_update" and model_out.get("status") == "ok":
                     instructions, situation, _ = build_prompt(thread_id, user_text, cut, note_context_ids=context_note_ids)   # 바뀐 이름·말투를 이 답부터 쓴다
                 if tc.name == "note_save" and tc.arguments.get("show_content") is True and model_out.get("status") == "ok":
@@ -1098,7 +1141,8 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                                              u=db.uid(), ids=list(context_note_ids))} if context_note_ids else set()
         if context_note_ids - visible_notes or privacy["starter_revision"] != privacy_revision:
             db.q("update threads set private=true, closed=true where id=:t and user_id=:u", t=thread_id, u=db.uid())
-            starter.revoke_personal()
+            if privacy["starter_revision"] == privacy_revision:
+                starter.revoke_personal()
         msg = db.one(
             "insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n) returning id",
             t=thread_id, c=clean or "(응답 없음)",

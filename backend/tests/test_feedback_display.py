@@ -1,12 +1,13 @@
 """A student draft shown to the teacher is the same Markdown saved to the note."""
 
 import json
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import agent, db, gateway, main, memory, workflows
+from app import agent, db, gateway, main, memory, starter, workflows
 from app.llm import LLMResult, ToolCall
 from tests.conftest import new_thread
 
@@ -354,8 +355,8 @@ def test_forget_between_history_collection_and_model_start_keeps_stale_recent_no
     read_history = agent.history_window
     collected_stale_input = []
 
-    def read_then_forget(thread_id):
-        items, cut = read_history(thread_id)
+    def read_then_forget(thread_id, **kwargs):
+        items, cut = read_history(thread_id, **kwargs)
         if thread_id == reader and not collected_stale_input:
             collected_stale_input.append(any(evidence in str(item.get("content", "")) for item in items))
             memory.forget([], "이 이야기를 다른 대화에서 참고하지 마", source)
@@ -395,3 +396,69 @@ def test_forget_during_model_backoff_does_not_retry_with_old_note_context(clean,
     assert TITLE in json.dumps(attempts[0], ensure_ascii=False)
     assert hidden_during_backoff == [True]
     assert len(attempts) == 1, "the model received the old prompt again after forget committed"
+
+
+@pytest.mark.usefixtures("client")
+def test_finishing_a_stale_turn_does_not_invalidate_a_fresh_turn(clean):
+    source, stale_reader, fresh_reader = new_thread(), new_thread(), new_thread()
+    _seed_note(source, BODY)
+    clean.script = [LLMResult("오래된 답변"), LLMResult("새로운 답변")]
+
+    stale = agent.run_turn(stale_reader, "지난 메모를 알려 줘")
+    assert next(e for e in stale if e["type"] == "text")
+    memory.forget([], "이 이야기는 다른 대화에서 참고하지 마", source)
+    revision_after_forget = starter.privacy_state()["starter_revision"]
+
+    fresh = agent.run_turn(fresh_reader, "오늘 새 수업을 준비해 줘")
+    assert next(e for e in fresh if e["type"] == "text")
+    assert list(stale)[-1]["type"] == "done"
+    revision_after_stale = starter.privacy_state()["starter_revision"]
+    assert list(fresh)[-1]["type"] == "done"
+
+    stale_thread = db.one("select closed from threads where id=:i", i=stale_reader)
+    fresh_thread = db.one("select closed from threads where id=:i", i=fresh_reader)
+    assert stale_thread["closed"] and not fresh_thread["closed"]
+    assert revision_after_stale == revision_after_forget
+
+
+@pytest.mark.parametrize("input_path", ["own-history", "recent-cross-thread", "chat-recall"])
+def test_forgetting_a_note_hides_derivatives_written_from_history_without_deleting_them(client, clean, input_path):
+    source, writer, unrelated = new_thread(), new_thread(), new_thread()
+    source_body = "반론을 끝까지 차분히 들었어요."
+    source_title = "토론 참여 관찰 기록"
+    _turn(client, clean, source, LLMResult("", [_save(title=source_title, content=source_body)]), LLMResult(REWRITE))
+    (original,) = _notes(client)
+    if input_path != "recent-cross-thread":
+        # With the source beyond the recent window, only the selected input path can expose its text.
+        db.q("update messages set created_at=:n where thread_id=:t", n=db.now() - timedelta(days=1), t=source)
+    if input_path == "own-history":
+        _turn(client, clean, writer, LLMResult("", [ToolCall("", "note_get", {"note_id": original["id"]})]),
+              LLMResult("평가 기록을 확인했어요."))
+
+    db.q("update notes set updated_at=:n where id=:i", n=db.now() - timedelta(days=1), i=original["id"])
+    db.q("""insert into notes (user_id, title, content, updated_at)
+            select :u, '다른 수업 메모 ' || i, '수업 준비물', :n from generate_series(1, 12) i""", u=db.uid(), n=db.now())
+    clean.seen_inputs.clear()
+    write_script = []
+    if input_path == "chat-recall":
+        write_script.append(LLMResult("", [ToolCall("", "chat_recall", {"story": source})]))
+    derived_body = "다른 사람의 의견을 존중하는 태도가 돋보였어요."
+    write_script += [LLMResult("", [_save(content=derived_body)]), LLMResult(REWRITE)]
+
+    _, done, _ = _turn(client, clean, writer, *write_script)
+
+    last_input = clean.seen_inputs[-1]
+    assert f"[note:{original['id']}]" not in last_input[0]["content"]
+    assert source_body in json.dumps(last_input, ensure_ascii=False)
+    (derived,) = [n for n in _notes(client) if n["title"] == TITLE]
+    assert done["text"] == derived["content"] == derived_body
+    assert f"[note:{derived['id']}]" in agent.build_prompt(unrelated)[1]
+
+    memory.forget([], "이 이야기는 다른 대화에서 참고하지 마", source)
+
+    probe = ToolCall("lookup-derived", "note_get", {"note_id": derived["id"]})
+    result, _ = gateway.call(gateway.Ctx(thread_id=unrelated, call_id=probe.call_id), probe.name, probe.arguments)
+    assert result["status"] == "error"
+    assert f"[note:{derived['id']}]" not in agent.build_prompt(unrelated)[1]
+    shelf = {n["id"]: n["content"] for n in _notes(client)}
+    assert shelf[original["id"]] == source_body and shelf[derived["id"]] == derived_body

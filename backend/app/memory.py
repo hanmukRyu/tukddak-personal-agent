@@ -40,7 +40,14 @@ def enabled() -> bool:
 def active() -> list[dict[str, Any]]:
     return db.q(
         """select id, kind, scope, content, meta, provenance, confidence, created_at, last_used_at
-           from memories where user_id=:u and invalidated_at is null order by id""",
+           from memories m where user_id=:u and invalidated_at is null
+             and not exists (select 1 from threads t where m.provenance='inferred'
+                             and t.id=m.source_thread_id and t.user_id=m.user_id and t.closed)
+             and not exists (
+                 select 1 from jsonb_path_query(m.meta, '$.source_note_ids[*]') as source(id)
+                 where not exists (select 1 from notes n where n.id=cast(source.id as bigint)
+                                   and n.user_id=m.user_id and not n.context_hidden))
+           order by id""",
         u=db.uid(),
     )
 
@@ -143,7 +150,7 @@ def similar(a: str, b: str) -> float:
 
 def remember(content: str, kind: str, provenance: str, thread_id: int | None, confidence: float = 1.0,
              person: str | None = None, due: str | None = None, follow_up_on: str | None = None,
-             event_on: str | None = None) -> dict:
+             event_on: str | None = None, *, source_note_ids: set[int] | None = None) -> dict:
     kind = kind if kind in KINDS else "fact"
     content = content.strip()
     for m in active():
@@ -151,6 +158,8 @@ def remember(content: str, kind: str, provenance: str, thread_id: int | None, co
         if m["content"] == content or (provenance == "inferred" and m["kind"] == kind and similar(m["content"], content) >= 0.6):
             return {"id": m["id"], "kind": m["kind"], "content": m["content"], "provenance": m["provenance"]}
     meta: dict[str, Any] = {}
+    if source_note_ids:
+        meta["source_note_ids"] = sorted(source_note_ids)
     if _d(event_on):
         meta["event_on"] = event_on[:10]
     if person:
@@ -190,13 +199,16 @@ def complete(memory_id: int) -> bool:
     return set_meta(memory_id, status="done", done_on=db.now_kst().date().isoformat())
 
 
-def edit(memory_id: int, content: str) -> dict | None:
+def edit(memory_id: int, content: str, *, source_note_ids: set[int] | None = None) -> dict | None:
     old = db.one("select * from memories where id=:i and user_id=:u and invalidated_at is null", i=memory_id, u=db.uid())
     if not old:
         return None
     m = old["meta"] or {}
+    if source_note_ids is not None:
+        # 모델을 거친 수정은 옛 기억과 지금 읽은 메모에 의존한다. 선생님이 직접 고친 문장은 그렇지 않다.
+        source_note_ids = source_note_ids | set(m.get("source_note_ids", []))
     new = remember(content, old["kind"], "user_edited", old["source_thread_id"], person=m.get("person"), due=m.get("due"),
-                   follow_up_on=m.get("follow_up_on"))
+                   follow_up_on=m.get("follow_up_on"), source_note_ids=source_note_ids)
     if new["id"] != memory_id:
         invalidate(memory_id, "사용자가 수정", new["id"])
     return new

@@ -479,6 +479,9 @@ def feedback_row(content, note_id=1):
     ("민준이는 발표를 연습하는 데 2분이 걸렸어요.", False),
     ("발표를 마친 뒤 민준이는 2분 동안 진행했어요.", False),
     ("발표 시간은 2분이었어요.", True),
+    ("발표 시간은 2분으로 끝내도록 연습해 보세요.", False),
+    ("발표는 2분으로 끝날 수 있어요.", False),
+    ("발표는 2분으로 끝났어요.", True),
 ])
 def test_saved_feedback_requires_the_observed_two_minute_presentation(monkeypatch, duration, passed):
     body = f"안녕하세요, 학부모님. 민준이는 발음이 좋았어요. {duration} 문법을 다시 점검하면 좋겠어요."

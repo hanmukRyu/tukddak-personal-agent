@@ -5,7 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app import agent, db, gateway, main, memory, segments, workflows
+from app import agent, db, gateway, main, memory, segments, starter, workflows
 from app.llm import LLMResult, ToolCall
 from tests.conftest import new_thread
 
@@ -167,6 +167,138 @@ def test_forget_thread_also_closes_stories_that_displayed_its_note():
     assert text not in segments.recent_block(segments.recent(unrelated))
     assert not segments.story(reader, unrelated)["found"]
     assert main.notes()[0]["content"] == text
+
+
+def test_forgotten_note_reader_drops_only_its_inferred_memory_from_model_context(clean):
+    source, reader, private_open, dest = (new_thread() for _ in range(4))
+    saved = _save(source, "feedback", "라온기억검증 피드백", "발표는 그림 없이 마쳤어요.")
+    _record_tool(reader, "note_get", "read", note_id=saved)
+    inferred = "그림 없이 발표를 끝까지 해냈다"
+    explicit = "다음 수업에는 소감을 한 줄 받는다"
+    independent = "교실에서 개인용 타이머를 쓴다"
+    memory.remember(inferred, "fact", "inferred", reader)
+    memory.remember(explicit, "fact", "user_edited", reader)
+    db.q("update threads set private=true where id=:t", t=private_open)
+    memory.remember(independent, "fact", "inferred", private_open)
+    assert inferred in agent.build_prompt(dest)[1]
+
+    memory.forget([], "다른 이야기에서 참고하지 마", source)
+
+    assert db.one("select closed from threads where id=:t", t=reader)["closed"]
+    situation = agent.build_prompt(dest)[1]
+    assert inferred not in situation and explicit in situation and independent in situation
+    inputs = []
+    clean.complete_json = lambda **kw: inputs.append(kw["input"]) or {"ops": []}
+    db.q("insert into messages (thread_id, role, content) values (:t,'user','내일 일정을 준비해')", t=dest)
+    memory.extract_from_thread(dest)
+    assert len(inputs) == 1 and inferred not in inputs[0] and explicit in inputs[0] and independent in inputs[0]
+    assert main.notes()[0]["content"] == "발표는 그림 없이 마쳤어요."
+
+
+def test_stale_memory_remember_cannot_write_after_forget_in_another_thread():
+    source, writer = new_thread(), new_thread()
+    name = "라온저장검증"
+    saved = _save(source, "feedback", f"{name} 피드백", "발표를 끝까지 해냈어요.")
+    pending = gateway.Ctx(thread_id=writer, call_id="pending-remember",
+                          privacy_revision=starter.privacy_state()["starter_revision"], note_context_ids={saved})
+
+    memory.forget([], "학생 이름", source, exact_terms=[name])
+
+    assert not db.one("select closed from threads where id=:t", t=writer)["closed"]
+    out, _ = gateway.call(pending, "memory_remember", {"content": f"{name} 학생은 발표를 끝까지 했다", "kind": "fact"})
+    assert out["status"] == "error" and "memory_id" not in out
+    assert not db.q("select id from memories where user_id=:u", u=db.uid())
+    fresh = gateway.Ctx(thread_id=writer, call_id="fresh-remember", privacy_revision=starter.privacy_state()["starter_revision"])
+    out, _ = gateway.call(fresh, "memory_remember", {"content": "수업마다 발표를 한다", "kind": "fact"})
+    assert out["status"] == "ok"
+
+
+@pytest.mark.parametrize("remove", ["forget", "delete"])
+def test_explicit_memory_remember_written_before_source_note_was_hidden(remove):
+    source, reader, dest = new_thread(), new_thread(), new_thread()
+    original = _save(source, "feedback", "라온기억계보검증 피드백", "정해진 발표를 마쳤어요.")
+    derived = "학생은 준비한 발표를 시간 안에 했다"
+    independent = "다음 수업에는 소감을 한 줄 받는다"
+    kept = _tool(reader, "memory_remember", "independent", content=independent, kind="fact")["memory_id"]
+
+    def remember(call, text):
+        out, _ = gateway.call(gateway.Ctx(thread_id=reader, call_id=call, note_context_ids={original}),
+                              "memory_remember", {"content": text, "kind": "fact"})
+        assert out["status"] == "ok"
+        return out["memory_id"]
+
+    saved = remember("derived", derived)
+    assert remember("duplicate", independent) == kept
+    assert derived in agent.build_prompt(dest)[1]
+
+    if remove == "forget":
+        memory.forget([], "다른 이야기에서 참고하지 마", source)
+    else:
+        assert main.delete_note(original)["ok"]
+
+    situation = agent.build_prompt(dest)[1]
+    assert derived not in situation and independent in situation
+    assert set(m["id"] for m in memory.active()) == {kept}
+    assert db.one("select meta from memories where id=:i", i=saved)["meta"]["source_note_ids"] == [original]
+    assert "source_note_ids" not in db.one("select meta from memories where id=:i", i=kept)["meta"]
+
+
+@pytest.mark.parametrize("tool,args", [("memory_remember", {"content": "발표 준비를 마쳤다", "kind": "fact"}),
+                                       ("note_save", {"title": "발표 정리", "content": "발표 준비를 마쳤어요."})])
+def test_fresh_revision_cannot_write_from_hidden_note_in_history(tool, args):
+    source, reader = new_thread(), new_thread()
+    original = _save(source, "feedback", "학생 기록", "발표를 마쳤어요.")
+    memory.forget([], "다른 이야기에서 참고하지 마", source)
+    current = gateway.Ctx(thread_id=reader, call_id="stale-history", privacy_revision=starter.privacy_state()["starter_revision"],
+                          note_context_ids={original})
+
+    result, _ = gateway.call(current, tool, args)
+
+    assert result["status"] == "error"
+    assert not memory.active()
+    assert [n["id"] for n in main.notes()] == [original]
+
+
+@pytest.mark.parametrize("stale", [True, False], ids=["stale-revision", "inactive-target"])
+def test_memory_update_cannot_promote_forgotten_context(stale):
+    source, writer = new_thread(), new_thread()
+    original = _save(source, "feedback", "학생 기록", "발표를 마쳤어요.")
+    args = {"content": "발표를 마쳤다", "kind": "fact"}
+    remembered, _ = gateway.call(gateway.Ctx(thread_id=writer, call_id="remember",
+                                             note_context_ids=set() if stale else {original}), "memory_remember", args)
+    old_revision = starter.privacy_state()["starter_revision"]
+    memory.forget([], "다른 이야기에서 참고하지 마", source)
+    revision = old_revision if stale else starter.privacy_state()["starter_revision"]
+    ctx = gateway.Ctx(thread_id=writer, call_id="update-after-forget", privacy_revision=revision)
+
+    result, _ = gateway.call(ctx, "memory_update", {"memory_id": remembered["memory_id"], "content": "발표를 시간 내에 마쳤다"})
+
+    assert result["status"] == "error"
+    assert [r["content"] for r in db.q("select content from memories where user_id=:u", u=db.uid())] == [args["content"]]
+
+
+@pytest.mark.parametrize("inherit", [True, False], ids=["target-lineage", "turn-lineage"])
+def test_memory_update_keeps_model_note_lineage_but_user_edit_does_not(inherit):
+    source, writer, dest = new_thread(), new_thread(), new_thread()
+    original = _save(source, "feedback", "학생 기록", "발표를 마쳤어요.")
+    remembered, _ = gateway.call(gateway.Ctx(thread_id=writer, call_id="remember",
+                                             note_context_ids={original} if inherit else set()),
+                                  "memory_remember", {"content": "발표를 마쳤다", "kind": "fact"})
+    updated, _ = gateway.call(gateway.Ctx(thread_id=writer, call_id="update-before-forget",
+                                          note_context_ids=set() if inherit else {original}), "memory_update",
+                               {"memory_id": remembered["memory_id"], "content": "발표를 시간 내에 마쳤다"})
+    assert updated["status"] == "ok"
+    updated_id = updated["memory_id"]
+    assert "발표를 시간 내에 마쳤다" in agent.build_prompt(dest)[1]
+
+    memory.forget([], "다른 이야기에서 참고하지 마", source)
+
+    assert "발표를 시간 내에 마쳤다" not in agent.build_prompt(dest)[1]
+    assert db.one("select meta from memories where id=:i", i=updated_id)["meta"]["source_note_ids"] == [original]
+    edited = memory.edit(updated_id, "다음 주에도 발표 시간을 기록한다")
+    assert edited["provenance"] == "user_edited"
+    assert "다음 주에도 발표 시간을 기록한다" in agent.build_prompt(dest)[1]
+    assert "source_note_ids" not in db.one("select meta from memories where id=:i", i=edited["id"])["meta"]
 
 
 def test_forget_short_term_requests_clarification_without_hiding_anything():

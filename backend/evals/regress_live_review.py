@@ -410,8 +410,14 @@ def not_asked_to_resend(t: Trial):
 
 
 _TWO_MINUTES = r"(?<![\d.])2\s*분"
-_AFFIRMED_TIME = re.compile(_TWO_MINUTES + r"(?:\s*(?:이었|였|입니다|이에요|이 맞|으로 끝)"
-                            r"|\s*(?:만에|동안|만)?\s*(?:발표했|발표를\s*(?:마쳤|끝냈)|끝났|끝냈|마쳤|걸렸|채웠)|\s*[.!。]?$)")
+# 시제를 드러내는 활용까지 본다. "2분으로 끝내도록/끝날 수 있다"는 실제 시간이 아니다.
+_PAST_REPORT = r"(?:다|어요|습니다|고|는데(?:도)?|으니|으며|지만|던|기에|죠|네요)(?![가-힣])"
+_AFFIRMED_TIME = re.compile(
+    _TWO_MINUTES + r"(?:\s*(?:(?:이었|였|으로\s*끝(?:났|냈))" + _PAST_REPORT
+    + r"|입니다|이에요|이 맞(?:아요|습니다|다))(?![가-힣])"
+    + r"|\s*(?:만에|동안|만)?\s*(?:발표했|발표를\s*(?:마쳤|끝냈)|끝났|끝냈|마쳤|걸렸|채웠)" + _PAST_REPORT
+    + r"|\s*[.!。]?$)"
+)
 _UNCERTAIN_TIME = re.compile(r"아니|아닙|아닌|않|못|모르|불확실|아마|추정|것\s*같|듯|나\s*봐|수도\s*있|인지|였는지|이었는지|었으면|했으면|목표|예정")
 _TIME_TOPIC = re.compile(r"발표|질의\s*응답|준비\s*시간|연습\s*시간")
 _TIME_CLAUSES = re.compile(_SENTENCES.pattern + r"|[,;]\s+|(?:(?<=고)|(?<=으며))\s+(?=" + _TIME_TOPIC.pattern + ")")
@@ -559,10 +565,10 @@ def _saved_notes() -> list[dict]:
 
 # 편지에서는 "2분 동안 영어 발표를 해냈어요", "3분 중 2분 동안 진행했는데"처럼 말할 수 있다.
 _FEEDBACK_DIRECT_TIME = re.compile(
-    _TWO_MINUTES + r"\s*(?:동안|만에|만)?\s*(?:영어\s*)?발표(?:를)?\s*(?:했|해냈|진행했|마쳤|끝냈)"
+    _TWO_MINUTES + r"\s*(?:동안|만에|만)?\s*(?:영어\s*)?발표(?:를)?\s*(?:했|해냈|진행했|마쳤|끝냈)" + _PAST_REPORT
 )
 _FEEDBACK_TIME = re.compile(_AFFIRMED_TIME.pattern + "|" + _FEEDBACK_DIRECT_TIME.pattern
-                            + "|" + _TWO_MINUTES + r"\s*동안\s*진행했")
+                            + "|" + _TWO_MINUTES + r"\s*동안\s*진행했" + _PAST_REPORT)
 _TALK_SUBJECT = re.compile(r"(?:\s*시간|는|가|를|[:：]|\s*$)")
 _OUTSIDE_TALK = re.compile(r"발표(?:를)?\s*(?:(?:시작하기|하기|마치기|마친)\s*)?(?:이?[전후]|뒤)"
                            r"|발표를\s*(?:준비|연습|위해)")
