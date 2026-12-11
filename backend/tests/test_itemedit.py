@@ -1,0 +1,234 @@
+"""만든 문항 하나만 고치기(app/itemedit.py, 이슈 #66 의 6번): 그 문항만 다시 만들기, 정답만 바꾸기. 뚝딱은 흉내 서버가 맡는다.
+
+확인 카드를 띄울 때까지는 뚝딱에 쓰는 것이 없고, 선생님이 '바꾸기'를 눌러야 그 문항 한 줄만 바뀐다. 크레딧은 들지 않는다.
+"""
+
+import pytest
+
+from app import db, gateway, itemcheck, itemedit, tools
+from app.llm import LLMResult
+from tests.conftest import wait_for
+from evals.tukddak_stub import TEACHER
+from tests.test_generation import EXT, ask, call, finished, say, tk  # noqa: F401
+
+FOUR = [{"type_id": 12, "count": 4}]      # 지문 4개에 한 문항씩
+
+
+@pytest.fixture
+def on(monkeypatch):
+    monkeypatch.setattr(itemedit, "ENABLED", True)
+
+
+def made(tk, **world) -> dict:  # noqa: F811
+    """변형문제 4문항을 만들어 둔다. 맡긴 일을 돌려준다."""
+    tk.world.item_sec = 0.03
+    for k, v in world.items():
+        setattr(tk.world, k, v)
+    card = ask(tk, types=FOUR, count=4)
+    tk.c.post(f"/api/approvals/{card['id']}/approve")
+    return finished(tk)
+
+
+def rows_of(tk, task: dict) -> list[dict]:  # noqa: F811
+    return sorted((i for i in tk.world.worksheet_sheet_items if i["sheet_id"] == task["outcome"]["sheet_id"]), key=lambda i: i["display_order"])
+
+
+def edit(tk, **args) -> dict:  # noqa: F811
+    """"3번만 다시 만들어 줘": 비서가 도구를 부른다. 확인 카드가 떴으면 카드를, 아니면 그 답의 이벤트를 돌려준다."""
+    tk.fake.script = [call("tukddak_edit_item", **args), LLMResult("카드에서 확인해 주세요.")]
+    events = say(tk.c, "3번만 고쳐 줘", tk.thread)
+    return next((e["approval"] for e in events if e["type"] == "approval"), None) or {"events": events}
+
+
+def press(tk, card: dict) -> dict:  # noqa: F811
+    """'바꾸기'를 누르고 그 일이 끝날 때까지 기다린다. 대화에 남은 결과 한 줄을 돌려준다."""
+    assert tk.c.post(f"/api/approvals/{card['id']}/approve").json() == {"ok": True}
+    return wait_for(lambda: next((m for m in tk.c.get(f"/api/threads/{tk.thread}/messages").json()
+                                  if m["meta"].get("approval_id") == card["id"] and m["meta"].get("kind") in ("approval_done", "approval_failed")), None), timeout=20)
+
+
+def patches(tk) -> list[dict]:  # noqa: F811
+    return [b for m, path, b in tk.world.requests if m == "PATCH" and path.endswith("/worksheet_sheet_items")]
+
+
+def regens(tk) -> list[dict]:  # noqa: F811
+    return [b for m, path, b in tk.world.requests if m == "POST" and path.endswith("/material-item-regenerate")]
+
+
+# ---------------------------------------------------------------- 켜 두지 않았을 때
+
+def test_the_tool_is_not_offered_until_it_is_switched_on(tk):  # noqa: F811
+    made(tk)
+    spec = gateway.REGISTRY["tukddak_edit_item"]
+    assert not spec.offered() and "tukddak_edit_item" not in {t["name"] for t in tools.tool_definitions()}
+    out = edit(tk, number=3, request="다시 만들어 줘")
+    assert "events" in out and regens(tk) == [] and patches(tk) == []
+
+
+def test_switched_on_it_is_offered(tk, on):  # noqa: F811
+    assert gateway.REGISTRY["tukddak_edit_item"].offered() and "tukddak_edit_item" in {t["name"] for t in tools.tool_definitions()}
+
+
+# ---------------------------------------------------------------- 그 문항만 다시 만들기
+
+def test_regenerating_one_item_shows_the_new_item_and_changes_nothing_until_pressed(tk, on):  # noqa: F811
+    task = made(tk, wrong_key=(3,))
+    before, balance = [dict(i) for i in rows_of(tk, task)], tk.world.balance()
+    starts = len(tk.world.starts())
+    card = edit(tk, number=3, request="정답이 하나가 되게 다시 만들어 줘")
+    rows = dict(card["rows"])
+    assert card["title"] == "3번을 이 문항으로 바꿀까요?" and card["labels"] == ["취소", "바꾸기"] and card["tier"] == "T2"
+    assert rows["자료"].endswith("· 3번") and rows["요청"] == "정답이 하나가 되게 다시 만들어 줘" and rows["정답"] == "⑤ → ②"
+    assert rows["달라진 점"] == "요청에 맞춰 정답과 해설을 다시 맞췄어요."
+    assert card["note"] == "바꾸면 원래 문항은 뚝딱의 문제지에서 사라져요. 크레딧은 들지 않아요."
+    # 카드에 새 문항이 통째로 실린다: 발문, 지문, 선지, 정답, 해설
+    shown = card["detail"]["question"]
+    assert card["detail"]["kind"] == "question" and shown["no"] == 3 and shown["answer"] == "2" and len(shown["choices"]) == 5
+    assert shown["passage"] == before[2]["passage"] and shown["explanation"].startswith("(다시 만든 해설)")
+    # 뚝딱 웹이 보내는 것과 같은 요청이 한 번 나갔다. 정답표와 해설을 포함한 지금의 문항, 유형의 주소, 한 문항
+    [req] = regens(tk)
+    assert set(req) == {"instructions", "spec", "item", "context"} and req["instructions"] == "정답이 하나가 되게 다시 만들어 줘"
+    assert req["spec"] == {"l1": "blank", "l2": "word", "count": 1, "grade": "고2", "difficulty": "중"}
+    assert set(req["item"]) == {"instruction", "passage", "passage_sub", "choices", "answer", "answer_text", "condition_text", "word_bank", "answer_space", "full_details"}
+    assert req["item"]["answer"] == "5" and req["item"]["passage"] == before[2]["passage"]
+    assert set(req["context"]) == {"source_year", "source_month", "source_grade", "source_organization", "source_question_number"}
+    # 누르기 전: 뚝딱의 문항은 그대로이고 크레딧도 그대로다
+    assert rows_of(tk, task) == before and patches(tk) == [] and tk.world.balance() == balance
+
+    assert press(tk, card)["meta"]["done_text"] == "3번을 새 문항으로 바꿨어요"
+    after = rows_of(tk, task)
+    assert after[2]["answer"] == "2" and after[2]["full_details"].startswith("(다시 만든 해설)") and after[2]["modification_note"] == "정답이 하나가 되게 다시 만들어 줘"
+    assert after[2]["edit_state"] is None and after[2]["difficulty"] == 3 and after[2]["content"] == after[2]["passage"]
+    assert (after[2]["id"], after[2]["display_order"], after[2]["question_type_id"]) == (before[2]["id"], 2, before[2]["question_type_id"])
+    assert [i for n, i in enumerate(after) if n != 2] == [b for n, b in enumerate(before) if n != 2]
+    # 그 문항 한 줄만, 읽었을 때 그대로일 때만 바꿨다. 자료를 다시 만들지 않았고 크레딧도 들지 않았다
+    [patch] = patches(tk)
+    assert not {"id", "sheet_id", "display_order", "variation_id", "parent_id", "original_question_id", "question_type_id", "source_year"} & set(patch)
+    assert len(tk.world.starts()) == starts and tk.world.balance() == balance
+    view = tk.c.get(f"/api/generations/{task['id']}/items").json()["items"]
+    assert view[2]["answer"] == "2" and view[2]["explanation"].startswith("(다시 만든 해설)")
+
+
+def test_the_first_items_preview_on_the_result_card_follows_the_change(tk, on):  # noqa: F811
+    task = made(tk)
+    card = edit(tk, number=1, request="해설을 더 자세히")
+    press(tk, card)
+    assert tk.c.get("/api/tasks").json()[0]["outcome"]["first"]["explanation"].startswith("(다시 만든 해설)")
+    assert task["outcome"]["first"]["explanation"] != tk.c.get("/api/tasks").json()[0]["outcome"]["first"]["explanation"]
+
+
+def test_nothing_is_applied_when_the_item_changed_after_the_card(tk, on):  # noqa: F811
+    task = made(tk, wrong_key=(3,))
+    card = edit(tk, number=3, request="다시 만들어 줘")
+    row = rows_of(tk, task)[2]
+    row.update(instruction="선생님이 뚝딱 웹에서 고친 발문", updated_at="2031-01-01T00:00:00Z")      # 카드를 띄운 뒤 선생님이 웹에서 고쳤다
+    done = press(tk, card)
+    now = rows_of(tk, task)[2]
+    assert now["instruction"] == "선생님이 뚝딱 웹에서 고친 발문" and now["answer"] == "5" and "modification_note" not in now
+    assert done["meta"]["kind"] == "approval_failed" and done["meta"]["reason"] == "카드를 띄운 뒤에 3번 문항이 뚝딱에서 바뀌어서 아무것도 바꾸지 않았어요. 지금의 문항으로 다시 말씀해 주세요."
+
+
+def test_tukddaks_refusal_is_passed_on_and_the_original_stays(tk, on):  # noqa: F811
+    task = made(tk)
+    tk.world.regen_error = ("unsupported_instruction", "유형을 바꾸는 요청은 한 문항 재생성에서 지원하지 않아요.")
+    out = edit(tk, number=2, request="이 문항을 어법 문제로 바꿔 줘")
+    assert "events" in out and patches(tk) == []
+    told = [e for e in out["events"] if e["type"] == "tool" and e.get("name") == "tukddak_edit_item"]
+    assert told and told[-1].get("summary") == "다시 만들지 못했어요"
+    refused = [a for a in tk.c.get("/api/audit").json() if a["tool"] == "tukddak_edit_item"][0]
+    assert refused["outcome"] == "refused" and "유형을 바꾸는 요청은" in str(refused)
+    assert rows_of(tk, task)[1]["answer"] == "2"
+
+
+@pytest.mark.parametrize("args, summary", [
+    ({"number": 9, "request": "다시"}, "그 번호의 문항이 없어요"),
+    ({"number": 0, "request": "다시"}, "그 번호의 문항이 없어요"),
+    ({"number": 2}, "어떻게 고칠지 여쭤볼게요"),
+    ({"number": 2, "answer": 2}, "이미 그 정답이에요"),
+    ({"number": 2, "answer": 7}, "몇 번으로 바꿀지 여쭤볼게요"),
+    ({"number": 2, "answer": 4, "request": "정답을 4번으로"}, "어떻게 고칠지 다시 볼게요"),      # 정답만 바꿀지 다시 만들지 서버가 짐작하지 않는다
+    ({"number": 2, "request": "다시", "task_id": 999999}, "고칠 자료를 찾지 못했어요"),
+])
+def test_it_refuses_without_asking_tukddak_when_the_request_cannot_be_done(tk, on, args, summary):  # noqa: F811
+    made(tk)
+    out = edit(tk, **args)
+    told = [e for e in out["events"] if e["type"] == "tool" and e.get("name") == "tukddak_edit_item"]
+    assert told[-1].get("summary") == summary and regens(tk) == [] and patches(tk) == []
+
+
+def test_a_workbook_item_is_not_edited_here(tk, on):  # noqa: F811
+    tk.world.item_sec = 0.03
+    tk.fake.script = [call("tukddak_generate", kind="workbook", refs=EXT[:1], types=["vocab_test", "fill_blank"]), LLMResult("아래에서 확인해 주세요.")]
+    events = say(tk.c, "3과 워크북 만들어 줘")
+    tk.thread = next(e["thread_id"] for e in events if e["type"] == "thread")
+    tk.c.post(f"/api/approvals/{next(e['approval'] for e in events if e['type'] == 'approval')['id']}/approve")
+    assert finished(tk)["outcome"]["sheet_id"]
+    out = edit(tk, number=1, request="다시")
+    told = [e for e in out["events"] if e["type"] == "tool" and e.get("name") == "tukddak_edit_item"]
+    assert told[-1].get("summary") == "워크북 문항은 아직 못 고쳐요" and regens(tk) == [] and patches(tk) == []
+
+
+# ---------------------------------------------------------------- 정답만 바꾸기
+
+def test_changing_only_the_answer_touches_only_the_answer(tk, on):  # noqa: F811
+    task = made(tk)
+    before = dict(rows_of(tk, task)[1])
+    card = edit(tk, number=2, answer=4)
+    rows = dict(card["rows"])
+    assert card["title"] == "2번의 정답을 바꿀까요?" and rows["정답"] == "② → ④" and "그대로" in rows["해설"] and card["detail"] is None
+    assert card["note"] == "뚝딱의 문제지에 바로 반영돼요. 크레딧은 들지 않아요."
+    assert regens(tk) == [] and patches(tk) == [] and rows_of(tk, task)[1]["answer"] == "2"
+    assert press(tk, card)["meta"]["done_text"] == "2번의 정답을 바꿨어요"
+    [patch] = patches(tk)
+    assert set(patch) == {"answer", "updated_at"} and patch["answer"] == "4"
+    after = rows_of(tk, task)[1]
+    assert after["answer"] == "4" and after["full_details"] == before["full_details"] and after["choices"] == before["choices"]
+
+
+def test_a_mock_exams_item_is_edited_like_a_variant_item(tk, on):  # noqa: F811
+    """동형모의고사의 문항은 변형문제와 같은 표에 같은 모양으로 담긴다. 여기서는 맡긴 일의 종류만 동형모의고사로 바꿔 본다."""
+    task = made(tk)
+    with db.acting_as(TEACHER):
+        db.q("update tasks set input = jsonb_set(input, '{kind}', '\"mock\"') where id=:i", i=task["id"])
+    card = edit(tk, number=2, answer=4)
+    assert card["title"] == "2번의 정답을 바꿀까요?"
+    press(tk, card)
+    assert rows_of(tk, task)[1]["answer"] == "4"
+
+
+def test_an_item_edited_in_the_web_editor_keeps_its_answer_here(tk, on):  # noqa: F811
+    task = made(tk)
+    tk.c.get(f"/api/generations/{task['id']}/items")      # 한 번 읽어 고친 때와 편집 상태가 붙게 한다
+    rows_of(tk, task)[1]["edit_state"] = {"baseline": {}, "marks": []}
+    out = edit(tk, number=2, answer=4)
+    told = [e for e in out["events"] if e["type"] == "tool" and e.get("name") == "tukddak_edit_item"]
+    assert told[-1].get("summary") == "뚝딱 웹에서 고친 문항이에요" and patches(tk) == []
+
+
+# ---------------------------------------------------------------- 만든 문항 확인(#82)과 함께
+
+def test_the_new_item_is_solved_once_and_the_held_list_follows(tk, on, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(itemcheck, "ENABLED", True)
+    task = made(tk, wrong_key=(3,))
+    assert task["outcome"]["headline"] == "변형문제 4문항 다 만들었어요. 1문항은 한 번 확인해 주세요(3번)."
+    card = edit(tk, number=3, request="정답이 하나가 되게")
+    assert "확인" not in dict(card["rows"])      # 새 문항은 풀어 보니 정답표와 같다
+    press(tk, card)
+    o = tk.c.get("/api/tasks").json()[0]["outcome"]
+    assert o["review"]["held"] == [] and o["headline"] == "변형문제 4문항 다 만들었어요."
+    view = tk.c.get(f"/api/generations/{task['id']}/items").json()["items"]
+    assert [v["check"]["state"] for v in view] == ["ok", "ok", "ok", "ok"]
+
+
+def test_a_new_item_that_still_looks_wrong_says_so_on_the_card(tk, on, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(itemcheck, "ENABLED", True)
+    task = made(tk)
+    tk.world.regen_candidate = {"answer": "5"}      # 다시 만든 문항의 정답표가 또 틀렸다
+    card = edit(tk, number=2, request="더 어렵게")
+    assert dict(card["rows"])["확인"] == "풀어 보니 ②이 답으로 나왔어요(정답표는 ⑤)."
+    press(tk, card)
+    o = tk.c.get("/api/tasks").json()[0]["outcome"]
+    assert [(h["no"], h["why"]) for h in o["review"]["held"]] == [(2, "풀어 보니 ②이 답으로 나왔어요(정답표는 ⑤).")]
+    assert o["headline"] == "변형문제 4문항 다 만들었어요. 1문항은 한 번 확인해 주세요(2번)."
+    view = tk.c.get(f"/api/generations/{task['id']}/items").json()["items"]
+    assert view[1]["check"]["state"] == "held"

@@ -1857,6 +1857,44 @@ register(ToolSpec(
 ))
 
 
+# ---------------------------------------------------------------- 만든 문항 하나만 고치기 (app/itemedit.py)
+
+def _edit(name: str):
+    def call(*args):
+        from . import itemedit
+
+        return getattr(itemedit, name)(*args)
+    return call
+
+
+def _edit_prepare(ctx: Ctx, a: dict) -> dict:
+    from . import itemedit
+
+    return itemedit.plan(ctx.thread_id, a, emit=ctx.progress)
+
+
+register(ToolSpec(
+    name="tukddak_edit_item", version="v1", tier="T2", side_effect=True,
+    description="뚝딱에서 만든 변형문제·동형모의고사의 문항 하나만 고친다. 자료 전체를 다시 만들지 않는다(크레딧이 들지 않는다). 두 가지를 한다. "
+                "① request: 그 문항만 다시 만든다. 선생님이 바라는 것을 그대로 옮겨 적는다(\"정답이 하나가 되게\", \"선지를 더 헷갈리게\", \"더 쉽게\"). 유형은 그대로다. 1~2분 걸린다. "
+                "② answer: 정답만 바꾼다(선지 번호). 해설은 그대로 남는다. request 와 함께 주지 않는다. "
+                "number 는 그 자료에서 몇 번째 문항인지다. task_id 를 비우면 가장 최근에 만든 자료다(지금 대화에서 만든 것이 먼저). "
+                "부르면 확인 카드가 뜬다. 선생님이 카드에서 새 문항을 보고 '바꾸기'를 눌러야 바뀐다. 카드를 띄운 것만으로는 바뀌지 않았으니 바꿨다고 말하지 않는다. "
+                "여러 문항이면 문항마다 한 번씩 부른다. 문항 지우기, 순서 바꾸기, 다른 유형으로 바꾸기, 워크북 문항은 여기서 못 한다(뚝딱 웹에서 한다). "
+                "대화에서 내가 글로 써 드린 자료(시험지, 워크시트)의 문항은 이 도구가 아니라 그 글을 고쳐 다시 보여 준다.",
+    parameters={"type": "object", "properties": {
+        "number": {"type": "integer", "description": "고칠 문항의 번호(그 자료에서 몇 번째인지)"},
+        "request": {"type": "string", "description": "다시 만들 때 선생님이 바라는 것. 선생님의 말을 그대로 옮긴다"},
+        "answer": {"type": "integer", "description": "정답만 바꿀 때의 새 정답(선지 번호)"},
+        "task_id": {"type": "integer", "description": "맡긴 일 번호(#). 비우면 가장 최근에 만든 자료"}},
+        "required": ["number"]},
+    handler=lambda ctx, a: _edit("apply")(a), prepare=_edit_prepare, available=_edit("enabled"),
+    preview=lambda a: f"문항 고치기: {a.get('number')}번",
+    ask_fn=_edit("ask"), rows=_edit("rows"), note_fn=_edit("note"), brief=_edit("brief"), detail=_edit("detail"),
+    done="문항을 바꿨어요", doing="문항을 바꾸는 중", labels=("취소", "바꾸기"),
+))
+
+
 # ---------------------------------------------------------------- 지난 이야기 찾기 (채팅 하나: app/segments.py)
 
 def _story_number(v: Any) -> int | None:

@@ -408,6 +408,43 @@ def test_mock_exam_calls_go_the_way_the_web_does():
     assert all(k in src_of(tukddak.mock_task_patch) for k in ("in.(loading,finalizing)", "task_type"))
 
 
+def test_editing_one_item_goes_the_way_the_web_editor_does():
+    """만든 문항 하나만 고치기(app/itemedit.py)가 뚝딱 웹의 편집기와 같은 요청을 보내고 같은 칸을 바꾸는지."""
+    from app import itemedit
+
+    web = src("src/pages/material/editor/singleItemRegeneration.ts")
+    build = re.search(r"export function buildSingleItemRegenerationRequest.*?\n\}\n", web, re.S).group(0)
+    item = {"id": "i", "question_type_id": 9, "difficulty": 4, "source_grade": 1, "instruction": "발문", "passage": "P", "choices": ["a"], "answer": "1", "full_details": "해설"}
+    body = itemedit.regeneration_body(item, "더 쉽게")
+    assert set(body) == set(re.findall(r"^    (\w+)[:,]", build, re.M))                                # instructions, spec, item, context
+    assert set(body["item"]) == set(re.findall(r"^      (\w+):", re.search(r"item: \{(.*?)\n    \},", build, re.S).group(1), re.M))
+    assert set(body["context"]) == set(re.findall(r"(source_\w+):", re.search(r"context: \{(.*?)\n    \},", build, re.S).group(1)))
+    assert body["spec"] == {"l1": "content_match", "l2": "standard", "axes": {"polarity": "mismatch"}, "count": 1, "grade": "고1", "difficulty": "상"}
+    assert "...address, count: 1," in build and "{ high: '상', medium: '중', low: '하' }" in build and "item.sourceGrade : 2}" in build
+    assert itemedit.regeneration_body({**item, "source_grade": None, "difficulty": None}, "x")["spec"]["grade"] == "고2"
+    assert "client.functions.invoke('material-item-regenerate'" in web and "8_000" in build
+    assert "({ high: 4, medium: 3, low: 2 } as const)[difficulty]" in web and "modificationNote: input.instructions" in web
+    # 후보를 받아 주는 조건: 웹의 candidateSchema 가 꼭 있어야 한다고 보는 칸
+    schema = re.search(r"const candidateSchema = z\.object\(\{(.*?)\n\}\)", web, re.S)
+    if schema:
+        required = {k for k, rule in re.findall(r"^  (\w+): (.+?),?$", schema.group(1), re.M) if "nullable" not in rule and "optional" not in rule and "nullish" not in rule}
+        assert required <= {"instruction", "passage", "answer", "full_details", "difficulty"}, required
+    # 함수는 후보만 만든다: 크레딧을 건드리지 않고 DB 에 쓰지 않는다. 실패도 200 에 {success:false} 로 준다
+    fn = src("supabase/functions/material-item-regenerate/index.ts") + src("supabase/functions/material-item-regenerate/regenerate.ts")
+    assert not re.search(r"credit|charge|\.from\(|\.rpc\(", fn, re.I) and "return { success: false, error: { code, message } };" in fn
+    assert "value.instructions.length > 8_000" in fn and "spec.count !== 1" in fn
+    # 적용: 읽었을 때의 updated_at 이 그대로일 때만 그 행을 바꾼다. 우리가 바꾸는 칸은 웹이 후보에서 가져오는 칸이고, 웹이 지금 행에서 그대로 두는 칸은 건드리지 않는다
+    api = src("src/utils/api/sheetItems.ts").split("replaceWorksheetSheetItemGenerated: async (")[1]
+    patch = re.search(r"const patch: Database\['public'\]\['Tables'\]\['worksheet_sheet_items'\]\['Update'\] = \{(.*?)\n    \};", api, re.S).group(1)
+    kept = set(re.findall(r"^      (\w+): currentRow\.", patch, re.M))
+    changed = set(re.findall(r"^      (\w+): (?:snapshotRow\.|null|new Date)", patch, re.M))
+    ours = set(itemedit.replacement({"candidate": {**body["item"], "difficulty": "상"}, "request": "더 쉽게"}))
+    assert kept == {"variation_id", "original_question_id", "parent_id", "source_year", "source_month", "source_grade", "source_organization", "source_question_number"}
+    assert ours == changed - {"question_type_id", "type", "transform_type"}, (ours ^ changed)      # 유형은 다시 만들어도 그대로다(웹도 원래 값을 다시 적는다)
+    assert not ours & kept and ".eq('updated_at', expectedUpdatedAt)" in api
+    assert "question_type_id: input.item.question_type_id," in web and "type: input.item.type," in web
+
+
 def test_credit_packs_and_payment_confirm_match_tukddak():
     """이 앱이 파는 크레딧 팩(app/credits.py)과 뚝딱의 승인 기능에 보내는 요청이 뚝딱 저장소의 지금 코드와 같다."""
     from app import credits

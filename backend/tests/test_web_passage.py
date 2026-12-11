@@ -355,7 +355,7 @@ def test_the_model_is_told_to_look_on_the_web_before_asking_the_teacher():
     fallback = told.index("- 뚝딱에 없는 범위")
     grade_rule = told[told.index("- 모의고사의 학년이 없어"):fallback]
     assert "needs_grade" in grade_rule and "웹에서 찾지 않는다" in grade_rule and "grade 를 넣어 바로 다시 조회" in grade_rule
-    rule = told[fallback:told.index("- 이미 만든 문항 고치기")]
+    rule = told[fallback:told.index("- 뚝딱에서 이미 만든 문항 고치기")]
     assert "실제 조회를 완료한 결과(status 가 ok)" in rule.splitlines()[0]
     for must in ("material_find_on_web", "tukddak_register_passage", "then_generate", "폴더의 학년", "한 번", "prepared", "무엇을 찾아봤는지", "지어내지 않는다"):
         assert must in rule, must

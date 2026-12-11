@@ -504,7 +504,7 @@ class FakeLLM:
         self.route_responses: list[dict] = []     # 테스트가 채워 넣는다: 새 메시지가 어느 구간에 이어지는지(app/segments.py)의 답. 비면 규칙으로 답한다
         self.seen_route_inputs: list[str] = []
         self.seen_images: list[int] = []          # 그 호출에 함께 넘어온 그림 수
-        self.rules: list[Rule] = [_rule_exam_setup, _rule_material, _rule_export, _rule_mock_exam, _rule_textbook, _rule_tukddak, _rule_school, _rule_show_card, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
+        self.rules: list[Rule] = [_rule_exam_setup, _rule_material, _rule_item_edit, _rule_export, _rule_mock_exam, _rule_textbook, _rule_tukddak, _rule_school, _rule_show_card, _rule_remember, _rule_calendar_add, _rule_invite, _rule_web]
         self._n = 0
 
     def _next_id(self) -> str:
@@ -780,6 +780,19 @@ def _chain_material(user_text: str, out: dict) -> LLMResult | None:
         return LLMResult(f"지문 {out['passages']}개를 해석했어요.")
     if "options" in out:
         return LLMResult("무엇을 해 드릴까요?")
+    return None
+
+
+def _rule_item_edit(text: str, _input: list[dict]) -> LLMResult | None:
+    """만든 문항 하나만 고쳐 달라고 하면 문항 고치기 도구를 부른다("3번만 다시 만들어 줘", "2번 정답은 4번으로 바꿔 줘"). 그 도구를 켠 서버에서만."""
+    from . import itemedit
+
+    if not itemedit.ENABLED:
+        return None
+    if m := re.search(r"(\d+)\s*번\s*(?:문항|문제)?\s*정답[은을]?\s*(\d)\s*번?으로", text):
+        return LLMResult("", [ToolCall("", "tukddak_edit_item", {"number": int(m.group(1)), "answer": int(m.group(2))})])
+    if m := re.search(r"(\d+)\s*번\s*(?:문항|문제)?만\s*다시\s*만들", text):
+        return LLMResult("", [ToolCall("", "tukddak_edit_item", {"number": int(m.group(1)), "request": text.strip()})])
     return None
 
 
