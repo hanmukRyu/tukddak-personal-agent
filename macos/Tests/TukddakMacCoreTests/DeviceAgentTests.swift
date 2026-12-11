@@ -339,6 +339,23 @@ final class DeviceAgentTests: XCTestCase {
         XCTAssertEqual(StubServer.calls("POST", "/api/device/hello").count, 2)
     }
 
+    func testAMacTheServerForgotRegistersAgainByItself() async {
+        // 오래 쉬어 서버에서 연결이 지워졌다. '다른 기기가 연결됐어요'로 멈추지 않고 다시 등록해 이어 간다.
+        let lock = NSLock()
+        var forgotten = true
+        serve([]) { call in
+            guard call.method == "GET" else { return nil }
+            lock.lock(); defer { lock.unlock() }
+            if forgotten { forgotten = false; return .json(#"{"detail": "unregistered"}"#, status: 409) }
+            return nil
+        }
+        await startAgent()
+        await waitFor("다시 등록하고 이어 간다") {
+            StubServer.calls("POST", "/api/device/hello").count == 2 && StubServer.calls("GET", "/api/device/requests").count >= 2
+        }
+        await waitFor("연결됨") { await self.agent.state == .connected }
+    }
+
     func testOtherConflictsAreNotTakenAsReplaced() async {
         serve([]) { call in call.method == "GET" ? .json(#"{"detail": "busy"}"#, status: 409) : nil }
         await startAgent()

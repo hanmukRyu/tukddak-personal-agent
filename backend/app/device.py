@@ -5,7 +5,9 @@
 
 - 계정마다 맥은 한 대다. 새 맥이 등록하면 그 맥이 쓰는 맥이 된다.
 - 등록(hello)은 로그인만으로 되지만, 시킬 일을 가져가고 결과를 돌려주는 것은 등록할 때 맡긴 열쇠가 있어야 한다(서버에는 해시만 둔다).
-  그래서 화면 안의 스크립트나 같은 계정의 다른 브라우저가 맥인 척 결과를 지어 보내지 못한다.
+  그래서 같은 계정의 다른 브라우저나 화면 안의 스크립트가 등록된 맥의 이름으로 결과를 지어 보내지 못한다.
+  막지 못하는 것: 로그인한 쪽은 새 기기로 등록해 지금의 맥을 밀어낼 수 있다(그러면 그쪽이 맥이 된다). 밀려난 맥 앱은 '다른 기기가 연결됐어요'를 보인다.
+  등록에 맥 앱의 확인을 받게 하는 것은 하지 않았다(설계의 "알고 두는 것").
 - 맥이 LAPSE_DAYS 동안 한 번도 묻지 않으면 연결이 끊긴 것으로 본다(웹 화면에는 끊는 단추가 없다).
 - 할 수 있는 일은 OPS 에 적힌 것뿐이다. 임의의 명령을 시키는 일은 없다.
 
@@ -29,6 +31,8 @@ ONLINE_SEC = 40         # 마지막으로 물어 온 지 이 안이면 켜져 �
 LAPSE_DAYS = 14         # 이만큼 오지 않으면 연결이 끊긴 것으로 본다
 REQUEST_TTL_SEC = 60    # 시킬 일이 이만큼 지나면 죽은 것으로 본다. 맥 앱도 오래된 것은 하지 않는다
 WAIT_SEC = 30           # 도구가 결과를 기다리는 시간
+# 오래 걸리는 일은 더 기다린다. 창이 닫힌 맥 앱은 IDLE_POLL_SEC 뒤에야 일을 가져가고, 메모 앱 스크립트는 25초까지 돈다(macos 의 Notes.swift).
+SLOW_OPS = {"notes.search": IDLE_POLL_SEC + 25 + 5, "notes.read": IDLE_POLL_SEC + 25 + 5}
 CALENDAR_PAST_DAYS, CALENDAR_FUTURE_DAYS = 30, 180      # 맥이 서버에 보내 두는 일정의 기간
 
 # 맥에게 시킬 수 있는 일과 그 일에 필요한 것(맥 앱의 설정에서 켠 것).
@@ -158,7 +162,9 @@ def _calendar_changed() -> None:
 def authenticate(device_id: str | None, key: str | None) -> dict:
     """기기 주소에 온 요청이 이 계정에 등록된 맥의 것인지 본다."""
     row = current()
-    if not row or row["device_id"] != (device_id or ""):
+    if not row:      # 연결이 지워졌다(오래 오지 않았거나 계정을 비웠다). 맥 앱은 다시 등록하면 된다
+        raise Denied(409, "unregistered")
+    if row["device_id"] != (device_id or ""):
         raise Denied(409, "replaced")
     if not hmac.compare_digest(row["key_hash"], _hash(key or "")):
         raise Denied(403, "bad key")
@@ -201,9 +207,16 @@ def pending(dev: dict, request_id: int, op: str) -> dict | None:
                   i=int(request_id), u=db.uid(), d=dev["device_id"], op=op, now=db.now())
 
 
-def ask(op: str, args: dict | None = None, timeout: float = WAIT_SEC) -> dict:
+def wait_sec(op: str) -> float:
+    return SLOW_OPS.get(op, WAIT_SEC)
+
+
+def ask(op: str, args: dict | None = None, timeout: float | None = None) -> dict:
     """맥에게 일을 시키고 결과를 기다린다. 시키지 못하면 Unavailable, 맥이 못 했다고 하면 Failed."""
     what = OPS[op]
+    timeout = wait_sec(op) if timeout is None else timeout
+    if db.in_transaction():      # 여기서 적는 시킬 일이 트랜잭션이 끝날 때까지 맥에게 보이지 않는다. 기다려도 답이 올 수 없다
+        raise Unavailable("timeout")
     dev = current()
     if dev is None:
         raise Unavailable("unregistered")
@@ -306,35 +319,55 @@ def upsert_event(ev: dict, *, by_agent: bool = False, row_id: int | None = None)
                      returning *""", u=db.uid(), by=by_agent, **v)
 
 
-def replace_calendar(dev: dict, window: dict, events: list[dict]) -> int:
-    """맥이 보낸 그 기간의 일정으로 사본을 바꾼다. 이미 있는 일정은 줄 번호를 지킨다.
+def _replace_range(start: datetime, end: datetime, events: list[dict]) -> int:
+    """그 기간에 걸친 사본을 맥이 알려 준 일정으로 바꾼다: 온 것은 적고, 오지 않은 것은 지운다. 이미 있는 일정은 줄 번호를 지킨다.
     한 번뿐인 일정을 맥에서 옮기면 회차(원래 시작 시각)가 달라져 새 일정처럼 온다. 같은 번호의 사라진 줄이 하나뿐이면 그 줄을 옮긴 것으로 본다."""
+    old = db.q("select id, eid, occurrence from device_calendar_events where user_id=:u and start_at < :e and end_at > :s", u=db.uid(), s=start, e=end)
+    incoming = [(e, _event_values(e)) for e in events if e.get("eid") and e.get("start") and e.get("end")]
+    had: dict[str, int] = {}      # 맥의 번호(eid)마다 사본에 있던 줄 수. 되풀이 일정은 회차마다 줄이 있어 둘 이상이다
+    for r in old:
+        had[r["eid"]] = had.get(r["eid"], 0) + 1
+    keys = {(v["eid"], v["occ"]) for _, v in incoming}
+    gone: dict[str, list[dict]] = {}
+    for r in old:
+        if (r["eid"], r["occurrence"]) not in keys:
+            gone.setdefault(r["eid"], []).append(r)
+    known = {(r["eid"], r["occurrence"]) for r in old}
+    new_by_eid: dict[str, int] = {}
+    for _, v in incoming:
+        if (v["eid"], v["occ"]) not in known:
+            new_by_eid[v["eid"]] = new_by_eid.get(v["eid"], 0) + 1
+    kept: set[int] = set()
+    for ev, v in incoming:
+        # 한 줄뿐이던 일정이 사라지고 같은 번호로 하나가 새로 왔을 때만 옮긴 것으로 본다. 되풀이 일정의 한 회차가 지워지고 먼 회차가 새로 온 것은 옮긴 것이 아니다
+        moved = gone.get(v["eid"]) if (v["eid"], v["occ"]) not in known and new_by_eid.get(v["eid"]) == 1 and had.get(v["eid"]) == 1 else None
+        row = upsert_event(ev, row_id=moved[0]["id"] if moved and len(moved) == 1 else None)
+        kept.add(row["id"])
+    drop = [r["id"] for r in old if r["id"] not in kept]
+    if drop:
+        db.q("delete from device_calendar_events where user_id=:u and id = any(:ids)", u=db.uid(), ids=drop)
+    return len(incoming)
+
+
+_COPY_SHAPE = "select eid, occurrence, summary, start_at, end_at, location from device_calendar_events where user_id=:u order by eid, occurrence"
+
+
+def replace_calendar(dev: dict, window: dict, events: list[dict]) -> int:
+    """맥이 보낸 그 기간의 일정으로 사본을 바꾸고, 받아 둔 기간을 그 기간으로 적는다."""
     start, end = _dt(window["start"]), _dt(window["end"])
-    shape = "select eid, occurrence, summary, start_at, end_at, location from device_calendar_events where user_id=:u order by eid, occurrence"
     with db.transaction():
-        before = db.q(shape, u=db.uid())
-        old = db.q("select id, eid, occurrence from device_calendar_events where user_id=:u and start_at < :e and end_at > :s", u=db.uid(), s=start, e=end)
-        incoming = [(e, _event_values(e)) for e in events if e.get("eid") and e.get("start") and e.get("end")]
-        keys = {(v["eid"], v["occ"]) for _, v in incoming}
-        gone: dict[str, list[dict]] = {}
-        for r in old:
-            if (r["eid"], r["occurrence"]) not in keys:
-                gone.setdefault(r["eid"], []).append(r)
-        known = {(r["eid"], r["occurrence"]) for r in old}
-        new_by_eid: dict[str, int] = {}
-        for _, v in incoming:
-            if (v["eid"], v["occ"]) not in known:
-                new_by_eid[v["eid"]] = new_by_eid.get(v["eid"], 0) + 1
-        kept: set[int] = set()
-        for ev, v in incoming:
-            moved = gone.get(v["eid"]) if (v["eid"], v["occ"]) not in known and new_by_eid.get(v["eid"]) == 1 else None
-            row = upsert_event(ev, row_id=moved[0]["id"] if moved and len(moved) == 1 else None)
-            kept.add(row["id"])
-        drop = [r["id"] for r in old if r["id"] not in kept]
-        if drop:
-            db.q("delete from device_calendar_events where user_id=:u and id = any(:ids)", u=db.uid(), ids=drop)
+        before = db.q(_COPY_SHAPE, u=db.uid())
+        count = _replace_range(start, end, events)
+        # 받아 둔 기간보다 앞선 일정은 다시 맞춰 볼 길이 없다. 남겨 두면 맥에서 지운 옛 일정이 계속 읽힌다
+        db.q("delete from device_calendar_events where user_id=:u and end_at <= :s", u=db.uid(), s=start)
         db.q("update devices set calendar_from=:s, calendar_to=:e, calendar_synced_at=:now where user_id=:u", s=start, e=end, now=db.now(), u=db.uid())
-        changed = db.q(shape, u=db.uid()) != before
+        changed = db.q(_COPY_SHAPE, u=db.uid()) != before
     if changed:
         _calendar_changed()
-    return len(incoming)
+    return count
+
+
+def refresh_calendar_range(start: datetime, end: datetime, events: list[dict]) -> int:
+    """받아 둔 기간 밖을 맥에 직접 물어 받은 답으로 그 기간의 사본을 맞춘다. 맥에서 지운 일정이 사본에 남지 않게 한다. 받아 둔 기간은 바꾸지 않는다."""
+    with db.transaction():
+        return _replace_range(start, end, events)

@@ -225,6 +225,12 @@ public actor DeviceAgent {
         case DeviceHTTPError.replaced:
             markReplaced()
             return idleInterval
+        case DeviceHTTPError.status(409, .some("unregistered")):
+            // 서버에 이 맥의 연결이 없다(오래 쉬어 지워졌거나 계정을 비웠다). 다른 기기에 밀려난 것이 아니니 스스로 다시 등록한다.
+            needsHello = true
+            failures += 1
+            hooks.log("\(what): 서버에 이 맥의 연결이 없어요. 다시 등록해요.")
+            return failures > 1 ? idleInterval : 0
         case DeviceHTTPError.transport(let message):
             failures += 1
             hooks.log("\(what): 서버에 닿지 않아요 (\(message))")

@@ -22,6 +22,7 @@ from app import materials_fake as fake
 from evals.regress import Scene, Trial, knob, press, say, wait_tasks
 from evals.regress_ambiguity import SCENES as AMBIGUITY_SCENES
 from evals.regress_cards import SCENES as CARD_SCENES
+from evals.regress_live_review import SCENES as LIVE_REVIEW_SCENES
 from evals.regress_mac import SCENES as MAC_SCENES
 from evals.tukddak_stub import EXT_SOURCE, RATE
 
@@ -931,3 +932,6 @@ SCENES.extend(CARD_SCENES)
 
 # 선생님의 맥(파일, 메모 앱, 캘린더). 맥 앱을 연결한 선생님의 장면이다(evals/regress_mac.py).
 SCENES.extend(MAC_SCENES)
+
+# 리뷰(이슈 #66)가 stage 에서 직접 대화하며 본 실패 네 가지. 고치기 전에 넣었으므로 지금은 떨어지는 것이 기대 결과다.
+SCENES.extend(LIVE_REVIEW_SCENES)

@@ -104,6 +104,11 @@ def transaction() -> Iterator[None]:
             _transaction.reset(token)
 
 
+def in_transaction() -> bool:
+    """지금 열어 둔 트랜잭션 안인가. 그 안에서 적은 것은 끝날 때까지 다른 연결(맥 앱의 물음 등)에 보이지 않는다."""
+    return _active_connection() is not None
+
+
 def q(sql: str, **params: Any) -> list[dict[str, Any]]:
     def execute(conn: Connection) -> list[dict[str, Any]]:
         res = conn.execute(text(sql), _prep(params))

@@ -519,6 +519,10 @@ create table if not exists device_calendar_events (
   unique (user_id, eid, occurrence)
 );
 create index if not exists device_calendar_events_when on device_calendar_events (user_id, start_at);
+-- 맥 캘린더의 일정 번호는 10억부터 센다(app/calendar.py 의 DEVICE_EVENT_ID_BASE). 데모 캘린더(fake_calendar_events)의 번호와 겹치면
+-- 대화에 남은 옛 번호(되돌리기 단추, 비서가 본 event_id, 첫 화면 제안의 근거)가 다른 캘린더의 일정을 가리킨다.
+alter sequence device_calendar_events_id_seq start with 1000000000;
+select setval('device_calendar_events_id_seq', 1000000000, false) where (select last_value from device_calendar_events_id_seq) < 1000000000;
 -- 신뢰 표시가 맥에서 읽은 것만으로 생겼는가(맥의 파일·메모·일정). 바깥 내용(웹, 보낸 자료)이 들어오면 false 로 돌아간다.
 -- 맥 도구는 바깥 내용이 들어온 대화에서만 확인 카드를 거친다(app/mactools.py).
 alter table threads add column if not exists tainted_by_mac_only boolean not null default false;

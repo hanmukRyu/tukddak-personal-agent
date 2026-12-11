@@ -6,7 +6,8 @@ public enum DeviceHTTPError: Error, Equatable {
     case unauthorized
     /// 403: 열쇠가 틀렸다(등록된 기기가 아니다)
     case forbidden
-    /// 409 `{"detail": "replaced"}`: 다른 기기가 등록됐다
+    /// 409 `{"detail": "replaced"}`: 다른 기기가 등록됐다.
+    /// (409 `{"detail": "unregistered"}` 는 이 맥의 연결이 서버에 없다는 뜻이다. `.status(409, "unregistered")` 로 오고, 기기 담당이 다시 등록한다.)
     case replaced
     /// 413: 파일이 너무 크다
     case tooLarge

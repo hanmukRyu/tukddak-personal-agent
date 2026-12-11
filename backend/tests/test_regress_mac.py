@@ -1,5 +1,9 @@
 """회귀 평가의 맥 장면이 쓰는 가짜 맥(evals/fake_mac.py)이 제대로 도는지 본다. 모델은 부르지 않는다."""
 
+import subprocess
+import sys
+from pathlib import Path
+
 from app import db, gateway
 from evals import fake_mac, regress_mac
 from evals.regress_scenes import SCENES
@@ -8,6 +12,12 @@ from tests.conftest import new_thread
 
 def call(name: str, args: dict, tid: int, call_id: str = "c1") -> dict:
     return gateway.call(gateway.Ctx(thread_id=tid, call_id=call_id), name, args)[0]
+
+
+def test_reading_the_scene_list_does_not_read_the_apps_settings():
+    """평가는 장면 목록을 읽은 뒤에 DB 와 흉내 서버를 정한다. 그보다 먼저 앱의 설정이 읽히면 평가가 '평가용 DB 로 설정되지 않았다'며 멈춘다."""
+    code = "import sys, evals.regress_scenes; sys.exit(1 if 'app.config' in sys.modules else 0)"
+    assert subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1]).returncode == 0
 
 
 def test_the_mac_scenes_are_in_the_suite_with_unique_ids():
