@@ -256,7 +256,19 @@ def replacement(a: dict) -> dict:
 def apply(a: dict) -> dict:
     changes = ({"answer": a["answer"], **({"answer_text": None} if a.get("clear_answer_text") else {}), "updated_at": _now_iso()}
                if a.get("mode") == "answer" else replacement(a))
-    row = tukddak.update_if("worksheet_sheet_items", a["item_id"], {"updated_at": a["expected_updated_at"]}, changes)
+    try:
+        row = tukddak.update_if("worksheet_sheet_items", a["item_id"], {"updated_at": a["expected_updated_at"]}, changes)
+    except tukddak.TukddakError:
+        # 요청은 들어갔는데 답만 끊겼을 수 있다. 그 문항을 다시 읽어 가린다: 우리가 넣은 내용이면 된 것이고, 읽었을 때 그대로면 안 된 것이다
+        settled = _settle(a, changes)
+        if settled == "unchanged":
+            raise
+        if not isinstance(settled, dict):      # 가리지 못했다. 바뀌었을 수 있으니 고치기 전의 PDF 는 내주지 않는다
+            _mark_edited(a)
+            return {"status": "uncertain", "ui_summary": "바뀌었는지 확인하지 못했어요",
+                    "user_message": f"{a['number']}번을 바꾸라고 보냈는데 뚝딱의 답을 받지 못했어요. 바뀌었는지 문항 넘겨 보기에서 확인해 주세요.",
+                    "message": "뚝딱에 고치라고 보냈지만 답을 받지 못해 바뀌었는지 알 수 없다. 바뀌었다고도 안 바뀌었다고도 말하지 않는다. 문항 넘겨 보기에서 확인해 달라고 하고, 그대로면 다시 해 달라고 하라고 안내한다."}
+        row = settled
     if row is None:
         return {"status": "error", "ui_summary": "그 사이 문항이 바뀌어 적용하지 않았어요",
                 "user_message": f"카드를 띄운 뒤에 {a['number']}번 문항이 뚝딱에서 바뀌어서 아무것도 바꾸지 않았어요. 지금의 문항으로 다시 말씀해 주세요.",
@@ -318,6 +330,63 @@ def review_after(r: dict, a: dict, items: list[dict]) -> dict:
     return {**r, "total": len(items), "solved": solved, "unsure": unsure, "skipped": skipped, "held": sorted([*held, *solver], key=lambda h: h["no"]), "ok": ok}
 
 
+def _sheet(a: dict, tries: int = 2) -> list[dict] | None:
+    """지금의 문제지(문항 전부). 읽지 못하면 한 번 더 해 보고, 그래도 안 되면 None."""
+    for _ in range(tries):
+        try:
+            return tukddak.rows("worksheet_sheet_items", select=COLUMNS, sheet_id=f"eq.{a['sheet_id']}", order="display_order.asc", limit="300")
+        except Exception:  # noqa: BLE001  (문항은 이미 바뀌었다. 결과 카드를 맞추지 못한 것으로 이 일을 실패로 만들지 않는다)
+            log.warning("item edit: sheet not re-read for task %s", a["task_id"])
+    return None
+
+
+def _settle(a: dict, changes: dict) -> dict | str:
+    """고치라는 요청의 답을 받지 못했을 때: 그 문항을 다시 읽어, 우리가 넣은 내용이면 그 행을, 읽었을 때 그대로면 "unchanged" 를, 가릴 수 없으면 "unknown" 을 준다."""
+    try:
+        got = tukddak.rows("worksheet_sheet_items", select=COLUMNS, id=f"eq.{a['item_id']}", limit="1")
+    except Exception:  # noqa: BLE001
+        return "unknown"
+    if not got:
+        return "unknown"
+    row = got[0]
+    if row.get("updated_at") == a["expected_updated_at"]:
+        return "unchanged"
+    ours = all(row.get(k) == v for k, v in changes.items() if k in COLUMNS.split(",") and k != "updated_at")
+    return row if ours else "unknown"
+
+
+def _mark_edited(a: dict) -> None:
+    """이 자료의 문항이 바뀌었다(바뀌었을 수 있다)고 적어 둔다. 고치기 전의 문항으로 만든 학교 시험지 양식 PDF 를 더 내주지 않는다."""
+    mark = db.jsonb({"items_edited": True})
+    db.q("update tasks set outcome = outcome || cast(:m as jsonb) where id=:i and user_id=:u and outcome is not null", m=mark, i=a["task_id"], u=db.uid())
+    db.q("""update messages m set meta = m.meta || cast(:m as jsonb) from threads t
+            where t.id = m.thread_id and t.user_id=:u and m.role='event' and m.meta->>'kind'='generation_done' and m.meta->>'task_id'=:i""",
+         m=mark, u=db.uid(), i=str(a["task_id"]))
+
+
+def review_without_sheet(r: dict, a: dict) -> dict:
+    """문제지를 다시 읽지 못했을 때의 확인 결과. 바꾼 문항의 옛 결과만 내리고(더는 맞는 말이 아니다) 새로 풀어 본 결과를 올린다. 다른 문항의 것은 그대로 둔다."""
+    key = a["item_id"]
+    held = [h for h in r.get("held") or [] if h.get("id") != key]
+    ok = [x for x in r.get("ok") or [] if x.get("id") != key]
+    unsure = int(r.get("unsure") or 0)
+    listed = len(held) + len(ok) < len(r.get("held") or []) + len(r.get("ok") or [])
+    if not listed and unsure and (a.get("was_solvable") or not int(r.get("skipped") or 0)):
+        unsure -= 1
+    check = a.get("check") or {}
+    if check.get("state") == "held":
+        held.append({"no": a["number"], "id": key, "fp": a.get("applied_fp"), "kind": check.get("kind") or "answer", "why": check["why"]})
+    elif check.get("state") == "ok":
+        ok.append({"id": key, "fp": a.get("applied_fp")})
+    elif check.get("state") == "unsure":
+        unsure += 1
+    solved = len(ok) + sum(1 for h in held if h.get("kind") in SOLVED_KINDS)
+    skipped = int(r.get("total") or 0) - (len(held) - (solved - len(ok))) - solved - unsure
+    if skipped < 0:
+        unsure, skipped = max(unsure + skipped, 0), 0
+    return {**r, "solved": solved, "unsure": unsure, "skipped": skipped, "held": sorted(held, key=lambda h: h["no"]), "ok": ok}
+
+
 def _refresh_outcome(a: dict, row: dict) -> None:
     """결과 카드에 남은 것을 고친 문항에 맞춘다: 첫 문항 미리보기, 확인 결과('한 번 확인해 주세요'와 풀어 본 수), 머리말.
     결과 카드는 두 곳에 있다. 맡긴 일(tasks.outcome)과 대화에 남은 결과 메시지(그 메시지에 적힌 값으로 그린다). 둘 다 고친다."""
@@ -333,11 +402,7 @@ def _refresh_locked(a: dict, row: dict) -> None:
     a = {**a, "applied_fp": itemcheck.fingerprint(row)}
     # 결과는 방금 넣은 문항이 아니라 지금의 문제지로 맞춘다(같은 문항을 뒤에 또 바꾼 일이 먼저 끝났을 수 있다). 읽지 못하면 첫 문항 미리보기만 넣은 문항으로 맞추고
     # 확인 결과는 그대로 둔다(문항 보기는 내용이 달라진 문항의 표시를 스스로 내린다)
-    items = None
-    try:
-        items = tukddak.rows("worksheet_sheet_items", select=COLUMNS, sheet_id=f"eq.{a['sheet_id']}", order="display_order.asc", limit="300")
-    except Exception:  # noqa: BLE001  (문항은 이미 바뀌었다. 결과 카드를 맞추지 못한 것으로 이 일을 실패로 만들지 않는다)
-        log.warning("item edit: sheet not re-read for task %s", a["task_id"])
+    items = _sheet(a)
     changed: dict = {"items_edited": True}      # 학교 시험지 양식 PDF 는 고치기 전의 문항으로 만든 파일이다(mockexam.school_paper 가 더 내주지 않는다)
     swaps: list[tuple[str, str]] = []           # 대화 모델이 읽는 결과 메시지의 글에서 바꿀 곳(머리말, 문항 확인 줄)
     if items:
@@ -348,8 +413,8 @@ def _refresh_locked(a: dict, row: dict) -> None:
     unchecked = not isinstance(r, dict)
     if unchecked and a.get("check") and items:      # 문항 확인 없이 만든 자료다. 새로 풀어 본 이 문항의 결과부터 적어 둔다(나머지는 풀어 보지 않은 문항이다)
         r = {"total": len(items), "solved": 0, "unsure": 0, "skipped": len(items), "calls": 0, "sec": 0, "held": [], "ok": []}
-    if isinstance(r, dict) and items:
-        new = review_after(r, a, items)
+    if isinstance(r, dict):
+        new = review_after(r, a, items) if items else review_without_sheet(r, a)
         unit = o.get("unit") or "문항"
         was, now = itemcheck.headline(r, unit), itemcheck.headline(new, unit)
         head = str(o.get("headline") or "")      # 머리말의 "N문항은 한 번 확인해 주세요(3번)."도 지금의 보류에 맞춘다

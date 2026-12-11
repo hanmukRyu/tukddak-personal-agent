@@ -447,3 +447,76 @@ def test_changing_the_answer_also_clears_the_answer_text_the_files_print(tk, on)
     out = edit(tk, number=3, answer=1)
     assert "events" in out and len(patches(tk)) == before
     assert any("이 문항의 정답은 여기서 못 바꿔요" in str(e) for e in out["events"])
+
+
+def as_mock_with_a_paper(tk, task):  # noqa: F811
+    with db.acting_as(TEACHER):
+        db.q("""update tasks set input = input || '{"kind": "mock", "mock_exam_id": "00000000-0000-4000-8000-00000000abcd"}'::jsonb where id=:i""", i=task["id"])
+    tk.world.mock_paper = {"status": "succeeded", "page_count": 8, "pdf_url": "https://example.com/paper.pdf"}
+
+
+def paper_file(tk, task) -> int:  # noqa: F811
+    return tk.c.get(f"/api/mock-exams/{task['id']}/school-paper/file", follow_redirects=False).status_code
+
+
+def lose_the_reply(monkeypatch, written: bool):
+    """고치라는 요청의 답이 끊긴다. written 이면 요청은 들어갔고, 아니면 들어가지도 않았다."""
+    from app import tukddak
+
+    real = tukddak.update_if
+
+    def lost(*args, **kw):
+        if written:
+            real(*args, **kw)
+        raise tukddak.TukddakError("NO_REPLY", "뚝딱의 답을 받지 못했어요")
+    monkeypatch.setattr(tukddak, "update_if", lost)
+
+
+def test_a_lost_reply_is_settled_by_reading_the_item_again(tk, on, monkeypatch):  # noqa: F811
+    """리뷰(#83, 일곱 번째): 고치라는 요청은 들어갔는데 답만 끊기면, 실패했다고 하고 옛 PDF 를 계속 내줬다. 그 문항을 다시 읽어 가린다."""
+    task = made(tk)
+    as_mock_with_a_paper(tk, task)
+    lose_the_reply(monkeypatch, written=True)
+    done = press(tk, edit(tk, number=2, answer=4))
+    assert done["meta"]["kind"] == "approval_done" and done["meta"]["done_text"] == "2번의 정답을 바꿨어요"      # 다시 읽어 보니 들어가 있다
+    assert rows_of(tk, task)[1]["answer"] == "4" and paper_file(tk, task) == 409
+
+
+def test_a_request_that_never_arrived_is_a_plain_failure(tk, on, monkeypatch):  # noqa: F811
+    """요청이 들어가지 않았다: 다시 읽어 보니 그대로다. 실패라고 말하고, 바뀐 것이 없으니 PDF 도 그대로 내준다."""
+    task = made(tk)
+    as_mock_with_a_paper(tk, task)
+    lose_the_reply(monkeypatch, written=False)
+    done = press(tk, edit(tk, number=2, answer=4))
+    assert done["meta"]["kind"] == "approval_failed" and rows_of(tk, task)[1]["answer"] != "4" and paper_file(tk, task) == 302
+
+
+def test_when_it_cannot_tell_it_says_so_and_holds_the_old_pdf_back(tk, on, monkeypatch):  # noqa: F811
+    """답도 못 받고 다시 읽지도 못했다: 바뀌었는지 모른다고 말하고, 가려질 때까지 고치기 전의 PDF 는 내주지 않는다."""
+    from app import tukddak
+
+    task = made(tk)
+    as_mock_with_a_paper(tk, task)
+    card = edit(tk, number=2, answer=4)
+    lose_the_reply(monkeypatch, written=True)
+    rows = tukddak.rows
+    monkeypatch.setattr(tukddak, "rows", lambda table, **kw: (_ for _ in ()).throw(tukddak.TukddakError("NO_REPLY", "x")) if "id" in kw else rows(table, **kw))
+    done = press(tk, card)
+    assert done["meta"]["kind"] == "approval_failed" and "바뀌었는지" in done["meta"]["reason"] and "문항 넘겨 보기" in done["meta"]["reason"]
+    assert paper_file(tk, task) == 409
+
+
+def test_the_result_still_drops_the_old_check_when_the_sheet_cannot_be_read_again(tk, on, monkeypatch):  # noqa: F811
+    """리뷰(#83, 일곱 번째): 문항은 바뀌었는데 문제지를 다시 읽지 못하면 결과 카드가 '네 문항을 풀어 봤다'고 그대로 말했다."""
+    from app import tukddak
+
+    monkeypatch.setattr(itemcheck, "ENABLED", True)
+    task = made(tk)
+    card = edit(tk, number=2, answer=4)
+    rows, down = tukddak.rows, [True]
+    monkeypatch.setattr(tukddak, "rows", lambda table, **kw: (_ for _ in ()).throw(tukddak.TukddakError("NO_REPLY", "x")) if down[0] and "sheet_id" in kw else rows(table, **kw))
+    done = press(tk, card)
+    down[0] = False
+    assert done["meta"]["kind"] == "approval_done" and rows_of(tk, task)[1]["answer"] == "4"
+    r = tk.c.get("/api/tasks").json()[0]["outcome"]["review"]
+    assert (r["solved"], r["skipped"]) == (3, 1) and len(r["ok"]) == 3
