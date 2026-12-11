@@ -29,7 +29,7 @@ description: 뚝딱비서(tukddak-personal-agent)를 운영 서버에 배포한�
 | 운영 `.env` 를 둘 자리 | 미정 | 스크립트가 읽는 것은 `LLM_MODEL`, `LLM_SMALL_MODEL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `TOSS_CLIENT_KEY`(와 `TOSS_SECRET_KEY`)뿐이다. `SUPABASE_URL` 이 운영 Supabase 여야 운영 OpenAI 키로 올라간다. stage 의 `.env` 와 섞이지 않는 자리여야 한다 |
 | 들어올 수 있는 계정 (`LOGIN_ALLOWED_EMAILS`) | 미정 | 비워 두면 뚝딱 운영 계정이면 누구나 들어온다. 매번 셸 환경 변수로 주어야 하고, 빠뜨리면 비워진다. 그래서 점검은 운영에서 이 값이 비면 `[실패]` 로 막는다. 누구나 들어오게 하기로 정했으면 `before` 에 `--open-login` 을 붙인다 |
 | 선생님이 여는 주소와 Redirect URLs | 미정 | 소셜 로그인은 선생님이 연 주소로 돌아온다. 그 주소가 운영 Supabase 의 Redirect URLs 에 있어야 한다(사람이 Supabase 화면에서 넣는다). Cloud Run 주소는 모양이 둘이다. `https://<서비스>-<프로젝트 번호>.<리전>.run.app` 은 서비스 이름만 정하면 미리 알 수 있고, 다른 하나는 첫 배포 뒤에 정해진다(배포 스크립트가 끝에 둘 다 찍는다) |
-| 크레딧 충전 (`.env` 의 `TOSS_CLIENT_KEY`) | 미정 | 없으면 충전 화면이 꺼진 채 올라간다. 테스트 열쇠(`test_…`)면 `TOSS_SECRET_KEY` 도 있어야 배포가 되고, 실제 크레딧은 들어오지 않는다 |
+| 크레딧 충전 (`.env` 의 `TOSS_CLIENT_KEY`) | 켠다 (2026-12-11 결정). 운영 `.env` 에 뚝딱 웹과 같은 라이브 열쇠(`live_…`)를 넣는다 | 없으면 충전 화면이 꺼진 채 올라간다. 라이브 열쇠는 비밀 열쇠가 필요 없다(승인과 크레딧 지급은 뚝딱이 한다). 진짜 뚝딱으로 결제를 끝까지 해 본 적이 없고, 토스에 이 앱의 주소를 등록해야 하는지도 확인되지 않았다(README 의 "크레딧 충전"). 운영에 켜기 전에 stage 에서 한 번 결제해 본다 |
 
 값이 정해졌는지는 사용자의 답으로 판단한다. 답을 받으면 이 표의 `미정` 을 고쳐 PR 로 올려 기록한다(머지를 기다리지 않는다). 비밀값과 `.env` 의 값은 적지 않는다. `.env` 는 어디에 두는지만 적는다.
 
