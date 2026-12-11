@@ -42,6 +42,7 @@ ENV_KEYS = CONFIG["ENV_KEYS"]
 FROM_ENV_FILE = CONFIG["FROM_ENV_FILE"]
 read_env = CONFIG["read_env"]
 SQL_NOTE = "run.googleapis.com/cloudsql-instances"
+SECRET_ALIASES = "run.googleapis.com/secrets"
 # stage 서버에 올릴 설정을 개발용 .env 와 따로 둘 때의 자리. stage 에만 켜는 값(크레딧 충전의 TOSS_CLIENT_KEY)이 여기 있다.
 # 개발용 .env 에 넣으면 app/config.py 가 그것을 읽어 로컬 테스트와 로컬 서버까지 바뀐다.
 STAGE_ENV_FILE = "~/.config/tukddak-personal-agent/stage.env"
@@ -118,6 +119,23 @@ def env_projection(spec):
     return {"env": plain_env(spec), "secrets": secret_env(spec)}
 
 
+def check_projection(state, live):
+    """The deployer supports one container and bare, same-project environment secrets."""
+    specs = [state["template"], *(rev["spec"] for rev in live.values())]
+    aliases = [state["annotations"].get(SECRET_ALIASES), *(rev["secret_aliases"] for rev in live.values())]
+    supported = True
+    if any(len(spec.get("containers", [])) != 1 for spec in specs):
+        say("실패", "서비스 템플릿과 트래픽을 받는 리비전마다 컨테이너가 하나여야 해요.")
+        supported = False
+    if any("secret" in volume for spec in specs for volume in spec.get("volumes", [])):
+        say("실패", "서비스 템플릿 또는 트래픽을 받는 리비전에 비밀값 볼륨이 있어요. 이 배포 스크립트는 비밀값 볼륨을 보존하지 않아요.")
+        supported = False
+    if any(value not in (None, "") for value in aliases):
+        say("실패", "서비스 템플릿 또는 트래픽을 받는 리비전에 비밀값 별칭이 있어요. 이 배포 스크립트는 같은 프로젝트의 비밀값 이름만 지원해요.")
+        supported = False
+    return supported
+
+
 def config_diff(previous, desired):
     before, after = set(previous["env"]) | set(previous["secrets"]), set(desired["env"]) | set(desired["secrets"])
     removed = sorted(before - after)
@@ -158,6 +176,8 @@ def revisions(project, region, service):
 
 
 def revision_sha(rev):
+    if len(rev["spec"].get("containers", [])) != 1:
+        return ""
     image = container(rev["spec"])["image"]
     source = rev["metadata"].get("annotations", {}).get("client.knative.dev/user-image", "")
     return image_sha(image) or image_sha(source)
@@ -204,6 +224,7 @@ def serving(project, region, state):
             raise RuntimeError(f"트래픽을 받는 리비전 {name} 을 읽지 못했어요.")
         live[name] = {
             "sha": revision_sha(rev), "spec": rev["spec"], "conditions": readiness(rev.get("status", {})),
+            "secret_aliases": rev["metadata"].get("annotations", {}).get(SECRET_ALIASES),
         }
     return live
 
@@ -407,8 +428,13 @@ def before(a, cfg):
         if not any(email.strip() for email in desired["env"]["LOGIN_ALLOWED_EMAILS"].split(",")):
             say("주의" if a.open_login else "실패", "LOGIN_ALLOWED_EMAILS 가 비어 있어요. 이대로 올리면 뚝딱 운영 계정이면 누구나 들어와요."
                 + ("" if a.open_login else " 빠뜨린 것이면 변수를 주고, 누구나 들어오게 하기로 정한 것이면 --open-login 을 붙여 주세요."))
-    elif service != cfg["default_service"] or instance != cfg["default_instance"]:
-        say("주의", f"대상이 기본 stage 것이 아니에요(서비스 {service}, DB {instance}). 셸에 SERVICE 나 INSTANCE 가 남아 있는지 봐 주세요.")
+    else:
+        overrides = [
+            key for key, name in (("PROJECT_ID", "project"), ("REGION", "region"), ("SERVICE", "service"), ("INSTANCE", "instance"))
+            if cfg[name] != cfg[f"default_{name}"]
+        ]
+        if overrides:
+            say("주의", f"대상이 기본 stage 것이 아니에요({', '.join(overrides)}). 프로젝트 {project}, 리전 {region}, 서비스 {service}, DB {instance} 가 맞는지 봐 주세요.")
 
     # 4. 지금 서버
     svc, err = describe(project, region, service)
@@ -422,6 +448,8 @@ def before(a, cfg):
     else:
         state = service_state(svc)
         live = serving(project, region, state)
+        if not check_projection(state, live):
+            return
         revs = revisions(project, region, service)
         history = [r["metadata"]["name"] for r in revs]
         if revs:
@@ -558,6 +586,8 @@ def after(a, cfg):
     elif not baseline:
         say("주의", "배포 전 검토 상태가 없어 새 리비전인지 확인할 수 없어요. 현재 서비스만 확인해요.")
     live = serving(project, region, state)
+    if not check_projection(state, live):
+        return
     current = current_revision(state, live)
     share = state["traffic"].get(rev, 0)
     say("OK" if current and current == rev else "실패", f"리비전 {rev} 이 트래픽의 {share}% 를 받아요. (준비된 단일 리비전 100% 필요)")

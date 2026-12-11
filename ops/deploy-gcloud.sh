@@ -94,7 +94,7 @@ setup() {
   echo "== 비밀값"
   printf 'postgresql+psycopg://%s:%s@/agent?host=/cloudsql/%s' "$DB_USER" "$pw" "$CONN" | put_secret "$S_DB"
   printf 'postgresql://%s:%s@/agent_dbos_sys?host=/cloudsql/%s' "$DB_USER" "$pw" "$CONN" | put_secret "$S_DBOS"
-  G secrets describe "$S_SESSION" >/dev/null 2>&1 || python3 -c 'import secrets; print(secrets.token_urlsafe(32), end="")' | put_secret "$S_SESSION"
+  python3 -c 'import secrets; print(secrets.token_urlsafe(32), end="")' | put_secret "$S_SESSION"
   secrets_only
 }
 
@@ -109,9 +109,13 @@ secrets_only() {
   # [ -n "$(env_of LLM_API_KEY)" ] || { echo ".env 에 LLM_API_KEY 가 없어요"; exit 1; }
   # printf '%s' "$(env_of LLM_API_KEY)" | put_secret "$S_LLM"
   # 토큰 보관 키는 한 번만 만든다(화면과 파일에 남기지 않는다). 이미 있으면 그대로 둔다.
-  G secrets describe "$S_TOKEN" >/dev/null 2>&1 || python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end="")' | put_secret "$S_TOKEN"
+  if [ "$deploy_mode" = setup ] || ! G secrets describe "$S_TOKEN" >/dev/null 2>&1; then
+    python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end="")' | put_secret "$S_TOKEN"
+  fi
   # 맡긴 비밀번호를 여는 개인키도 한 번만 만든다. 만든 값은 곧바로 Secret Manager 로 보내고 화면과 파일에 남기지 않는다.
-  G secrets describe "$S_SEAL" >/dev/null 2>&1 || openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 2>/dev/null | put_secret "$S_SEAL"
+  if [ "$deploy_mode" = setup ] || ! G secrets describe "$S_SEAL" >/dev/null 2>&1; then
+    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 2>/dev/null | put_secret "$S_SEAL"
+  fi
   # 크레딧 충전을 테스트 열쇠로 붙였으면 그 비밀 열쇠를 올린다(.env 에 있을 때만).
   if [ -n "$(env_of TOSS_SECRET_KEY || true)" ]; then printf '%s' "$(env_of TOSS_SECRET_KEY)" | put_secret "$S_TOSS"; fi
 }

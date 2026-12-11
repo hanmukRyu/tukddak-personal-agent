@@ -61,6 +61,13 @@ def service(rev, *, created=None, percent=100):
     }
 
 
+def add_secret_mount(rev):
+    rev["spec"]["volumes"] = [{
+        "name": "service-cert", "secret": {"secretName": "tls-fixture", "items": [{"key": "latest", "path": "cert.pem"}]},
+    }]
+    rev["spec"]["containers"][0]["volumeMounts"] = [{"name": "service-cert", "mountPath": "/etc/certs"}]
+
+
 class DeployCheckTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -372,6 +379,76 @@ class DeployCheckTests(unittest.TestCase):
         self.assertIn("OPENAI_API_KEY", out)
         self.assertIn("LEGACY_SETTING", out)
         self.assertNotIn("do-not-print", out)
+
+    def test_secret_volume_fails_before_recording_and_after_deploy(self):
+        self.record()
+        add_secret_mount(self.new)
+        self.describe["stage"] = (service(self.new), "")
+        self.revlist.insert(0, self.new)
+        out = self.call("after")
+        self.assertTrue(check.FAILED, out)
+        self.assertIn("볼륨", out)
+        self.args.expect_state = None
+        self.args.record_state = str(self.state.with_name("unsafe.json"))
+        for svc in (service(self.old, created=self.new), service(self.new, created=self.old)):
+            with self.subTest(serving=svc["status"]["latestReadyRevisionName"]):
+                self.describe["stage"] = (svc, "")
+                out = self.call()
+                self.assertTrue(check.FAILED, out)
+                self.assertIn("볼륨", out)
+                self.assertFalse(Path(self.args.record_state).exists())
+
+    def test_multiple_containers_are_not_projected_as_one(self):
+        self.record()
+        self.new["spec"]["containers"].append({"name": "sidecar", "image": "example.invalid/sidecar"})
+        self.describe["stage"] = (service(self.new), "")
+        self.revlist.insert(0, self.new)
+        for command in ("before", "after"):
+            with self.subTest(command=command):
+                out = self.call(command)
+                self.assertTrue(check.FAILED, out)
+                self.assertIn("컨테이너", out)
+
+    def test_secret_aliases_are_rejected_in_template_or_serving_revision(self):
+        self.record()
+        self.revlist.insert(0, self.new)
+        alias_key = "run.googleapis.com/secrets"
+        for where in ("template", "revision"):
+            for project in ("123", "456"):
+                with self.subTest(where=where, project=project):
+                    svc = service(self.new)
+                    self.describe["stage"] = (svc, "")
+                    if where == "template":
+                        svc["spec"]["template"]["metadata"] = {"annotations": {}}
+                        annotations = svc["spec"]["template"]["metadata"]["annotations"]
+                    else:
+                        annotations = self.new["metadata"]["annotations"]
+                    target = "hidden-foreign" if project == "456" else "tukddak-staging-openai-key"
+                    annotations[alias_key] = f"tukddak-staging-openai-key:projects/{project}/secrets/{target}"
+                    for command in ("before", "after"):
+                        out = self.call(command)
+                        self.assertTrue(check.FAILED, out)
+                        self.assertIn("비밀값 별칭", out)
+                        self.assertNotIn("hidden-foreign", out)
+                    del annotations[alias_key]
+
+    def test_malformed_secret_alias_fails_closed(self):
+        self.old["metadata"]["annotations"]["run.googleapis.com/secrets"] = "tukddak-staging-openai-key:malformed"
+        out = self.call()
+        self.assertTrue(check.FAILED, out)
+        self.assertIn("비밀값 별칭", out)
+
+    def test_nondefault_stage_projects_and_regions_get_warning(self):
+        self.cfg.update(project="stage-project", region="stage-region")
+        self.assertNotIn("대상이 기본 stage 것이 아니에요", self.call())
+        for key, override_key, value in (("project", "PROJECT_ID", "other-project"), ("region", "REGION", "other-region")):
+            with self.subTest(key=key):
+                default = self.cfg[key]
+                self.cfg[key] = value
+                out = self.call()
+                self.assertIn("대상이 기본 stage 것이 아니에요", out)
+                self.assertIn(override_key, out)
+                self.cfg[key] = default
 
 
 if __name__ == "__main__":

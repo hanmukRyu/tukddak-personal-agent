@@ -108,10 +108,13 @@ elif args[:3] == ["iam", "service-accounts", "create"]:
             sys.exit("service account already exists")
 elif args[:2] == ["secrets", "create"] and args[2] == os.environ.get("MOCK_EXISTING_SECRET"):
     sys.exit("secret already exists")
+elif args[:3] == ["secrets", "versions", "add"]:
+    sys.stdin.buffer.read()  # Match --data-file=- without retaining fixture key material.
 elif args[:2] == ["projects", "describe"]:
     print("123")
 ''',
         )
+        self.stub("openssl", "print('offline-fixture-private-key')")
         self.runs(self.run_data())
         self.jobs(self.job("backend"), self.job("frontend"))
         (self.root / "legacy_checks.txt").write_text("backend\tcompleted\tsuccess\nfrontend\tcompleted\tsuccess\n")
@@ -337,3 +340,17 @@ if str(len(previous) + 1) == os.environ.get("MOCK_APPROVAL_FAIL_AT"):
         self.assertTrue(any(c[:2] == ["secrets", "create"] for c in calls))
         self.assertFalse(any(c[:2] == ["secrets", "versions"] for c in calls))
         self.assertFalse(any(c[:2] == ["run", "deploy"] for c in calls))
+
+    def test_setup_refuses_orphaned_session_token_and_seal_secrets(self):
+        for suffix in ("session-secret", "token-key", "login-seal-key"):
+            with self.subTest(secret=suffix):
+                existing = f"tukddak-personal-agent-{suffix}"
+                log = self.root / "gcloud.log"
+                if log.exists():
+                    log.unlink()
+                result = self.deploy("setup", **self.approval(MOCK_DB_USER="", MOCK_EXISTING_SECRET=existing))
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                calls = self.cloud_calls()
+                self.assertTrue(any(c[:3] == ["secrets", "create", existing] for c in calls))
+                self.assertFalse(any(c[:3] == ["secrets", "versions", "add"] and existing in c for c in calls))
+                self.assertFalse(any(c[:2] == ["run", "deploy"] for c in calls))

@@ -37,6 +37,8 @@ description: 뚝딱비서(tukddak-personal-agent)를 운영 서버에 배포한�
 
 운영 배포는 한 번도 해 보지 않았다.
 
+점검은 컨테이너 하나와 같은 프로젝트의 별칭 없는 비밀값 환경 변수 연결만 지원한다. 비밀값 별칭이나 파일 마운트, 여러 컨테이너가 있으면 자동 배포를 멈추고 별도 이전 검토를 받는다(`deploy-staging` Step 2).
+
 **스크립트를 읽어서 아는 것**
 
 - 운영과 stage 가 갈리는 것은 OpenAI 키 하나다. `.env` 의 `SUPABASE_URL` 이 운영 Supabase 면 운영 키를 쓴다. Gemini 키는 stage 와 같다.
