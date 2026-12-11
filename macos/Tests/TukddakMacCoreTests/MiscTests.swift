@@ -48,6 +48,14 @@ final class NavigationPolicyTests: XCTestCase {
         XCTAssertEqual(decide("https://www.google.com/search?q=x"), .openExternally)
     }
 
+    func testThePageCanAskOnlyForTheSettingsWindow() {
+        XCTAssertEqual(decide("tukddak-app://settings"), .openSettings)
+        // 값을 실은 주소, 다른 일을 시키는 주소, 화면 안의 틀이 한 부탁은 듣지 않는다
+        XCTAssertEqual(decide("tukddak-app://settings?folder=/Users"), .cancel)
+        XCTAssertEqual(decide("tukddak-app://allow/Documents"), .cancel)
+        XCTAssertEqual(decide("tukddak-app://settings", main: false), .cancel)
+    }
+
     func testFramesInsideThePageAreLeftAlone() {
         XCTAssertEqual(decide("https://widget.example.net/frame", main: false), .allow)
         XCTAssertEqual(decide("https://accounts.google.com/gsi/iframe", main: false), .allow)
