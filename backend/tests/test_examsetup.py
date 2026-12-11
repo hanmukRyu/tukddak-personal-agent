@@ -236,6 +236,47 @@ def test_later_the_make_card_is_filled_from_the_remembered_setup(tk):  # noqa: F
     assert "지난번 기출로 정해 둔 세팅대로 잡았다고 말한다" in generation.brief_of(p)
 
 
+def test_the_card_and_the_brief_name_what_the_setup_is_based_on(tk):  # noqa: F811
+    """이슈 #66 의 7번: 기출로 정해 둔 값을 기본값으로 쓸 때마다, 무엇을 보고 정한 값인지 한 줄로 밝힌다."""
+    run_setup(tk)
+    with db.acting_as(TEACHER):
+        folder = next(f for f in generation.folders() if f["label"] == "한빛고등학교 2학년")
+        profile = examsetup.defaults(folder["key"])
+    today = db.now_kst()
+    assert profile["basis"] == "기출 1부 · 25문항 기준" and profile["weak"] is False and profile["edited"] is False and profile["updated_at"]
+    assert profile["line"] == f"기출 1부 · 25문항 기준 · {today.month}월 {today.day}일에 분석"
+    p = plan(folder="한빛고등학교 2학년")
+    assert dict(generation.rows_of(p))["근거"] == profile["line"] and p["setup_basis"]["setup_id"] == profile["setup_id"]
+    brief = generation.brief_of(p)
+    assert "그 세팅의 근거는 '기출 1부 · 25문항 기준'이다" in brief and "근거가 적다" not in brief
+    # 이번에 유형과 난이도를 모두 말했으면 기출 세팅을 쓰지 않았다. 근거 줄도 없다
+    said = plan(folder="한빛고등학교 2학년", types=[{"type_id": 12, "count": 4}], difficulty="중")
+    assert "setup_basis" not in said and "근거" not in dict(generation.rows_of(said)) and "근거" not in generation.brief_of(said)
+    # 유형만 말했으면 난이도는 기출 세팅에서 온다. 근거 줄이 있다
+    half = plan(folder="한빛고등학교 2학년", types=[{"type_id": 12, "count": 4}])
+    assert half["difficulty_guessed"] == "기출로 정한 세팅" and dict(generation.rows_of(half))["근거"] == profile["line"]
+    # 기출 세팅이 없는 폴더에는 근거 줄이 없다
+    other = plan(folder="뚝딱고등학교 2학년")
+    assert "setup_basis" not in other and "근거" not in dict(generation.rows_of(other))
+    # 선생님이 고친 값이 들어 있으면 그렇다고 적는다
+    with db.acting_as(TEACHER):
+        examsetup.update(profile["setup_id"], difficulties=["중"])
+    edited = plan(folder="한빛고등학교 2학년")
+    assert dict(generation.rows_of(edited))["근거"] == f"기출 1부 · 25문항 기준 · {today.month}월 {today.day}일에 선생님이 고침"
+    assert "선생님이 고쳐 둔 값이 들어 있다" in generation.brief_of(edited)
+
+
+def test_a_weak_setup_says_so_where_it_is_used(tk):  # noqa: F811
+    """근거가 약한 세팅(유형이 모두 한두 문항뿐)을 기본값으로 쓰면 카드와 모델에게 주는 글에 그렇다고 적는다."""
+    tk.world.exam_types = stub.EXAM_TYPES_SMALL
+    run_setup(tk)
+    p = plan(folder="한빛고등학교 2학년")
+    assert p["setup_basis"]["weak"] is True and p["setup_basis"]["basis"] == "기출 1부 · 12문항 기준"
+    assert dict(generation.rows_of(p))["근거"].endswith("근거가 적어요(나온 유형이 모두 한두 문항씩)")
+    brief = generation.brief_of(p)
+    assert "근거가 적다는 것을 한마디로 알리고" in brief and "기출을 한 부 더 올려 주시면" in brief
+
+
 def test_defaults_are_read_in_order_said_then_exam_setup_then_usual(tk, monkeypatch):  # noqa: F811
     monkeypatch.setattr(steward, "defaults", lambda key: {"type_ids": [12, 16], "difficulty": "하"})
     usual = plan()                                                    # 기출 세팅이 없는 폴더: 쓰시던 조합

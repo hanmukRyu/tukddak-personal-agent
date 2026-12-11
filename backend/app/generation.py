@@ -729,6 +729,9 @@ def plan(a: dict) -> dict:
             out["difficulty_guessed"] = SETUP_SOURCE
             if len(mixed) > 1:
                 out["difficulties"] = mixed
+        if SETUP_SOURCE in (out.get("types_guessed"), out.get("difficulty_guessed")) and setup.get("basis"):
+            # 기출로 정해 둔 값을 썼다. 무엇을 근거로 한 값인지 카드와 답에서 밝힐 수 있게 함께 싣는다(app/examsetup.py 의 Profile)
+            out["setup_basis"] = {k: setup[k] for k in ("setup_id", "basis", "weak", "edited", "updated_at", "line") if k in setup}
         slots = split(len(passages), counts, seed)
         charges = _variant_charges(passages, slots, owned)
         grade = next((p["exam"]["grade"] for p in passages if p["kind"] == "mock"), None) or folder["grade"] or 2      # 학년을 모르면 고2 로 둔다(문항의 학년 표시에만 쓰인다)
@@ -918,6 +921,8 @@ def rows_of(a: dict) -> list[list[str]]:
         out.insert(1, ["줄인 곳", a["_fit"]["cut"]])
     if kind == "variant":
         out.append(["난이도", " · ".join(a.get("difficulties") or [a.get("difficulty", "")]) + from_setup("difficulty_guessed")])
+        if (a.get("setup_basis") or {}).get("line"):      # 기출로 정해 둔 값은 무엇을 보고 정한 것인지 한 줄로 밝힌다
+            out.append(["근거", a["setup_basis"]["line"]])
         lv = a.get("level") or "V5"
         out.append(["지문", {"V1": "그대로", "V2": "그대로"}.get(lv, "조금 바꿔 쓰기" if lv == "V3" else "바꿔 쓰기") + f" ({lv})"])
     if a.get("skipped"):      # 고른 범위 가운데 쓰지 못한 지문이 있으면 카드에서 알 수 있어야 한다
@@ -945,7 +950,21 @@ def brief_of(a: dict) -> str:
                 f"확인 카드를 띄웠다(줄인 곳: {f['cut'].replace(chr(10), ', ')}). 아직 아무것도 만들지 않았고 차감된 것도 없다. 숫자와 구성은 서버가 계산한 이대로이니 바꾸거나 다른 구성을 지어내지 않는다. "
                 f"답에서는 이 문장을 그대로 말하고 더 설명하지 않는다: \"{f['say']}\"")
     return ("서버가 채운 것: " + ", ".join(parts) + ". 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
-            + (" 지난번 기출로 정해 둔 세팅대로 잡았다고 말한다(예: \"지난번 기출로 정해 둔 세팅대로 잡았어요. 바꿀 곳이 없으면 바로 만들게요.\")." if setup else ""))
+            + (" 지난번 기출로 정해 둔 세팅대로 잡았다고 말한다(예: \"지난번 기출로 정해 둔 세팅대로 잡았어요. 바꿀 곳이 없으면 바로 만들게요.\")." if setup else "")
+            + _basis_brief(a.get("setup_basis") if setup else None))
+
+
+def _basis_brief(b: dict | None) -> str:
+    """기출로 정해 둔 세팅을 썼을 때 모델에게 알려 주는 근거. 답에서 근거를 함께 밝히게 한다."""
+    if not b or not b.get("basis"):
+        return ""
+    said = f" 그 세팅의 근거는 '{b['basis']}'이다. 답에서 이 근거를 숫자 그대로 함께 밝힌다(예: \"{b['basis']}으로 정해 둔 세팅이에요.\")."
+    if b.get("edited"):
+        said += " 선생님이 고쳐 둔 값이 들어 있다는 것도 안다."
+    if b.get("weak"):
+        said += (" 이 세팅은 근거가 적다(그 기출에 나온 유형이 모두 한두 문항뿐이라 어느 유형이 이 학교의 습관인지 가리기 이르다). "
+                 "근거가 적다는 것을 한마디로 알리고, 기출을 한 부 더 올려 주시면 합쳐서 다시 본다고 덧붙인다.")
+    return said
 
 
 def ask_of(a: dict) -> str:

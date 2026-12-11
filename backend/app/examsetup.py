@@ -19,7 +19,7 @@ import time
 import traceback
 import uuid
 from collections import Counter
-from typing import Any
+from typing import Any, TypedDict
 
 from . import db, generation, materials, tukddak
 from .gateway import Ctx, Refused
@@ -207,15 +207,45 @@ def effective(row: dict) -> tuple[list[int], list[str]]:
     return ids, diffs
 
 
-def defaults(folder_key: str) -> dict:
-    """만들기 계획의 기본값: 그 학교·학년의 기출로 정해 둔 유형과 난이도. 없으면 빈 값."""
+class Profile(TypedDict, total=False):
+    """학교 프로파일: 그 학교·학년의 기출로 정해 둔 기본값과, 그 값이 무엇을 근거로 한 것인지. 만들기 계획(generation.plan)이 읽는다.
+    기본값을 쓰는 곳은 근거(basis, weak, edited, updated_at)를 함께 받아 선생님께 밝힌다. 근거 없이 값만 쓰지 않는다."""
+    setup_id: int
+    type_ids: list[int]          # 켜 둔 유형(뚝딱이 만들 수 있는 유형의 번호). 없으면 이 칸이 빠진다
+    difficulties: list[str]      # 켜 둔 난이도("상", "중", "하"). 뚝딱이 가늠하지 못했으면 이 칸이 빠진다
+    basis: str                   # 무엇을 보고 정했나: "기출 1부 · 25문항 기준", 일부만 읽혔으면 "기출 1부 · 25문항 가운데 읽힌 21문항 기준"
+    weak: bool                   # 근거가 약한가: 나온 유형이 모두 한두 문항뿐이라 어느 것이 그 학교의 습관인지 가릴 수 없다
+    edited: bool                 # 선생님이 고친 값이 들어 있는가
+    updated_at: str              # 마지막으로 분석했거나 선생님이 고친 때(ISO)
+    line: str                    # 확인 카드의 '근거' 한 줄(source_line)
+
+
+def source_line(row: dict) -> str:
+    """기출로 정해 둔 값을 기본값으로 쓸 때 확인 카드에 적는 한 줄: '기출 1부 · 25문항 기준 · 12월 10일에 분석'.
+    선생님이 고친 값이 들어 있거나 근거가 약하면 그것도 적는다."""
+    when = row.get("updated_at")
+    day = when.astimezone(db.KST) if when else None
+    parts = [basis(row)]
+    if day:
+        parts.append(f"{day.month}월 {day.day}일에 " + ("선생님이 고침" if row.get("edited") else "분석"))
+    elif row.get("edited"):
+        parts.append("선생님이 고친 값")
+    if row["weak"]:
+        parts.append("근거가 적어요(나온 유형이 모두 한두 문항씩)")
+    return " · ".join(parts)
+
+
+def defaults(folder_key: str) -> Profile:
+    """만들기 계획의 기본값: 그 학교·학년의 기출로 정해 둔 유형과 난이도, 그리고 그 근거. 없으면 빈 값."""
     if not folder_key:
         return {}
     row = for_folder(folder_key)
     if not row:
         return {}
     ids, diffs = effective(row)
-    return {**({"type_ids": ids} if ids else {}), **({"difficulties": diffs} if diffs else {}), "setup_id": row["id"]}
+    return {**({"type_ids": ids} if ids else {}), **({"difficulties": diffs} if diffs else {}), "setup_id": row["id"],
+            "basis": basis(row), "weak": bool(row["weak"]), "edited": bool(row.get("edited")),
+            "updated_at": row["updated_at"].isoformat() if row.get("updated_at") else "", "line": source_line(row)}
 
 
 def basis(row: dict) -> str:
