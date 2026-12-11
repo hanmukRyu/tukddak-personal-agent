@@ -65,14 +65,20 @@ def answer_number(value: Any) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def _norm(text: Any) -> str:
-    return re.sub(r"[^0-9a-z가-힣]+", "", re.sub(r"<[^>]+>", "", str(text or "")).lower())
+def _same(text: Any) -> str:
+    """두 글이 같은 글인지 견줄 때 쓰는 모양. 빈칸의 수와 꾸밈 태그만 무시한다. 문장부호와 대소문자는 뜻을 바꾸므로 그대로 둔다(its 와 it's)."""
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", str(text if text is not None else ""))).strip()
+
+
+def _whole(it: dict) -> list:
+    """문항을 이루는 것 전부. 겹치는 문항을 가릴 때와, 확인한 뒤에 문항이 바뀌었는지 볼 때 쓴다."""
+    return [it.get("instruction"), it.get("passage"), it.get("passage_sub"), it.get("condition_text"), list(it.get("choices") or []),
+            list(it.get("word_bank") or []), it.get("answer"), it.get("answer_text")]
 
 
 def fingerprint(it: dict) -> str:
-    """문항의 내용을 줄인 값. 뚝딱의 행(passage, choices, answer)과 화면용 모양(view_items) 어느 쪽으로 불러도 같다."""
-    answer = it.get("answer") or it.get("answer_text") or ""
-    body = "|".join([_norm(it.get("instruction")), _norm(it.get("passage")), _norm(it.get("passage_sub")), *(_norm(c) for c in it.get("choices") or []), _norm(answer)])
+    """확인할 때의 문항 내용을 줄인 값(뚝딱의 행으로 부른다). 어디든 한 글자라도 고치면 달라진다(정답 번호, 조건, 밑줄 태그까지)."""
+    body = json.dumps([v if isinstance(v, list) else ("" if v is None else str(v)) for v in _whole(it)], ensure_ascii=False)
     return hashlib.sha1(body.encode()).hexdigest()[:12]
 
 
@@ -93,12 +99,12 @@ def structural(items: list[dict]) -> dict[int, dict]:
             elif key is not None and key > len(choices):
                 held[no] = {"kind": "key", "why": f"정답표는 {_mark(key)}인데 선지는 {len(choices)}개뿐이에요."}
             else:
-                flat = [_norm(c) for c in choices]
+                flat = [_same(c) for c in choices]
                 twice = next((i for i, c in enumerate(flat) if c and c in flat[:i]), None)
                 if twice is not None:
                     held[no] = {"kind": "same_choice", "why": f"{_mark(flat.index(flat[twice]) + 1)}와 {_mark(twice + 1)}의 선지가 같아요."}
-        same = (_norm(it.get("passage")), _norm(it.get("instruction")), tuple(_norm(c) for c in choices), _norm(it.get("answer")))
-        if same[0] and (choices or same[1]):
+        same = tuple(tuple(_same(x) for x in v) if isinstance(v, list) else _same(v) for v in _whole(it))
+        if same[1] and (choices or same[0]):
             if same in seen and no not in held:
                 held[no] = {"kind": "duplicate", "why": f"{seen[same]}번과 지문·발문·선지가 같아요."}
             seen.setdefault(same, no)

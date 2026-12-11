@@ -45,7 +45,7 @@ def test_reads_the_answer_number_in_the_shapes_tukddak_writes():
 
 def test_a_key_that_does_not_fit_the_choices_and_twin_choices_are_held_without_a_model():
     held = itemcheck.structural([q(id="a"), q(id="b", answer="5", choices=("a", "b", "c", "d"), passage="P2"),
-                                 q(id="c", choices=("same", "other", "Same.", "d", "e"), passage="P3"), q(id="d", answer="", passage="P4"),
+                                 q(id="c", choices=("same", "other", "<u>same</u>", "d", "e"), passage="P3"), q(id="d", answer="", passage="P4"),
                                  q(id="e", answer="", answer_text="서술형 답", choices=(), passage="P5")])
     assert {no: h["kind"] for no, h in held.items()} == {2: "key", 3: "same_choice", 4: "key"}
     assert held[2]["why"] == "정답표는 ⑤인데 선지는 4개뿐이에요." and held[3]["why"] == "①와 ③의 선지가 같아요."
@@ -206,3 +206,34 @@ def test_a_mock_exam_is_checked_too(tk, on):  # noqa: F811
     tk.c.post(f"/api/approvals/{card['id']}/approve")
     o = mock_made(tk)["outcome"]
     assert o["made"] == 3 and (o["review"]["solved"], o["review"]["held"]) == (3, []) and o["headline"] == "동형모의고사 3문항 다 만들었어요."
+
+
+# ---------------------------------------------------------------- 리뷰(#82)에서 나온 것
+
+def test_choices_that_differ_only_by_punctuation_or_case_are_not_twins():
+    """its 와 it's, Polish 와 polish 는 다른 선지다. 글자가 같은 선지만 같은 선지로 본다."""
+    assert itemcheck.structural([q(choices=("its", "it's", "it is", "its'", "it"))]) == {}
+    assert itemcheck.structural([q(choices=("Polish", "polish", "c", "d", "e"))]) == {}
+    assert itemcheck.structural([q(choices=("a  b", "c", "a b", "d", "e"))])[1]["kind"] == "same_choice"      # 빈칸 수만 다른 것은 같은 선지다
+
+
+def test_questions_that_differ_in_the_given_sentence_or_condition_are_not_duplicates():
+    insert = dict(instruction="주어진 문장이 들어가기에 가장 적절한 곳은?", passage="A ( ① ) B ( ② ) C ( ③ ) D ( ④ ) E ( ⑤ )", choices=())
+    assert itemcheck.structural([q(id="a", passage_sub="However, this habit has a hidden cost.", **insert),
+                                 q(id="b", passage_sub="For example, a phone can break focus.", **insert)]) == {}
+    assert itemcheck.structural([q(id="a", condition_text="5단어로 쓸 것"), q(id="b", condition_text="7단어로 쓸 것")]) == {}
+    assert itemcheck.structural([q(id="a", passage_sub="S"), q(id="b", passage_sub="S")])[2]["kind"] == "duplicate"
+
+
+def test_any_edit_to_the_item_drops_the_old_mark(on, monkeypatch):
+    from app import generation
+
+    base = q(id="a", answer="②", passage="Passage <u>one</u>.", condition_text="조건", passage_sub="Given.")
+    solved_as(monkeypatch, {1: {"answer": 4}})
+    r = itemcheck.review([base], "variant")
+    assert r["held"][0]["kind"] == "answer"
+    for change in ({"answer": "④"}, {"condition_text": "다른 조건"}, {"passage_sub": "Other."}, {"choices": ["a", "b", "c", "d", "E"]},
+                   {"passage": "Passage one."}, {"word_bank": ["x"]}):
+        now = [{**base, **change}]
+        assert "check" not in itemcheck.marks(r, generation.view_items(now, "variant"), now)[0], change
+    assert itemcheck.marks(r, generation.view_items([base], "variant"), [dict(base)])[0]["check"]["state"] == "held"
