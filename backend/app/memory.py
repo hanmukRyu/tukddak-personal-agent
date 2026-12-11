@@ -40,7 +40,14 @@ def enabled() -> bool:
 def active() -> list[dict[str, Any]]:
     return db.q(
         """select id, kind, scope, content, meta, provenance, confidence, created_at, last_used_at
-           from memories where user_id=:u and invalidated_at is null order by id""",
+           from memories m where user_id=:u and invalidated_at is null
+             and not exists (select 1 from threads t where m.provenance='inferred'
+                             and t.id=m.source_thread_id and t.user_id=m.user_id and t.closed)
+             and not exists (
+                 select 1 from jsonb_path_query(m.meta, '$.source_note_ids[*]') as source(id)
+                 where not exists (select 1 from notes n where n.id=cast(source.id as bigint)
+                                   and n.user_id=m.user_id and not n.context_hidden))
+           order by id""",
         u=db.uid(),
     )
 
@@ -143,7 +150,7 @@ def similar(a: str, b: str) -> float:
 
 def remember(content: str, kind: str, provenance: str, thread_id: int | None, confidence: float = 1.0,
              person: str | None = None, due: str | None = None, follow_up_on: str | None = None,
-             event_on: str | None = None) -> dict:
+             event_on: str | None = None, *, source_note_ids: set[int] | None = None) -> dict:
     kind = kind if kind in KINDS else "fact"
     content = content.strip()
     for m in active():
@@ -151,6 +158,8 @@ def remember(content: str, kind: str, provenance: str, thread_id: int | None, co
         if m["content"] == content or (provenance == "inferred" and m["kind"] == kind and similar(m["content"], content) >= 0.6):
             return {"id": m["id"], "kind": m["kind"], "content": m["content"], "provenance": m["provenance"]}
     meta: dict[str, Any] = {}
+    if source_note_ids:
+        meta["source_note_ids"] = sorted(source_note_ids)
     if _d(event_on):
         meta["event_on"] = event_on[:10]
     if person:
@@ -190,13 +199,16 @@ def complete(memory_id: int) -> bool:
     return set_meta(memory_id, status="done", done_on=db.now_kst().date().isoformat())
 
 
-def edit(memory_id: int, content: str) -> dict | None:
+def edit(memory_id: int, content: str, *, source_note_ids: set[int] | None = None) -> dict | None:
     old = db.one("select * from memories where id=:i and user_id=:u and invalidated_at is null", i=memory_id, u=db.uid())
     if not old:
         return None
     m = old["meta"] or {}
+    if source_note_ids is not None:
+        # 모델을 거친 수정은 옛 기억과 지금 읽은 메모에 의존한다. 선생님이 직접 고친 문장은 그렇지 않다.
+        source_note_ids = source_note_ids | set(m.get("source_note_ids", []))
     new = remember(content, old["kind"], "user_edited", old["source_thread_id"], person=m.get("person"), due=m.get("due"),
-                   follow_up_on=m.get("follow_up_on"))
+                   follow_up_on=m.get("follow_up_on"), source_note_ids=source_note_ids)
     if new["id"] != memory_id:
         invalidate(memory_id, "사용자가 수정", new["id"])
     return new
@@ -243,36 +255,87 @@ def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: li
     """사용자가 잊어 달라고 한 것. 해당 기억을 지우거나(memory_ids) 잊을 부분만 빼고 다시 쓴다(rewrites).
     무엇을 잊기로 했는지(내용이 아니라 설명)만 남겨 추출이 다시 만들지 않게 한다.
     exact_terms(예: 회사 이름)는 이번 한 번만 써서, 그 낱말이 남은 기억과 대화 요약을 찾아 지우고 저장하지 않는다.
+    메모 문서는 그대로 두고, 잊을 말이 든 메모(또는 대화 전체를 잊을 때 그 대화에서 쓰거나 고친 메모)를 모델에서만 숨긴다.
     그 말이 오간 구간은 닫는다(private + closed): 다시 이어지지 않고, 지난 이야기 목록과 찾기에서 빠진다(app/segments.py)."""
     from . import starter
 
-    n, changed_threads = 0, False
+    terms = [t.strip() for t in (exact_terms or []) if len(t.strip()) >= 2]
+    n, changed_visibility = 0, False
+    hidden_notes: list[int] = []
     with db.transaction():
         starter.privacy_state(lock=True)
         for r in rewrites or []:
             if r.get("memory_id") and (r.get("content") or "").strip() and rewrite(int(r["memory_id"]), r["content"]):
                 n += 1
-        for term in [t.strip() for t in (exact_terms or []) if len(t.strip()) >= 2]:
-            for m in db.q("select id from memories where user_id=:u and content ilike :p", u=db.uid(), p=f"%{term}%"):
+        for term in terms:
+            literal = term.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            p = f"%{literal}%"
+            for m in db.q("select id from memories where user_id=:u and content ilike :p escape '!'", u=db.uid(), p=p):
                 n += int(hard_delete(m["id"]))
             summaries = db.q("""update threads set summary=null, notes=null, keywords='[]'
-                                where user_id=:u and (summary ilike :p or notes ilike :p or cast(keywords as text) ilike :p or title ilike :p) returning id""",
-                             u=db.uid(), p=f"%{term}%")
+                                where user_id=:u and (summary ilike :p escape '!' or notes ilike :p escape '!'
+                                  or cast(keywords as text) ilike :p escape '!' or title ilike :p escape '!') returning id""",
+                             u=db.uid(), p=p)
             # 그 낱말이 말이나 제목(첫마디, 보낸 파일의 이름)에 남은 구간은 닫는다. 제목은 요약이 없을 때 지난 이야기 목록에 그대로 실리기 때문이다.
             # 비서가 보여 준 카드의 내용도 말로 센다(meta.shown). 지난 이야기 찾기가 그 내용에서도 찾기 때문이다.
             private = db.q("""update threads set private=true, closed=true where user_id=:u and not (private and closed)
-                              and (title ilike :p or id in (select thread_id from messages where content ilike :p or meta->>'shown' ilike :p)) returning id""",
-                           u=db.uid(), p=f"%{term}%")
-            changed_threads = changed_threads or bool(summaries or private)
+                              and (title ilike :p escape '!' or id in (select thread_id from messages
+                                   where content ilike :p escape '!' or meta->>'shown' ilike :p escape '!'
+                                     or meta->>'items' ilike :p escape '!')) returning id""",
+                           u=db.uid(), p=p)
+            hidden = db.q("""update notes set context_hidden=true where user_id=:u and not context_hidden
+                             and (title ilike :p escape '!' or content ilike :p escape '!') returning id""",
+                          u=db.uid(), p=p)
+            hidden_notes.extend(r["id"] for r in hidden)
+            changed_visibility = changed_visibility or bool(summaries or private)
         n += sum(1 for i in memory_ids if hard_delete(int(i)))
-        reqs = db.ukv_get("forget_requests", [])
-        reqs.append(what.strip()[:200])
+        folded_terms = [term.casefold() for term in terms]
+        # 도구가 설명 대신 이름을 되풀이했더라도, 추출기에 넘기는 설명에는 남기지 않는다.
+        reqs = [r for r in [*db.ukv_get("forget_requests", []), what.strip()[:200]]
+                if not any(term in r.casefold() for term in folded_terms)]
         db.ukv_set("forget_requests", reqs[-20:])
         if thread_id:
             private = db.q("update threads set private=true, closed=true where user_id=:u and id=:t and not (private and closed) returning id",
                            u=db.uid(), t=thread_id)
-            changed_threads = changed_threads or bool(private)
-        if changed_threads:
+            changed_visibility = changed_visibility or bool(private)
+            if not (memory_ids or rewrites or exact_terms):
+                # 최근 저장 구간과 그 이전의 저장 카드로 출처를 찾는다. 열기만 한 메모는 숨기지 않는다.
+                hidden = db.q("""update notes n set context_hidden=true from threads t
+                                 where t.id=:t and t.user_id=:u and n.user_id=t.user_id and not n.context_hidden
+                                   and (n.source_thread_id=t.id or exists (
+                                       select 1 from messages m where m.thread_id=t.id and (
+                                         jsonb_path_exists(m.meta, '$.note_writes[*] ? (@.note_id == $nid)', jsonb_build_object('nid', n.id))
+                                         or (m.role='assistant' and jsonb_path_exists(m.meta,
+                                             '$.tools[*] ? (@.name == "note_save" && @.status == "ok" && @.card.kind == "note" && @.card.note_id == $nid)',
+                                             jsonb_build_object('nid', n.id))))))
+                                 returning n.id""", u=db.uid(), t=thread_id)
+                hidden_notes.extend(r["id"] for r in hidden)
+        if hidden_notes:
+            # 숨긴 메모를 바탕으로 쓴 메모도 숨긴다. 구간 전체가 아니라 저장할 때 남긴 메모 번호의 연결만 따른다.
+            derived = db.q("""with recursive writes(note_id, source_ids) as materialized (
+                                  select w.entry->'note_id', w.entry->'source_note_ids' from messages m
+                                  join threads t on t.id=m.thread_id
+                                  cross join lateral jsonb_path_query(m.meta, '$.note_writes[*]') as w(entry)
+                                  where t.user_id=:u and m.meta ? 'note_writes'
+                              ), affected(id) as (
+                                  select to_jsonb(n.id) from unnest(cast(:ids as bigint[])) n(id)
+                                  union
+                                  select w.note_id from writes w join affected a on w.source_ids @> jsonb_build_array(a.id)
+                              )
+                              update notes n set context_hidden=true where n.user_id=:u and not n.context_hidden
+                                and to_jsonb(n.id) in (select id from affected) returning n.id""",
+                           u=db.uid(), ids=hidden_notes)
+            hidden_notes.extend(r["id"] for r in derived)
+            # 열어 본 메모를 답으로 옮겨 적었을 수 있다. 연결이 남은 구간도 닫아 최근 대화와 찾기에서 뺀다.
+            db.q("""update threads t set private=true, closed=true where t.user_id=:u and not (t.private and t.closed)
+                    and exists (select 1 from messages m cross join unnest(cast(:ids as bigint[])) n(id)
+                                where m.thread_id=t.id and (m.meta->'note_context_ids' @> jsonb_build_array(n.id)
+                                  or jsonb_path_exists(m.meta, '$.note_writes[*] ? (@.note_id == $nid || @.source_note_ids[*] == $nid)',
+                                    jsonb_build_object('nid', n.id))
+                                  or jsonb_path_exists(m.meta, '$.tools[*] ? (@.card.kind == "note" && @.card.note_id == $nid)',
+                                    jsonb_build_object('nid', n.id))))""",
+                 u=db.uid(), ids=hidden_notes)
+        if changed_visibility or hidden_notes:
             starter.revoke_personal()
     return n
 
@@ -394,11 +457,21 @@ def pasted_attachment_id(message: dict) -> int | None:
 
 def extract_from_thread(thread_id: int) -> list[dict]:
     """구간에서 기억을 뽑아 적용하고, 그 구간의 요약·메모·찾는 낱말을 고쳐 적는다. 적용한 작업 목록을 돌려준다."""
-    if not enabled():
+    from . import starter
+
+    state = starter.privacy_state()
+    if not state or not state["memory_enabled"]:
         return []
-    th = db.one("select extracted_at, tainted, private, summary, notes from threads where id=:i and user_id=:u", i=thread_id, u=db.uid())
+    th = db.one("select extracted_at, tainted, private, summary, notes from threads where id=:i and user_id=:u and not closed",
+                i=thread_id, u=db.uid())
     if not th:
         return []
+
+    def current(*, lock: bool = False) -> bool:
+        privacy = starter.privacy_state(lock=lock)
+        return bool(privacy and privacy["memory_enabled"] and privacy["starter_revision"] == state["starter_revision"]
+                    and db.one("select id from threads where id=:i and user_id=:u and not closed", i=thread_id, u=db.uid()))
+
     th_private = bool(th["private"])
     msgs = db.q("select id, role, content, meta, created_at from messages where thread_id=:t order by id", t=thread_id)
     since = th["extracted_at"]
@@ -409,7 +482,8 @@ def extract_from_thread(thread_id: int) -> list[dict]:
     new_user = [m for m in new_messages if m["id"] not in pasted_ids]
     if not new_user:
         # 붙여 넣은 글만 있다면 추출 모델을 부르거나 기존 요약을 덮지 않는다.
-        db.q("update threads set extracted_at=:n where id=:i", i=thread_id, n=msgs[-1]["created_at"])
+        db.q("update threads set extracted_at=greatest(extracted_at, :n) where id=:i and user_id=:u and not closed",
+             i=thread_id, u=db.uid(), n=msgs[-1]["created_at"])
         return []
     new_ids = {m["id"] for m in new_user}
     lines = []
@@ -425,44 +499,51 @@ def extract_from_thread(thread_id: int) -> list[dict]:
             lines.append(f"비서(재료 아님, 맥락 참고용): {m['content'][:400]} {segments._card_facts(m['meta'])[:300]} {segments._shown(m['meta'], 400)}".rstrip())
     now = db.now_kst()
     forget_reqs = db.ukv_get("forget_requests", [])
+    model_input = (f"오늘: {now:%Y-%m-%d} ({db.WEEKDAYS[now.weekday()]}요일)\n\n현재 기억 목록:\n{_memory_listing()}\n\n"
+                   f"잊기로 한 것: {'; '.join(forget_reqs) if forget_reqs else '(없음)'}\n\n"
+                   f"지금까지의 메모: {th['notes'] or '(없음)'}\n\n"
+                   "대화('새 메시지'에서만 뽑는다):\n" + "\n".join(lines))
+    if not current():
+        return []
     out = get_llm().complete_json(
         instructions=EXTRACT_INSTRUCTIONS,
-        input=(f"오늘: {now:%Y-%m-%d} ({db.WEEKDAYS[now.weekday()]}요일)\n\n현재 기억 목록:\n{_memory_listing()}\n\n"
-               f"잊기로 한 것: {'; '.join(forget_reqs) if forget_reqs else '(없음)'}\n\n"
-               f"지금까지의 메모: {th['notes'] or '(없음)'}\n\n"
-               "대화('새 메시지'에서만 뽑는다):\n" + "\n".join(lines)),
+        input=model_input,
         schema=EXTRACT_SCHEMA,
         model=settings.llm_memory_model,
     )
-    # 이번에 처리하는 메시지와 같은 때에 사용자가 직접 저장한 기억은 추출이 무효로 만들 수 없다.
-    # (방금 "기억해 줘"로 저장한 것을 추출이 '중복'으로 보고 지워 버린 일이 있었다.)
-    window_start = min(m["created_at"] for m in new_user)
-    protected = {r["id"] for r in db.q(
-        """select id from memories where user_id=:u and provenance in ('user_said','user_edited') and created_at >= :s""",
-        u=db.uid(), s=window_start)}
-    applied = []
-    for op in out.get("ops", []):
-        if op["op"] == "add" and op["content"].strip():
-            before = db.one("select coalesce(max(id), 0) as m from memories")["m"]
-            new = remember(op["content"], op["kind"], "inferred", thread_id, confidence=0.8, person=op.get("person"),
-                           due=op.get("due"), follow_up_on=op.get("follow_up_on"), event_on=op.get("event_on"))
-            if new["id"] > before:
-                applied.append({"op": "add", "id": new["id"], "content": new["content"]})
-        elif op["op"] == "invalidate" and op.get("target_id") and int(op["target_id"]) not in protected:
-            # 잊어 달라는 말이 오간 대화에서는 무효 표시가 아니라 실제로 지운다(지운 내용이 '무효' 줄로 남지 않게).
-            gone = hard_delete(int(op["target_id"])) if th_private else invalidate(int(op["target_id"]), op.get("reason") or "새 대화와 모순")
-            if gone:
-                applied.append({"op": "invalidate", "id": op["target_id"], "reason": op.get("reason")})
-        elif op["op"] == "complete" and op.get("target_id"):
-            if complete(int(op["target_id"])):
-                applied.append({"op": "complete", "id": op["target_id"]})
-    # 처리한 마지막 메시지 시각까지만 '추출 완료'로 표시한다(추출 도중 들어온 새 메시지를 놓치지 않게).
-    # 구간의 요약, 메모, 찾는 낱말도 함께 적는다(app/segments.py 가 지난 이야기 목록과 찾기에 쓴다). 웹이나 자료를 읽은 구간은 위에서 비서의 말을 뺐으므로
-    # 선생님이 직접 한 말로만 만들어진다. 잊어 달라는 말이 오간 구간은 메모와 낱말을 남기지 않는다.
-    # 모델이 요약이나 메모를 비워 돌려주면 있던 것을 지우지 않는다(잊어 달라는 말이 오간 구간은 예외: 새로 쓴 것만 남긴다).
-    summary = (out.get("summary") or "").strip()[:200] or (None if th_private else th["summary"])
-    notes = None if th_private else ((out.get("notes") or "").strip()[:600] or th["notes"])
-    keywords = [] if th_private else [str(k).strip()[:30] for k in out.get("keywords") or [] if str(k).strip()][:8]
-    db.q("""update threads set extracted_at=:n, summary=:s, notes=:no, keywords=case when :has then cast(:k as jsonb) else keywords end where id=:i""",
-         i=thread_id, n=msgs[-1]["created_at"], s=summary, no=notes, k=db.jsonb(keywords), has=bool(keywords) or th_private)
-    return applied
+    # 모델 호출은 잠금 밖에서 한다. 그사이 잊기를 실행했으면 뽑은 결과를 버린다.
+    with db.transaction():
+        if not current(lock=True):
+            return []
+        # 이번에 처리하는 메시지와 같은 때에 사용자가 직접 저장한 기억은 추출이 무효로 만들 수 없다.
+        # (방금 "기억해 줘"로 저장한 것을 추출이 '중복'으로 보고 지워 버린 일이 있었다.)
+        window_start = min(m["created_at"] for m in new_user)
+        protected = {r["id"] for r in db.q(
+            """select id from memories where user_id=:u and provenance in ('user_said','user_edited') and created_at >= :s""",
+            u=db.uid(), s=window_start)}
+        applied = []
+        for op in out.get("ops", []):
+            if op["op"] == "add" and op["content"].strip():
+                before = db.one("select coalesce(max(id), 0) as m from memories")["m"]
+                new = remember(op["content"], op["kind"], "inferred", thread_id, confidence=0.8, person=op.get("person"),
+                               due=op.get("due"), follow_up_on=op.get("follow_up_on"), event_on=op.get("event_on"))
+                if new["id"] > before:
+                    applied.append({"op": "add", "id": new["id"], "content": new["content"]})
+            elif op["op"] == "invalidate" and op.get("target_id") and int(op["target_id"]) not in protected:
+                # 잊어 달라는 말이 오간 대화에서는 무효 표시가 아니라 실제로 지운다(지운 내용이 '무효' 줄로 남지 않게).
+                gone = hard_delete(int(op["target_id"])) if th_private else invalidate(int(op["target_id"]), op.get("reason") or "새 대화와 모순")
+                if gone:
+                    applied.append({"op": "invalidate", "id": op["target_id"], "reason": op.get("reason")})
+            elif op["op"] == "complete" and op.get("target_id"):
+                if complete(int(op["target_id"])):
+                    applied.append({"op": "complete", "id": op["target_id"]})
+        # 처리한 마지막 메시지 시각까지만 '추출 완료'로 표시한다(추출 도중 들어온 새 메시지를 놓치지 않게).
+        # 구간의 요약, 메모, 찾는 낱말도 함께 적는다(app/segments.py 가 지난 이야기 목록과 찾기에 쓴다). 웹이나 자료를 읽은 구간은 위에서 비서의 말을 뺐으므로
+        # 선생님이 직접 한 말로만 만들어진다. 잊어 달라는 말이 오간 구간은 메모와 낱말을 남기지 않는다.
+        # 모델이 요약이나 메모를 비워 돌려주면 있던 것을 지우지 않는다(잊어 달라는 말이 오간 구간은 예외: 새로 쓴 것만 남긴다).
+        summary = (out.get("summary") or "").strip()[:200] or (None if th_private else th["summary"])
+        notes = None if th_private else ((out.get("notes") or "").strip()[:600] or th["notes"])
+        keywords = [] if th_private else [str(k).strip()[:30] for k in out.get("keywords") or [] if str(k).strip()][:8]
+        db.q("""update threads set extracted_at=:n, summary=:s, notes=:no, keywords=case when :has then cast(:k as jsonb) else keywords end where id=:i and user_id=:u""",
+             i=thread_id, u=db.uid(), n=msgs[-1]["created_at"], s=summary, no=notes, k=db.jsonb(keywords), has=bool(keywords) or th_private)
+        return applied

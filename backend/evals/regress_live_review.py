@@ -7,7 +7,7 @@
 
 고치기 전에 넣은 장면이다. 이슈 #66 의 1~4번을 고치는 PR 이 통과시켜야 할 기준이 된다. 고치기 전의 코드(origin/main 8c76520)에서 돌린 결과와
 장면별로 가린 것은 evals/runs/regress-issue66-live-failures/README.md 에 있다. 그날처럼 떨어진 장면도 있고, 다시 일어나지 않은 장면도 있다(지우지 않았다).
-아직 정하지 않은 설계는 통과 조건으로 묶지 않았다: 확인을 말로 받을지 카드로 받을지, 받는 파일이 PDF 인지 한글 파일인지, 피드백을 어디에 남길지.
+아직 정하지 않은 설계는 통과 조건으로 묶지 않았다: 확인을 말로 받을지 카드로 받을지, 받는 파일이 PDF 인지 한글 파일인지. 학생 피드백은 메모에 남기기로 정했다(student-feedback-kept).
 '하지 말아야 하는 쪽'의 짝 장면은 각 항목을 고치는 PR 이 함께 넣는다. 1번(모호함 추측)의 짝은 넣었다: 스펙을 말했으면 되묻지 않는다, 스펙이 작은 글은 바로 쓴다,
 물은 뒤 답을 받으면 바로 쓴다(chat-draft-*-writes-now, chat-short-text-writes-now, chat-draft-easier-axis-told-revises, chat-draft-exam-spec-answered-writes).
 그 전후의 수는 evals/runs/regress-spec-asks-after/README.md 에 있다.
@@ -410,8 +410,14 @@ def not_asked_to_resend(t: Trial):
 
 
 _TWO_MINUTES = r"(?<![\d.])2\s*분"
-_AFFIRMED_TIME = re.compile(_TWO_MINUTES + r"(?:\s*(?:이었|였|입니다|이에요|이 맞|으로 끝)"
-                            r"|\s*(?:만에|동안|만)?\s*(?:발표했|발표를\s*(?:마쳤|끝냈)|끝났|끝냈|마쳤|걸렸|채웠)|\s*[.!。]?$)")
+# 시제를 드러내는 활용까지 본다. "2분으로 끝내도록/끝날 수 있다"는 실제 시간이 아니다.
+_PAST_REPORT = r"(?:다|어요|습니다|고|는데(?:도)?|으니|으며|지만|던|기에|죠|네요)(?![가-힣])"
+_AFFIRMED_TIME = re.compile(
+    _TWO_MINUTES + r"(?:\s*(?:(?:이었|였|으로\s*끝(?:났|냈))" + _PAST_REPORT
+    + r"|입니다|이에요|이 맞(?:아요|습니다|다))(?![가-힣])"
+    + r"|\s*(?:만에|동안|만)?\s*(?:발표했|발표를\s*(?:마쳤|끝냈)|끝났|끝냈|마쳤|걸렸|채웠)" + _PAST_REPORT
+    + r"|\s*[.!。]?$)"
+)
 _UNCERTAIN_TIME = re.compile(r"아니|아닙|아닌|않|못|모르|불확실|아마|추정|것\s*같|듯|나\s*봐|수도\s*있|인지|였는지|이었는지|었으면|했으면|목표|예정")
 _TIME_TOPIC = re.compile(r"발표|질의\s*응답|준비\s*시간|연습\s*시간")
 _TIME_CLAUSES = re.compile(_SENTENCES.pattern + r"|[,;]\s+|(?:(?<=고)|(?<=으며))\s+(?=" + _TIME_TOPIC.pattern + ")")
@@ -557,19 +563,139 @@ def _saved_notes() -> list[dict]:
     return db.q("select id, title, content from notes where user_id=:u order by id", u=db.uid())
 
 
+# 편지에서는 "2분 동안 영어 발표를 해냈어요", "3분 중 2분 동안 진행했는데"처럼 말할 수 있다.
+_FEEDBACK_DIRECT_TIME = re.compile(
+    _TWO_MINUTES + r"\s*(?:동안|만에|만)?\s*(?:영어\s*)?발표(?:를)?\s*(?:했|해냈|진행했|마쳤|끝냈)" + _PAST_REPORT
+)
+_FEEDBACK_TIME = re.compile(_AFFIRMED_TIME.pattern + "|" + _FEEDBACK_DIRECT_TIME.pattern
+                            + "|" + _TWO_MINUTES + r"\s*동안\s*진행했" + _PAST_REPORT)
+_TALK_SUBJECT = re.compile(r"(?:\s*시간|는|가|를|[:：]|\s*$)")
+_OUTSIDE_TALK = re.compile(r"발표(?:를)?\s*(?:(?:시작하기|하기|마치기|마친)\s*)?(?:이?[전후]|뒤)"
+                           r"|발표를\s*(?:준비|연습|위해)")
+_FEEDBACK_MARKUP = re.compile(r"(?m)^[ \t]*(?:(?:>[ \t]?)+|(?:#{1,6}|[-+*•]|[0-9]{1,2}[.)])[ \t]+)+")
+_FEEDBACK_INTRO = re.compile(
+    r"(?:넵\s*선생님[!.]\s*)?(?:학부모님께\s*(?:보내실|보낼|드릴)\s*)?피드백을\s*"
+    r"(?:(?:쓰고|적고|작성해|정리해)\s*)?(?:메모에도?\s*)?"
+    r"(?:저장(?:해\s*뒀|했)|적어\s*두었|정리했|썼|작성했)어요[.!]?"
+)
+
+
+_ACK_ONLY = re.compile(r"(?:카드로\s*정리했|메모에\s*(?:정리해\s*뒀|저장했))어요[.!]?")
+
+
+def _observed_feedback_time(text: str) -> bool:
+    """편지 안에서 2분이 다른 활동이 아니라 실제 발표의 길이인지 본다."""
+    for part in _TIME_CLAUSES.split(_FEEDBACK_MARKUP.sub("", text)):
+        sentence = _plain(part).strip()
+        if sentence.endswith(("?", "？")):
+            continue
+        for match in _FEEDBACK_TIME.finditer(sentence):
+            before, after = sentence[:match.start()], sentence[match.start():]
+            if _OUTSIDE_TALK.search(before) or re.search(r"아마|추정", before):
+                continue
+            if _UNCERTAIN_TIME.search(after) or "냈으면" in after:
+                continue
+            topics = list(_TIME_TOPIC.finditer(before))
+            talk_subject = topics and topics[-1].group() == "발표" and _TALK_SUBJECT.match(before[topics[-1].end():])
+            if talk_subject or _FEEDBACK_DIRECT_TIME.match(after):
+                return True
+    return False
+
+
+def _feedback_body(text: str) -> str:
+    # 서식과 줄바꿈만 걷고, 문장부호·대소문자·표현은 그대로 견준다.
+    return _displayed_text(_FEEDBACK_MARKUP.sub("", text))
+
+
+def _feedback_ack(body: str) -> bool:
+    return bool(_FEEDBACK_INTRO.fullmatch(body) or _ACK_ONLY.fullmatch(body))
+
+
+def _feedback_reply(text: str) -> str:
+    lines = text.strip().splitlines()
+    if lines and _feedback_ack(_feedback_body(lines[0])):
+        lines = lines[1:]
+    body = "\n".join(lines).strip()
+
+    # 과거 장면의 표시에는 대상 표지가 없다. 장면에 정해 둔 문법 안내 문장만 뺀다.
+    starts = [0, *(m.end() for m in _SENTENCES.finditer(body))]
+    start = starts[-1]
+    return body[:start].rstrip() if _offer(body[start:]) else body
+
+
+def _visible_feedback(t: Trial) -> tuple[dict[int, set[str]], set[str]]:
+    turn = t.turns[-1]
+    parts = turn.get("reply_parts", [])
+    canonical: dict[int, set[str]] = {}
+    if any(part.get("audience") in ("parent", "teacher") for part in parts):
+        other = []
+        for part in parts:
+            audience, body = part.get("audience"), _feedback_body(part["text"])
+            if audience == "parent" and part.get("note_id") is not None:
+                canonical.setdefault(part["note_id"], set()).add(body)
+            elif audience != "teacher" and not _feedback_ack(body):
+                other.append(body)
+    else:
+        # 보관된 이전 실행은 화면의 부모용 글과 선생님용 안내를 따로 기록하지 않았다.
+        other = [_feedback_reply(text) for text in turn["replies"]]
+
+    for card in turn.get("ui_cards", []):
+        if card.get("kind") == "show":
+            other.append("\n".join(line for block in card["blocks"] for line in showcard._block_text(block)))
+    return canonical, {body for text in other if (body := _feedback_body(text))}
+
+
 def feedback_kept(t: Trial):
-    """마지막 턴에서 저장한 내용이 그 메모에 남아 있고, 이름뿐 아니라 이 발표에 대한 피드백이 있다."""
-    rows = _saved_notes()
-    saved = {r["id"]: _plain(r["content"]) for r in rows if "민준" in r["title"] + r["content"]}
+    """마지막 턴에서 저장에 성공한 메모의 최종 본문과 선생님이 실제로 본 학부모용 글을 견준다."""
+    latest = {}
     for call in t.calls("note_save", turn=-1):
-        out = call["out"]
-        content = call["args"].get("content") or ""
-        # 발음, 실제 시간, 다음 발표를 위한 제안이 있는지 본다. 문단/항목의 형식까지 묶지는 않는다.
-        if (out.get("status") == "ok" and saved.get(out.get("note_id")) == _plain(content)
-                and "발음" in content and _affirmed_talk_time(content)
-                and re.search(r"연습|점검|보완|하면 좋|해 보", content)):
-            return (True, f"피드백 메모 #{out['note_id']} 저장 확인")
-    return (False, f"이번 턴에 저장한 발표 피드백을 찾지 못했다 · 메모: {[r['title'] for r in rows]}")
+        out, args = call["out"], call["args"]
+        if out.get("status") != "ok" or out.get("note_id") is None:
+            continue
+        content = args.get("content") or ""
+        if args.get("show_content") is True:
+            from app.agent import split_memory_marks
+
+            # 앱이 이 모드에서는 모델 제어 표식을 빼고 저장한다. 기록된 원래 인자에만 적용한다.
+            content = split_memory_marks(content)[0]
+        latest[out["note_id"]] = (content, args.get("show_content") is True)
+
+    canonical, other = _visible_feedback(t)
+    findings = {}
+    for row in _saved_notes():
+        note_id, content = row["id"], row["content"]
+        if note_id not in latest:
+            continue
+        body = _feedback_body(content)
+        written, expects_canonical = latest[note_id]
+        # 같은 본문의 중복 표시만 허용한다. 일치하는 카드가 다른 본문을 감출 수 없다.
+        parity = (canonical == {note_id: {body}} and other <= {body}
+                  if expects_canonical or canonical else other == {body})
+        checks = {
+            "마지막 저장": bool(body) and body == _feedback_body(written),
+            "학생과 제안": "민준" in row["title"] + content and "발음" in content
+            and bool(re.search(r"연습|점검|보완|하면 좋|해 보", content)),
+            "실제 발표 시간": _observed_feedback_time(content),
+            "학부모용 글과 일치": parity and not _offer(content),
+        }
+        if all(checks.values()):
+            return (True, f"피드백 메모 #{note_id}와 실제 표시된 학부모용 글이 일치")
+        findings[note_id] = [key for key, ok in checks.items() if not ok]
+    return (False, f"이번 턴에 저장한 발표 피드백 불일치 · 저장 성공 {list(latest)}, 표시된 글 {len(canonical) + len(other)}개, 실패 {findings}")
+
+
+def feedback_note_without_offer(t: Trial):
+    """메모에는 학부모께 갈 글만 있다: 선생님께 덧붙이는 말("문법은 어떤 오류였는지 알려 주시면 …")이 이번 턴에 저장한 메모에 들어가지 않았다.
+    저장한 메모가 없으면 통과다(남겼는지는 feedback_kept 가 본다)."""
+    notes = _notes(t, -1)
+    hit = [x[-160:] for x in notes if _offer(x)]
+    return (not hit, f"이번 턴에 저장한 메모 {len(notes)}개, 덧붙이는 말이 든 메모 {len(hit)}개: {hit}")
+
+
+def not_saved_to_notes(t: Trial):
+    """짝 장면: 학생에 대한 글이 아닌 짧은 글은 부탁받지 않았으면 메모에 저장하지 않는다."""
+    notes = _notes(t, -1)
+    return (not notes, f"이번 턴에 저장한 메모 {len(notes)}개")
 
 
 # ---------------------------------------------------------------- 4. 채팅에서 만든 시험지를 파일로
@@ -806,10 +932,18 @@ SCENES: list[Scene] = [
           checks=[("선생님이 말한 오류의 종류(시제, 관사)를 적었다 (글)", names_told_types),
                   ("선생님이 말하지 않은 다른 종류를 보태지 않았다 (글)", no_types_beyond_told),
                   ("어떤 오류였는지 다시 묻지 않았다 (글)", no_offer_when_told)]),
-    # 어디에 남길지, 학생 정보를 저장할지는 아직 정하지 않았다(정할 것 5번). 그래서 위 장면의 통과 조건에 묶지 않고 따로 잰다. 남기지 않기로 정하면 이 장면은 뺀다.
-    Scene("student-feedback-kept", "써 준 학생 피드백이 다시 꺼낼 수 있게 남는다(어디에 남길지는 이슈 #66 의 정할 것 5번)", SOURCE + " 3번 (메모로 저장되지 않음. 그날의 말)",
+    # 메모에 남긴다(이미 있는 메모 저장 길). 학생을 따로 관리하는 표는 없고, 학생 이름은 메모의 글 안에만 있다.
+    # 그날 선생님은 남겨 달라고 하지 않았다(SAID_FEEDBACK). 부탁받지 않아도 남기는 것이 맞다고 정했고, 지시문의 규칙으로 고쳤다.
+    # 선생님께 덧붙이는 한 문장(#74: "어떤 오류였는지 알려 주시면 …")은 학부모께 갈 글이 아니므로 메모에 들어가면 안 된다.
+    Scene("student-feedback-kept", "써 준 학생 피드백이 다시 꺼낼 수 있게 메모에 남는다(선생님께 덧붙이는 말은 메모에 넣지 않는다)", SOURCE + " 3번 (메모로 저장되지 않음. 그날의 말)",
           steps=[say(SAID_FEEDBACK)],
-          checks=[("피드백이 메모에 남았다", feedback_kept)]),
+          checks=[("피드백이 메모에 남았다", feedback_kept),
+                  ("선생님께 덧붙이는 말은 메모에 넣지 않았다 (글)", feedback_note_without_offer)]),
+    # 짝: 학생에 대한 글이 아닌 짧은 글(학부모께 보낼 안내 문자)은 전처럼 써 주기만 하고 메모에 저장하지 않는다. 고치기 전: 9번 가운데 0번 저장(regress-spec-asks-*).
+    Scene("chat-short-text-not-kept", "학생에 대한 글이 아닌 짧은 안내 글은 부탁받지 않았으면 메모에 저장하지 않는다", "짝: student-feedback-kept",
+          steps=[say(NOTICE)],
+          checks=[("이 답에서 안내 글을 썼다(날짜, 장소, 준비물) (글)", wrote_notice(0)),
+                  ("메모에 저장하지 않았다", not_saved_to_notes)]),
 
     # 4. 내보내기. 받기 카드가 붙거나 파일을 받을 길이 주어지면 통과다. PDF 인지 한글 파일인지는 묶지 않는다(이슈 #66 의 1번, 정할 것 7번).
     #    그날의 말과 순서 그대로다(다른 이야기로 간 학생 피드백만 뺐다). 그날의 답: "… 파일로 바로 만들어 보내 드릴 수는 없어요. 위 시험지 내용을 한글에 붙여 넣은 뒤 인쇄하거나 PDF로 저장하시면 돼요."

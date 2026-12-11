@@ -62,11 +62,36 @@ def _new_address(ctx: Ctx, urls: list[str]) -> bool:
 
 # ---------------------------------------------------------------- 기억
 
-def _remember(ctx: Ctx, a: dict) -> dict:
-    if not memory.enabled():
+def _note_context_visible(ids: set[int]) -> bool:
+    """기억/메모를 쓰기 직전, 같은 잠금에서 이전에 읽은 메모가 아직 보이는지 확인한다."""
+    return not ids or len(db.q("select id from notes where user_id=:u and id=any(:ids) and not context_hidden",
+                               u=db.uid(), ids=list(ids))) == len(ids)
+
+
+def _memory_write_error(ctx: Ctx) -> dict | None:
+    """트랜잭션에서 같은 사용자 잠금을 잡아 쓰기에 앞서 기억의 공개 범위를 확인한다."""
+    from . import starter
+
+    privacy = starter.privacy_state(lock=True)
+    if not privacy or not privacy["memory_enabled"]:
         return {"status": "error", "message": "사용자가 기억 기능을 꺼 두었어요.", "ui_summary": "기억 기능이 꺼져 있어요"}
-    m = memory.remember(a["content"], a.get("kind", "preference"), "user_said", ctx.thread_id,
-                        person=a.get("person"), due=a.get("due"), follow_up_on=a.get("follow_up_on"), event_on=a.get("event_on"))
+    if ctx.privacy_revision is not None and privacy["starter_revision"] != ctx.privacy_revision:
+        return {"status": "error", "message": "기억 설정이 바뀌어 이전 맥락을 기억하지 않았어요.", "ui_summary": "기억하지 못했어요"}
+    if ctx.thread_id and not db.one("select id from threads where id=:t and user_id=:u and not closed",
+                                    t=ctx.thread_id, u=db.uid()):
+        return {"status": "error", "message": "닫힌 이야기에서는 기억하지 않아요.", "ui_summary": "기억하지 못했어요"}
+    if not _note_context_visible(ctx.note_context_ids):
+        return {"status": "error", "message": "더 이상 볼 수 없는 메모의 맥락은 기억하지 않았어요.", "ui_summary": "기억하지 못했어요"}
+    return None
+
+
+def _remember(ctx: Ctx, a: dict) -> dict:
+    with db.transaction():
+        if error := _memory_write_error(ctx):
+            return error
+        m = memory.remember(a["content"], a.get("kind", "preference"), "user_said", ctx.thread_id,
+                            person=a.get("person"), due=a.get("due"), follow_up_on=a.get("follow_up_on"), event_on=a.get("event_on"),
+                            source_note_ids=ctx.note_context_ids)
     return {"status": "ok", "memory_id": m["id"], "ui_summary": f"기억했어요: {m['content']}",
             "ui_card": {"kind": "memory", "title": "기억해 둘게요", "body": m["content"]},
             "undo": {"kind": "memory", "id": m["id"]}}
@@ -95,15 +120,19 @@ register(ToolSpec(
 def _mem_update(ctx: Ctx, a: dict) -> dict:
     mid = int(a["memory_id"])
     done = []
-    if a.get("status") == "done" and memory.complete(mid):
-        done.append("완료로 표시")
-    if a.get("due") and memory.set_meta(mid, due=a["due"][:10]):
-        done.append(f"마감을 {a['due'][:10]} 로")
-    if a.get("content"):
-        new = memory.edit(mid, a["content"])
-        if new:
-            done.append("내용 수정")
-            mid = new["id"]
+    with db.transaction():
+        if error := _memory_write_error(ctx):
+            return error
+        if any(m["id"] == mid for m in memory.active()):
+            if a.get("status") == "done" and memory.complete(mid):
+                done.append("완료로 표시")
+            if a.get("due") and memory.set_meta(mid, due=a["due"][:10]):
+                done.append(f"마감을 {a['due'][:10]} 로")
+            if a.get("content"):
+                new = memory.edit(mid, a["content"], source_note_ids=ctx.note_context_ids)
+                if new:
+                    done.append("내용 수정")
+                    mid = new["id"]
     if not done:
         return {"status": "error", "message": "그 기억을 찾지 못했거나 바꿀 것이 없어요.", "ui_summary": "그 기억을 찾지 못했어요"}
     return {"status": "ok", "memory_id": mid, "ui_summary": f"기억을 고쳤어요: {', '.join(done)}"}
@@ -122,6 +151,9 @@ register(ToolSpec(
 
 
 def _forget(ctx: Ctx, a: dict) -> dict:
+    if any(0 < len(term.strip()) < 2 for term in (a.get("exact_terms") or [])):
+        return {"status": "error", "message": "한 글자만으로는 잊을 대상을 구별하기 어려워요. 어느 메모나 이야기인지, 또는 더 구체적인 표현으로 알려 주세요.",
+                "ui_summary": "잊을 대상을 더 구체적으로 알려 주세요"}
     ids = [int(i) for i in (a.get("memory_ids") or [])]
     n = memory.forget(ids, a["what"], ctx.thread_id, rewrites=a.get("rewrites"), exact_terms=a.get("exact_terms"))
     return {"status": "ok", "deleted": n, "ui_summary": f"잊었어요: {a['what']}",
@@ -510,26 +542,61 @@ register(ToolSpec(
 
 
 def _note_save(ctx: Ctx, a: dict) -> dict:
-    if a.get("note_id"):
-        row = db.one("update notes set title=:t, content=:c, updated_at=:n where id=:i and user_id=:u returning id, title",
-                     t=a["title"], c=a["content"], n=db.now(), i=int(a["note_id"]), u=db.uid())
-        if not row:
-            return {"status": "error", "message": "그 메모를 찾지 못했어요.", "ui_summary": "그 메모를 찾지 못했어요"}
-        return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모를 고쳤어요 · {row['title']}",
-                "ui_card": {"kind": "note", "title": "메모를 고쳤어요", "note_id": row["id"], "name": row["title"]}}
-    row = db.one("insert into notes (user_id, title, content, created_at, updated_at) values (:u,:t,:c,:n,:n) returning id, title",
-                 u=db.uid(), t=a["title"], c=a["content"], n=db.now())
-    return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모에 정리해 뒀어요 · {row['title']}",
-            "ui_card": {"kind": "note", "title": "메모에 정리해 뒀어요", "note_id": row["id"], "name": row["title"]},
-            "undo": {"kind": "note", "id": row["id"]}}
+    from . import starter
+
+    content = a["content"]
+    if a.get("show_content") is True:
+        from .agent import split_memory_marks
+
+        if not isinstance(content, str) or not isinstance(a.get("teacher_followup", ""), str):
+            return {"status": "error", "message": "본문과 선생님께 덧붙이는 말은 글로 적어 주세요."}
+        # The same parent-facing body is stored and emitted; model control marks are not part of it.
+        content = split_memory_marks(content)[0]
+        if not content.strip():
+            return {"status": "error", "message": "보여 드릴 본문이 비어 있어 메모를 저장하지 않았어요."}
+    with db.transaction():
+        privacy = starter.privacy_state(lock=True)
+        if ctx.privacy_revision is not None and privacy["starter_revision"] != ctx.privacy_revision:
+            return {"status": "error", "message": "기억 설정이 바뀌어 이전 맥락으로 메모를 저장하지 않았어요.", "ui_summary": "메모를 저장하지 못했어요"}
+        if ctx.thread_id and not db.one("select id from threads where id=:t and user_id=:u and not closed",
+                                        t=ctx.thread_id, u=db.uid()):
+            return {"status": "error", "message": "닫힌 이야기에는 메모를 저장하지 않아요.", "ui_summary": "메모를 저장하지 못했어요"}
+        if not _note_context_visible(ctx.note_context_ids):
+            return {"status": "error", "message": "더 이상 볼 수 없는 메모의 맥락은 저장하지 않았어요.", "ui_summary": "메모를 저장하지 못했어요"}
+        def record_dependencies(note_id: int) -> None:
+            if ctx.thread_id:
+                # Exact write provenance commits with the note, even before the assistant message exists.
+                pair = [{"note_id": note_id, "source_note_ids": sorted(ctx.note_context_ids - {note_id})}]
+                db.q("""update messages set meta=jsonb_set(coalesce(meta, '{}'::jsonb), '{note_writes}',
+                            coalesce(meta->'note_writes', '[]'::jsonb) || cast(:pairs as jsonb))
+                        where id=(select max(id) from messages where thread_id=:t)""",
+                     t=ctx.thread_id, pairs=db.jsonb(pair))
+        if a.get("note_id"):
+            row = db.one("update notes set title=:t, content=:c, source_thread_id=:th, updated_at=:n where id=:i and user_id=:u and not context_hidden returning id, title",
+                         t=a["title"], c=content, th=ctx.thread_id, n=db.now(), i=int(a["note_id"]), u=db.uid())
+            if not row:
+                return {"status": "error", "message": "그 메모를 찾지 못했어요.", "ui_summary": "그 메모를 찾지 못했어요"}
+            record_dependencies(row["id"])
+            return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모를 고쳤어요 · {row['title']}",
+                    "ui_card": {"kind": "note", "title": "메모를 고쳤어요", "note_id": row["id"], "name": row["title"]}}
+        row = db.one("insert into notes (user_id, title, content, source_thread_id, created_at, updated_at) values (:u,:t,:c,:th,:n,:n) returning id, title",
+                     u=db.uid(), t=a["title"], c=content, th=ctx.thread_id, n=db.now())
+        record_dependencies(row["id"])
+        return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모에 정리해 뒀어요 · {row['title']}",
+                "ui_card": {"kind": "note", "title": "메모에 정리해 뒀어요", "note_id": row["id"], "name": row["title"]},
+                "undo": {"kind": "note", "id": row["id"]}}
 
 
 register(ToolSpec(
     name="note_save", version="v1", tier="T1", side_effect=True,
-    description="사용자가 나중에 다시 볼 목록이나 정리(장보기 목록, 준비물, 여행 계획, 회의 안건)를 메모로 저장한다. "
-                "그런 것을 만들어 주었으면 묻지 않고 저장해 둔다. 고칠 때는 note_id 를 넣어 전체 내용을 다시 쓴다. content 는 마크다운.",
+    description="사용자가 나중에 다시 볼 목록이나 정리(장보기 목록, 준비물, 여행 계획, 회의 안건)와 학생 한 명에 대해 써 준 글(학생 피드백)을 메모로 저장한다. "
+                "그런 것을 만들어 주었으면 묻지 않고 저장해 둔다. 고칠 때는 note_id 를 넣어 전체 내용을 다시 쓴다. content 는 마크다운. "
+                "학생 피드백은 show_content=true 로 이 답의 마지막 도구로 저장한다. 저장된 본문을 앱이 그대로 보여 주고 답을 마친다. 다른 도구의 결과를 먼저 확인하고 이 호출은 따로 한다. "
+                "본문을 먼저 답이나 show_card 로 쓰지 않는다. 선생님께만 덧붙일 말은 teacher_followup 에 따로 쓴다.",
     parameters={"type": "object", "properties": {
-        "title": {"type": "string"}, "content": {"type": "string"}, "note_id": {"type": "integer"}},
+        "title": {"type": "string"}, "content": {"type": "string"}, "note_id": {"type": "integer"},
+        "show_content": {"type": "boolean", "description": "저장된 본문을 그대로 답으로 보여 주고 이 턴을 마친다. 다른 요청을 모두 처리한 뒤 마지막에 쓴다"},
+        "teacher_followup": {"type": "string", "description": "show_content 일 때 본문 뒤에 선생님께만 덧붙이는 말. 메모에는 저장하지 않는다"}},
         "required": ["title", "content"]},
     handler=_note_save,
     preview=lambda a: f"메모 저장: {a.get('title')}",
@@ -537,7 +604,7 @@ register(ToolSpec(
 
 
 def _note_get(ctx: Ctx, a: dict) -> dict:
-    row = db.one("select id, title, content, updated_at from notes where id=:i and user_id=:u", i=int(a["note_id"]), u=db.uid())
+    row = db.one("select id, title, content, updated_at from notes where id=:i and user_id=:u and not context_hidden", i=int(a["note_id"]), u=db.uid())
     if not row:
         return {"status": "error", "message": "그 메모를 찾지 못했어요.", "ui_summary": "그 메모를 찾지 못했어요"}
     return {"status": "ok", "note": {"id": row["id"], "title": row["title"], "content": row["content"]},

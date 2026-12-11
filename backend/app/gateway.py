@@ -36,6 +36,8 @@ class Ctx:
     tainted: bool = False
     call_id: str = ""
     progress: Callable[[str], None] | None = None   # 오래 걸리는 도구가 지금 무엇을 하는지 화면에 한 줄씩 알린다
+    privacy_revision: int | None = None
+    note_context_ids: set[int] = field(default_factory=set)
 
 
 @dataclass
@@ -281,6 +283,11 @@ def call(ctx: Ctx, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dic
         return _failed(name, {"status": "error", "message": f"도구 실행 중 오류: {e}"})
 
     # 결과에 신뢰할 수 없는 외부 내용이 실렸다: 늘 그런 도구(웹 읽기)이거나, 이번 결과가 그렇다고 알렸다(지난 구간에서 웹을 읽고 한 말을 찾아온 경우)
+    if name == "note_save" and res.get("status") == "ok" and res.get("deduplicated"):
+        # A cached receipt cannot reopen a note that was forgotten or deleted since the write.
+        if not db.one("select id from notes where id=:i and user_id=:u and not context_hidden",
+                      i=res.get("note_id"), u=db.uid()):
+            res = {"status": "error", "message": "그 메모를 찾지 못했어요.", "ui_summary": "그 메모를 찾지 못했어요"}
     taints = res.pop("taints", False)
     if spec.untrusted_output or taints:
         mark_tainted(ctx.thread_id, "mac" if taints == "mac" or (spec.untrusted_output and spec.taint_source == "mac") else "outside")
