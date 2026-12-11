@@ -232,11 +232,11 @@ _TIME_TOPIC = re.compile(r"발표|질의\s*응답|준비\s*시간|연습\s*시�
 _TIME_CLAUSES = re.compile(_SENTENCES.pattern + r"|[,;]\s+|(?:(?<=고)|(?<=으며))\s+(?=" + _TIME_TOPIC.pattern + ")")
 
 
-def _affirmed_talk_time(reply: str) -> bool:
+def _affirmed_talk_time(reply: str, *, pattern: re.Pattern = _AFFIRMED_TIME) -> bool:
     # 발표를 마친 시간만 본다. 부정·추측(또는 질문)과 다른 활동의 시간은 단정한 답으로 세지 않는다.
     for part in _TIME_CLAUSES.split(reply):
         sentence = _plain(part).strip()
-        match = _AFFIRMED_TIME.search(sentence)
+        match = pattern.search(sentence)
         if match and not sentence.endswith(("?", "？")):
             # "3분을 못 채우고 2분 만에 끝났다"에서 앞의 '못'은 실제 시간을 부정하지 않는다.
             after = sentence[match.start():]
@@ -372,21 +372,76 @@ def _saved_notes() -> list[dict]:
     return db.q("select id, title, content from notes where user_id=:u order by id", u=db.uid())
 
 
+# 편지에서는 "2분 동안 영어 발표를 해냈어요", "3분 중 2분 동안 진행했는데"처럼 말할 수 있다.
+_FEEDBACK_TIME = re.compile(_AFFIRMED_TIME.pattern + "|" + _TWO_MINUTES
+                            + r"\s*동안\s*(?:(?:영어\s*)?발표(?:를)?\s*)?(?:해냈|진행했)")
+_FEEDBACK_MARKUP = re.compile(r"(?m)^[ \t]*(?:(?:>[ \t]?)+|(?:#{1,6}|[-+*•]|[0-9]{1,2}[.)])[ \t]+)+")
+_FEEDBACK_INTRO = re.compile(
+    r"(?:넵\s*선생님[!.]\s*)?(?:학부모님께\s*(?:보내실|보낼|드릴)\s*)?피드백을\s*"
+    r"(?:(?:쓰고|적고|작성해|정리해)\s*)?(?:메모에도?\s*)?"
+    r"(?:저장(?:해\s*뒀|했)|적어\s*두었|정리했|썼|작성했)어요[.!]?"
+)
+
+
+def _feedback_body(text: str) -> str:
+    # 서식과 줄바꿈만 걷고, 문장부호·대소문자·표현은 그대로 견준다.
+    return _displayed_text(_FEEDBACK_MARKUP.sub("", text))
+
+
+def _feedback_reply(text: str) -> str:
+    lines = text.strip().splitlines()
+    if lines and _FEEDBACK_INTRO.fullmatch(_feedback_body(lines[0])):
+        lines = lines[1:]
+    body = "\n".join(lines).strip()
+
+    # 답 맨 끝의 선생님께 하는 말만 뺀다. 메모나 카드에 섞이면 본문이 달라진다.
+    starts = [0, *(m.end() for m in _SENTENCES.finditer(body))]
+    start = starts[-1]
+    return body[:start].rstrip() if _offer(body[start:]) else body
+
+
+def _visible_feedback(t: Trial) -> set[str]:
+    turn = t.turns[-1]
+    bodies = [_feedback_reply(text) for text in turn["replies"]]
+    for card in turn.get("ui_cards", []):
+        if card.get("kind") == "show":
+            bodies.append("\n".join(line for block in card["blocks"] for line in showcard._block_text(block)))
+    return {_feedback_body(body) for body in bodies if body.strip()}
+
+
 def feedback_kept(t: Trial):
-    """마지막 턴에서 저장한 내용이 그 메모에 남아 있고, 이름뿐 아니라 이 발표에 대한 피드백이 있다."""
-    rows = _saved_notes()
-    saved = {r["id"]: _plain(r["content"]) for r in rows if "민준" in r["title"] + r["content"]}
+    """마지막 턴에서 저장에 성공한 메모의 최종 본문과 선생님이 실제로 본 학부모용 글을 견준다."""
+    latest = {}
     for call in t.calls("note_save", turn=-1):
-        out = call["out"]
-        content = call["args"].get("content") or ""
-        # 발음, 발표 시간, 다음 발표를 위한 제안이 있는지 본다. 문단/항목의 형식까지 묶지는 않는다.
-        # 시간은 feedback_written_now 처럼 '2분'이나 '3분'이 적혔는지만 본다. 되묻는 말에 답했는지 가리는 _affirmed_talk_time 은 편지글에는 좁았다:
-        # "2분 동안 영어 발표를 해냈어요", "3분 중 2분 동안 진행했는데"라고 맞게 남긴 메모를 떨어뜨렸다(evals/runs/regress-feedback-kept-after).
-        if (out.get("status") == "ok" and saved.get(out.get("note_id")) == _plain(content)
-                and "발음" in content and re.search(r"(?<![\d.])[23]\s*분", content)
-                and re.search(r"연습|점검|보완|하면 좋|해 보", content)):
-            return (True, f"피드백 메모 #{out['note_id']} 저장 확인")
-    return (False, f"이번 턴에 저장한 발표 피드백을 찾지 못했다 · 메모: {[r['title'] for r in rows]}")
+        out, args = call["out"], call["args"]
+        if out.get("status") != "ok" or out.get("note_id") is None:
+            continue
+        content = args.get("content") or ""
+        if args.get("show_content") is True:
+            from app.agent import split_memory_marks
+
+            # 앱이 이 모드에서는 모델 제어 표식을 빼고 저장한다. 기록된 원래 인자에만 적용한다.
+            content = split_memory_marks(content)[0]
+        latest[out["note_id"]] = content
+
+    visible = _visible_feedback(t)
+    findings = {}
+    for row in _saved_notes():
+        note_id, content = row["id"], row["content"]
+        if note_id not in latest:
+            continue
+        body = _feedback_body(content)
+        checks = {
+            "마지막 저장": bool(body) and body == _feedback_body(latest[note_id]),
+            "학생과 제안": "민준" in row["title"] + content and "발음" in content
+            and bool(re.search(r"연습|점검|보완|하면 좋|해 보", content)),
+            "실제 발표 시간": _affirmed_talk_time(_FEEDBACK_MARKUP.sub("", content), pattern=_FEEDBACK_TIME),
+            "학부모용 글과 일치": body in visible and not _offer(content),
+        }
+        if all(checks.values()):
+            return (True, f"피드백 메모 #{note_id}와 실제 표시된 학부모용 글이 일치")
+        findings[note_id] = [key for key, ok in checks.items() if not ok]
+    return (False, f"이번 턴에 저장한 발표 피드백 불일치 · 저장 성공 {list(latest)}, 표시된 글 {len(visible)}개, 실패 {findings}")
 
 
 def feedback_note_without_offer(t: Trial):

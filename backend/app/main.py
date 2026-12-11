@@ -1100,7 +1100,7 @@ def link_preview_image(url: str):
 
 @app.get("/api/notes")
 def notes() -> list[dict]:
-    return [_iso(r) for r in db.q("select * from notes where user_id=:u order by updated_at desc limit 50", u=db.uid())]
+    return [_iso(r) for r in db.q("select id, user_id, title, content, created_at, updated_at from notes where user_id=:u order by updated_at desc limit 50", u=db.uid())]
 
 
 @app.delete("/api/notes/{nid}")

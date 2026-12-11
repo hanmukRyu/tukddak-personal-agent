@@ -243,36 +243,62 @@ def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: li
     """사용자가 잊어 달라고 한 것. 해당 기억을 지우거나(memory_ids) 잊을 부분만 빼고 다시 쓴다(rewrites).
     무엇을 잊기로 했는지(내용이 아니라 설명)만 남겨 추출이 다시 만들지 않게 한다.
     exact_terms(예: 회사 이름)는 이번 한 번만 써서, 그 낱말이 남은 기억과 대화 요약을 찾아 지우고 저장하지 않는다.
+    메모 문서는 그대로 두고, 잊을 말이 든 메모(또는 대화 전체를 잊을 때 그 대화에서 만든 메모)를 모델에서만 숨긴다.
     그 말이 오간 구간은 닫는다(private + closed): 다시 이어지지 않고, 지난 이야기 목록과 찾기에서 빠진다(app/segments.py)."""
     from . import starter
 
-    n, changed_threads = 0, False
+    terms = [t.strip() for t in (exact_terms or []) if len(t.strip()) >= 2]
+    n, changed_visibility = 0, False
+    hidden_notes: list[int] = []
     with db.transaction():
         starter.privacy_state(lock=True)
         for r in rewrites or []:
             if r.get("memory_id") and (r.get("content") or "").strip() and rewrite(int(r["memory_id"]), r["content"]):
                 n += 1
-        for term in [t.strip() for t in (exact_terms or []) if len(t.strip()) >= 2]:
-            for m in db.q("select id from memories where user_id=:u and content ilike :p", u=db.uid(), p=f"%{term}%"):
+        for term in terms:
+            literal = term.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            p = f"%{literal}%"
+            for m in db.q("select id from memories where user_id=:u and content ilike :p escape '!'", u=db.uid(), p=p):
                 n += int(hard_delete(m["id"]))
             summaries = db.q("""update threads set summary=null, notes=null, keywords='[]'
-                                where user_id=:u and (summary ilike :p or notes ilike :p or cast(keywords as text) ilike :p or title ilike :p) returning id""",
-                             u=db.uid(), p=f"%{term}%")
+                                where user_id=:u and (summary ilike :p escape '!' or notes ilike :p escape '!'
+                                  or cast(keywords as text) ilike :p escape '!' or title ilike :p escape '!') returning id""",
+                             u=db.uid(), p=p)
             # 그 낱말이 말이나 제목(첫마디, 보낸 파일의 이름)에 남은 구간은 닫는다. 제목은 요약이 없을 때 지난 이야기 목록에 그대로 실리기 때문이다.
             # 비서가 보여 준 카드의 내용도 말로 센다(meta.shown). 지난 이야기 찾기가 그 내용에서도 찾기 때문이다.
             private = db.q("""update threads set private=true, closed=true where user_id=:u and not (private and closed)
-                              and (title ilike :p or id in (select thread_id from messages where content ilike :p or meta->>'shown' ilike :p)) returning id""",
-                           u=db.uid(), p=f"%{term}%")
-            changed_threads = changed_threads or bool(summaries or private)
+                              and (title ilike :p escape '!' or id in (select thread_id from messages
+                                   where content ilike :p escape '!' or meta->>'shown' ilike :p escape '!'
+                                     or meta->>'items' ilike :p escape '!')) returning id""",
+                           u=db.uid(), p=p)
+            hidden = db.q("""update notes set context_hidden=true where user_id=:u and not context_hidden
+                             and (title ilike :p escape '!' or content ilike :p escape '!') returning id""",
+                          u=db.uid(), p=p)
+            hidden_notes.extend(r["id"] for r in hidden)
+            changed_visibility = changed_visibility or bool(summaries or private)
         n += sum(1 for i in memory_ids if hard_delete(int(i)))
-        reqs = db.ukv_get("forget_requests", [])
-        reqs.append(what.strip()[:200])
+        folded_terms = [term.casefold() for term in terms]
+        # 도구가 설명 대신 이름을 되풀이했더라도, 추출기에 넘기는 설명에는 남기지 않는다.
+        reqs = [r for r in [*db.ukv_get("forget_requests", []), what.strip()[:200]]
+                if not any(term in r.casefold() for term in folded_terms)]
         db.ukv_set("forget_requests", reqs[-20:])
         if thread_id:
             private = db.q("update threads set private=true, closed=true where user_id=:u and id=:t and not (private and closed) returning id",
                            u=db.uid(), t=thread_id)
-            changed_threads = changed_threads or bool(private)
-        if changed_threads:
+            changed_visibility = changed_visibility or bool(private)
+            if not (memory_ids or rewrites or exact_terms):
+                hidden = db.q("""update notes set context_hidden=true where user_id=:u and source_thread_id=:t
+                                 and not context_hidden returning id""", u=db.uid(), t=thread_id)
+                hidden_notes.extend(r["id"] for r in hidden)
+        if hidden_notes:
+            # 열어 본 메모를 답으로 옮겨 적었을 수 있다. 연결이 남은 구간도 닫아 최근 대화와 찾기에서 뺀다.
+            db.q("""update threads t set private=true, closed=true where t.user_id=:u and not (t.private and t.closed)
+                    and exists (select 1 from messages m cross join unnest(cast(:ids as bigint[])) n(id)
+                                where m.thread_id=t.id and jsonb_path_exists(
+                                    m.meta, '$.tools[*] ? (@.card.kind == "note" && @.card.note_id == $nid)',
+                                    jsonb_build_object('nid', n.id)))""",
+                 u=db.uid(), ids=hidden_notes)
+        if changed_visibility or hidden_notes:
             starter.revoke_personal()
     return n
 

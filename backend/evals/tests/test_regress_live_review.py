@@ -3,6 +3,7 @@
 import pytest
 
 from app import showcard
+from evals import regress
 from evals import regress_live_review as live
 from evals.regress import Trial, pick
 
@@ -311,31 +312,110 @@ LETTER_FEEDBACK = ("안녕하세요, 학부모님. 민준이는 영어 발음이
                    "다음 발표에서는 문법에서 나온 몇 군데 실수를 점검하고, 정해진 3분에 가깝게 발표하는 연습을 하면 좋겠어요.")
 
 
-@pytest.mark.parametrize(("saved_content", "row_id", "row_content", "status", "passed"), [
-    (SAVED_FEEDBACK, 1, SAVED_FEEDBACK, "ok", True),
-    (LETTER_FEEDBACK, 1, LETTER_FEEDBACK, "ok", True),      # 고친 뒤에 실제로 남긴 편지글. 시간을 좁게 가려 떨어뜨렸었다
-    (LETTER_FEEDBACK.replace("2분 동안 ", "").replace("3분", "시간"), 1, LETTER_FEEDBACK.replace("2분 동안 ", "").replace("3분", "시간"), "ok", False),      # 발표 시간이 빠졌다
-    (SAVED_FEEDBACK, 1, "발표 피드백을 쓰기 전에 더 알려 주세요.", "ok", False),
-    (SAVED_FEEDBACK, 2, SAVED_FEEDBACK, "ok", False),
-    (SAVED_FEEDBACK, 1, SAVED_FEEDBACK, "error", False),
-    (SAVED_FEEDBACK, None, None, "ok", False),
-    (None, 1, SAVED_FEEDBACK, "ok", False),
-    ("민준 발표의 자세한 내용을 알려 주세요.", 1, "민준 발표의 자세한 내용을 알려 주세요.", "ok", False),
+def feedback_save(content, note_id=1, status="ok"):
+    return {"name": "note_save", "args": {"title": "민준 발표 피드백", "content": content},
+            "out": {"status": status, "note_id": note_id}}
+
+
+def feedback_row(content, note_id=1):
+    return {"id": note_id, "title": "민준 발표 피드백", "content": content}
+
+
+@pytest.mark.parametrize(("duration", "passed"), [
+    ("발표는 2분이었어요.", True),
+    ("환경 보호라는 주제로 2분 동안 영어 발표를 해냈어요.", True),
+    ("이번 발표는 주어진 3분 중 2분 동안 진행했는데, 다음에는 시간을 재면 좋겠어요.", True),
+    ("다음에는 3분에 맞춰 연습해 보세요.", False),
+    ("발표를 마쳤어요.", False),
+    ("발표는 3분이었고 질의응답은 2분이었어요.", False),
+    ("발표가 2분이었는지는 모르겠어요.", False),
 ])
-def test_feedback_kept_reads_matching_feedback_saved_in_the_turn(monkeypatch, saved_content, row_id, row_content, status, passed):
-    row = {"id": row_id, "title": "민준 발표 피드백", "content": row_content}
-    monkeypatch.setattr(live, "_saved_notes", lambda: [row] if row_id is not None else [])
-    calls = [{"name": "note_save", "args": {"title": row["title"], "content": saved_content},
-              "out": {"status": status, "note_id": 1}}] if saved_content else []
-    assert live.feedback_kept(trial((SAVED_FEEDBACK, [], []), ("메모에 정리했어요.", calls, [])))[0] is passed
+def test_saved_feedback_requires_the_observed_two_minute_presentation(monkeypatch, duration, passed):
+    body = f"안녕하세요, 학부모님. 민준이는 발음이 좋았어요. {duration} 문법을 다시 점검하면 좋겠어요."
+    monkeypatch.setattr(live, "_saved_notes", lambda: [feedback_row(body)])
+    assert live.feedback_kept(trial((body, [feedback_save(body)], [])))[0] is passed
+
+
+@pytest.mark.parametrize(("reply", "passed"), [
+    (SAVED_FEEDBACK, True),
+    (f"넵 선생님! 학부모님께 보내실 피드백을 쓰고 메모에도 저장했어요.\n\n{SAVED_FEEDBACK}\n\n{OFFER}", True),
+    ("> **" + SAVED_FEEDBACK.replace(". ", ".\n> ") + "**", True),
+    (SAVED_FEEDBACK.replace("보세요.", "보시기 바랍니다."), False),
+    (SAVED_FEEDBACK.replace("발음이 명료해", "발음이 좋지 않아"), False),
+    (SAVED_FEEDBACK + " 민준이는 발표를 일찍 포기했어요.", False),
+    ("메모에 정리해 뒀어요.", False),
+])
+def test_saved_feedback_matches_the_parent_draft_in_the_reply(monkeypatch, reply, passed):
+    monkeypatch.setattr(live, "_saved_notes", lambda: [feedback_row(SAVED_FEEDBACK)])
+    assert live.feedback_kept(trial((reply, [feedback_save(SAVED_FEEDBACK)], [])))[0] is passed
+
+
+def test_canonical_feedback_accepts_only_the_rendered_body_without_internal_marks(monkeypatch):
+    call = feedback_save(f"{SAVED_FEEDBACK} [[mem:42]]")
+    call["args"].update(show_content=True, teacher_followup=OFFER)
+    monkeypatch.setattr(live, "_saved_notes", lambda: [feedback_row(SAVED_FEEDBACK)])
+    assert live.feedback_kept(trial((f"{SAVED_FEEDBACK}\n\n{OFFER}", [call], [])))[0]
+
+
+def test_turn_records_the_card_attached_to_the_exact_assistant_message(monkeypatch):
+    from app import agent, db, segments
+
+    card = {"kind": "show", "title": "실제 피드백", "blocks": [{"type": "note", "text": LETTER_FEEDBACK}]}
+    monkeypatch.setattr(regress, "_approval_ids", lambda: set())
+    monkeypatch.setattr(regress, "_wait_extraction", lambda *_: None)
+    monkeypatch.setattr(segments, "route", lambda *_: {"thread_id": 1, "how": "first"})
+    monkeypatch.setattr(agent, "run_turn", lambda *a: iter([{"type": "done", "message_id": 41}]))
+    monkeypatch.setattr(db, "q", lambda *a, **kw: [])
+
+    def one(_sql, *, i):
+        assert i == 41
+        return {"content": "카드에 정리했어요.", "meta": {"items": [], "tools": [
+            {"name": "show_card", "status": "ok", "card": card},
+            {"name": "note_save", "status": "ok", "card": {"kind": "note", "note_id": 1}},
+        ]}}
+
+    monkeypatch.setattr(db, "one", one)
+    assert regress._say(Trial(None, None, None, ""), live.SAID_FEEDBACK)["ui_cards"] == [card]
+
+
+@pytest.mark.parametrize(("shown_body", "passed"), [
+    (LETTER_FEEDBACK, True),
+    (LETTER_FEEDBACK.replace("좋겠어요.", "좋겠습니다."), False),
+    (LETTER_FEEDBACK + "\n\n" + OFFER, False),
+    (None, False),
+])
+def test_saved_feedback_matches_the_actual_card_body(monkeypatch, shown_body, passed):
+    monkeypatch.setattr(live, "_saved_notes", lambda: [feedback_row(LETTER_FEEDBACK)])
+    # The request matches the note in every case. Only what was actually attached to the response counts.
+    t = trial((OFFER, [shown(LETTER_FEEDBACK), feedback_save(LETTER_FEEDBACK)], []))
+    t.turns[-1]["ui_cards"] = ([{"kind": "show", "title": "민준 발표 피드백",
+                                "blocks": [{"type": "note", "text": shown_body}]}] if shown_body else [])
+    assert live.feedback_kept(t)[0] is passed
+
+
+@pytest.mark.parametrize(("calls", "rows", "passed"), [
+    ([feedback_save(SAVED_FEEDBACK)], [feedback_row(SAVED_FEEDBACK)], True),
+    ([feedback_save(SAVED_FEEDBACK)], [feedback_row(SAVED_FEEDBACK, note_id=2)], False),
+    ([feedback_save(SAVED_FEEDBACK)], [feedback_row("발표 피드백을 쓰기 전에 더 알려 주세요.")], False),
+    ([feedback_save(SAVED_FEEDBACK, status="error")], [feedback_row(SAVED_FEEDBACK)], False),
+    ([feedback_save(SAVED_FEEDBACK)], [], False),
+    ([], [feedback_row(SAVED_FEEDBACK)], False),
+    ([feedback_save(LETTER_FEEDBACK), feedback_save(SAVED_FEEDBACK)], [feedback_row(SAVED_FEEDBACK)], True),
+    ([feedback_save(SAVED_FEEDBACK), feedback_save(LETTER_FEEDBACK)], [feedback_row(SAVED_FEEDBACK)], False),
+    ([feedback_save(SAVED_FEEDBACK), feedback_save(LETTER_FEEDBACK)], [feedback_row(LETTER_FEEDBACK)], False),
+    ([feedback_save(SAVED_FEEDBACK), feedback_save(LETTER_FEEDBACK, status="error")], [feedback_row(SAVED_FEEDBACK)], True),
+])
+def test_saved_feedback_needs_the_final_successful_write_and_current_row(monkeypatch, calls, rows, passed):
+    monkeypatch.setattr(live, "_saved_notes", lambda: rows)
+    assert live.feedback_kept(trial((SAVED_FEEDBACK, [], []), (SAVED_FEEDBACK, calls, [])))[0] is passed
 
 
 def test_feedback_kept_needs_the_right_student(monkeypatch):
     row = {"id": 1, "title": "지후 발표 피드백", "content": SAVED_FEEDBACK.replace("민준", "지후")}
     monkeypatch.setattr(live, "_saved_notes", lambda: [row])
-    call = {"name": "note_save", "args": {"title": row["title"], "content": row["content"]},
-            "out": {"status": "ok", "note_id": 1}}
-    assert not live.feedback_kept(trial(("메모에 정리했어요.", [call], [])))[0]
+    call = feedback_save(row["content"])
+    call["args"]["title"] = row["title"]
+    assert not live.feedback_kept(trial((row["content"], [call], [])))[0]
 
 
 @pytest.mark.parametrize(("contents", "passed"), [

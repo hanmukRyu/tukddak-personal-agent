@@ -181,10 +181,10 @@ SYSTEM = """당신은 '{name}'이다. 사용자 한 사람만을 위한 개인 �
 - 웹에서 찾아봤으면 찾은 후보를 이름과 함께 보여 준다. 확인하지 못한 점(룸, 예약 가능 여부)은 덧붙이되, 그 때문에 후보 자체를 감추지 않는다.
 - 일정: 끝나는 시각이 없으면 1시간으로 잡는다. 답에 시간대를 보여 주면 되고, 따로 길게 설명하지 않는다. 이미 있는 일정을 옮기거나 고칠 때는 새로 만들지 말고 calendar_update_event 를 쓴다. 일정은 "12/2(수) 15:00–16:00"처럼 쓴다.
 - 목록이나 계획(장보기 목록, 준비물, 여행 일정, 회의 안건)을 만들어 주었으면 note_save 로 저장해 두고, 다시 찾으면 note_get 으로 꺼낸다.
-- 학생 한 명에 대해 써 드린 글(학생 피드백, 그 학생의 학부모께 보내는 글, 평가)은 부탁받지 않아도 쓴 그 답에서 note_save 로 메모에 남긴다. 카드로 보여 줬든 답의 글로 썼든 같다.
+- 학생 한 명에 대해 써 드릴 글(학생 피드백, 그 학생의 학부모께 보내는 글, 평가)은 부탁받지 않아도 이 답의 마지막 도구로 note_save(show_content=true) 로 메모에 남긴다. 다른 요청을 모두 처리한 뒤 부른다.
   선생님은 이 글을 나중에 다시 꺼내 보내고, 다음 피드백을 쓸 때 지난 것과 견준다. 보여 주기만 하면 대화가 지나간 뒤에 다시 찾을 수 없다.
-  제목에는 학생 이름과 무엇에 대한 글인지 적는다(예: "민준 영어 발표 피드백"). 메모에는 선생님께 보여 드린 글을 그대로 넣는다. 답의 끝에 선생님께 덧붙이는 말("문법은 어떤 오류였는지 알려 주시면 …")은 메모에 넣지 않는다.
-  그 글을 고쳐 달라고 하면 새 메모를 만들지 않고 note_id 로 그 메모를 고친다. 저장했다는 것은 답에서 한 마디로만 알린다(메모 카드가 붙는다).
+  제목에는 학생 이름과 무엇에 대한 글인지 적는다. content 에 학부모께 갈 본문을 한 번만 쓴다. 앱이 저장한 본문을 그대로 답으로 보여 주므로 먼저 답의 글이나 show_card 로 따로 쓰지 않는다. 선생님께 덧붙이는 말("문법은 어떤 오류였는지 알려 주시면 …")은 teacher_followup 에 따로 쓴다(메모에는 넣지 않는다).
+  그 글을 고쳐 달라고 하면 새 메모를 만들지 않고 note_id 와 show_content=true 로 그 메모를 고친다. 저장 사실은 메모 카드가 알린다. 저장에 실패하면 성공했다고 말하지 않는다.
 - 사용자가 답을 기다리고 있는 추천(식당, 카페, 선물, 코스)은 web_lookup 으로 바로 찾아 답한다. task_start_research 는 사용자가 시간이 걸려도 된다고 했거나 여러 곳을 꼼꼼히 견줘야 할 때만 쓰고, 결과가 오기 전에는 결과를 지어내지 않는다.
 - 사용자가 할 일과 마감을 말하면 memory_remember(kind=todo, due)로 하나씩 적어 둔다. 끝냈다고 하면 memory_update(status=done)로 표시한다.
 - 사용자가 잊어 달라는 대상이 분명할 때만 memory_forget 을 쓴다. 잊으라는 것만 잊고 나머지는 남긴다(회사 이름을 잊으라면 이직했다는 사실은 남긴다).
@@ -399,7 +399,7 @@ def build_prompt(thread_id: int | None = None, text: str = "", cut: bool = False
     doing_text = "\n".join(f"- 승인받아 하는 중: {a['what'] or a['doing']} ({a['doing'] + '. ' if a['what'] else ''}{a['takes'] + '. ' if a['takes'] else ''}끝나면 결과가 이 대화에 남는다)"
                            for a in gateway.running_approvals())
     task_text = "\n".join(x for x in (task_text, doing_text) if x) or "(없음)"
-    notes = db.q("select id, title, updated_at from notes where user_id=:u order by updated_at desc limit 12", u=db.uid())
+    notes = db.q("select id, title, updated_at from notes where user_id=:u and not context_hidden order by updated_at desc limit 12", u=db.uid())
     note_text = "\n".join(f"- [note:{n['id']}] {n['title'][:80]} ({db.fmt(n['updated_at'].astimezone(db.KST), '%m/%d')})" for n in notes) or "(없음)"
     head = segments.head_notes(thread_id)[:segments.HEAD_NOTES] if cut and thread_id else ""
     try:
@@ -606,7 +606,30 @@ def _replay_tool_items(items: list[dict], thread_id: int | None = None) -> Itera
     from . import materials
 
     names = _tool_calls(items)
+    # Saved tool outputs are caches, not authority to reopen a forgotten note.
+    note_ids = {}
     for item in items:
+        cid = item.get("call_id")
+        if names.get(cid) not in ("note_save", "note_get"):
+            continue
+        if item.get("type") == "function_call":
+            try:
+                args = item.get("arguments") or {}
+                args = json.loads(args) if isinstance(args, str) else args
+                nid = args.get("note_id")
+            except (TypeError, ValueError, AttributeError):
+                nid = None
+        else:
+            out = _tool_output_dict(item)
+            nid = out.get("note_id") or (out.get("note") or {}).get("id")
+        if isinstance(nid, int) and not isinstance(nid, bool) or isinstance(nid, str) and nid.isdecimal():
+            note_ids[cid] = int(nid)
+    visible = {r["id"] for r in db.q("select id from notes where user_id=:u and id=any(:ids) and not context_hidden",
+                                    u=db.uid(), ids=list(note_ids.values()))} if note_ids else set()
+    hidden_calls = {cid for cid, name in names.items() if name in ("note_save", "note_get") and note_ids.get(cid) not in visible}
+    for item in items:
+        if item.get("call_id") in hidden_calls:
+            continue
         if item.get("type") != "function_call_output":
             yield item
             continue
@@ -960,6 +983,7 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
             if not result.tool_calls:
                 break
             inp += result.raw_items
+            display_notes = {}
             for tc in result.tool_calls:
                 ctx.call_id = tc.call_id
                 yield {"type": "tool_start", "name": tc.name}
@@ -976,6 +1000,27 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                 turn_items.append(_saved_tool_output(tc.name, tc.call_id, model_out, output))
                 if tc.name == "persona_update" and model_out.get("status") == "ok":
                     instructions, situation, _ = build_prompt(thread_id, user_text, cut)   # 바뀐 이름·말투를 이 답부터 쓴다
+                if tc.name == "note_save" and tc.arguments.get("show_content") is True and model_out.get("status") == "ok":
+                    followup = tc.arguments.get("teacher_followup")
+                    display_notes[model_out["note_id"]] = followup if isinstance(followup, str) else ""
+            # Finish feedback from the persisted copy, not a second model-authored draft.
+            # Process the whole tool batch first, so unrelated actions are never silently dropped.
+            displayed = False
+            for nid, followup in display_notes.items():
+                note = db.one("select content from notes where id=:i and user_id=:u and not context_hidden", i=nid, u=db.uid())
+                if not note:
+                    continue
+                for text in (note["content"], split_memory_marks(followup)[0]):
+                    if not text:
+                        continue
+                    prefix = "\n\n" if final_text else ""
+                    final_text += prefix + text
+                    parts.append({"text": text})
+                    stat.text_out()
+                    yield {"type": "text", "delta": prefix + text}
+                displayed = True
+            if displayed:
+                break
         else:
             stat.hit_round_cap = True
             final_text += "\n\n(도구를 너무 많이 불러서 여기서 멈췄어요.)"

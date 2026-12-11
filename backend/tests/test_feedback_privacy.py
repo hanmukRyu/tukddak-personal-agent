@@ -1,0 +1,137 @@
+"""A forgotten note stays on the teacher's shelf, not in the model's context."""
+
+import json
+
+import pytest
+
+from app import agent, db, gateway, main, memory, segments
+from tests.conftest import new_thread
+
+
+def _tool(thread, name, call, **args):
+    return gateway.call(gateway.Ctx(thread_id=thread, call_id=call), name, args)[0]
+
+
+def _save(thread, call, title, content):
+    return _tool(thread, "note_save", call, title=title, content=content)["note_id"]
+
+
+def test_forget_named_student_keeps_document_out_of_unrelated_model_context():
+    name = "라온자료검증"
+    title = f"{name} 학부모 피드백"
+    content = "안녕하세요. 영어 발표를 끝까지 해냈어요."
+    source, dest, request = new_thread(), new_thread(), new_thread()
+    saved = _save(source, "feedback", title, content)
+    # Legacy rows have no originating thread; the matching content still has to be hidden.
+    body_only = db.one("insert into notes (user_id, title, content) values (:u, '발표 기록', :c) returning id",
+                       u=db.uid(), c=f"{name}의 발표 기록")["id"]
+    unrelated = _save(request, "unrelated", "수업 준비물", "종이, 연필")
+    with db.acting_as("other-teacher"):
+        db.ensure_user(db.uid())
+        other_thread = db.one("insert into threads (user_id) values (:u) returning id", u=db.uid())["id"]
+        other = _save(other_thread, "other-feedback", title, content)
+
+    assert title in agent.build_prompt(dest, "내일 일정 알려 줘")[1]
+    opened = _tool(dest, "note_get", "before-forget", note_id=saved)
+    assert opened["note"]["content"] == content
+
+    memory.forget([], "학생 이름", request, exact_terms=[name])
+
+    _, situation, _ = agent.build_prompt(dest, "내일 일정 알려 줘")
+    assert name not in situation
+    assert f"[note:{body_only}]" not in situation
+    assert "수업 준비물" in situation
+    for nid in (saved, body_only):
+        denied = _tool(dest, "note_get", f"get-hidden-{nid}", note_id=nid)
+        assert denied["status"] == "error" and "note" not in denied
+    assert _tool(dest, "note_save", "update-hidden", note_id=saved, title="새 제목", content="새 내용")["status"] == "error"
+    assert _tool(dest, "note_get", "get-unrelated", note_id=unrelated)["status"] == "ok"
+
+    retried, event = gateway.call(gateway.Ctx(thread_id=source, call_id="feedback"), "note_save",
+                                  {"title": title, "content": content})
+    assert retried["status"] == "error" and "note_id" not in retried and not event.get("card")
+    assert name not in str(event)
+
+    shelf = {n["id"]: n for n in main.notes()}
+    assert (shelf[saved]["title"], shelf[saved]["content"]) == (title, content)
+    assert not {"context_hidden", "source_thread_id"} & shelf[saved].keys()
+    assert body_only in shelf and other not in shelf
+    assert db.ukv_get("forget_requests") == ["학생 이름"]
+    with db.acting_as("other-teacher"):
+        assert _tool(other_thread, "note_get", "get-other", note_id=other)["note"]["title"] == title
+
+
+@pytest.mark.parametrize("exact_term", [True, False], ids=["exact-term", "source-thread"])
+def test_cached_note_read_is_not_replayed_after_forget(exact_term):
+    name = "라온자료검증"
+    source, dest, request = new_thread(), new_thread(), new_thread()
+    args = {"title": f"{name} 학부모 피드백", "content": f"{name}의 발표 기록"}
+    saved = _tool(source, "note_save", "feedback", **args)
+    save_items = [
+        {"type": "function_call", "call_id": "feedback", "name": "note_save", "arguments": db.jsonb(args)},
+        agent._saved_tool_output("note_save", "feedback", saved, db.jsonb(saved)),
+    ]
+    saved_id = saved["note_id"]
+    opened = _tool(dest, "note_get", "read-feedback", note_id=saved_id)
+    items = [
+        {"type": "function_call", "call_id": "read-feedback", "name": "note_get",
+         "arguments": db.jsonb({"note_id": saved_id})},
+        agent._saved_tool_output("note_get", "read-feedback", opened, db.jsonb(opened)),
+    ]
+    for thread, tool_items in ((source, save_items), (dest, items)):
+        db.q("insert into messages (thread_id, role, content, meta) values (:t, 'assistant', '메모를 확인했어요.', cast(:meta as jsonb))",
+             t=thread, meta=db.jsonb({"items": tool_items}))
+    assert name in json.dumps(agent.history(dest), ensure_ascii=False)
+
+    if exact_term:
+        memory.forget([], f"학생 이름: {name}", request, exact_terms=[name])
+        assert name not in str(db.ukv_get("forget_requests"))
+    else:
+        memory.forget([], "다른 이야기에서 참고하지 마", source)
+
+    assert name not in json.dumps(agent.history(dest), ensure_ascii=False)
+    assert name not in json.dumps(agent.history(source), ensure_ascii=False)
+
+
+def test_forget_thread_hides_its_notes_and_prevents_a_late_save():
+    source, unrelated = new_thread(), new_thread()
+    saved = _save(source, "feedback", "발표 의견서", "정해진 시간을 다 채웠어요.")
+    kept = _save(unrelated, "unrelated", "수업 준비물", "종이, 연필")
+
+    memory.forget([], "다른 이야기에서 참고하지 마", source)
+
+    assert "발표 의견서" not in agent.build_prompt(unrelated)[1]
+    assert _tool(unrelated, "note_get", "get-source", note_id=saved)["status"] == "error"
+    assert _tool(unrelated, "note_get", "get-kept", note_id=kept)["status"] == "ok"
+    late = _tool(source, "note_save", "late-save", title="늦게 도착한 발표 의견서", content="새로 기억시키지 않는다.")
+    assert late["status"] == "error"
+    assert sorted(n["id"] for n in main.notes()) == [saved, kept]
+
+
+def test_forget_thread_also_closes_stories_that_displayed_its_note():
+    source, reader, unrelated = new_thread(), new_thread(), new_thread()
+    text = "문장 끝을 천천히 읽는 연습을 했어요."
+    saved = _save(source, "feedback", "발표 의견서", text)
+    result, event = gateway.call(gateway.Ctx(thread_id=reader, call_id="open"), "note_get", {"note_id": saved})
+    assert result["note"]["content"] == text
+    db.q("insert into messages (thread_id, role, content, meta) values (:t, 'assistant', :c, cast(:meta as jsonb))",
+         t=reader, c=text, meta=db.jsonb({"tools": [event]}))
+    assert text in segments.recent_block(segments.recent(unrelated))
+    assert segments.story(reader, unrelated)["found"]
+
+    memory.forget([], "다른 이야기에서 참고하지 마", source)
+
+    assert text not in segments.recent_block(segments.recent(unrelated))
+    assert not segments.story(reader, unrelated)["found"]
+    assert main.notes()[0]["content"] == text
+
+
+def test_forget_matches_note_terms_literally_and_case_insensitively():
+    source, request, dest = new_thread(), new_thread(), new_thread()
+    matched = _save(source, "literal", "학생 기록", "검증 문자: Ra_on%77")
+    kept = _save(source, "nearby", "다른 기록", "검증 문자: RaXonY77")
+
+    memory.forget([], "학생 기록의 검증 문자", request, exact_terms=["ra_on%77"])
+
+    assert _tool(dest, "note_get", "get-literal", note_id=matched)["status"] == "error"
+    assert _tool(dest, "note_get", "get-nearby", note_id=kept)["status"] == "ok"

@@ -510,26 +510,47 @@ register(ToolSpec(
 
 
 def _note_save(ctx: Ctx, a: dict) -> dict:
-    if a.get("note_id"):
-        row = db.one("update notes set title=:t, content=:c, updated_at=:n where id=:i and user_id=:u returning id, title",
-                     t=a["title"], c=a["content"], n=db.now(), i=int(a["note_id"]), u=db.uid())
-        if not row:
-            return {"status": "error", "message": "그 메모를 찾지 못했어요.", "ui_summary": "그 메모를 찾지 못했어요"}
-        return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모를 고쳤어요 · {row['title']}",
-                "ui_card": {"kind": "note", "title": "메모를 고쳤어요", "note_id": row["id"], "name": row["title"]}}
-    row = db.one("insert into notes (user_id, title, content, created_at, updated_at) values (:u,:t,:c,:n,:n) returning id, title",
-                 u=db.uid(), t=a["title"], c=a["content"], n=db.now())
-    return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모에 정리해 뒀어요 · {row['title']}",
-            "ui_card": {"kind": "note", "title": "메모에 정리해 뒀어요", "note_id": row["id"], "name": row["title"]},
-            "undo": {"kind": "note", "id": row["id"]}}
+    from . import starter
+
+    content = a["content"]
+    if a.get("show_content") is True:
+        from .agent import split_memory_marks
+
+        if not isinstance(content, str) or not isinstance(a.get("teacher_followup", ""), str):
+            return {"status": "error", "message": "본문과 선생님께 덧붙이는 말은 글로 적어 주세요."}
+        # The same parent-facing body is stored and emitted; model control marks are not part of it.
+        content = split_memory_marks(content)[0]
+        if not content.strip():
+            return {"status": "error", "message": "보여 드릴 본문이 비어 있어 메모를 저장하지 않았어요."}
+    with db.transaction():
+        starter.privacy_state(lock=True)
+        if ctx.thread_id and not db.one("select id from threads where id=:t and user_id=:u and not closed",
+                                        t=ctx.thread_id, u=db.uid()):
+            return {"status": "error", "message": "닫힌 이야기에는 메모를 저장하지 않아요.", "ui_summary": "메모를 저장하지 못했어요"}
+        if a.get("note_id"):
+            row = db.one("update notes set title=:t, content=:c, updated_at=:n where id=:i and user_id=:u and not context_hidden returning id, title",
+                         t=a["title"], c=content, n=db.now(), i=int(a["note_id"]), u=db.uid())
+            if not row:
+                return {"status": "error", "message": "그 메모를 찾지 못했어요.", "ui_summary": "그 메모를 찾지 못했어요"}
+            return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모를 고쳤어요 · {row['title']}",
+                    "ui_card": {"kind": "note", "title": "메모를 고쳤어요", "note_id": row["id"], "name": row["title"]}}
+        row = db.one("insert into notes (user_id, title, content, source_thread_id, created_at, updated_at) values (:u,:t,:c,:th,:n,:n) returning id, title",
+                     u=db.uid(), t=a["title"], c=content, th=ctx.thread_id, n=db.now())
+        return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모에 정리해 뒀어요 · {row['title']}",
+                "ui_card": {"kind": "note", "title": "메모에 정리해 뒀어요", "note_id": row["id"], "name": row["title"]},
+                "undo": {"kind": "note", "id": row["id"]}}
 
 
 register(ToolSpec(
     name="note_save", version="v1", tier="T1", side_effect=True,
     description="사용자가 나중에 다시 볼 목록이나 정리(장보기 목록, 준비물, 여행 계획, 회의 안건)와 학생 한 명에 대해 써 준 글(학생 피드백)을 메모로 저장한다. "
-                "그런 것을 만들어 주었으면 묻지 않고 저장해 둔다. 고칠 때는 note_id 를 넣어 전체 내용을 다시 쓴다. content 는 마크다운.",
+                "그런 것을 만들어 주었으면 묻지 않고 저장해 둔다. 고칠 때는 note_id 를 넣어 전체 내용을 다시 쓴다. content 는 마크다운. "
+                "학생 피드백은 show_content=true 로 이 답의 마지막 도구로 저장한다. 저장된 본문을 앱이 그대로 보여 주고 답을 마친다. "
+                "본문을 먼저 답이나 show_card 로 쓰지 않는다. 선생님께만 덧붙일 말은 teacher_followup 에 따로 쓴다.",
     parameters={"type": "object", "properties": {
-        "title": {"type": "string"}, "content": {"type": "string"}, "note_id": {"type": "integer"}},
+        "title": {"type": "string"}, "content": {"type": "string"}, "note_id": {"type": "integer"},
+        "show_content": {"type": "boolean", "description": "저장된 본문을 그대로 답으로 보여 주고 이 턴을 마친다. 다른 요청을 모두 처리한 뒤 마지막에 쓴다"},
+        "teacher_followup": {"type": "string", "description": "show_content 일 때 본문 뒤에 선생님께만 덧붙이는 말. 메모에는 저장하지 않는다"}},
         "required": ["title", "content"]},
     handler=_note_save,
     preview=lambda a: f"메모 저장: {a.get('title')}",
@@ -537,7 +558,7 @@ register(ToolSpec(
 
 
 def _note_get(ctx: Ctx, a: dict) -> dict:
-    row = db.one("select id, title, content, updated_at from notes where id=:i and user_id=:u", i=int(a["note_id"]), u=db.uid())
+    row = db.one("select id, title, content, updated_at from notes where id=:i and user_id=:u and not context_hidden", i=int(a["note_id"]), u=db.uid())
     if not row:
         return {"status": "error", "message": "그 메모를 찾지 못했어요.", "ui_summary": "그 메모를 찾지 못했어요"}
     return {"status": "ok", "note": {"id": row["id"], "title": row["title"], "content": row["content"]},
