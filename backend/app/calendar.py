@@ -49,6 +49,11 @@ class Unavailable(RuntimeError):
         self.shown = shown
 
 
+def _fake_id(event_id: Any) -> bool:
+    """데모 캘린더의 번호인가. 맥 캘린더에서 받은 번호(DEVICE_EVENT_ID_BASE 부터)는 아니다."""
+    return str(event_id).isdigit() and int(event_id) < DEVICE_EVENT_ID_BASE
+
+
 class FakeCalendar:
     name = "캘린더(로컬 DB)"
     is_fake = True
@@ -71,17 +76,19 @@ class FakeCalendar:
         return _ev(row)
 
     def delete(self, event_id: str) -> bool:
+        if not _fake_id(event_id):
+            return False
         rows = db.q("delete from fake_calendar_events where id=:i and user_id=:u returning id", i=int(event_id), u=db.uid())
         return bool(rows)
 
     def get(self, event_id: str) -> dict[str, Any] | None:
-        if not str(event_id).isdigit():
+        if not _fake_id(event_id):
             return None
         row = db.one("select * from fake_calendar_events where id=:i and user_id=:u", i=int(event_id), u=db.uid())
         return _ev(row) if row else None
 
     def update(self, event_id, summary=None, start=None, end=None, location=None) -> dict[str, Any] | None:
-        if not str(event_id).isdigit():
+        if not _fake_id(event_id):
             return None
         row = db.one(
             """update fake_calendar_events set summary=coalesce(:s, summary), start_at=coalesce(:st, start_at),
@@ -262,6 +269,12 @@ def _dev_ev(row: dict) -> dict[str, Any]:
     }
 
 
+# 맥 캘린더의 일정 번호는 여기부터다(schema.sql 이 그렇게 센다). 데모 캘린더의 번호는 이보다 작다. 그래서 한 캘린더에서 받은 번호로
+# 다른 캘린더의 일정을 고치거나 지우지 못한다(대화에 남은 옛 '되돌리기' 단추가 맥의 엉뚱한 일정을 지운 일이 테스트에서 재현됐다).
+DEVICE_EVENT_ID_BASE = 1_000_000_000
+MAX_ASK_DAYS = 3 * 366      # 맥의 캘린더(EventKit)는 한 번에 4년까지만 답한다. 이보다 긴 기간은 맥에 묻지 않는다
+
+
 class DeviceCalendar:
     name = "맥 캘린더"
     is_fake = False
@@ -269,7 +282,7 @@ class DeviceCalendar:
     asked: tuple[datetime, datetime] | None = None      # 이 요청에서 맥에 직접 물어 답을 받은 기간(list 가 적고 reading_notes 가 본다)
 
     def _row(self, event_id: str) -> dict | None:
-        if not str(event_id).isdigit():
+        if not str(event_id).isdigit() or int(event_id) < DEVICE_EVENT_ID_BASE:      # 다른 캘린더에서 받은 번호다
             return None
         return db.one("select * from device_calendar_events where id=:i and user_id=:u", i=int(event_id), u=db.uid())
 
@@ -293,7 +306,10 @@ class DeviceCalendar:
     def list(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
         from . import device
 
-        if not self.covered(start, end) and device.online(device.current()):      # 사본 밖의 기간이다. 맥이 켜져 있으면 직접 묻는다
+        # 사본 밖의 기간이다. 맥이 켜져 있으면 직접 묻는다. 열어 둔 트랜잭션 안에서는 묻지 않는다(시킬 일이 맥에게 보이지 않아 끝까지 기다리기만 한다).
+        # 너무 긴 기간도 묻지 않는다(맥이 앞의 4년만 답해서, 그 답으로 맞추면 뒤쪽 사본이 지워진다).
+        if (not self.covered(start, end) and end - start <= timedelta(days=MAX_ASK_DAYS) and not db.in_transaction()
+                and device.online(device.current())):
             try:
                 got = device.ask("calendar.list", {"start": start.isoformat(), "end": end.isoformat()}).get("events") or []
                 device.refresh_calendar_range(start, end, got)                    # 맥에서 지운 일정이 사본에 남지 않게, 그 기간을 받은 답으로 맞춘다

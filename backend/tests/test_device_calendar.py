@@ -1,5 +1,6 @@
 """맥 캘린더: 읽기는 맥이 보내 둔 사본에서, 쓰기는 맥에 직접. 맥 앱은 가짜 기기(tests/fake_mac.py)가 흉내 낸다."""
 
+import time
 from datetime import timedelta
 
 import pytest
@@ -157,6 +158,62 @@ def test_repeating_events_are_kept_one_row_per_occurrence(mac):
     assert len(set(ids)) == 3
     mac.sync()
     assert [e["id"] for e in listed("2030-01-06", "2030-01-22")] == ids
+
+
+def test_a_removed_week_of_a_repeating_event_does_not_hand_its_number_to_another_week(mac):
+    """되풀이 일정은 회차마다 맥의 번호(eid)가 같다. 한 회차를 지운 것과 먼 회차가 새로 온 것을 '옮긴 것'으로 잇지 않는다."""
+    weekly = [event("R1", "동아리", f"2030-01-{d:02d}T16:00:00+09:00", f"2030-01-{d:02d}T17:00:00+09:00") for d in (7, 14, 21)]
+    mac.events[:] = weekly
+    mac.sync()
+    first = {e["start"][:10]: e["id"] for e in listed("2030-01-06", "2030-02-01")}
+    mac.events[:] = weekly[1:] + [event("R1", "동아리", "2030-01-28T16:00:00+09:00", "2030-01-28T17:00:00+09:00")]      # 7일 것을 지웠고, 28일 것이 새로 왔다
+    mac.sync()
+    now = {e["start"][:10]: e["id"] for e in listed("2030-01-06", "2030-02-01")}
+    assert set(now) == {"2030-01-14", "2030-01-21", "2030-01-28"}
+    assert now["2030-01-28"] != first["2030-01-07"]                                                  # 지운 회차의 번호가 다른 날로 옮겨 가지 않는다
+    assert now["2030-01-14"] == first["2030-01-14"] and now["2030-01-21"] == first["2030-01-21"]
+
+
+def test_a_new_copy_drops_what_fell_behind_the_window(mac):
+    """받아 둔 기간보다 앞선 일정은 다시 맞춰 볼 길이 없다. 새 사본이 오면 지운다(맥에서 지운 옛 일정이 남아 있지 않게)."""
+    assert mac.push_calendar([], start="2030-03-01T00:00:00+09:00", end="2030-09-01T00:00:00+09:00").status_code == 200
+    assert db.q("select summary from device_calendar_events") == []
+
+
+def test_a_very_long_period_does_not_empty_the_copy(mac):
+    """맥의 캘린더(EventKit)는 한 번에 4년까지만 답한다. 그보다 긴 기간을 물어 잘린 답으로 사본을 지우지 않는다."""
+    def four_years(a: dict) -> dict:
+        end = min(device._dt(a["end"]), device._dt(a["start"]) + timedelta(days=4 * 365))
+        return {"events": [e for e in mac.events if device._dt(e["start"]) < end and device._dt(e["end"]) > device._dt(a["start"])]}
+
+    mac.answers["calendar.list"] = four_years
+    out, _ = call("calendar_list", {"start_date": "2024-01-01", "end_date": "2031-12-31"})
+    assert [e["summary"] for e in out["events"]] == ["학년 회의", "치과"] and "전부가 아닐 수 있다" in out["partial"]
+    assert [e["summary"] for e in listed()] == ["학년 회의", "치과"]
+
+
+def test_reading_inside_a_transaction_does_not_wait_for_the_mac(mac):
+    """열어 둔 트랜잭션 안에서 적은 '시킬 일'은 맥에게 보이지 않는다. 기다리지 않고 있는 만큼만 준다(첫 화면이 설정 줄을 잠근 채 멈추지 않게)."""
+    db.q("update devices set calendar_from=null, calendar_to=null")                                  # 캘린더를 막 켜서 사본이 아직 오지 않았다
+    began = time.monotonic()
+    with db.transaction():
+        got = cal.get_calendar().list(cal.parse_dt("2030-01-01"), cal.parse_dt("2030-01-08"))
+    assert time.monotonic() - began < 5 and mac.seen == []
+    assert [e["summary"] for e in got] == ["학년 회의", "치과"]
+
+
+def test_an_old_undo_button_from_the_demo_calendar_does_not_touch_the_macs_events(mac):
+    """맥을 연결하기 전에 데모 캘린더에 넣은 일정의 번호가 대화에 남아 있다. 그 번호로 맥의 일정을 지우거나 고치지 않는다."""
+    assert all(int(e["id"]) >= cal.DEVICE_EVENT_ID_BASE for e in listed())                           # 두 캘린더의 번호는 겹치지 않는다
+    with db.acting_as(db.uid()):
+        old = db.one("insert into fake_calendar_events (user_id, summary, start_at, end_at) values (:u,'치과',:s,:e) returning id",
+                     u=db.uid(), s=cal.parse_dt("2030-01-09T10:00:00"), e=cal.parse_dt("2030-01-09T11:00:00"))["id"]
+    assert mac.c.post(f"/api/calendar/events/{old}/undo").json() == {"ok": False}
+    assert call("calendar_update_event", {"event_id": str(old), "summary": "바꿈"})[0]["status"] == "error"
+    assert [e["summary"] for e in mac.events] == ["학년 회의", "치과"] and mac.seen == []
+    assert segments._undone({"memory": set(), "note": set(), "calendar_event": {old}}) == []         # 되돌린 적이 없으니 '되돌렸어요'로 바꾸지 않는다
+    assert mac.hello(calendar=False).status_code == 200                                              # 맥 캘린더를 끄면 데모 캘린더로 돌아온다
+    assert mac.c.post(f"/api/calendar/events/{cal.DEVICE_EVENT_ID_BASE + 1}/undo").json() == {"ok": False}
 
 
 # ---------------------------------------------------------------- 쓰기: 맥에 직접

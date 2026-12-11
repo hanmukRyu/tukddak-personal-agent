@@ -68,6 +68,21 @@ def test_a_mac_that_stays_away_for_two_weeks_is_disconnected(mac):
 
 # ---------------------------------------------------------------- 등록과 열쇠
 
+def test_a_mac_that_lapsed_is_told_to_register_again_not_that_another_took_over(mac):
+    """오래 오지 않아 연결이 지워진 맥은 다시 등록하면 된다. '다른 기기가 연결됐다'고 답하면 맥 앱이 스스로 돌아오지 않는다."""
+    mac.stop()
+    db.q("update devices set last_seen_at=:t", t=db.now() - timedelta(days=device.LAPSE_DAYS + 1))
+    r = mac.c.get("/api/device/requests", headers=mac.headers)
+    assert (r.status_code, r.json()["detail"]) == (409, "unregistered")
+    assert mac.hello().status_code == 200 and mac.poll() == []
+
+
+def test_notes_are_waited_for_long_enough_when_the_window_is_closed():
+    """창이 닫힌 맥 앱은 IDLE_POLL_SEC 마다 묻고, 메모 앱 스크립트는 25초까지 돈다(macos/Sources/TukddakMacCore/Notes.swift). 그 둘을 더한 것보다 오래 기다린다."""
+    assert device.wait_sec("notes.search") >= device.IDLE_POLL_SEC + 25 and device.wait_sec("notes.read") >= device.IDLE_POLL_SEC + 25
+    assert device.wait_sec("calendar.add") == device.WAIT_SEC
+
+
 def test_only_the_registered_mac_with_its_key_can_take_and_answer(mac):
     mac.stop()
     assert mac.c.get("/api/device/requests", headers={**mac.headers, "x-device-key": "wrong" * 8}).status_code == 403
