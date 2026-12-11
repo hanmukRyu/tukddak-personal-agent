@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>뚝딱 조교 맥 앱 화면 목업</title>
+<style>
+/* 목업이다. 실제 앱 코드가 아니고, 글과 숫자는 지어낸 보기다. 색과 말풍선은 지금 웹 화면(frontend/src/App.css)의 것을 그대로 가져왔다. */
+:root {
+  --c-main: #46cf6f; --c-deep: #249a4b; --c-bubble: #a9eaa0; --c-tint: #e4f7e1;
+  --red: #d64545; --blue: #3d8bfd;
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+}
+[data-theme=light] {
+  --desk: #e4e6ea; --bg: #fff; --rail: #f5f5f7; --ink: #1b1b1f; --sub: #84848c; --faint: #b3b3ba; --line: #ececef;
+  --fill: #f3f3f5; --fill-2: #e9e9ec; --card: #fff; --btn: #111; --btn-ink: #fff;
+  --me: var(--c-bubble); --tint: var(--c-tint); --soft: color-mix(in srgb, var(--c-main) 14%, #fff); --paper: #fff; --shadow: rgba(20, 20, 40, .08);
+}
+[data-theme=dark] {
+  --desk: #0a0a0c; --bg: #19191c; --rail: #111113; --ink: #f1f1f3; --sub: #9c9ca4; --faint: #6a6a72; --line: #2b2b30;
+  --fill: #25252a; --fill-2: #313137; --card: #202024; --btn: #f1f1f3; --btn-ink: #111;
+  --me: color-mix(in srgb, var(--c-main) 36%, #19191c); --tint: color-mix(in srgb, var(--c-main) 8%, #19191c); --soft: color-mix(in srgb, var(--c-main) 18%, #19191c); --paper: #232327; --shadow: rgba(0, 0, 0, .4);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--desk); color: var(--ink); display: flex; flex-direction: column; align-items: center; transition: background .3s; }
+button { font: inherit; color: inherit; cursor: pointer; border: none; background: none; padding: 0; }
+h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; } ul { list-style: none; }
+svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+.mascot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.m-main { fill: var(--c-main); } .m-deep { fill: var(--c-deep); } .m-bubble { fill: var(--c-bubble); } .m-sdeep { stroke: var(--c-deep); } .m-stop { stop-color: var(--c-deep); }
+
+/* ------------------------------------------------ 목업 바깥 */
+.ctl { flex: none; width: min(1400px, calc(100vw - 40px)); display: flex; align-items: center; gap: 14px; padding: 12px 4px 10px; font-size: 13.5px; color: var(--sub); }
+.ctl b { color: var(--ink); font-size: 14.5px; }
+.ctl .grow { flex: 1; }
+.seg { display: inline-flex; padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.seg button { padding: 5px 13px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--sub); }
+.seg button.on { background: var(--bg); color: var(--ink); box-shadow: 0 1px 3px var(--shadow); }
+
+/* ------------------------------------------------ 창 */
+.win { flex: 1; min-height: 0; width: min(1400px, calc(100vw - 40px)); margin-bottom: 20px; display: flex; overflow: hidden; background: var(--bg);
+  border-radius: 13px; border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); box-shadow: 0 30px 80px rgba(10, 10, 30, .22), 0 2px 8px rgba(10, 10, 30, .1); }
+
+.rail { flex: none; width: 78px; background: var(--rail); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; padding: 0 0 12px; gap: 2px; }
+.lights { align-self: flex-start; display: flex; gap: 8px; padding: 17px 0 24px 16px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+.rail button { position: relative; width: 62px; padding: 8px 0 7px; border-radius: 14px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 600; color: var(--sub); }
+.rail button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.rail button.on { color: var(--ink); background: var(--bg); box-shadow: 0 1px 4px var(--shadow), inset 0 0 0 1px var(--line); }
+.rail hr { width: 30px; border: none; border-top: 1px solid var(--fill-2); margin: 8px 0; }
+.rail .grow { flex: 1; }
+.dot { position: absolute; top: 4px; right: 12px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: #ff4d4f; color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; }
+.live { width: 8px; height: 8px; border-radius: 50%; background: var(--c-main); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-main) 25%, transparent); flex: none; }
+.rail .live { position: absolute; top: 7px; right: 15px; }
+
+.main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bar { position: absolute; z-index: 4; top: 0; left: 0; right: 0; height: 64px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 16px 0 28px; pointer-events: none; }
+.bar > * { pointer-events: auto; }
+.chip { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 2px 8px var(--shadow); font-size: 13px; font-weight: 600; }
+.chip svg.i, .icon-btn svg.i { width: 18px; height: 18px; }
+.icon-btn { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--card); border: 1px solid var(--line); box-shadow: 0 2px 8px var(--shadow); }
+.who { position: absolute; z-index: 3; top: 12px; left: 50%; transform: translateX(-50%); display: none; flex-direction: column; align-items: center; pointer-events: none; }
+.face { width: 60px; height: 60px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); box-shadow: 0 3px 12px var(--shadow); display: grid; place-items: center; }
+.face .mascot { width: 44px; height: 44px; }
+.name-tag { margin-top: -9px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 3px 13px 4px; font-size: 14px; font-weight: 600; box-shadow: 0 2px 6px var(--shadow); position: relative; }
+.win[data-view=chat] .who { display: flex; }
+
+.view { display: none; flex: 1; min-height: 0; flex-direction: column; }
+.win[data-view=chat] .view.chat, .win[data-view=explore] .view.explore, .win[data-view=inbox] .view.inbox, .win[data-view=cal] .view.cal,
+.win[data-view=notes] .view.notes, .win[data-view=mac] .view.mac, .win[data-view=me] .view.me { display: flex; }
+
+/* ------------------------------------------------ 대화 */
+.view.chat { background: linear-gradient(180deg, var(--bg) 0%, var(--bg) 34%, var(--tint) 76%, var(--bg) 100%); }
+.msgs { flex: 1; min-height: 0; overflow-y: auto; padding: 104px 28px 8px; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 44px, #000 104px); mask-image: linear-gradient(180deg, transparent 0, transparent 44px, #000 104px); }
+.msgs::-webkit-scrollbar { display: none; }
+.col { width: 100%; max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.stamp { align-self: center; font-size: 12.5px; color: var(--faint); margin: 8px 0 2px; }
+.msg { display: flex; flex-direction: column; gap: 8px; }
+.msg.user { align-items: flex-end; } .msg.bot { align-items: flex-start; }
+.bubble { max-width: 76%; border-radius: 22px; padding: 11px 16px; font-size: 15.5px; line-height: 1.55; word-break: keep-all; }
+.msg.user .bubble { background: var(--me); } .msg.bot .bubble { background: var(--fill); }
+.tool { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--sub); padding-left: 6px; }
+.tool svg.i { width: 15px; height: 15px; color: var(--c-deep); stroke-width: 2.4; }
+
+.card { width: min(440px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 2px 10px var(--shadow); text-align: left; }
+.card-title { display: flex; align-items: center; gap: 11px; }
+.card-title b { font-size: 15px; display: block; } .card-title small, .hint { font-size: 12.5px; color: var(--sub); }
+.card-title > div { flex: 1; min-width: 0; }
+.box { width: 38px; height: 38px; border-radius: 12px; background: var(--fill); display: grid; place-items: center; flex: none; }
+.box.tint { background: var(--soft); color: var(--c-deep); } [data-theme=dark] .box.tint { color: var(--c-main); }
+.q { width: 26px; height: 26px; border-radius: 50%; background: #111; color: #fff; font-weight: 700; font-size: 14px; display: grid; place-items: center; flex: none; }
+.rows { display: flex; flex-direction: column; gap: 7px; font-size: 14px; }
+.rows div { display: flex; justify-content: space-between; gap: 16px; } .rows dt { color: var(--sub); } .rows dd { font-weight: 600; text-align: right; }
+.card-actions { display: flex; gap: 8px; } .card-actions .pill { flex: 1; }
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; padding: 0 16px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.pill.black { background: var(--btn); color: var(--btn-ink); } .pill.white { background: var(--card); box-shadow: inset 0 0 0 1px var(--fill-2); }
+.pill svg.i { width: 16px; height: 16px; }
+button.card { cursor: pointer; } button.card:hover, .card.go:hover { border-color: color-mix(in srgb, var(--c-main) 60%, var(--line)); }
+.card .chev { color: var(--faint); }
+.preview { font-size: 13.5px; line-height: 1.5; color: var(--sub); background: var(--fill); border-radius: 12px; padding: 10px 12px; }
+.bar-track { height: 6px; border-radius: 999px; background: var(--fill-2); overflow: hidden; } .bar-track div { height: 100%; border-radius: 999px; background: var(--c-main); }
+
+.composer-wrap { flex: none; padding: 6px 28px 18px; }
+.composer { display: flex; align-items: center; gap: 8px; height: 58px; padding: 0 9px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 8px 26px var(--shadow); }
+.composer .plus { width: 40px; height: 40px; border-radius: 50%; background: var(--fill); display: grid; place-items: center; }
+.composer span { flex: 1; font-size: 15.5px; color: var(--faint); }
+.composer .send { width: 40px; height: 40px; border-radius: 50%; background: var(--btn); color: var(--btn-ink); display: grid; place-items: center; }
+.under { text-align: center; font-size: 12px; color: var(--faint); margin-top: 9px; }
+
+/* ------------------------------------------------ 옆 창 */
+.side { display: none; flex: none; width: min(46%, 640px); border-left: 1px solid var(--line); background: var(--rail); flex-direction: column; }
+.win[data-panel=file] .side, .win[data-panel=material] .side { display: flex; }
+.side-head { flex: none; height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 18px; border-bottom: 1px solid var(--line); }
+.side-head > div { flex: 1; min-width: 0; } .side-head b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .side-head small { font-size: 12px; color: var(--sub); }
+.side-head .pill { height: 34px; padding: 0 13px; font-size: 13px; }
+.side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 22px; display: none; flex-direction: column; gap: 14px; }
+.win[data-panel=file] .side .for-file, .win[data-panel=material] .side .for-material { display: flex; }
+.side-head.for-file, .side-head.for-material { display: none; }
+.sheet { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 34px 38px; box-shadow: 0 4px 18px var(--shadow); font-family: Georgia, 'Times New Roman', 'Apple SD Gothic Neo', serif; font-size: 16px; line-height: 1.85; }
+.sheet h3 { font-size: 18px; margin-bottom: 14px; } .sheet .ko { font-family: inherit; font-weight: 700; margin-bottom: 12px; }
+.sheet ol { margin: 14px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.sheet u { text-decoration: none; display: inline-block; min-width: 120px; border-bottom: 1.5px solid currentColor; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px; }
+.fact { font-size: 12.5px; font-weight: 600; color: var(--sub); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 5px 11px; }
+.pager { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; color: var(--sub); }
+.pager .nums { display: flex; gap: 5px; } .pager .nums i { font-style: normal; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: var(--card); border: 1px solid var(--line); font-weight: 600; }
+.pager .nums i.on { background: var(--btn); color: var(--btn-ink); border-color: transparent; }
+
+/* ------------------------------------------------ 그 밖의 화면 */
+.page { flex: 1; min-height: 0; overflow-y: auto; padding: 22px 34px 30px; }
+.page-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 20px; padding-right: 220px; min-height: 36px; }
+.page-head h1 { font-size: 24px; letter-spacing: -.3px; }
+.section { font-size: 13.5px; font-weight: 700; color: var(--sub); margin: 0 0 10px; display: flex; align-items: center; gap: 7px; }
+.section i { font-style: normal; font-size: 11.5px; background: #ff4d4f; color: #fff; border-radius: 999px; padding: 1px 7px; } .section i.quiet { background: var(--fill-2); color: var(--sub); }
+.cols { display: grid; gap: 18px; align-items: start; } .cols.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cols.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lane { background: var(--rail); border: 1px solid var(--line); border-radius: 22px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-height: 180px; }
+.lane .card { width: 100%; }
+.text-btn { font-size: 12.5px; color: var(--sub); text-decoration: underline; text-underline-offset: 3px; align-self: flex-start; }
+
+.suggest { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 26px; } .suggest.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.suggest li { display: flex; gap: 13px; padding: 15px 16px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 2px 10px var(--shadow); cursor: pointer; }
+.suggest li:hover { border-color: color-mix(in srgb, var(--c-main) 60%, var(--line)); }
+.suggest .emoji { font-size: 24px; line-height: 1.2; } .suggest b { display: block; font-size: 15px; margin-bottom: 3px; } .suggest span span { font-size: 13.5px; color: var(--sub); line-height: 1.5; word-break: keep-all; }
+
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; background: var(--card); min-height: 440px; }
+.day { border-left: 1px solid var(--line); padding: 12px 9px; display: flex; flex-direction: column; gap: 7px; } .day:first-child { border-left: none; }
+.day h4 { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--sub); display: flex; align-items: center; gap: 7px; }
+.day h4 em { font-style: normal; font-size: 16px; font-weight: 700; color: var(--ink); width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; }
+.day.today { background: var(--tint); } .day.today h4 em { background: var(--c-main); color: #fff; }
+.ev { border-radius: 11px; background: var(--fill); padding: 7px 9px; font-size: 13px; line-height: 1.35; word-break: keep-all; } .ev time { display: block; font-size: 11.5px; color: var(--sub); font-weight: 600; }
+.ev.agent { background: var(--soft); box-shadow: inset 3px 0 0 var(--c-main); } .ev.agent small { display: block; font-size: 11px; color: var(--c-deep); font-weight: 600; margin-top: 2px; } [data-theme=dark] .ev.agent small { color: var(--c-main); }
+.ev.wait { background: none; border: 1.5px dashed var(--faint); } .ev.wait small { display: block; font-size: 11px; color: var(--sub); margin-top: 2px; }
+
+.split { flex: 1; min-height: 0; display: flex; }
+.list { flex: none; width: 300px; border-right: 1px solid var(--line); padding: 22px 12px 20px 22px; overflow-y: auto; }
+.list h1 { font-size: 24px; margin: 0 0 18px 8px; min-height: 36px; }
+.list li { display: flex; align-items: center; gap: 11px; padding: 10px 11px; border-radius: 14px; font-size: 14.5px; font-weight: 600; cursor: pointer; } .list li small { display: block; font-weight: 400; font-size: 12px; color: var(--sub); }
+.list li.on { background: var(--fill); } .list li > div { flex: 1; min-width: 0; }
+.detail { flex: 1; min-width: 0; overflow-y: auto; padding: 78px 40px 30px; } .detail > div { max-width: 620px; display: flex; flex-direction: column; gap: 18px; }
+.detail h2 { font-size: 20px; } .detail p, .detail li { font-size: 15px; line-height: 1.7; } .detail ul.md { list-style: disc; padding-left: 20px; }
+.field { display: flex; flex-direction: column; gap: 8px; } .field label { font-size: 13px; font-weight: 700; color: var(--sub); }
+.input { height: 44px; border-radius: 13px; background: var(--fill); display: flex; align-items: center; padding: 0 14px; font-size: 15px; width: 260px; }
+.opts { display: flex; flex-wrap: wrap; gap: 8px; } .opts button { padding: 8px 15px; border-radius: 999px; background: var(--fill); font-size: 14px; font-weight: 500; } .opts button.on { background: var(--btn); color: var(--btn-ink); }
+.swatches { display: flex; gap: 10px; } .swatches button { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--bg); box-shadow: 0 0 0 1.5px var(--line); } .swatches button.on { box-shadow: 0 0 0 2.5px var(--ink); }
+.profile { display: flex; align-items: center; gap: 16px; } .profile .face { width: 76px; height: 76px; } .profile .face .mascot { width: 56px; height: 56px; }
+
+.setting { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 14.5px; } .setting:first-of-type { border-top: none; }
+.setting > div { flex: 1; min-width: 0; } .setting b { display: block; font-weight: 600; } .setting small { font-size: 12.5px; color: var(--sub); }
+.switch { flex: none; width: 46px; height: 28px; border-radius: 999px; background: var(--c-main); padding: 3px; } .switch span { display: block; width: 22px; height: 22px; border-radius: 50%; background: #fff; transform: translateX(18px); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 16px 18px; box-shadow: 0 2px 10px var(--shadow); }
+.panel h3 { font-size: 15px; margin-bottom: 6px; }
+.log li { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.45; } .log li:first-child { border-top: none; }
+.log time { flex: none; width: 74px; font-size: 12.5px; color: var(--sub); padding-top: 1px; } .log small { display: block; font-size: 12.5px; color: var(--sub); }
+.banner { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-radius: 18px; background: var(--soft); font-size: 14px; margin-bottom: 18px; } .banner b { font-weight: 700; }
+</style>
+</head>
+<body>
+
+<div class="ctl">
+  <b>뚝딱 조교 · 맥 앱 화면 목업</b>
+  <span>왼쪽 줄의 아이콘, 대화 속 파일·자료 카드, ‘나’의 색을 눌러 볼 수 있어요. 글과 숫자는 보기로 지어낸 것이에요.</span>
+  <span class="grow"></span>
+  <span class="seg" id="theme"><button data-theme-to="light" class="on">밝게</button><button data-theme-to="dark">어둡게</button></span>
+</div>
+
+<div class="win" data-view="chat" data-panel="none">
+
+  <nav class="rail">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <button data-go="chat" class="on"><i data-i="chat"></i>대화</button>
+    <button data-go="explore"><i data-i="compass"></i>둘러보기</button>
+    <button data-go="inbox"><i data-i="tray"></i>맡긴 일<span class="dot">1</span></button>
+    <button data-go="cal"><i data-i="cal"></i>일정</button>
+    <button data-go="notes"><i data-i="note"></i>메모</button>
+    <hr>
+    <button data-go="mac"><i data-i="mac"></i>이 맥<span class="live"></span></button>
+    <span class="grow"></span>
+    <button data-go="me"><i data-i="person"></i>나</button>
+  </nav>
+
+  <section class="main">
+    <div class="who"><span class="face"><span class="mascot"></span></span><span class="name-tag">뚝딱</span></div>
+    <div class="bar">
+      <button class="chip" data-go="mac"><span class="live"></span>이 맥 연결됨</button>
+      <button class="icon-btn" id="toggle-side" title="옆 창 열고 닫기"><i data-i="side"></i></button>
+    </div>
+
+    <!-- 대화 -->
+    <div class="view chat">
+      <div class="msgs" id="msgs"><div class="col">
+        <span class="stamp">오늘 오후 1:12</span>
+        <div class="msg user"><div class="bubble">문서 폴더에 있는 3과 본문으로 변형문제 만들어 줘</div></div>
+        <div class="msg bot">
+          <span class="tool"><i data-i="check"></i>이 맥의 ‘문서’에서 “3과 본문”을 찾아 읽었어요</span>
+          <div class="bubble">문서 › 시험지에 있는 파일을 읽었어요. 영어 지문 1개, 107단어예요.</div>
+          <button class="card" data-open="file">
+            <span class="card-title"><span class="box"><i data-i="file"></i></span><div><b>3과 본문.pdf</b><small>이 맥 · 문서 › 시험지 · 어제 오후 4:20 고침</small></div><i data-i="chev" class="chev"></i></span>
+          </button>
+          <div class="bubble">빈칸·어법·순서로 4문항씩, 모두 12문항 만들까요?</div>
+          <div class="card">
+            <div class="card-title"><span class="box tint"><i data-i="check"></i></span><div><b>만들기로 하셨어요</b><small>변형문제 12문항</small></div></div>
+            <dl class="rows"><div><dt>지문</dt><dd>3과 본문 (107단어)</dd></div><div><dt>유형</dt><dd>빈칸 4 · 어법 4 · 순서 4</dd></div><div><dt>크레딧</dt><dd>120</dd></div></dl>
+          </div>
+        </div>
+        <span class="stamp">오후 1:15</span>
+        <div class="msg bot">
+          <div class="bubble">다 됐어요! 옆에 펼쳐서 바로 보실 수 있어요.</div>
+          <div class="card go">
+            <div class="card-title"><span class="box tint"><i data-i="note"></i></span><div><b>3과 변형문제 12문항</b><small>다 됐어요 · 빈칸 4 · 어법 4 · 순서 4</small></div></div>
+            <p class="preview">1. 다음 글의 빈칸에 들어갈 말로 가장 적절한 것은?</p>
+            <div class="card-actions">
+              <button class="pill black" data-open="material"><i data-i="side"></i>옆에서 보기</button>
+              <button class="pill white"><i data-i="down"></i>PDF</button>
+              <button class="pill white"><i data-i="down"></i>한글</button>
+            </div>
+          </div>
+        </div>
+        <div class="msg user"><div class="bubble">좋아. 월요일 4시에 학부모 상담도 캘린더에 넣어 줘</div></div>
+        <div class="msg bot">
+          <div class="bubble">12월 14일(월) 오후 4시, 비어 있어요. 이 맥의 캘린더에 넣을까요?</div>
+          <div class="card">
+            <div class="card-title"><span class="q">?</span><div><b>캘린더에 넣을까요?</b></div></div>
+            <dl class="rows"><div><dt>무엇</dt><dd>학부모 상담</dd></div><div><dt>언제</dt><dd>12월 14일(월) 오후 4:00–4:30</dd></div><div><dt>어디에</dt><dd>이 맥의 캘린더 › 학교</dd></div></dl>
+            <div class="card-actions"><button class="pill white">괜찮아요</button><button class="pill black">넣기</button></div>
+          </div>
+        </div>
+      </div></div>
+      <div class="composer-wrap"><div class="col" style="gap:0">
+        <div class="composer"><button class="plus"><i data-i="plus"></i></button><span>메시지 보내기</span><button class="send"><i data-i="up"></i></button></div>
+        <p class="under">파일을 창에 끌어다 놓으면 함께 보내요</p>
+      </div></div>
+    </div>
+
+    <!-- 둘러보기 -->
+    <div class="view explore"><div class="page">
+      <div class="page-head"><h1>둘러보기</h1><button class="chip"><i data-i="refresh"></i>지금 살펴보기</button></div>
+      <h3 class="section">먼저 챙겨 봤어요</h3>
+      <ul class="suggest">
+        <li><span class="emoji">📌</span><span><b>기말고사 출제 마감이 화요일이에요.</b><span>아직 2학년 문항이 다 안 모였어요. 3과 변형문제에서 골라 초안을 묶어 둘까요?</span></span></li>
+        <li><span class="emoji">📝</span><span><b>3과 변형문제를 워크북으로도 만들어 둘까요?</b><span>같은 지문으로 어휘·해석 워크북을 만들 수 있어요. 누르면 확인 카드가 열려요.</span></span></li>
+      </ul>
+      <h3 class="section">이런 일도 맡겨 보세요</h3>
+      <ul class="suggest c3">
+        <li><span class="emoji">📅</span><span><b>일정을 대신 잡아 드릴 수 있어요.</b><span>말씀만 하시면 캘린더에 넣고, 겹치면 먼저 알려 드려요.</span></span></li>
+        <li><span class="emoji">📂</span><span><b>이 맥의 파일로 바로 만들 수 있어요.</b><span>“다운로드에 있는 모의고사 PDF로 변형문제”처럼 말씀해 보세요.</span></span></li>
+        <li><span class="emoji">🗒️</span><span><b>메모 앱에 적어 둔 것을 찾아 드려요.</b><span>“수행평가 기준 적어 둔 메모 찾아 줘”</span></span></li>
+        <li><span class="emoji">☀️</span><span><b>매일 아침 그날 일정을 정리해 드려요.</b><span>정한 시각에 오늘 일정과 챙길 점을 보내 드려요.</span></span></li>
+        <li><span class="emoji">🔎</span><span><b>찾아서 견줘 드릴 수 있어요.</b><span>조건을 주시면 여러 곳을 읽고 후보를 추려 드려요.</span></span></li>
+        <li><span class="emoji">🏃</span><span><b>세워 둔 목표를 같이 챙겨 드려요.</b><span>기억해 뒀다가 중간중간 어떻게 되어 가는지 여쭤볼게요.</span></span></li>
+      </ul>
+    </div></div>
+
+    <!-- 맡긴 일 -->
+    <div class="view inbox"><div class="page">
+      <div class="page-head"><h1>맡긴 일</h1></div>
+      <div class="cols c3">
+        <div class="lane">
+          <h3 class="section">확인이 필요해요 <i>1</i></h3>
+          <div class="card">
+            <div class="card-title"><span class="q">?</span><div><b>캘린더에 넣을까요?</b></div></div>
+            <dl class="rows"><div><dt>무엇</dt><dd>학부모 상담</dd></div><div><dt>언제</dt><dd>12월 14일(월) 오후 4:00</dd></div><div><dt>어디에</dt><dd>이 맥의 캘린더 › 학교</dd></div></dl>
+            <div class="card-actions"><button class="pill white">괜찮아요</button><button class="pill black">넣기</button></div>
+          </div>
+          <button class="text-btn" data-go="chat">대화에서 보기</button>
+        </div>
+        <div class="lane">
+          <h3 class="section">하는 중 <i class="quiet">1</i></h3>
+          <div class="card">
+            <div class="card-title"><span class="box"><i data-i="note"></i></span><div><b>2학년 기말 동형모의고사</b><small>20문항 가운데 7문항 만들었어요</small></div></div>
+            <div class="bar-track"><div style="width:35%"></div></div>
+          </div>
+        </div>
+        <div class="lane">
+          <h3 class="section">끝난 일 <i class="quiet">2</i></h3>
+          <div class="card go">
+            <div class="card-title"><span class="box tint"><i data-i="check"></i></span><div><b>3과 변형문제 12문항</b><small>오늘 오후 1:15 · 다 됐어요</small></div></div>
+            <div class="card-actions"><button class="pill white" data-open="material">옆에서 보기</button><button class="pill white"><i data-i="down"></i>PDF</button><button class="pill white"><i data-i="down"></i>한글</button></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="box tint"><i data-i="check"></i></span><div><b>기출 분석 · 2학년 1학기 기말</b><small>어제 · 다 됐어요</small></div></div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+
+    <!-- 일정 -->
+    <div class="view cal"><div class="page">
+      <div class="page-head"><h1>일정</h1><span class="hint">이 맥의 캘린더에서 읽어 왔어요 · 앞으로 7일</span></div>
+      <div class="week">
+        <div class="day today"><h4><em>11</em>금 · 오늘</h4><div class="ev"><time>오전 9:00</time>2학년 3반 수업</div><div class="ev"><time>오후 1:30</time>영어과 협의회</div></div>
+        <div class="day"><h4><em>12</em>토</h4></div>
+        <div class="day"><h4><em>13</em>일</h4></div>
+        <div class="day"><h4><em>14</em>월</h4><div class="ev"><time>오전 10:00</time>2학년 1반 수업</div><div class="ev wait"><time>오후 4:00</time>학부모 상담<small>확인을 기다려요</small></div></div>
+        <div class="day"><h4><em>15</em>화</h4><div class="ev"><time>하루 종일</time>기말고사 출제 마감</div><div class="ev agent"><time>오후 3:00</time>출제 문항 마지막 검토<small>뚝딱이 넣었어요</small></div></div>
+        <div class="day"><h4><em>16</em>수</h4><div class="ev"><time>오전 10:50</time>2학년 1반 수행평가</div></div>
+        <div class="day"><h4><em>17</em>목</h4><div class="ev"><time>오후 3:30</time>영자신문 동아리</div></div>
+      </div>
+    </div></div>
+
+    <!-- 메모 -->
+    <div class="view notes"><div class="split">
+      <div class="list">
+        <h1>메모</h1>
+        <ul>
+          <li class="on"><span class="box"><i data-i="note"></i></span><div>기말 범위 정리<small>오늘 오전 11:40</small></div></li>
+          <li><span class="box"><i data-i="note"></i></span><div>수행평가 채점 기준<small>12월 9일</small></div></li>
+          <li><span class="box"><i data-i="note"></i></span><div>3과 어휘 목록<small>12월 4일</small></div></li>
+        </ul>
+      </div>
+      <div class="detail"><div>
+        <h2>기말 범위 정리</h2>
+        <ul class="md"><li>2학년: 교과서 3과–5과, 11월 모의고사 18–24번</li><li>서술형 4문항, 어법과 요약 위주</li><li>3과는 변형문제 12문항 만들어 둠 (12월 11일)</li><li>출제 마감: 12월 15일(화)</li></ul>
+        <p class="hint">정리해 드린 목록과 계획이 여기 남아요. 이 맥의 메모 앱에 있는 글은 여기 모으지 않고, 부탁하실 때만 찾아 읽어요.</p>
+      </div></div>
+    </div></div>
+
+    <!-- 이 맥 -->
+    <div class="view mac"><div class="page">
+      <div class="page-head"><h1>이 맥</h1><span class="hint">뚝딱이 이 컴퓨터에서 볼 수 있는 곳을 선생님이 정해요</span></div>
+      <div class="banner"><span class="live"></span><span><b>연결됨.</b> 허락한 폴더 밖의 파일은 보지 못해요. 파일과 메모는 읽기만 하고 고치거나 지우지 않아요.</span></div>
+      <div class="cols c2">
+        <div style="display:flex;flex-direction:column;gap:18px">
+          <div class="panel">
+            <h3>폴더</h3>
+            <div class="setting"><span class="box"><i data-i="folder"></i></span><div><b>문서</b><small>~/Documents</small></div><button class="text-btn">빼기</button></div>
+            <div class="setting"><span class="box"><i data-i="folder"></i></span><div><b>다운로드</b><small>~/Downloads</small></div><button class="text-btn">빼기</button></div>
+            <div class="setting"><button class="pill white"><i data-i="plus"></i>폴더 더하기</button></div>
+          </div>
+          <div class="panel">
+            <div class="setting"><span class="box"><i data-i="note"></i></span><div><b>메모 앱</b><small>부탁하실 때 메모를 찾아 읽어요</small></div><span class="switch"><span></span></span></div>
+            <div class="setting"><span class="box"><i data-i="cal"></i></span><div><b>캘린더</b><small>일정을 읽고, 확인을 받은 뒤에 넣거나 옮겨요</small></div><span class="switch"><span></span></span></div>
+          </div>
+        </div>
+        <div class="panel">
+          <h3>이 맥에서 한 일</h3>
+          <ul class="log">
+            <li><time>오후 1:12</time><div>파일을 읽었어요<small>문서 › 시험지 › 3과 본문.pdf</small></div></li>
+            <li><time>오후 1:12</time><div>파일을 찾았어요 · 2개<small>“3과 본문” · 문서</small></div></li>
+            <li><time>오전 11:38</time><div>일정을 읽었어요<small>앞으로 7일 · 일정 6개</small></div></li>
+            <li><time>어제</time><div>메모를 찾았어요 · 3개<small>“수행평가”</small></div></li>
+            <li><time>어제</time><div>일정을 넣었어요<small>12월 15일(화) 오후 3:00 출제 문항 마지막 검토</small></div></li>
+          </ul>
+        </div>
+      </div>
+    </div></div>
+
+    <!-- 나 -->
+    <div class="view me"><div class="split">
+      <div class="list">
+        <h1>나</h1>
+        <ul>
+          <li class="on"><span class="box"><i data-i="person"></i></span><div>캐릭터<small>이름, 모양, 색, 말투</small></div></li>
+          <li><span class="box"><i data-i="bulb"></i></span><div>기억<small>14개</small></div></li>
+          <li><span class="box"><i data-i="link"></i></span><div>연결<small>2개 연결됨</small></div></li>
+          <li><span class="box"><i data-i="bell"></i></span><div>루틴과 알림<small>브리핑 08:00</small></div></li>
+          <li><span class="box"><i data-i="shield"></i></span><div>활동 기록<small>한 일 전부</small></div></li>
+        </ul>
+      </div>
+      <div class="detail"><div>
+        <div class="profile"><span class="face"><span class="mascot"></span></span><div><h2>뚝딱</h2><p class="hint">차분하고 다정한 존댓말로, 결과부터 말해요</p></div></div>
+        <div class="field"><label>이름</label><div class="input">뚝딱</div></div>
+        <div class="field"><label>모양</label><div class="opts"><button class="on">말랑이</button><button>망치연필</button><button>도장</button></div></div>
+        <div class="field"><label>색</label><div class="swatches" id="swatches"></div></div>
+        <div class="field"><label>말투</label><div class="opts"><button class="on">뚝딱 조교</button><button>편한 반말 친구</button><button>차분한 존댓말</button></div></div>
+      </div></div>
+    </div></div>
+  </section>
+
+  <!-- 옆 창: 대화는 그대로 두고 파일과 만든 자료를 옆에 펼친다 -->
+  <aside class="side">
+    <div class="side-head">
+      <span class="box"><i data-i="file"></i></span>
+      <div><b id="side-title">3과 본문.pdf</b><small id="side-sub">이 맥 · 문서 › 시험지</small></div>
+      <button class="pill white" id="side-act"><i data-i="folder"></i>Finder에서 보기</button>
+      <button class="icon-btn" data-open="none" title="닫기"><i data-i="x"></i></button>
+    </div>
+    <div class="side-body for-file">
+      <div class="facts"><span class="fact">영어 지문 1개</span><span class="fact">107단어</span><span class="fact">읽기만 했어요</span></div>
+      <div class="sheet">
+        <h3>Lesson 3. Small Steps, Big Changes</h3>
+        <p>When Mina started middle school, she wanted to read more books, but she never seemed to find the time. One day her teacher suggested a simple plan: read just two pages before bed. It sounded too easy to matter. Still, Mina tried it.</p>
+        <p style="margin-top:14px">Some nights she stopped after two pages. On other nights, the story pulled her in and she kept reading for half an hour. After three months, she had finished eleven books. What changed was not her schedule but her starting point. A goal that is small enough to begin today is more powerful than a perfect plan that waits for tomorrow.</p>
+      </div>
+    </div>
+    <div class="side-body for-material">
+      <div class="pager"><span>12문항 가운데 1번 · 빈칸</span><span class="nums"><i class="on">1</i><i>2</i><i>3</i><i>4</i><i>5</i><i>…</i><i>12</i></span></div>
+      <div class="sheet">
+        <p class="ko">1. 다음 글의 빈칸에 들어갈 말로 가장 적절한 것은?</p>
+        <p>Some nights Mina stopped after two pages. On other nights, the story pulled her in and she kept reading for half an hour. After three months, she had finished eleven books. What changed was not her schedule but her starting point. A goal that is small enough to <u>&nbsp;</u> is more powerful than a perfect plan that waits for tomorrow.</p>
+        <ol><li>① begin today</li><li>② impress others</li><li>③ finish quickly</li><li>④ avoid mistakes</li><li>⑤ change often</li></ol>
+      </div>
+      <div class="facts"><span class="fact">정답 ①</span><span class="fact">원문: 3과 본문.pdf</span></div>
+    </div>
+  </aside>
+</div>
+
+<script>
+const P = {
+  chat: '<path d="M12 4c4.7 0 8.5 3.1 8.5 7s-3.8 7-8.5 7c-.9 0-1.8-.1-2.6-.3L5 19.5l1-3.4C4.5 14.8 3.5 13 3.5 11c0-3.9 3.8-7 8.5-7z"/>',
+  compass: '<circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+  tray: '<path d="M4 13l2.2-7h11.6L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 13h4.5a3.5 3.5 0 0 0 7 0H20"/>',
+  cal: '<rect x="4" y="5.5" width="16" height="14" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  note: '<path d="M6.5 3.5h8l4 4V19a1.5 1.5 0 0 1-1.5 1.5H6.5A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5z"/><path d="M9 11.5h6M9 15.5h6"/>',
+  mac: '<rect x="5" y="5" width="14" height="10" rx="1.8"/><path d="M3 18.5h18"/>',
+  person: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.3 3.6-5 7-5s6.2 1.7 7 5"/>',
+  plus: '<path d="M12 5.5v13M5.5 12h13"/>', up: '<path d="M12 18.5v-13M6.5 11L12 5.5 17.5 11"/>',
+  file: '<path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z"/><path d="M14 3.5v4h4"/>',
+  x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>', chev: '<path d="M9.5 6l6 6-6 6"/>', check: '<path d="M5.5 12.5l4.2 4.2 8.8-9.4"/>',
+  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2h7.4a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  down: '<path d="M12 4.5v10M7.5 10.5l4.5 4.5 4.5-4.5M5 19.5h14"/>', refresh: '<path d="M19 12a7 7 0 1 1-2.3-5.2M19 4.5v4h-4"/>',
+  side: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M14.5 5v14"/>',
+  bulb: '<path d="M9.5 17.5h5M10.5 20.5h3M12 3.5a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2h5c0-.8.4-1.5 1-2A6 6 0 0 0 12 3.5z"/>',
+  link: '<path d="M10.5 13.5a4 4 0 0 0 5.7 0l2.5-2.5A4 4 0 0 0 13 5.300l-1 1M13.500 10.500a4 4 0 0 0-5.700 0L5.300 13A4 4 0 0 0 11 18.700l1-1"/>',
+  bell: '<path d="M6.500 16.500v-5a5.500 5.500 0 0 1 11 0v5l1.500 2h-14zM10 20.500a2 2 0 0 0 4 0"/>',
+  shield: '<path d="M12 3.500l7 2.500v5.500c0 4.200-2.900 7.600-7 9-4.100-1.400-7-4.800-7-9V6z"/>',
+}
+document.querySelectorAll('i[data-i]').forEach((e) => {
+  const cls = ['i', ...e.classList].join(' ')
+  e.outerHTML = `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[e.dataset.i]}</svg>`
+})
+
+// 캐릭터(말랑이). frontend/src/mascotRig.ts 의 모양을 가만히 선 자세로 옮겼다.
+const BODY = 'M60 28C83 28 99 44 99 69 99 93 84 108 60 108S21 93 21 69C21 44 37 28 60 28z'
+const INK = '#1d1d1f'
+document.querySelectorAll('.mascot').forEach((el, n) => {
+  el.innerHTML = `<svg viewBox="0 0 120 120" aria-hidden="true"><defs>
+    <radialGradient id="a${n}" cx=".34" cy=".24" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".72"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="b${n}" cx=".64" cy=".96" r=".75"><stop offset="0" class="m-stop" stop-opacity=".62"/><stop offset="1" class="m-stop" stop-opacity="0"/></radialGradient></defs>
+    <ellipse cx="60" cy="109" rx="37" ry="7" fill="#000" opacity=".1"/>
+    <path d="M60 31C60 22 61 15 63.500 9" fill="none" class="m-sdeep" stroke-width="4.200" stroke-linecap="round"/>
+    <g transform="translate(63.500 9) rotate(20)"><rect x="-10" y="-11" width="20" height="12" rx="4.200" class="m-deep"/><rect x="-10" y="-11" width="5.500" height="12" rx="2.600" class="m-bubble"/><rect x="4.500" y="-11" width="5.500" height="12" rx="2.600" class="m-bubble"/></g>
+    <path d="${BODY}" class="m-main"/><path d="${BODY}" fill="url(#b${n})"/><path d="${BODY}" fill="url(#a${n})"/>
+    <ellipse cx="41" cy="45" rx="9" ry="4.600" fill="#fff" opacity=".78" transform="rotate(-36 41 45)"/>
+    <g transform="translate(60 67)" fill="none" stroke="${INK}" stroke-width="2.300" stroke-linecap="round">
+      <circle cx="-13" r="10.500" fill="#fff" fill-opacity=".3"/><circle cx="13" r="10.500" fill="#fff" fill-opacity=".3"/><path d="M-2.600 -1.200q2.600-2.600 5.200 0"/>
+      <circle cx="-13" r="3.500" fill="${INK}" stroke="none"/><circle cx="13" r="3.500" fill="${INK}" stroke="none"/><path d="M-5 13q5 3.600 10 0"/></g></svg>`
+})
+
+const win = document.querySelector('.win'), root = document.documentElement
+const SIDE = { file: ['3과 본문.pdf', '이 맥 · 문서 › 시험지', 'folder', 'Finder에서 보기'], material: ['3과 변형문제 12문항', '오늘 오후 1:15에 만들었어요', 'down', 'PDF 받기'] }
+let lastSide = 'material'
+function go(view) {
+  win.dataset.view = view
+  document.querySelectorAll('.rail [data-go]').forEach((b) => b.classList.toggle('on', b.dataset.go === view))
+  if (view !== 'chat' && view !== 'inbox') open('none')
+}
+function open(what) {
+  win.dataset.panel = what
+  if (!SIDE[what]) return
+  lastSide = what
+  const [title, sub, icon, act] = SIDE[what]
+  document.getElementById('side-title').textContent = title
+  document.getElementById('side-sub').textContent = sub
+  document.getElementById('side-act').innerHTML = `<svg class="i" viewBox="0 0 24 24">${P[icon]}</svg>${act}`
+}
+function theme(t) { root.dataset.theme = t; document.querySelectorAll('#theme button').forEach((b) => b.classList.toggle('on', b.dataset.themeTo === t)) }
+document.addEventListener('click', (e) => {
+  const o = e.target.closest('[data-open]'), g = e.target.closest('[data-go]'), t = e.target.closest('[data-theme-to]')
+  if (o) open(o.dataset.open); else if (g) go(g.dataset.go); else if (t) theme(t.dataset.themeTo)
+})
+document.getElementById('toggle-side').onclick = () => { if (win.dataset.view !== 'chat') go('chat'); open(win.dataset.panel === 'none' ? lastSide : 'none') }
+
+// 캐릭터 색. 지금 웹의 여섯 색(frontend/src/theme.ts)이다. 고른 색이 캐릭터, 내 말풍선, 배경에 함께 쓰인다.
+const THEMES = { green: ['#46cf6f', '#249a4b', '#a9eaa0', '#e4f7e1'], pink: ['#f4609f', '#cf3379', '#f8c6dd', '#fbe6f0'], blue: ['#8c9ff4', '#5d72d6', '#c5cef9', '#e6ebfc'],
+  yellow: ['#f6cc3a', '#cf9f0c', '#f9e58f', '#fcf4d2'], purple: ['#ab82f1', '#7c4fd0', '#dccdfa', '#f0e9fd'], orange: ['#f8994a', '#d56f1b', '#fbd3ae', '#fdecdb'] }
+const sw = document.getElementById('swatches')
+function color(key) {
+  const [main, deep, bubble, tint] = THEMES[key]
+  for (const [k, v] of [['--c-main', main], ['--c-deep', deep], ['--c-bubble', bubble], ['--c-tint', tint]]) root.style.setProperty(k, v)
+  sw.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.color === key))
+}
+for (const key of Object.keys(THEMES)) { const b = document.createElement('button'); b.dataset.color = key; b.style.background = THEMES[key][0]; b.onclick = () => color(key); sw.append(b) }
+color('green')
+
+// 주소 끝에 #view=inbox&panel=material&theme=dark&color=blue 처럼 적으면 그 모습으로 연다.
+const q = new URLSearchParams(location.hash.slice(1))
+if (q.get('theme')) theme(q.get('theme'))
+if (q.get('color') in THEMES) color(q.get('color'))
+if (q.get('view')) go(q.get('view'))
+if (q.get('panel')) open(q.get('panel'))
+const msgs = document.getElementById('msgs'); msgs.scrollTop = q.get('top') ? 0 : msgs.scrollHeight
+</script>
+</body>
+</html>
