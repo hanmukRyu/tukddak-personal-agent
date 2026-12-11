@@ -203,7 +203,8 @@ def test_only_reads_that_brought_something_back_continue_the_chat(tk):  # noqa: 
     assert followup.wanted({**row, "tool": "web_agent"}, {"status": "ok", "for_model": {"answer": "봤어요"}})
     for name in ("calendar_add_event", "tukddak_generate", "tukddak_register_passage"):      # 읽는 일이 아니다. 끝났다고 알리면 된다
         assert not followup.wanted({**row, "tool": name}, {"status": "ok"})
-    assert [n for n, s in gateway.REGISTRY.items() if s.resume] == ["web_fetch", "material_open_url", "web_agent"]
+    assert [n for n, s in gateway.REGISTRY.items() if s.resume] == ["web_fetch", "material_open_url", "web_agent",
+                                                                    "mac_files_search", "mac_file_read", "mac_notes_search", "mac_note_read"]      # 맥의 것을 읽는 도구도 읽는 일이다
 
 
 def test_a_web_task_done_after_approval_is_also_given_to_the_assistant(tk, monkeypatch):  # noqa: F811

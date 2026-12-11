@@ -64,6 +64,9 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="뚝딱 조교", lifespan=lifespan)
 if not settings.public:      # 흉내 사이트(/demo/site)는 내 컴퓨터에서만 연다. 밖에 연 서버에는 그 주소가 아예 없다
     app.include_router(mocksite.router)
+from . import device, device_api  # noqa: E402
+
+app.include_router(device_api.router)      # 맥 앱이 부르는 주소(/api/device/*)
 
 
 @app.middleware("http")
@@ -220,7 +223,7 @@ def status() -> dict:
         "now_kst": db.now_kst().isoformat(),
         "defaults": {"name": agent.DEFAULT_NAME, "tone": agent.DEFAULT_TONE, "color": agent.DEFAULT_COLOR, "look": agent.DEFAULT_LOOK},
         "tools": [{"name": s.name, "version": s.version, "tier": s.tier, "tier_label": gateway.TIER_LABEL[s.tier],
-                   "hash": s.definition_hash()} for s in gateway.REGISTRY.values()],
+                   "hash": s.definition_hash()} for s in gateway.REGISTRY.values() if s.offered()],
     }
 
 
@@ -635,12 +638,14 @@ SOON_SERVICES = [
 @app.get("/api/connections")
 def connections() -> dict:
     c = cal.get_calendar()
+    on_mac = isinstance(c, cal.DeviceCalendar)
     b = get_browser()
     items: list[dict[str, Any]] = [
-        {"id": "calendar", "name": "데모 캘린더" if c.is_fake else "구글 캘린더", "desc": "일정 확인과 추가, 수정, 초대",
+        {"id": "calendar", "name": "데모 캘린더" if c.is_fake else "맥 캘린더" if on_mac else "구글 캘린더", "desc": "일정 확인과 추가, 수정" if on_mac else "일정 확인과 추가, 수정, 초대",
          "category": "일정", "tile": "#3b82f6", "mark": "31", "status": "connected",
          "note": ("이 기기에만 있는 데모용 캘린더예요. 실제 구글 캘린더와는 이어져 있지 않고, 초대를 승인해도 메일이 나가지 않아요."
-                  if c.is_fake else "데모용 보조 캘린더에만 써요. 초대 메일은 보내지 않아요.")},
+                  if c.is_fake else "선생님 맥의 캘린더예요. 맥 앱이 꺼져 있어도 받아 둔 일정은 볼 수 있고, 일정을 넣거나 고치는 것은 맥 앱이 켜져 있을 때만 돼요. 다른 사람을 초대하는 일정은 만들지 못해요."
+                  if on_mac else "데모용 보조 캘린더에만 써요. 초대 메일은 보내지 않아요.")},
         {"id": "web", "name": "웹 검색과 페이지 읽기", "desc": "찾아보고, 읽고, 견줘서 정리하기",
          "category": "검색", "tile": "#111111", "mark": "W", "status": "connected",
          "note": ("웹 조회가 꺼진 시험 모드예요." if b.is_fake else
@@ -654,6 +659,16 @@ def connections() -> dict:
         items.append({"id": "gcal", "name": "구글 캘린더", "desc": "실제 캘린더의 일정 확인과 추가", "category": "일정",
                       "tile": "#4285f4", "mark": "G", "status": "available" if cal.google_configured() else "soon",
                       "connect_url": "/api/google/login" if cal.google_configured() else None})
+    mac = device.current()      # 맥 앱을 연결한 계정에만 보인다. 끊기는 맥 앱의 설정 창에서 한다
+    if mac is not None:
+        caps = mac["capabilities"] or {}
+        on = [x for x in ("파일(" + ", ".join(caps.get("folders") or []) + ")" if caps.get("folders") else "", "메모 앱" if caps.get("notes") else "",
+                          "캘린더" if caps.get("calendar") else "") if x]
+        state = "잠시 멈춰 있어요" if mac["paused"] else "지금 켜져 있어요" if device.online(mac) else "지금은 꺼져 있어요"
+        items.append({"id": "mac", "name": f"선생님의 맥 · {mac['name']}" if mac["name"] else "선생님의 맥", "desc": "허락한 폴더의 파일, 메모 앱, 캘린더",
+                      "category": "업무", "tile": "#1c1c1e", "mark": "⌘", "status": "connected",
+                      "note": f"맥 앱(뚝딱 조교)이 {state}. " + (f"쓸 수 있는 것: {', '.join(on)}. " if on else "아직 허락한 것이 없어요. ") +
+                              "무엇을 허락할지와 연결 끊기는 맥 앱의 설정 창에서 해요. 맥 앱이 켜져 있을 때만 맥의 파일과 메모를 볼 수 있어요."})
     ready = sitelogins.available()
     for s in sitelogins.listing():
         desc, cat, tile, mark = SITE_TILES.get(s["site"], ("로그인해야 보이는 것까지", "생활", "#495057", s["name"][:1]))
@@ -1035,7 +1050,10 @@ def calendar_events(days: int = 7, back: int = 0) -> dict:
 
 @app.post("/api/calendar/events/{event_id}/undo")
 def undo_event(event_id: str) -> dict:
-    ok = cal.get_calendar().delete(event_id)
+    try:
+        ok = cal.get_calendar().delete(event_id)
+    except cal.Unavailable:      # 맥 캘린더인데 맥 앱이 꺼져 있다. 되돌리지 못했다고 답한다
+        ok = False
     gateway.audit("calendar_add_event", "v1", "T1", {"event_id": event_id}, "undone" if ok else "undo_failed",
                   gateway.Ctx(thread_id=None))
     starter.request("calendar")      # 일정이 달라졌다. 첫 화면 담당이 다시 고른다

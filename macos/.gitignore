@@ -1,0 +1,8 @@
+.build/
+build/
+*.app
+*.icns
+*.iconset/
+.swiftpm/
+Package.resolved
+.DS_Store

@@ -337,7 +337,7 @@ SITUATION = """# 지금 상황
 {tasks}
 
 # 지금 상황: 지난 이야기 목록
-{recent}{head}"""
+{recent}{head}{mac}"""
 
 
 def persona() -> dict:
@@ -349,6 +349,16 @@ def migrate_default_tone() -> None:
     """예전 기본 이름과 기본 말투가 그대로 남아 있는 설정을 새 기본값으로 바꾼다. 사용자가 고친 이름과 말투는 건드리지 않는다."""
     db.q("update settings set persona_tone=:n where persona_tone = any(:old)", n=DEFAULT_TONE, old=list(OLD_DEFAULT_TONES))
     db.q("update settings set persona_name=:n where persona_name = any(:old)", n=DEFAULT_NAME, old=list(OLD_DEFAULT_NAMES))
+
+
+def _mac_situation() -> str:
+    """맥을 연결한 계정에만 붙는 한 토막(선생님의 맥이 켜져 있는지, 무엇을 쓸 수 있는지). 연결하지 않은 계정에는 빈 글이다."""
+    try:
+        from . import mactools
+
+        return mactools.situation()
+    except Exception:  # noqa: BLE001  (맥의 상태를 못 읽어도 대화는 이어진다)
+        return ""
 
 
 def build_prompt(thread_id: int | None = None, text: str = "", cut: bool = False) -> tuple[str, str, list[int]]:
@@ -381,7 +391,8 @@ def build_prompt(thread_id: int | None = None, text: str = "", cut: bool = False
     situation = SITUATION.format(now=db.fmt(db.now_kst(), "%Y-%m-%d %H:%M ({wd}요일)"), exam_setups=setups,
                                  memories=mem_text, notes=note_text, tasks=task_text,
                                  recent=segments.index_block(thread_id or 0, text),
-                                 head=f"\n\n# 지금 상황: 지금 이야기의 앞부분\n아래 대화보다 먼저 오간 것을 적어 둔 메모다.\n{head}" if head else "")
+                                 head=f"\n\n# 지금 상황: 지금 이야기의 앞부분\n아래 대화보다 먼저 오간 것을 적어 둔 메모다.\n{head}" if head else "",
+                                 mac=_mac_situation())
     return fixed, situation, mem_ids
 
 

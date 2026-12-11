@@ -45,7 +45,7 @@ def main() -> int:
     print("| 호출 | 지금 상황 | 입력 토큰 | 캐시에서 읽은 토큰 |\n|---|---|---|---|")
     rows = []
     for n, (now, memories) in enumerate(SITUATIONS):
-        situation = agent.SITUATION.format(now=now, memories=memories, notes="(없음)", exam_setups="(없음)", tasks="(없음)", recent="(없음)", head="")
+        situation = agent.SITUATION.format(now=now, memories=memories, notes="(없음)", exam_setups="(없음)", tasks="(없음)", recent="(없음)", head="", mac="")
         done = [p for kind, p in model.stream(instructions=fixed, input=[agent.situation_item(situation), {"role": "user", "content": "안녕"}], tools=tools)
                 if kind == "done"][0]
         rows.append(done.usage or {})
