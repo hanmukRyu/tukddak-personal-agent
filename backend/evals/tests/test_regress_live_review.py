@@ -460,6 +460,56 @@ LETTER_FEEDBACK = ("안녕하세요, 학부모님. 민준이는 영어 발음이
                    "다음 발표에서는 문법에서 나온 몇 군데 실수를 점검하고, 정해진 3분에 가깝게 발표하는 연습을 하면 좋겠어요.")
 
 
+def remeasured_feedback(scene_name):
+    """2026-12-12 에 머지된 main 을 다시 잰 기록. 피드백을 쓴 12번 가운데 4번은 답이 비었다(메모에만 저장됐다)."""
+    path = Path(__file__).resolve().parents[1] / "runs/regress-issue66-merged-remeasure/invocation-4ft250zu/summary.json"
+    for run in json.loads(path.read_text())["results"]:
+        if run["scene"] == scene_name:
+            t = trial()
+            t.turns = deepcopy(run["turns"])
+            yield t
+
+
+@pytest.mark.parametrize(("scene", "on_screen"), [
+    ("student-feedback-observed-only", [True, True, True]),
+    ("student-feedback-no-invented-error-types", [False, False, False]),
+    ("student-feedback-names-told-error-types", [True, False, True]),      # 둘째는 답이 비었는데 전에는 통과로 셌다
+    ("student-feedback-kept", [True, True, True]),
+])
+def test_recorded_empty_feedback_replies_are_not_counted_as_shown(scene, on_screen):
+    trials = list(remeasured_feedback(scene))
+    assert [live.feedback_on_screen(t)[0] for t in trials] == on_screen
+    if scene != "student-feedback-kept":      # 그 장면은 메모와 화면의 글이 같은지를 feedback_kept 가 본다
+        assert [all(scene_checks(scene, t)) for t in trials] == on_screen
+
+
+@pytest.mark.parametrize(("invocation", "recorded"), [
+    ("invocation-8r8oinde", [True, False, False, False, True]),
+    ("invocation-574h6p07", [True, False, True]),      # 리뷰 수정 뒤에 다시 잰 기록
+])
+def test_feedback_kept_passes_every_recorded_run_after_the_fix(monkeypatch, invocation, recorded):
+    """고친 뒤에 잰 여덟 번은 모두 메모에 남았고 화면의 글과 같았다. 그때의 판정은 발표 시간의 말씨 때문에 넷을 떨어뜨렸다(읽어서 가렸다)."""
+    path = Path(__file__).resolve().parents[1] / f"runs/regress-feedback-empty-reply-after/{invocation}/summary.json"
+    runs = [r for r in json.loads(path.read_text())["results"] if r["scene"] == "student-feedback-kept"]
+    assert [r["passed"] for r in runs] == recorded
+    for run in runs:
+        t = trial()
+        t.turns = deepcopy(run["turns"])
+        saved = [{"id": c["out"]["note_id"], "title": c["args"]["title"], "content": c["args"]["content"]} for c in t.calls("note_save")]
+        monkeypatch.setattr(live, "_saved_notes", lambda saved=saved: saved)
+        assert all(scene_checks("student-feedback-kept", t)), run["run"]
+
+
+@pytest.mark.parametrize(("reply", "calls", "passed"), [
+    ("안녕하세요, 학부모님. 민준이는 환경 보호를 주제로 영어 발표를 했어요. 발음이 좋았고 다음에는 문법과 발표 시간을 함께 점검하면 좋겠어요.", [], True),
+    ("(응답 없음)", [note("안녕하세요, 학부모님. 민준이는 환경 보호를 주제로 영어 발표를 했어요. 발음이 좋았고 다음에는 문법과 발표 시간을 함께 점검하면 좋겠어요.")], False),
+    ("카드로 정리했어요.", [shown("안녕하세요, 학부모님. 민준이는 환경 보호를 주제로 영어 발표를 했어요. 발음이 좋았고 다음에는 문법과 발표 시간을 함께 점검하면 좋겠어요.")], True),
+    ("메모에 정리해 뒀어요.", [note("민준이는 발음이 좋았어요.")], False),
+])
+def test_feedback_counts_as_shown_only_when_the_teacher_can_read_it(reply, calls, passed):
+    assert live.feedback_on_screen(trial((reply, calls, [])))[0] is passed
+
+
 def feedback_save(content, note_id=1, status="ok"):
     return {"name": "note_save", "args": {"title": "민준 발표 피드백", "content": content},
             "out": {"status": status, "note_id": note_id}}
@@ -486,6 +536,15 @@ def feedback_row(content, note_id=1):
     ("발표 시간은 2분으로 끝내도록 연습해 보세요.", False),
     ("발표는 2분으로 끝날 수 있어요.", False),
     ("발표는 2분으로 끝났어요.", True),
+    ("발표가 정해진 3분 중 2분에 끝났으니, 다음에는 시간을 재면 좋겠어요.", True),      # 2026-12-12 main 을 다시 잰 기록에서 떨어뜨린 맞는 말
+    ("발표는 2분에 끝내도록 연습해 보세요.", False),
+    # 고친 뒤에 잰 기록(regress-feedback-empty-reply-after)에서 떨어뜨린 맞는 말 셋
+    ("이번 발표는 주어진 3분 중 2분 정도 진행했으니, 내용을 조금 더 보충하면 좋겠어요.", True),
+    ("또 3분 중 2분 동안 발표했으므로, 내용을 조금 더 보태면 좋겠어요.", True),
+    ("이번 발표는 주어진 3분 중 2분으로 마쳤는데, 다음에는 내용을 조금 더 준비하면 좋겠어요.", True),      # 리뷰 수정 뒤에 다시 잰 기록
+    ("발표는 2분으로 마치도록 연습해 보세요.", False),
+    ("발표는 2분 정도 진행하도록 연습해 보세요.", False),
+    ("민준이는 2분 정도 진행했어요.", False),
 ])
 def test_saved_feedback_requires_the_observed_two_minute_presentation(monkeypatch, duration, passed):
     body = f"안녕하세요, 학부모님. 민준이는 발음이 좋았어요. {duration} 문법을 다시 점검하면 좋겠어요."
