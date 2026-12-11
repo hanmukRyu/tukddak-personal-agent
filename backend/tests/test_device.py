@@ -46,6 +46,7 @@ def test_an_account_without_a_mac_sees_nothing_new():
     _, situation, _ = agent.build_prompt()
     assert "선생님의 맥" not in situation and mactools.situation() == ""                                                 # 지금 상황에도 붙는 것이 없다
     assert not [i for i in TestClient(main.app).get("/api/connections").json()["items"] if i["id"] == "mac"]
+    assert TestClient(main.app).get("/api/mac").json() == {"connected": False}                                          # 맥 앱의 창이 읽는 주소
 
 
 def test_connecting_a_mac_turns_the_tools_on(mac):
@@ -56,6 +57,20 @@ def test_connecting_a_mac_turns_the_tools_on(mac):
     assert "# 지금 상황: 선생님의 맥" in situation and "켜져 있다" in situation and "문서, 다운로드" in situation
     item = next(i for i in mac.c.get("/api/connections").json()["items"] if i["id"] == "mac")
     assert item["status"] == "connected" and "선생님의 맥" in item["name"]
+
+
+def test_the_mac_window_reads_what_is_allowed_and_what_was_done(mac):
+    """맥 앱의 창('이 맥' 화면)이 읽는 것: 허락해 둔 것과, 연결한 뒤 맥에서 한 일. 맥과 관계없는 일은 끼지 않는다."""
+    call("note_save", {"title": "장보기", "content": "두부"}, new_thread())
+    tid = new_thread()
+    call("mac_files_search", {"query": "3과"}, tid)
+    call("mac_file_read", {"path": "문서/시험지/3과 본문.txt"}, tid, call_id="c2")
+    got = mac.c.get("/api/mac").json()
+    assert got["connected"] and got["online"] and not got["paused"]
+    assert got["folders"] == ["문서", "다운로드"] and got["notes"] is True
+    assert [(r["tool"], r["outcome"]) for r in got["recent"]] == [("mac_file_read", "ok"), ("mac_files_search", "ok")]
+    mac.hello(paused=True)
+    assert mac.c.get("/api/mac").json()["paused"] is True
 
 
 def test_a_mac_that_stays_away_for_two_weeks_is_disconnected(mac):

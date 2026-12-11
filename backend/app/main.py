@@ -680,6 +680,28 @@ def connections() -> dict:
     return {"categories": ["전체", "일정", "검색", "생활", "쇼핑", "금융", "교통", "정부", "업무"], "items": items}
 
 
+# 맥에서 한 일로 보여 주는 도구. 캘린더 도구는 이 계정의 캘린더가 맥 캘린더일 때만 든다.
+MAC_TOOLS = ("mac_files_search", "mac_file_read", "mac_notes_search", "mac_note_read")
+MAC_CALENDAR_TOOLS = ("calendar_list", "calendar_add_event", "calendar_update_event", "calendar_cancel_event")
+
+
+@app.get("/api/mac")
+def mac_status() -> dict:
+    """맥 앱의 창이 읽는다(왼쪽 줄의 '이 맥' 화면과 위쪽 꼬리표): 연결된 맥, 허락해 둔 것, 연결한 뒤 맥에서 한 일.
+    맥을 연결하지 않은 계정에는 connected=False 만 준다. 무엇을 허락할지는 여기서 바꾸지 못한다(맥 앱의 설정 창에서 한다)."""
+    mac = device.current()
+    if mac is None:
+        return {"connected": False}
+    caps = mac["capabilities"] or {}
+    names = list(MAC_TOOLS) + (list(MAC_CALENDAR_TOOLS) if caps.get("calendar") else [])
+    recent = db.q("""select id, tool, outcome, created_at from audit_log
+                     where user_id=:u and tool = any(:t) and created_at >= :since order by id desc limit 30""",
+                  u=db.uid(), t=names, since=mac["created_at"])
+    return {"connected": True, "name": mac["name"], "online": device.online(mac), "paused": mac["paused"],
+            "folders": list(caps.get("folders") or []), "notes": caps.get("notes") is True, "calendar": caps.get("calendar") is True,
+            "last_seen_at": mac["last_seen_at"].isoformat(), "recent": [_iso(r) for r in recent]}
+
+
 # ---------------------------------------------------------------- 작업 카드
 
 @app.get("/api/tasks")
