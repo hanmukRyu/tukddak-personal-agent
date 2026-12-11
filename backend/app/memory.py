@@ -301,9 +301,9 @@ def forget(memory_ids: list[int], what: str, thread_id: int | None, rewrites: li
             # 열어 본 메모를 답으로 옮겨 적었을 수 있다. 연결이 남은 구간도 닫아 최근 대화와 찾기에서 뺀다.
             db.q("""update threads t set private=true, closed=true where t.user_id=:u and not (t.private and t.closed)
                     and exists (select 1 from messages m cross join unnest(cast(:ids as bigint[])) n(id)
-                                where m.thread_id=t.id and jsonb_path_exists(
-                                    m.meta, '$.tools[*] ? (@.card.kind == "note" && @.card.note_id == $nid)',
-                                    jsonb_build_object('nid', n.id)))""",
+                                where m.thread_id=t.id and (m.meta->'note_context_ids' @> jsonb_build_array(n.id)
+                                  or jsonb_path_exists(m.meta, '$.tools[*] ? (@.card.kind == "note" && @.card.note_id == $nid)',
+                                    jsonb_build_object('nid', n.id))))""",
                  u=db.uid(), ids=hidden_notes)
         if changed_visibility or hidden_notes:
             starter.revoke_personal()

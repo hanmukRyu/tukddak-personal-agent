@@ -382,7 +382,8 @@ def _mac_situation() -> str:
         return ""
 
 
-def build_prompt(thread_id: int | None = None, text: str = "", cut: bool = False) -> tuple[str, str, list[int]]:
+def build_prompt(thread_id: int | None = None, text: str = "", cut: bool = False,
+                 *, note_context_ids: set[int] | None = None) -> tuple[str, str, list[int]]:
     """지시문과 지금 상황. 지시문은 이름과 말투가 같으면 글자 하나 다르지 않고, 바뀌는 값은 모두 지금 상황에 있다.
     text 는 선생님의 이번 말(낱말이 겹치는 옛 구간을 지난 이야기 목록에 올리는 데 쓴다), cut 은 지금 구간의 앞부분이 입력에서 빠졌는지다."""
     from . import segments
@@ -400,6 +401,8 @@ def build_prompt(thread_id: int | None = None, text: str = "", cut: bool = False
                            for a in gateway.running_approvals())
     task_text = "\n".join(x for x in (task_text, doing_text) if x) or "(없음)"
     notes = db.q("select id, title, updated_at from notes where user_id=:u and not context_hidden order by updated_at desc limit 12", u=db.uid())
+    if note_context_ids is not None:
+        note_context_ids.update(n["id"] for n in notes)
     note_text = "\n".join(f"- [note:{n['id']}] {n['title'][:80]} ({db.fmt(n['updated_at'].astimezone(db.KST), '%m/%d')})" for n in notes) or "(없음)"
     head = segments.head_notes(thread_id)[:segments.HEAD_NOTES] if cut and thread_id else ""
     try:
@@ -956,8 +959,8 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
 
     require_open_thread(thread_id)
     stat = stat or turnlog.Turn(thread_id, "turn", user_text)
-    instructions, situation, injected_ids = build_prompt(thread_id, user_text, cut)
-    context_note_ids = {int(n) for n in re.findall(r"\[note:(\d+)\]", situation)}
+    context_note_ids: set[int] = set()
+    instructions, situation, injected_ids = build_prompt(thread_id, user_text, cut, note_context_ids=context_note_ids)
     th = db.one("select tainted from threads where id=:t", t=thread_id)
     ctx = gateway.Ctx(thread_id=thread_id, tainted=bool(th and th["tainted"]))
     tools = tool_definitions()
@@ -1024,7 +1027,7 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                                    "arguments": json.dumps(tc.arguments, ensure_ascii=False)})
                 turn_items.append(_saved_tool_output(tc.name, tc.call_id, model_out, output))
                 if tc.name == "persona_update" and model_out.get("status") == "ok":
-                    instructions, situation, _ = build_prompt(thread_id, user_text, cut)   # 바뀐 이름·말투를 이 답부터 쓴다
+                    instructions, situation, _ = build_prompt(thread_id, user_text, cut, note_context_ids=context_note_ids)   # 바뀐 이름·말투를 이 답부터 쓴다
                 if tc.name == "note_save" and tc.arguments.get("show_content") is True and model_out.get("status") == "ok":
                     followup = tc.arguments.get("teacher_followup")
                     display_notes[model_out["note_id"]] = followup if isinstance(followup, str) else ""
@@ -1082,7 +1085,8 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
         msg = db.one(
             "insert into messages (thread_id, role, content, meta, created_at) values (:t,'assistant',:c,cast(:m as jsonb),:n) returning id",
             t=thread_id, c=clean or "(응답 없음)",
-            m={"tools": ui_events, "used_memories": used, "items": turn_items, "parts": parts, **({"shown": shown} if shown else {}), **(meta or {})}, n=db.now(),
+            m={"tools": ui_events, "used_memories": used, "items": turn_items, "parts": parts, "note_context_ids": sorted(context_note_ids),
+               **({"shown": shown} if shown else {}), **(meta or {})}, n=db.now(),
         )
         db.q("update threads set updated_at=:n where id=:t", t=thread_id, n=db.now())
     turnlog.write(stat, msg["id"], clean)

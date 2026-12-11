@@ -233,3 +233,50 @@ def test_forget_matches_note_terms_literally_and_case_insensitively():
 
     assert _tool(dest, "note_get", "get-literal", note_id=matched)["status"] == "error"
     assert _tool(dest, "note_get", "get-nearby", note_id=kept)["status"] == "ok"
+
+
+def test_forget_closes_reader_that_only_used_the_note_index(clean, monkeypatch):
+    source, reader, dest = new_thread(), new_thread(), new_thread()
+    title = "라온색인검증 발표 피드백"
+    nid = _save(source, "feedback", title, "발표를 끝까지 해냈어요.")
+    monkeypatch.setattr(workflows, "start_extract", lambda *a: None)
+    monkeypatch.setattr(workflows, "start_previews", lambda *a: None)
+    clean.script = [LLMResult(f"저장된 메모는 {title}예요.")]
+    done = list(agent.run_turn(reader, "저장된 메모 제목 알려 줘"))[-1]
+    msg = db.one("select meta from messages where id=:i", i=done["message_id"])
+    assert msg["meta"]["note_context_ids"] == [nid]
+    memory.forget([], "이 이야기는 다른 대화에서 참고하지 마", source)
+    assert db.one("select closed from threads where id=:i", i=reader)["closed"]
+    assert title not in segments.recent_block(segments.recent(dest))
+    assert not segments.story(reader, dest)["found"]
+
+
+def test_note_marker_in_user_owned_title_is_not_a_dependency(clean, monkeypatch):
+    source, reader = new_thread(), new_thread()
+    nid = _save(source, "feedback", "문자 그대로 [note:999999]", "표기 방법을 적었어요.")
+    monkeypatch.setattr(workflows, "start_extract", lambda *a: None)
+    monkeypatch.setattr(workflows, "start_previews", lambda *a: None)
+    clean.script = [LLMResult("알겠어요.")]
+    done = list(agent.run_turn(reader, "안녕"))[-1]
+    assert not db.one("select closed from threads where id=:i", i=reader)["closed"]
+    msg = db.one("select meta from messages where id=:i", i=done["message_id"])
+    assert msg["meta"]["note_context_ids"] == [nid]
+
+
+def test_persona_prompt_refresh_accumulates_new_note_dependencies(clean, monkeypatch):
+    source, reader = new_thread(), new_thread()
+    saved = []
+    spec = gateway.REGISTRY["persona_update"]
+    original = spec.handler
+    def change(ctx, args):
+        saved.append(_save(source, "new-feedback", "새로 들어온 학생 메모", "발표 기록"))
+        return original(ctx, args)
+    monkeypatch.setattr(spec, "handler", change)
+    monkeypatch.setattr(workflows, "start_extract", lambda *a: None)
+    monkeypatch.setattr(workflows, "start_previews", lambda *a: None)
+    clean.script = [LLMResult("", [ToolCall("", "persona_update", {"name": "도담"})]), LLMResult("새로 들어온 학생 메모가 있어요.")]
+    done = list(agent.run_turn(reader, "이름을 도담으로 바꿔 줘"))[-1]
+    msg = db.one("select meta from messages where id=:i", i=done["message_id"])
+    assert saved and msg["meta"]["note_context_ids"] == saved
+    memory.forget([], "이 이야기는 다른 대화에서 참고하지 마", source)
+    assert db.one("select closed from threads where id=:i", i=reader)["closed"]
