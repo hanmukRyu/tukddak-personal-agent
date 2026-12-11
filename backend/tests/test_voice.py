@@ -33,6 +33,9 @@ def test_talk_sentences_count_what_is_said_and_skip_listed_lines_quotes_and_link
     assert count("[공식몰](https://shop.example.com/a.b?c=1)에서 확인했어요. 지금 품절이에요.") == 2
     assert count("넵!\n\n…\n\n- \n") == 1                                             # 낱말이 없는 토막은 문장이 아니다
     assert count("") == 0
+    for mark in "-*+•":                                                                  # 리뷰(#81): 마크다운의 다른 글머리표도 후보 줄이다
+        assert count(f"찾아봤어요.\n{mark} 온기정 · 룸 있음. 주차 가능.\n{mark} 우동집 · 역 앞.\n어디로 할까요?") == 2, mark
+    assert count("**온기정**이 가장 가까워요. 걸어서 5분이에요.") == 2                      # 굵은 글씨로 시작하는 문장은 후보 줄이 아니다
     five = "하나예요. 둘이에요. 셋이에요. 넷이에요. 다섯이에요."
     assert count(five + "\nhttps://example.com/a.b") == 5 and count(five + "\n\"예약은 전화로만 받습니다.\"") == 5      # 리뷰(#81): 링크나 옮긴 말만 있는 줄은 문장이 아니다
 

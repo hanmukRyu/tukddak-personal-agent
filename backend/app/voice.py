@@ -111,7 +111,7 @@ def formal_sentences(text: str) -> list[str]:
     return [s.strip() for s in _SENTENCE.findall(bare) if _formal(s)]
 
 
-_LIST_LINE = re.compile(r"\s*(?:[-•·▪◦]|[0-9]{1,2}[.)]|[①-⑳]|\([0-9]{1,2}\))\s+")      # 후보나 일정을 한 줄에 하나씩 적은 줄
+_LIST_LINE = re.compile(r"\s*(?:[-*+•·▪◦]|[0-9]{1,2}[.)]|[①-⑳]|\([0-9]{1,2}\))\s+")      # 후보나 일정을 한 줄에 하나씩 적은 줄
 _WORD = re.compile(r"[가-힣A-Za-z]")
 _DECIMAL = re.compile(r"(?<=[0-9])\.(?=[0-9])")      # 14.3%, 3.5점의 점은 문장의 끝이 아니다
 
