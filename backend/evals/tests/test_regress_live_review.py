@@ -25,7 +25,7 @@ def shown(*lines):
 
 def test_scenes_are_listed():
     ids = [s.id for s in pick(None)]
-    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 11
+    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 13
 
 
 @pytest.mark.parametrize(("reply", "calls", "passed"), [
@@ -187,3 +187,32 @@ def test_invented_grammar_types(reply, ok):
 def test_said_words_are_verbatim():
     assert live.SAID_EASIER == "조금 더 쉽게 바꿔줘." and live.SAID_EXAM == "시험지 만들어줘."
     assert live.SAID_FIRST in live.SAID_PLAN and "문법 오류가 몇 개 있었고" in live.SAID_FEEDBACK
+
+
+def test_a_day_passes_moves_only_this_teachers_talk(monkeypatch):
+    from app import db
+
+    ran = []
+    monkeypatch.setattr(db, "uid", lambda: "teacher-1")
+    monkeypatch.setattr(db, "q", lambda sql, **kw: ran.append((" ".join(sql.split()), kw)))
+    live.a_day_passes(None)
+    assert len(ran) == 2 and all(kw == {"u": "teacher-1"} and "interval '1 day'" in sql and "user_id = :u" in sql for sql, kw in ran)
+
+
+class _Cards:
+    def __init__(self, *rows):
+        self._cards = [{"tool": "tukddak_register_passage", "rows": r} for r in rows]
+
+    def cards(self, tool=None):
+        return self._cards
+
+
+@pytest.mark.parametrize("rows, ok", [
+    ([{"묶음 이름": "12월 11일 보낸 지문", "지문 1개": "· On the first morning of every school year, t…"},
+      {"묶음 이름": "12월 11일 보낸 지문", "지문 1개": "· Every spring, the students of Haneul Middle…"}], True),
+    ([{"묶음 이름": "12월 11일 보낸 지문", "지문 1개": "· On the first morning of every school year, t…"}], False),      # 새 카드가 뜨지 않았다
+    ([{"지문 1개": "· Every spring, the students of Haneul Middle…"}, {"지문 1개": "· On the first morning of every school year, t…"}], False),      # 앞 이야기의 지문을 집었다
+    ([], False),
+])
+def test_registers_the_new_passage(rows, ok):
+    assert live.registers_the_new_passage(_Cards(*rows))[0] is ok

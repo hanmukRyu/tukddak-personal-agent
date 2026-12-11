@@ -240,15 +240,30 @@ ROUTE_INSTRUCTIONS = """당신은 선생님과 개인 비서가 나누는, 하�
 segment 에 구간 번호(목록에 있는 것만) 또는 null 을 적는다."""
 
 
-def _speaker(m: dict, tainted: bool, clip: int = 200, cards: bool = False) -> str:
+def _sent(m: dict) -> str:
+    """선생님의 그 말에 딸린 자료를 번호로 가리키는 말. 자료의 내용은 옮겨 적지 않으므로, 번호가 없으면 다른 이야기에서는 그 자료를 읽을 길이 없다
+    (material_text 는 번호를 비우면 지금 이야기의 자료만 찾는다. 2026-12-11 stage: 다른 이야기에서 "처음에 준 지문의 첫 문장"을 묻자 확인할 수 없다며 다시 보내 달라고 했다).
+    내용은 material_text 가 준다(그 결과에 신뢰 표시가 붙는다). 지운 자료는 가리키지 않는다."""
+    from . import materials
+
+    meta = m.get("meta") or {}
+    ids = [a["id"] for a in meta.get("attachments") or [] if type(a.get("id")) is int]
+    pasted = memory.pasted_attachment_id(m)
+    live = [a["id"] for a in materials.many(list(dict.fromkeys(ids + ([pasted] if pasted is not None else [])))) if a["status"] != "deleted"]
+    return "자료 " + ", ".join(f"#{i}" for i in live) + " · 내용은 material_text 의 attachment_ids 에 이 번호를 넣어 읽는다" if live else ""
+
+
+def _speaker(m: dict, tainted: bool, clip: int = 200, cards: bool = False, point: bool = False) -> str:
     """대화의 한 줄을 믿을 수 있는 것만으로 옮겨 적는다. 구간을 가리는 담당에게 보여 줄 때와, 다른 구간의 최근 대화를 모델 입력에 옮겨 적을 때 쓴다.
     웹이나 자료를 읽은 구간에서는 선생님의 말만 싣는다(그 안의 글이 담당을 움직이거나, 신뢰 표시 없이 다른 구간의 입력으로 건너가지 못하게).
-    선생님이 붙여 넣은 지문과 보낸 자료의 내용도 싣지 않는다. cards 를 주면 비서의 답에 붙은 확인 카드의 항목(범위, 문항 수)을 함께 적는다."""
+    선생님이 붙여 넣은 지문과 보낸 자료의 내용도 싣지 않는다. cards 를 주면 비서의 답에 붙은 확인 카드의 항목(범위, 문항 수)을 함께 적는다.
+    point 를 주면 그 자료를 번호로 가리킨다(_sent). 구간을 가리는 담당에게는 주지 않는다(번호로 할 일이 없다)."""
     if m["role"] == "user":
+        sent = _sent(m) if point else ""
         if memory.pasted_attachment_id(m) is not None:
-            return "선생님: (지문을 붙여 넣음)"
+            return f"선생님: (지문을 붙여 넣음 · {sent})" if sent else "선생님: (지문을 붙여 넣음)"
         files = len((m["meta"] or {}).get("attachments") or [])
-        return f"선생님: {m['content'][:clip]}" + (f" (자료 {files}개를 함께 보냄)" if files else "")
+        return f"선생님: {m['content'][:clip]}" + (f" (함께 보낸 {sent})" if sent else f" (자료 {files}개를 함께 보냄)" if files else "")
     who = "비서" if m["role"] == "assistant" else "앱 알림"
     if tainted:
         return f"{who}: {HIDDEN}"
@@ -343,7 +358,8 @@ def recent(thread_id: int) -> list[dict]:
     - 잊어 달라고 해서 닫힌 구간(closed)과 다른 이야기에서 참고하지 않기로 한 구간(private)은 싣지 않는다.
     - 앱이 남긴 뚝딱 사용 기록 정리의 글은 싣지 않는다. 선생님이 한 이야기가 아니고, 정리한 내용은 기억에 따로 있다(tukddak_habits 로 볼 수 있다).
       처음 온 선생님에게 남긴 첫인사는 싣는다(첫 자료를 권하는 말이라 선생님이 거기에 답할 수 있다).
-    - 웹이나 보낸 자료를 읽은 구간의 말은 가져오되, 옮겨 적을 때 선생님의 말만 남긴다(recent_block)."""
+    - 웹이나 보낸 자료를 읽은 구간의 말은 가져오되, 옮겨 적을 때 선생님의 말만 남긴다(recent_block).
+    - 붙여 넣은 지문과 보낸 자료는 내용 대신 번호를 적는다(_sent)."""
     rows = db.q("""select m.id, m.thread_id, m.role, m.content, m.meta, m.created_at, t.tainted
                    from messages m join threads t on t.id=m.thread_id
                    where t.user_id=:u and t.id <> :t and not t.private and not t.closed and m.created_at >= :since
@@ -351,7 +367,7 @@ def recent(thread_id: int) -> list[dict]:
                    order by m.id desc limit :n""", u=db.uid(), t=thread_id, since=db.now() - RECENT_AGE, n=RECENT_MESSAGES)
     kept, size = [], 0
     for m in rows:      # 최근 것부터 글자 수 상한까지
-        size += len(_speaker(m, m["tainted"], RECENT_LINE, cards=True))
+        size += len(_speaker(m, m["tainted"], RECENT_LINE, cards=True, point=True))
         if kept and size > RECENT_CHARS:
             break
         kept.append(m)
@@ -369,7 +385,7 @@ def recent_block(rows: list[dict]) -> str:
         if m["thread_id"] != last:      # 시각은 '몇 분 전'이 아니라 시각 그대로 적는다(턴마다 글이 달라지면 모델 입력의 앞부분을 다시 읽게 된다)
             lines.append(f"· 이야기 #{m['thread_id']} ({db.fmt(m['created_at'].astimezone(db.KST), '%m/%d %H:%M')})")
             last = m["thread_id"]
-        line = _speaker(m, m["tainted"], RECENT_LINE, cards=True)
+        line = _speaker(m, m["tainted"], RECENT_LINE, cards=True, point=True)
         if m["tainted"] and m["role"] != "user":
             line = f"비서: {HIDDEN[:-1]}. 그 내용이 있어야 답할 수 있으면 chat_recall 의 story 에 {m['thread_id']} 를 넣어 펼친다)"
             if lines[-1] == line:
@@ -425,11 +441,14 @@ def _shown(meta: dict | None, clip: int = SHOWN_LINE, message_id: int | None = N
     return text[:clip] + f" …(카드의 뒷부분은 싣지 않았다. {more})"
 
 
-def _recall_line(m: dict, clip: int = RECALL_LINE, stamp: str = "%m/%d") -> str | None:
+def _recall_line(m: dict, clip: int = RECALL_LINE, stamp: str = "%m/%d", point: bool = True) -> str | None:
+    """찾아온 말 한 줄. 선생님이 붙여 넣은 지문과 보낸 자료의 내용은 싣지 않고, point 면 그 자료를 번호로 가리킨다(_sent).
+    붙여 넣은 지문만 있는 말은 가리킬 자료가 없으면(지웠다) 싣지 않는다."""
     if m["role"] == "user":
+        sent = _sent(m) if point else ""
         if memory.pasted_attachment_id(m) is not None:
-            return None
-        who, body = "선생님", m["content"]
+            return f"{db.fmt(m['created_at'].astimezone(db.KST), stamp)} 선생님: (지문을 붙여 넣음 · {sent})" if sent else None
+        who, body = "선생님", m["content"] + (f" (함께 보낸 {sent})" if sent else "")
     else:
         who, body = ("비서" if m["role"] == "assistant" else "앱 알림"), (m["content"] + " " + _card_facts(m["meta"])).strip()
     body = (body.replace("\n", " ").strip()[:clip] + " " + _shown(m["meta"], message_id=m["id"])).strip()      # 카드의 내용은 한 줄의 상한에 잘리지 않게 따로 붙인다
@@ -484,7 +503,7 @@ def firsts(thread_id: int | None) -> dict:
 
     def first(where: str, **kw: Any) -> str | None:
         rows = db.q(f"{mine} and not t.private and not t.closed and m.id < :a and {where} order by m.id limit 8", u=db.uid(), a=asking, **kw)
-        return next((x for x in (_recall_line(m, STORY_LINE, "%m/%d({wd}) %H:%M") for m in rows) if x), None)
+        return next((x for x in (_recall_line(m, STORY_LINE, "%m/%d({wd}) %H:%M", point=False) for m in rows) if x), None)      # 선생님이 한 말 그대로만(자료 번호를 덧붙이지 않는다)
 
     today = db.now_kst().replace(hour=0, minute=0, second=0, microsecond=0)
     before = db.one(mine + " and m.id < :a and not t.private and not t.closed order by m.id desc limit 1", u=db.uid(), a=asking)
