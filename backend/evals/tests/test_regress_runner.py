@@ -535,3 +535,22 @@ def test_length_checks_are_attached_to_the_scenes_that_show_each_kind_of_reply()
         check = next(c for label, c in by_id[scene].checks if "문장 안" in label)
         ok, why = check(_spoken({"replies": [seven], "talk": [seven]}))
         assert not ok and f"({limit}문장까지)" in why, scene
+
+
+def test_talk_before_a_trailing_card_leaves_out_the_line_said_before_the_tools():
+    """리뷰(#81): 먼저 건넨 한마디 → 도구 → 결과를 전하는 말 → 카드. 카드가 끝에 붙었다고 먼저 건넨 한마디까지 세지 않는다."""
+    parts = [{"text": "넵 선생님! 찾아볼게요."}, {"tool": 0}, {"text": "세 곳을 견줘 봤어요."}, {"tool": 1}]
+    assert regress._talk({"parts": parts}) == "세 곳을 견줘 봤어요."
+    assert regress._talk({"parts": [{"text": "계획안을 만들었어요."}, {"tool": 0}, {"tool": 1}]}) == "계획안을 만들었어요."
+    assert regress._talk({"parts": [{"tool": 0}, {"tool": 1}]}) == ""
+
+
+def test_a_plan_written_into_the_reply_as_a_list_does_not_pass_as_a_short_reply():
+    """리뷰(#81): 수업 계획안의 활동을 답의 글에 한 줄씩 적으면 문장 수에는 안 잡힌다. 본문을 답에 옮겨 적지 않았는지는 그 줄들도 세어 본다."""
+    from evals.regress_scenes import SCENES
+
+    check = next(c for label, c in next(s for s in SCENES if s.id == "chat-draft-plan-writes-now").checks if "문장 안" in label)
+    inline = "넵 선생님! 계획안이에요.\n\n수업 목표: 지문의 요지를 말할 수 있다.\n- 도입 5분: 사진을 보고 이야기한다\n- 읽기 15분: 지문을 읽는다\n- 활동 20분: 짝과 요약한다\n- 정리 10분: 발표한다"
+    assert not check(_spoken({"replies": [inline], "talk": [inline]}))[0]
+    brief = "넵 선생님! 보내 주신 지문으로 50분 수업 계획안을 만들고 메모에도 저장해 뒀어요."
+    assert check(_spoken({"replies": [brief], "talk": [brief]}))[0]

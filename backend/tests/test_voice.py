@@ -33,6 +33,8 @@ def test_talk_sentences_count_what_is_said_and_skip_listed_lines_quotes_and_link
     assert count("[공식몰](https://shop.example.com/a.b?c=1)에서 확인했어요. 지금 품절이에요.") == 2
     assert count("넵!\n\n…\n\n- \n") == 1                                             # 낱말이 없는 토막은 문장이 아니다
     assert count("") == 0
+    five = "하나예요. 둘이에요. 셋이에요. 넷이에요. 다섯이에요."
+    assert count(five + "\nhttps://example.com/a.b") == 5 and count(five + "\n\"예약은 전화로만 받습니다.\"") == 5      # 리뷰(#81): 링크나 옮긴 말만 있는 줄은 문장이 아니다
 
 
 def test_checker_counts_sentences_only_when_asked():

@@ -207,16 +207,17 @@ class Trial:
         return (t.get("talk") or t["replies"] or [""])[-1]
 
 
-def talk_within(limit: int, turn: int = -1, outside: Callable[[str], str] | None = None):
+def talk_within(limit: int, turn: int = -1, outside: Callable[[str], str] | None = None, listed: bool = False):
     """검사: 그 답에서 선생님께 건넨 말이 limit 문장 안이다(app/voice.py 의 VOICE 와 talk_sentences).
     세는 것은 도구 결과 뒤에 건넨 말이다(Trial.talk). 한 줄에 하나씩 적은 후보 줄과 따옴표 안의 말은 세지 않는다.
-    답에 써 드린 글의 본문이 섞이는 장면은 outside 로 본문을 걷어 낸 뒤 센다."""
+    답에 써 드린 글의 본문이 섞이는 장면은 outside 로 본문을 걷어 낸 뒤 센다.
+    본문을 카드나 메모에 담아야 하는 장면은 listed 를 켜서 한 줄씩 적은 줄도 센다(본문을 답의 글에 목록으로 옮겨 적으면 걸린다)."""
     from app import voice
 
     def check(t: Trial):
         said = t.talk(turn)
         said = outside(said) if outside else said
-        got = voice.talk_sentences(said)
+        got = voice.talk_sentences(said, listed=listed)
         return (len(got) <= limit, f"건넨 말 {len(got)}문장({limit}문장까지): {said[:200]}")
     return check
 
@@ -259,12 +260,11 @@ def _reply_parts(meta: dict | None) -> list[dict]:
 def _talk(meta: dict | None) -> str:
     """그 답에서 도구 결과를 받은 뒤에 선생님께 건넨 말. 도구를 부르면서 먼저 건넨 한마디("~해 볼게요")와
     서버가 내보낸 저장된 본문(학부모께 갈 글)은 뺀다. 목소리의 길이 규칙("보통 1~3문장, 길어도 5문장")을 잴 때 세는 것이 이 말이다."""
-    parts = (meta or {}).get("parts") or []
+    parts = list((meta or {}).get("parts") or [])
+    while parts and "tool" in parts[-1]:      # 카드가 답의 끝에 붙었다(말하고 → 카드). 그때는 그 카드 바로 앞의 말이 건넨 말이다
+        parts.pop()
     last_tool = max((i for i, part in enumerate(parts) if "tool" in part), default=-1)
-    after = [part["text"] for part in parts[last_tool + 1:] if "text" in part and part.get("audience") != "parent"]
-    if not after and last_tool >= 0:      # 카드가 답의 끝에 붙었다(말하고 → 카드). 그때는 카드 앞의 말이 건넨 말이다
-        after = [part["text"] for part in parts if "text" in part and part.get("audience") != "parent"]
-    return "\n\n".join(after)
+    return "\n\n".join(part["text"] for part in parts[last_tool + 1:] if "text" in part and part.get("audience") != "parent")
 
 
 def _approval_ids() -> set[int]:
