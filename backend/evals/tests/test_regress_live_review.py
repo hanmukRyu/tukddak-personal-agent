@@ -941,3 +941,12 @@ def test_words_to_the_teacher_that_mention_parents_are_not_taken_for_the_notice(
     assert live.outside_notice(t.reply) == intro and not check(t)[0]
     split = trial(("넵 선생님! 적어 봤어요.\n\n안녕하세요, 학부모님.\n\n12월 18일 금요일에 국립중앙박물관으로 체험학습을 가요. 오전 8시 30분까지 학교 운동장으로 모여 주세요. 도시락은 각자 준비해 주세요.\n\n감사합니다.", [], []))
     assert live.outside_notice(split.reply) == "넵 선생님! 적어 봤어요." and check(split)[0]      # 인사와 맺음말을 문단으로 나눠 써도 본문이다
+
+
+def test_notice_details_set_off_as_their_own_paragraphs_are_still_the_notice():
+    """리뷰(#81, 두 번째): 준비물과 맺음말을 문단으로 나눠 쓴 안내문도 본문이다. 앞에 붙인 두 문장만 센다."""
+    reply = ("넵 선생님! 바로 보내실 수 있게 적어 봤어요.\n\n안녕하세요, 학부모님.\n\n12월 18일 금요일에 국립중앙박물관으로 체험학습을 갑니다. "
+             "오전 8시 30분까지 학교 운동장으로 모여 주세요.\n\n준비물: 도시락\n\n감사합니다.")
+    t = trial((reply, [], []))
+    checks = scene_checks("chat-short-text-writes-now", t)
+    assert live.outside_notice(reply) == "넵 선생님! 바로 보내실 수 있게 적어 봤어요." and all(checks), checks

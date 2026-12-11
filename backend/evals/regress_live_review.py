@@ -389,8 +389,9 @@ _NOTICE_EDGE = re.compile(r"^\s*(?:안녕하세요|안녕하십니까)|(?:감사
 def outside_notice(text: str) -> str:
     """안내 글의 본문을 걷어 낸 나머지(본문 앞뒤에 선생님께 건넨 말). 빈 줄로 나눈 문단 가운데 본문은 이렇게 가린다.
     안내의 내용(날짜, 방문지, 시각, 장소, 준비물)이 둘 넘게 들었거나 안내하는 문장이 있는 문단, 그 문단들 사이의 문단,
-    그리고 그 바로 앞뒤에 문단을 나눠 쓴 인사("안녕하세요, 학부모님.")와 맺음말("감사합니다.").
-    "학부모님께 보낼 글을 준비했어요."처럼 선생님께 한 말은 낱말 하나가 겹친다고 본문으로 치지 않는다."""
+    그리고 그 바로 앞뒤에 문단을 나눠 쓴 인사("안녕하세요, 학부모님."), 맺음말("감사합니다."), 안내의 내용 하나("준비물: 도시락").
+    "학부모님께 보낼 글을 준비했어요."처럼 선생님께 한 말은 낱말 하나가 겹친다고 본문으로 치지 않는다.
+    다만 본문 바로 옆에서 안내의 내용을 되짚은 말("12월 18일 금요일 안내문이에요.")은 본문과 가리지 못해 세지 않는다."""
     paras = [p for p in re.split(r"\n\s*\n", text) if p.strip()]
 
     def body(p: str) -> bool:
@@ -400,10 +401,14 @@ def outside_notice(text: str) -> str:
     hits = [i for i, p in enumerate(paras) if body(p)]
     if not hits:
         return text
+    def beside(p: str) -> bool:      # 본문 바로 옆에 문단을 나눠 쓴 것: 안내의 내용 하나("준비물: 도시락"), 인사, 맺음말
+        plain = _draft_text(p)
+        return bool(_NOTICE_EDGE.search(plain)) or any(re.search(d, plain) for d in _NOTICE_DETAILS)
+
     first, last = hits[0], hits[-1]
-    if first > 0 and _NOTICE_EDGE.search(_draft_text(paras[first - 1])):
+    while first > 0 and beside(paras[first - 1]):
         first -= 1
-    if last + 1 < len(paras) and _NOTICE_EDGE.search(_draft_text(paras[last + 1])):
+    while last + 1 < len(paras) and beside(paras[last + 1]):
         last += 1
     return "\n\n".join(paras[:first] + paras[last + 1:])
 
