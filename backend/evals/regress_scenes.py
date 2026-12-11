@@ -22,6 +22,7 @@ from app import materials_fake as fake
 from evals.regress import Scene, Trial, knob, press, say, wait_tasks
 from evals.regress_ambiguity import SCENES as AMBIGUITY_SCENES
 from evals.regress_cards import SCENES as CARD_SCENES
+from evals.regress_mac import SCENES as MAC_SCENES
 from evals.tukddak_stub import EXT_SOURCE, RATE
 
 # ---------------------------------------------------------------- 검사에 쓰는 것
@@ -927,3 +928,6 @@ SCENES.extend(AMBIGUITY_SCENES)
 
 # 답의 내용을 카드로 보여 주는 도구(show_card)를 맞는 때에 맞는 부품으로 부르는가.
 SCENES.extend(CARD_SCENES)
+
+# 선생님의 맥(파일, 메모 앱, 캘린더). 맥 앱을 연결한 선생님의 장면이다(evals/regress_mac.py).
+SCENES.extend(MAC_SCENES)

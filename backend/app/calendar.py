@@ -355,6 +355,12 @@ class DeviceCalendar:
         return _dev_ev(device.upsert_event(res["event"], row_id=row["id"]))
 
 
+def local_table() -> str | None:
+    """지금 캘린더의 일정이 이 서버의 DB 에 있으면 그 표의 이름. 적어 두지 않은 캘린더는 가짜 캘린더냐로 가린다(전과 같다)."""
+    c = get_calendar()
+    return getattr(c, "local_table", "fake_calendar_events" if c.is_fake else None)
+
+
 def get_calendar() -> Calendar:
     from . import device
 

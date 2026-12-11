@@ -196,10 +196,17 @@
 
 추가가 아니라 있는 코드를 고치는 곳은 아래뿐이다. 모두 맥을 등록하지 않은 계정에서는 전과 같이 돌아야 한다.
 
-- 도구를 계정에 따라 거르는 세 곳(`tools.tool_definitions`, `/api/status`, `gateway.call`).
-- 대화의 표시가 어디서 왔는지 적는 칸(`gateway.mark_tainted`, `gateway.Ctx`).
-- 지금 상황에 맥 한 줄(`agent.py`).
-- 캘린더: `get_calendar()`, 위에 적은 `is_fake` 갈래들, `calendar_invite` 의 `prepare`, 연결 목록의 캘린더 항목.
+- 도구를 계정에 따라 거르는 세 곳(`tools.tool_definitions`, `/api/status`, `gateway.call`). 도구에 "어느 계정에 있는가"(`ToolSpec.available`)를 더했다.
+- 대화의 표시가 어디서 왔는지 적는 곳(`gateway.mark_tainted`, `gateway.call`, `threads.tainted_by_mac_only`). 대화 맥락(`Ctx`)은 고치지 않고, 맥 도구가 등급을 정할 때 DB 에서 읽는다(`gateway.outside_tainted`).
+- 지금 상황 끝에 맥 한 토막(`agent.SITUATION` 의 `{mac}`. 등록하지 않은 계정에는 빈 글이다). 이 틀을 직접 채우는 `evals/cache_probe.py` 도 한 줄.
+- 캘린더:
+  - `get_calendar()` 가 맥 캘린더를 먼저 본다.
+  - 캘린더마다 "이 서버의 DB 에서 바로 읽는 표"(`local_table`)를 적고, 가짜 캘린더냐로 가르던 네 곳을 이것으로 가른다(`segments._undone`, `starter.py` 세 곳).
+  - 일정을 쓰는 도구 넷을 "쓰지 못했다"를 받아 전하는 껍질로 싼다(`tools._calendar`). 가짜·구글 캘린더는 이 오류를 내지 않는다.
+  - `calendar_invite` 에 `prepare`, `calendar_list` 에 맥 캘린더일 때만 붙는 표시(`reading_notes`), 되돌리기 주소가 "쓰지 못했다"를 받는 곳.
+  - 첫 화면이 보는 일정 줄에 남이 만든 일정이라는 표시(`starter.gather`. 가짜·구글 캘린더의 일정에는 그 표시가 없다).
+  - 연결 목록의 캘린더 항목(이름과 설명)과 "이 맥" 항목.
+- 테스트: 표를 비우는 목록(`tests/conftest.py`), 읽는 도구의 목록을 적어 둔 테스트 한 줄(`tests/test_continue_material.py`).
 
 ## 알고 두는 것
 

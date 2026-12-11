@@ -171,9 +171,9 @@ def timeline(limit: int = PAGE, before: int | None = None) -> dict:
 def _undone(undo: dict[str, set[int]]) -> list[str]:
     """'되돌리기'가 붙은 일 가운데 이미 없어진 것("종류:번호"). 화면이 그 카드를 '되돌렸어요'로 보여 준다(다시 들어와도 되돌리기 버튼이 되살아나지 않게).
     일정은 이 서버의 DB 에 있을 때만 안다(가짜 캘린더, 맥 캘린더의 사본). 구글 캘린더의 일정은 여기서 확인하지 않는다."""
-    from .calendar import get_calendar
+    from .calendar import local_table
 
-    local = get_calendar().local_table
+    local = local_table()
     tables = {"memory": "memories", "note": "notes", **({"calendar_event": local} if local else {})}
     gone: list[str] = []
     for kind, table in tables.items():
