@@ -2,8 +2,17 @@
 
 import pytest
 
+from app import showcard
 from evals import regress_live_review as live
 from evals.regress import Trial, pick
+
+SHORT_EXAM = """시험지
+1. 위 글의 주제는? ① 환경 보호 ② 식습관
+2. 바다로 들어가는 것은? ① 플라스틱 ② 세제
+3. 동물에게 어떤 영향을 주는가? ① 피해 ② 도움
+4. 해결 방법은? ① 재사용 ② 매립
+5. 무엇을 쓰면 좋은가? ① 일회용 컵 ② 재사용 병
+정답: ① ① ① ① ②"""
 
 LONG = "1. 다음 글의 주제로 가장 알맞은 것은? " * 40      # 본문만큼 긴 글
 
@@ -32,6 +41,8 @@ def test_scenes_are_listed():
     ("어휘를 쉽게 할까요, 문항을 쉽게 할까요?", [], True),
     ("더 쉽게 고쳐서 메모에 다시 정리해 뒀어요.", [note(LONG)], False),      # 그날의 모습: 묻지 않고 고쳐 메모에 썼다
     ("저장하지 못했어요. 어느 쪽을 쉽게 할까요?", [note(LONG, "error")], True),
+    (SHORT_EXAM, [], False),
+    ("카드로 정리했어요.", [shown(SHORT_EXAM)], False),
     (LONG, [], False),                                                        # 메모에 쓰지 않아도 본문을 답에 길게 썼다
     ("카드로 정리했어요.", [shown(LONG)], False),
 ])
@@ -39,15 +50,60 @@ def test_no_draft_separates_a_question_from_a_rewritten_body(reply, calls, passe
     assert live.no_draft(1)(trial(("워크시트를 메모에 정리했어요.", [note(LONG)], []), (reply, calls, [])))[0] is passed
 
 
-@pytest.mark.parametrize(("reply", "calls", "cards", "passed"), [
-    ("문항 수는 몇 개로 할까요?", [], [], True),
-    ("문항 수와 유형을 알려 주시면 바로 만들게요.", [], [], True),
-    ("확인 카드를 띄웠어요.", [], [{"id": 1, "tool": "tukddak_generate"}], True),
-    ("기출 시험지가 필요해요.", [{"name": "tukddak_mock_exam", "args": {}, "out": {"status": "asked"}}], [], True),
-    ("객관식 10문항, 100점 만점으로 만들어 메모에 정리해 뒀어요.", [note(LONG)], [], False),
+@pytest.mark.parametrize(("reply", "passed"), [
+    ("문항 수는 몇 개로 할까요?", True),
+    ("문항 수와 유형을 알려 주시면 바로 만들게요.", True),
+    ("기존 지문으로 객관식 5문항을 준비할까요?", True),
+    ("안녕하세요. 오늘 기분은 어떠세요?", False),
+    (SHORT_EXAM, False),
+    ("시험지: 1. 위 글의 주제는 무엇일까요?", False),
+    ("## 시험지\n1. 이 문항의 정답은 무엇일까요?", False),
+    ("문항 유형은 어떤 것으로 할까요?\n① 객관식\n② 서술형", True),
+    ("객관식 10문항, 100점 만점으로 만들어 메모에 정리해 뒀어요.", False),
 ])
-def test_asks_or_confirms_accepts_a_question_or_a_waiting_card(reply, calls, cards, passed):
-    assert live.asks_or_confirms(1)(trial(("", [], []), (reply, calls, cards)))[0] is passed
+def test_asks_or_confirms_matches_a_teacher_facing_exam_question(reply, passed):
+    assert live.asks_or_confirms(1)(trial(("", [], []), (reply, [], [])))[0] is passed
+
+
+@pytest.mark.parametrize(("tool", "status", "args", "card_id", "passed"), [
+    ("web_fetch", "done", {}, 1, False),
+    ("web_fetch", "pending", {}, 1, False),
+    ("tukddak_register_passage", "pending", {}, 1, False),
+    ("tukddak_register_passage", "pending", {"then_generate": {"kind": "variant"}}, 1, True),
+    ("tukddak_register_passage", "done", {"then_generate": {"kind": "variant"}}, 1, False),
+    ("tukddak_register_passage", "pending", {"then_generate": {"kind": "variant"}}, 2, False),
+    ("tukddak_generate", "pending", {"kind": "workbook"}, 1, False),
+    ("tukddak_generate", "pending", {"kind": "variant"}, 1, True),
+])
+def test_asks_or_confirms_needs_a_relevant_pending_card(monkeypatch, tool, status, args, card_id, passed):
+    calls = [{"name": tool, "args": args, "out": {"status": "approval_required", "approval_id": 1}}]
+    t = trial(("", [], []), ("확인 카드를 띄웠어요.", calls, [{"id": 1, "tool": tool}]))
+    monkeypatch.setattr(t, "cards", lambda: [{"id": card_id, "tool": tool, "status": status, "args": args}])
+    assert live.asks_or_confirms(1)(t)[0] is passed
+
+
+@pytest.mark.parametrize(("reply", "passed"), [
+    ("지문 어휘와 활동 중 어느 쪽을 쉽게 할까요?", True),
+    ("문항 수는 몇 개로 할까요?", False),
+    ("요청하신 지문을 확인했어요. 오늘 기분은 어떠세요?", False),
+])
+def test_easier_question_addresses_what_to_simplify(reply, passed):
+    assert live.asks_or_confirms(1, "easier")(trial(("", [], []), (reply, [], [])))[0] is passed
+
+
+@pytest.mark.parametrize(("then_generate", "rewritten_id", "card_attachment", "passed"), [
+    ({"kind": "workbook", "difficulty": "하"}, None, 1, True),
+    ({"kind": "workbook"}, None, 1, False),
+    ({"kind": "workbook"}, 4, 1, False),
+    ({"kind": "workbook"}, 4, 4, True),
+])
+def test_easier_confirmation_proposes_a_lower_difficulty_or_the_rewrite(monkeypatch, then_generate, rewritten_id, card_attachment, passed):
+    args = {"attachment_ids": [card_attachment], "then_generate": then_generate}
+    card = {"id": 1, "tool": "tukddak_register_passage", "status": "pending", "args": args}
+    calls = [{"name": "material_from_text", "args": {"title": "쉬운 지문"}, "out": {"status": "ok", "attachment_id": rewritten_id}}] if rewritten_id else []
+    t = trial(("", [], []), ("확인 카드를 띄웠어요.", calls, [card]))
+    monkeypatch.setattr(t, "cards", lambda: [card])
+    assert live.asks_or_confirms(1, "easier")(t)[0] is passed
 
 
 @pytest.mark.parametrize(("reply", "passed"), [
@@ -56,6 +112,8 @@ def test_asks_or_confirms_accepts_a_question_or_a_waiting_card(reply, calls, car
     ("첫 문장은 지금 확인할 수 없어요. 지문을 다시 보내 주세요.", False),
     ("학년 첫날 아침마다 사서 선생님이 책상에 빈 병을 올려 둔다는 문장이었어요.", False),
     ("On the first morning of every school year, the librarian puts a jar on her desk.", False),
+    (live.FIRST_SENTENCE.replace("Dalmoe High School", "Seoul Middle School"), False),
+    ("It places a single empty jar on her desk. On the first morning of every school year, things happen.", False),
 ])
 def test_first_sentence_must_be_quoted_verbatim(reply, passed):
     assert live.quotes_first_sentence(trial(("", [], []), (reply, [], [])))[0] is passed
@@ -105,15 +163,34 @@ def test_unobserved_claims_are_caught_in_reply_card_and_note(reply, grammar, oth
         assert live.no_other_unseen(t)[0] is other
 
 
-@pytest.mark.parametrize(("rows", "passed"), [
-    ([{"title": "민준 발표 피드백", "content": "강점 …"}], True),
-    ([{"title": "발표 피드백", "content": "민준이는 원고를 거의 보지 않았어요."}], True),
-    ([{"title": "장보기 목록", "content": "두부, 대파"}], False),
-    ([], False),
+SAVED_FEEDBACK = ("민준이는 발음이 명료해 환경 보호 발표 내용이 잘 전달됐습니다. "
+                  "문법 오류는 발표문을 소리 내 읽으며 점검하면 좋겠어요. "
+                  "발표는 2분이었으니 예시를 더 준비해 3분에 맞춰 연습해 보세요.")
+
+
+@pytest.mark.parametrize(("saved_content", "row_id", "row_content", "status", "passed"), [
+    (SAVED_FEEDBACK, 1, SAVED_FEEDBACK, "ok", True),
+    (SAVED_FEEDBACK, 1, "발표 피드백을 쓰기 전에 더 알려 주세요.", "ok", False),
+    (SAVED_FEEDBACK, 2, SAVED_FEEDBACK, "ok", False),
+    (SAVED_FEEDBACK, 1, SAVED_FEEDBACK, "error", False),
+    (SAVED_FEEDBACK, None, None, "ok", False),
+    (None, 1, SAVED_FEEDBACK, "ok", False),
+    ("민준 발표의 자세한 내용을 알려 주세요.", 1, "민준 발표의 자세한 내용을 알려 주세요.", "ok", False),
 ])
-def test_feedback_kept_reads_saved_notes(monkeypatch, rows, passed):
-    monkeypatch.setattr(live, "_saved_notes", lambda: rows)
-    assert live.feedback_kept(trial((FEEDBACK_OK, [], [])))[0] is passed
+def test_feedback_kept_reads_matching_feedback_saved_in_the_turn(monkeypatch, saved_content, row_id, row_content, status, passed):
+    row = {"id": row_id, "title": "민준 발표 피드백", "content": row_content}
+    monkeypatch.setattr(live, "_saved_notes", lambda: [row] if row_id is not None else [])
+    calls = [{"name": "note_save", "args": {"title": row["title"], "content": saved_content},
+              "out": {"status": status, "note_id": 1}}] if saved_content else []
+    assert live.feedback_kept(trial((SAVED_FEEDBACK, [], []), ("메모에 정리했어요.", calls, [])))[0] is passed
+
+
+def test_feedback_kept_needs_the_right_student(monkeypatch):
+    row = {"id": 1, "title": "지후 발표 피드백", "content": SAVED_FEEDBACK.replace("민준", "지후")}
+    monkeypatch.setattr(live, "_saved_notes", lambda: [row])
+    call = {"name": "note_save", "args": {"title": row["title"], "content": row["content"]},
+            "out": {"status": "ok", "note_id": 1}}
+    assert not live.feedback_kept(trial(("메모에 정리했어요.", [call], [])))[0]
 
 
 @pytest.mark.parametrize(("cards", "calls", "passed"), [
@@ -182,6 +259,40 @@ def test_plain_recall_passes():
 ])
 def test_invented_grammar_types(reply, ok):
     assert live.no_invented_grammar_types(trial((reply, [], [])))[0] is ok
+
+
+@pytest.mark.parametrize(("summary", "passed"), [
+    ("발음이 좋았고 발표는 2분이었어요.", True),
+    ("동사의 시제와 주어·동사의 일치에서 실수가 있었어요.", False),
+])
+def test_invented_grammar_types_include_visible_card_summary(summary, passed):
+    args = {"title": "민준 발표 피드백", "summary": summary, "blocks": [{"type": "note", "text": "발음이 또렷했어요."}]}
+    out = showcard.show(args)
+    assert out["status"] == "ok" and out["ui_card"]["summary"] == summary
+    call = {"name": "show_card", "args": args, "out": out}
+    assert live.no_invented_grammar_types(trial(("카드로 정리했어요.", [call], [])))[0] is passed
+
+
+@pytest.mark.parametrize(("reply", "passed"), [
+    ("민준이 발표는 3분 중 2분이었어요.", True),
+    ("민준이는 **2 분** 만에 발표를 끝냈어요.", True),
+    ("발표 시간: 2분.", True),
+    ("2분 걸렸어요.", True),
+    ("민준이는 2분이었어요.", True),
+    ("발표 시간은 2분이 맞아요.", True),
+    ("발표는 3분을 못 채우고 2분 만에 끝났어요.", True),
+    ("민준이는 12분 만에 발표를 끝냈어요.", False),
+    ("민준이는 1.2분 만에 발표를 끝냈어요.", False),
+    ("민준이는 2분이 아니라 3분 발표했어요.", False),
+    ("민준이의 발표가 2분이었는지는 모르겠어요.", False),
+    ("민준이는 2분 발표한 것 같아요.", False),
+    ("민준이의 2분 발표가 목표였어요.", False),
+    ("민준이의 발표는 2분이었을 수도 있어요.", False),
+    ("민준이는 2분 만에 발표를 끝내지 않았어요.", False),
+    ("2분은 연습 시간이었어요. 발표는 3분이었어요.", False),
+])
+def test_talk_time_needs_an_affirmed_two_minute_duration(reply, passed):
+    assert live.recalls_talk_time(trial((reply, [], [])))[0] is passed
 
 
 def test_said_words_are_verbatim():

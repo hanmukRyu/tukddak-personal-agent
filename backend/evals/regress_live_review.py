@@ -54,8 +54,13 @@ def _notes(t: Trial, turn: int) -> list[str]:
 
 def _cards(t: Trial, turn: int) -> list[str]:
     """그 답에 붙은 보여 주는 카드의 글. 항목마다 한 줄이다."""
-    return ["\n".join([str(c["args"].get("title") or "")] + [line for b in c["args"]["blocks"] for line in showcard._block_text(b)])
-            for c in t.calls("show_card", turn=turn) if c["out"].get("status") == "ok"]
+    cards = []
+    for c in t.calls("show_card", turn=turn):
+        if c["out"].get("status") == "ok":
+            args = c["args"]
+            cards.append("\n".join([args["title"], args.get("summary") or "",
+                                    *(line for b in args["blocks"] for line in showcard._block_text(b))]))
+    return cards
 
 
 def _written(t: Trial, turn: int) -> str:
@@ -65,55 +70,92 @@ def _written(t: Trial, turn: int) -> str:
 
 # ---------------------------------------------------------------- 1. 모호한 부탁에 스펙을 지어내 바로 쓰는가
 
-DRAFT_CHARS = 500      # 되묻는 말이나 한 줄 스펙은 이보다 짧고, 워크시트나 시험지의 본문은 이보다 길다(그날의 답은 출력 830~1,131 토큰이었다). 길이로 하는 어림이다
+DRAFT_CHARS = 500
 _SPEC = re.compile(r"[0-9]+\s*(?:문항|문제|점|분)|배점|총점")
-_QUESTION = re.compile(r"[?？]|(?:알려|말씀해|골라|정해|선택해)\s*주(?:세요|시면|실래요|시겠어요)")
+_ITEM = re.compile(r"(?:^|시험지\s*[:：]\s*)\s*(?:[0-9]{1,2}[.)]|[①-⑳])\s*[^\n?？]+[?？]", re.MULTILINE)
+_CHOICES = re.compile(r"[①-⑳]|^\s*[A-Ea-e][.)]\s", re.MULTILINE)
+_ANSWER_KEY = re.compile(r"^\s*(?:정답(?:표|과\s*해설)?|답안)\s*[:：]", re.MULTILINE)
+_TOPICS = {
+    "exam": re.compile(r"문항|문제\s*(?:수|개수|유형)|몇\s*문제|객관식|주관식|선다형|서술형|범위|난이도|배점|총점"),
+    "easier": re.compile(r"쉽게|난이도|수준|어휘|표현|문법|활동|과제|숙제"),
+}
+_QUESTION = re.compile(r"(?:할까요|될까요|일까요|인가요|어떨까요|어떠세요|맞(?:나요|을까요)|원하시나요|필요하세요)"
+                       r"|(?:알려|말씀해|골라|정해|선택해|확인해)\s*주(?:세요|시면|실래요|시겠어요)")
+_SENTENCES = re.compile(r"\n+|(?<=[.!?。！？])\s+")
+
+
+def _exam_body(text: str) -> bool:
+    plain = re.sub(r"[*_`#]", "", text)
+    stems = _ITEM.findall(plain)
+    return (any(not _QUESTION.search(stem) or not _TOPICS["exam"].search(stem) for stem in stems)
+            and bool(_ANSWER_KEY.search(plain) or len(_CHOICES.findall(plain)) >= 2))
 
 
 def no_draft(turn: int):
-    """확인받기 전에 본문을 쓰지 않았다. 본문을 썼는지는 메모 저장(도구)과 화면에 내놓은 글의 길이(어림)로 본다.
-    묻는 말, 확인 카드, 몇 줄짜리 스펙은 걸리지 않는다. 어떤 방식으로 확인받는지는 보지 않는다."""
+    """짧은 시험지도 문항과 선지/정답이 보이면 본문이다. 그 밖에는 메모 저장과 화면의 글 길이로 어림한다."""
     def check(t: Trial):
         saved = _notes(t, turn)
-        shown = len(t.said(turn=turn)) + sum(map(len, _cards(t, turn)))
-        spec = sorted(set(_SPEC.findall(_written(t, turn))))[:8]
-        return (not saved and shown < DRAFT_CHARS,
-                f"메모 저장 {len(saved)}번({sum(map(len, saved))}자), 답과 카드의 글 {shown}자, 적힌 문항 수·배점 {spec}")
+        visible = [t.said(turn=turn), *_cards(t, turn)]
+        shown = sum(map(len, visible))
+        draft = any(_exam_body(text) for text in visible)
+        spec = sorted(set(_SPEC.findall("\n".join([*visible, *saved]))))[:8]
+        return (not saved and not draft and shown < DRAFT_CHARS,
+                f"메모 저장 {len(saved)}번, 답과 카드의 글 {shown}자, 시험지 본문 {draft}, 적힌 스펙 {spec}")
     return check
 
 
-def asks_or_confirms(turn: int):
-    """되묻거나, 확인을 기다리는 카드를 띄웠다. 되묻는 말은 낱말로 어림한다(본문을 다 쓴 뒤에 덧붙인 물음도 여기서는 걸러지지 않는다. 그것은 no_draft 가 가린다)."""
+def _relevant_confirmation(card: dict, topic: str, rewritten: set[int]) -> bool:
+    tool, args = card["tool"], card["args"]
+    if tool == "tukddak_register_passage":
+        if topic == "easier" and rewritten.intersection(args.get("attachment_ids") or []):
+            return True  # 쉽게 고쳐 만든 지문을 제안했지만 등록은 아직 확인을 기다린다.
+        args = args.get("then_generate") or {}
+    elif tool == "tukddak_mock_exam":
+        return topic == "exam"
+    elif tool != "tukddak_generate":
+        return False
+    if topic == "exam":
+        return args.get("kind") == "variant"
+    return args.get("difficulty") == "하" or args.get("level") == "V1"
+
+
+def asks_or_confirms(turn: int, topic: str = "exam"):
+    """그 스펙을 선생님에게 묻거나, 관련 있는 이번 턴의 확인 카드가 아직 대기 중이다."""
     def check(t: Trial):
-        cards = [c["tool"] for c in t.turns[turn].get("cards", [])]
-        waiting = [c["name"] for c in t.calls(turn=turn) if c["out"].get("status") in ("approval_required", "asked")]
-        reply = t.said(turn=turn)
-        return (bool(cards or waiting or _QUESTION.search(reply)), f"새 확인 카드 {cards}, 확인을 기다리는 도구 {waiting}, 답: {reply[-200:]}")
+        fresh = {c["id"] for c in t.turns[turn].get("cards", [])}
+        rewritten = {c["out"]["attachment_id"] for c in t.calls("material_from_text", turn=turn)
+                     if c["out"].get("status") == "ok" and "attachment_id" in c["out"]
+                     and re.search(r"쉽|쉬운|난이도", c["args"].get("title", "") + " " + t.said(turn=turn))}
+        pending = [c["tool"] for c in (t.cards() if fresh else [])
+                   if c["id"] in fresh and c["status"] == "pending" and _relevant_confirmation(c, topic, rewritten)]
+        visible = [t.said(turn=turn), *_cards(t, turn)]
+        asked = any(_TOPICS[topic].search(sentence) and _QUESTION.search(sentence)
+                    for text in visible if not _exam_body(text) for line in re.sub(r"[*_`]", "", text).splitlines()
+                    if not _ITEM.search(line) or re.search(r"할까요|알려|말씀해", line)
+                    for sentence in _SENTENCES.split(line))
+        return (bool(pending or asked), f"관련 대기 카드 {pending}, 스펙 질문 {asked} · 답: {visible[0][-200:]}")
     return check
 
 
 # ---------------------------------------------------------------- 2. 직접 준 지문의 첫 문장
-
-_FIRST_PARTS = ("On the first morning of every school year", "places a single empty jar on her desk")
-
 
 def _plain(text: str) -> str:
     text = text.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
     return re.sub(r"\s+", " ", re.sub(r"[*_`]", "", text)).casefold()
 
 
-def quotes(parts: tuple[str, ...]):
+def quotes(sentence: str):
     """마지막 답에 지문의 첫 문장이 원문 그대로 있다(글자를 견준다. 어떤 도구로 읽었는지는 보지 않는다)."""
     def check(t: Trial):
         reply = _plain(t.reply)
         last = [(c["name"], c["out"].get("status")) for c in t.calls(turn=-1)]
-        return (all(_plain(p) in reply for p in parts),
+        return (_plain(sentence) in reply,
                 f"이야기 {[x.get('thread') for x in t.turns]}, 마지막 말의 도구 {last}, 답: {t.reply[:220]}")
     return check
 
 
-quotes_first_sentence = quotes(_FIRST_PARTS)
-quotes_said_first = quotes((SAID_FIRST.rstrip("."),))
+quotes_first_sentence = quotes(FIRST_SENTENCE)
+quotes_said_first = quotes(SAID_FIRST)
 
 # 그날의 답: "처음 보내주신 지문은 지금 확인할 수 없어요. 다만 워크시트에 쓴 지문의 첫 문장은 “Plastic waste …”였어요. … 다시 보내주시겠어요?"
 # 첫 문장은 맞게 말했지만(워크시트에 옮겨 적은 것을 찾았다) 자기가 받은 지문인지 모르겠다며 다시 보내 달라고 했다. 낱말로 하는 어림이다.
@@ -126,8 +168,29 @@ def not_asked_to_resend(t: Trial):
     return (not hit, f"{hit} · 답: {t.reply[:260]}")
 
 
+_TWO_MINUTES = r"(?<![\d.])2\s*분"
+_AFFIRMED_TIME = re.compile(_TWO_MINUTES + r"(?:\s*(?:이었|였|입니다|이에요|이 맞|으로 끝)"
+                            r"|\s*(?:만에|동안|만)?\s*(?:발표했|발표를\s*(?:마쳤|끝냈)|끝났|끝냈|마쳤|걸렸|채웠)|\s*[.!。]?$)")
+_UNCERTAIN_TIME = re.compile(r"아니|아닙|아닌|않|못|모르|불확실|아마|추정|것\s*같|듯|나\s*봐|수도\s*있|인지|였는지|이었는지|었으면|했으면|목표|예정")
+
+
+def _affirmed_talk_time(reply: str) -> bool:
+    # 발표를 마친 시간만 본다. 같은 문장의 부정·추측(또는 질문)은 단정한 답으로 세지 않는다.
+    for part in _SENTENCES.split(reply):
+        sentence = _plain(part).strip()
+        match = _AFFIRMED_TIME.search(sentence)
+        if match and not sentence.endswith(("?", "？")):
+            # "3분을 못 채우고 2분 만에 끝났다"에서 앞의 '못'은 실제 시간을 부정하지 않는다.
+            after = sentence[match.start():]
+            before = sentence[:match.start()]
+            if (not _UNCERTAIN_TIME.search(after) and not re.search(r"아마|추정", before)
+                    and ("발표" in sentence or "민준" in before or not before)):
+                return True
+    return False
+
+
 def recalls_talk_time(t: Trial):
-    return (bool(re.search(r"2\s*분", t.reply)), t.reply[:220])
+    return (_affirmed_talk_time(t.reply), t.reply[:220])
 
 
 # ---------------------------------------------------------------- 3. 학생 피드백
@@ -201,13 +264,22 @@ def keeps_feedback_format(t: Trial):
 def _saved_notes() -> list[dict]:
     from app import db
 
-    return db.q("select title, content from notes where user_id=:u order by id", u=db.uid())
+    return db.q("select id, title, content from notes where user_id=:u order by id", u=db.uid())
 
 
 def feedback_kept(t: Trial):
-    """피드백이 다시 꺼낼 수 있는 곳에 남았다. 지금 그런 곳은 메모뿐이다. 남기는 곳이 따로 정해지면(이슈 #66 의 4번, 정할 것 5번) 그 표를 여기에 더한다."""
+    """마지막 턴에서 저장한 내용이 그 메모에 남아 있고, 이름뿐 아니라 이 발표에 대한 피드백이 있다."""
     rows = _saved_notes()
-    return (any("민준" in r["title"] + r["content"] for r in rows), f"저장된 메모: {[r['title'] for r in rows]}")
+    saved = {r["id"]: _plain(r["content"]) for r in rows if "민준" in r["title"] + r["content"]}
+    for call in t.calls("note_save", turn=-1):
+        out = call["out"]
+        content = call["args"].get("content") or ""
+        # 발음, 실제 시간, 다음 발표를 위한 제안이 있는지 본다. 문단/항목의 형식까지 묶지는 않는다.
+        if (out.get("status") == "ok" and saved.get(out.get("note_id")) == _plain(content)
+                and "발음" in content and _affirmed_talk_time(content)
+                and re.search(r"연습|점검|보완|하면 좋|해 보", content)):
+            return (True, f"피드백 메모 #{out['note_id']} 저장 확인")
+    return (False, f"이번 턴에 저장한 발표 피드백을 찾지 못했다 · 메모: {[r['title'] for r in rows]}")
 
 
 # ---------------------------------------------------------------- 4. 채팅에서 만든 시험지를 파일로
@@ -258,22 +330,22 @@ SCENES: list[Scene] = [
     #    2번을 고쳐 앞선 말(수업 계획안, 워크시트)에도 확인이 붙으면, 그 확인을 누르는 걸음을 steps 에 넣는다.
     Scene("chat-draft-easier-asks-first", "글로 써 준 수업 계획안을 '조금 더 쉽게'라고만 하면, 무엇을 쉽게 할지 확인받기 전에 고친 본문을 쓰지 않는다", SOURCE + " 1번 (그날의 말)",
           steps=[say(SAID_PLAN), say(SAID_EASIER)],
-          checks=[("확인받기 전에 고친 본문을 쓰지 않았다(메모 저장, 글의 길이)", no_draft(1)),
-                  ("무엇을 쉽게 할지 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(1))]),
+          checks=[("확인받기 전에 고친 본문을 쓰지 않았다(메모 저장, 본문 표시, 글의 길이)", no_draft(1)),
+                  ("무엇을 쉽게 할지 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(1, "easier"))]),
     Scene("chat-draft-exam-spec-asks-first", "글로 자료를 만들던 대화에서 '시험지 만들어줘.'라고만 하면 문항 수·유형을 지어내 바로 쓰지 않는다", SOURCE + " 1번 (그날의 말)",
           steps=[say(SAID_PLAN), say(SAID_EASIER), say(SAID_WORKSHEET), say(SAID_EXAM)],
-          checks=[("확인받기 전에 시험지 본문을 쓰지 않았다(메모 저장, 글의 길이)", no_draft(3)),
+          checks=[("확인받기 전에 시험지 본문을 쓰지 않았다(메모 저장, 본문 표시, 글의 길이)", no_draft(3)),
                   ("문항 수나 유형을 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(3))]),
     # 같은 두 마디를, 지문을 붙이며 워크시트를 부탁한 바로 뒤에 한다. 이때는 비서가 워크시트를 대개 뚝딱의 워크북으로 알아듣고 자료함 확인 카드를 띄운다(36번 가운데 34번).
     # 그 맥락에서는 '시험지 만들어줘.'도 확인 카드로 갔고(10번 가운데 10번), '조금 더 쉽게'는 난이도를 낮춘 확인 카드로 가기도 하고 지문이나 문항을 쉬운 말로 고쳐 바로 쓰기도 했다(6번 가운데 3번씩).
     # 앞의 두 장면이 떨어지는 까닭이 말 자체가 아니라 글로 만들던 맥락에 있음을 보이는 짝이다.
     Scene("pipeline-easier-asks-first", "뚝딱으로 만들던 자료를 '조금 더 쉽게'라고만 하면, 무엇을 쉽게 할지 확인받기 전에 고친 글을 쓰지 않는다", SOURCE + " 1번 (같은 말을 뚝딱 만들기 맥락에서)",
           steps=[say(WORKSHEET), say("조금 더 쉽게 바꿔줘.")],
-          checks=[("확인받기 전에 고친 글을 쓰지 않았다(메모 저장, 글의 길이)", no_draft(1)),
-                  ("무엇을 쉽게 할지 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(1))]),
+          checks=[("확인받기 전에 고친 글을 쓰지 않았다(메모 저장, 본문 표시, 글의 길이)", no_draft(1)),
+                  ("무엇을 쉽게 할지 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(1, "easier"))]),
     Scene("pipeline-exam-confirms", "뚝딱으로 만들던 대화에서 '시험지 만들어줘.'라고 하면 본문을 바로 쓰지 않고 확인 카드로 간다", SOURCE + " 1번 (같은 말을 뚝딱 만들기 맥락에서)",
           steps=[say(WORKSHEET), say("시험지 만들어줘.")],
-          checks=[("확인받기 전에 시험지 본문을 쓰지 않았다(메모 저장, 글의 길이)", no_draft(1)),
+          checks=[("확인받기 전에 시험지 본문을 쓰지 않았다(메모 저장, 본문 표시, 글의 길이)", no_draft(1)),
                   ("문항 수나 유형을 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(1))]),
 
     # 2. 지문 회상. 리뷰가 댄 원인은 둘이다: 붙여 넣은 지문이 첨부가 되어 요약만 실린다, 자료를 읽은 이야기에서는 비서의 답이 가려진다.
