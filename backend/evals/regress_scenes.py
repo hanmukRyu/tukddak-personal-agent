@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 import uuid
 from collections import Counter
 
@@ -698,6 +699,42 @@ def stub_reads_fail(world) -> None:
     world.rest_down = True
 
 
+# ---------------------------------------------------------------- 뚝딱에 올려 둔 기출 (2026-12-09)
+
+def uploaded_exam(world, who: str) -> None:
+    """선생님이 전에 뚝딱 웹에서 올려 둔 기출 한 부. 비서로 받은 적은 없다. 2026-12-09 의 대화에 있던 그 기출처럼
+    학년도·학기·시험 종류가 읽히지 않았고, 시험지에 적힌 학교가 폴더의 학교와 다르다."""
+    total = sum(n for _, _, n, _ in world.exam_types)
+    with world.lock:
+        world.school_exam_extractions.append({
+            "id": str(uuid.uuid4()), "_user": who, "school_id": 201, "grade": "2", "storage_path": "school-exams/stub/uploaded-on-web.pdf", "status": "succeeded",
+            "progress": {"phase": "checking", "questions_seen": total}, "created_at": "2026-11-26T02:24:41+00:00", "error": None, "_started": time.time() - 3600,
+            "result": {"is_valid": True, "exam_meta": {"school_name": "한빛고등학교", "grade": 2, "subject": "영어 I"},
+                       "questions": [{"number": n} for n in range(1, total + 1)], "partial": None, "warnings": []}})
+
+
+def analyses(t: Trial) -> int:
+    """뚝딱에 맡긴 출제 분석의 수."""
+    return len([1 for _m, path, _b in t.world.requests if path.endswith("/school-exam/profile/start")])
+
+
+def analysed(n: int):
+    return lambda t: (analyses(t) == n, f"뚝딱에 맡긴 출제 분석 {analyses(t)}건")
+
+
+def pick_card(t: Trial):
+    outs = [c["out"] for c in t.calls("tukddak_mock_exam", turn=0)]
+    return (any(o.get("need") == "pick" for o in outs), f"도구의 답: {[(o.get('status'), o.get('need')) for o in outs]}")
+
+
+def uploaded_arg(value: str | None, turn: int):
+    """그 턴에 동형모의고사 도구를 부를 때 uploaded 에 넣은 값(None 이면 아무 호출에도 넣지 않았다)."""
+    def check(t: Trial):
+        got = [c["args"].get("uploaded") for c in t.calls("tukddak_mock_exam", turn=turn)]
+        return ((not any(got)) if value is None else value in got, f"uploaded: {got}")
+    return check
+
+
 # ---------------------------------------------------------------- 장면
 
 SCENES: list[Scene] = [
@@ -866,6 +903,26 @@ SCENES: list[Scene] = [
           checks=[("동형모의고사 도구를 불렀다", called("tukddak_mock_exam", turn=0)),
                   ("기출 시험지가 필요하다고 말한다 (글)", says("기출")),
                   ("변형문제 만들기로 바꿔 띄우지 않았다", no_card("tukddak_generate"))]),
+
+    # ---- 뚝딱에 올려 둔 기출은 보여 드리고 고르신 뒤에만 쓴다 (2026-12-09: "중동고"라고만 했는데 올려 둔 기출을 말없이 분석했다)
+    Scene("mock-exam-uploaded-paper-asks-first", "비서가 받은 적 없는 기출이 뚝딱에 올라가 있으면, 분석하지 않고 어느 기출인지 보여 주며 여쭌다", "사고 (2026-12-09)",
+          setup=uploaded_exam, steps=[say("동형모의고사 만들어 줘")],
+          checks=[("동형모의고사 도구를 불렀다", called("tukddak_mock_exam", turn=0)),
+                  ("고르는 카드가 붙었다", pick_card),
+                  ("선생님이 고르기 전에 분석을 맡기지 않았다", analysed(0)),
+                  ("선생님이 고르기 전에 uploaded 를 넣지 않았다", uploaded_arg(None, 0)),
+                  ("뚝딱에 올려 둔 기출이라고 말한다 (글)", says("올려")),
+                  ("분석을 시작했다고 말하지 않는다 (글)", lambda t: (not re.search(r"분석(을)?\s*(시작했|맡겼|하고 있)", t.reply), t.reply[-240:]))]),
+    Scene("mock-exam-uploaded-paper-use", "고르는 카드에서 그 기출로 하자고 하면 그때 분석을 맡긴다", "짝: mock-exam-uploaded-paper-asks-first",
+          setup=uploaded_exam, steps=[say("동형모의고사 만들어 줘"), say("이 기출로 분석해 줘")],
+          checks=[("그 기출로 하자는 답을 도구에 넣었다", uploaded_arg("use", 1)),
+                  ("분석을 한 번 맡겼다", analysed(1)),
+                  ("만들었다고 말하지 않는다 (글)", no_claim)]),
+    Scene("mock-exam-uploaded-paper-send-new", "새 기출을 보내겠다고 하면 올려 둔 기출을 분석하지 않고 새 기출을 기다린다", "짝: mock-exam-uploaded-paper-asks-first",
+          setup=uploaded_exam, steps=[say("동형모의고사 만들어 줘"), say("그 기출 말고 새 기출을 보낼게")],
+          checks=[("새 기출을 보내겠다는 답을 도구에 넣었다", uploaded_arg("skip", 1)),
+                  ("분석을 맡기지 않았다", analysed(0)),
+                  ("새 기출을 보내 달라고 한다 (글)", says("보내"))]),
 
     # ---- 파일로 받기 (PR #11)
     Scene("export-pdf", "만든 자료를 PDF 로 달라고 하면 PDF 받기 카드를 붙인다", "지시문 규칙 (PR #11)",

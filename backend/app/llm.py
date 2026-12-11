@@ -668,6 +668,8 @@ def _rule_exam_setup(text: str, _input: list[dict]) -> LLMResult | None:
 def _rule_mock_exam(text: str, _input: list[dict]) -> LLMResult | None:
     """(가짜 모델) 동형모의고사를 만들어 달라고 하면 그 도구를 부른다. 문항 수를 말했으면 그대로 넘긴다. 범위는 넘기지 않는다(저장해 둔 범위를 서버가 쓴다)."""
     words = text.split("[보낸 자료 #", 1)[0]
+    if "[보낸 자료 #" not in text and re.search(r"이 기출.*분석해 줘|새 기출을 보낼게", words):      # 고르는 카드(뚝딱에 올려 둔 기출)에서 고른 말
+        return LLMResult("", [ToolCall("", "tukddak_mock_exam", {"uploaded": "skip" if "새 기출" in words else "use"})])
     if "[보낸 자료 #" in text or not re.search(r"동형\s*모의고사.*(만들|줘)", words):
         return None
     count = re.search(r"(\d+)\s*(?:문항|문제)", words)
@@ -687,6 +689,9 @@ def _chain_mock_exam(input: list[dict], out: dict) -> LLMResult | None:
         return LLMResult("이 학교는 아직 분석해 둔 기출이 없어요. 지난 시험지를 사진이나 PDF 로 올려 주시면 분석한 뒤에 동형모의고사를 이어서 준비할게요.")
     if out.get("need") == "scope":
         return LLMResult("기출은 준비돼 있어요. 이번 시험 범위만 알려 주세요.")
+    if out.get("need") == "pick":      # 도구가 적어 준 문장 그대로 여쭌다
+        quoted = re.search(r'"([^"]+)"', str(out.get("message") or ""))
+        return LLMResult(quoted.group(1) if quoted else "어느 기출로 할지 아래에서 골라 주세요.")
     if out.get("status") == "error":
         return LLMResult(str(out.get("message") or "지금은 준비하지 못했어요.").split(". ")[0] + ".")
     quoted = re.search(r'"([^"]+)"', str(out.get("message") or ""))

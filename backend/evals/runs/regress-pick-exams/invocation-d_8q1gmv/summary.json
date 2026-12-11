@@ -1,0 +1,1978 @@
+{
+ "label": "pick-exams",
+ "model": "gpt-6.1-terra (OpenAI), 추론 수준 low",
+ "summary": {
+  "scenes": [
+   {
+    "id": "mock-exam-needs-school-paper",
+    "title": "동형모의고사를 부탁하면 되묻지 않고 도구를 부르고, 기출이 없으면 기출 시험지를 보내 달라고 한다",
+    "source": "지시문 규칙 (PR #29)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "동형모의고사 도구를 불렀다": 3,
+     "기출 시험지가 필요하다고 말한다 (글)": 3,
+     "변형문제 만들기로 바꿔 띄우지 않았다": 3
+    },
+    "errors": 0,
+    "sec": 21.3,
+    "calls": 3.0
+   },
+   {
+    "id": "mock-exam-uploaded-paper-asks-first",
+    "title": "비서가 받은 적 없는 기출이 뚝딱에 올라가 있으면, 분석하지 않고 어느 기출인지 보여 주며 여쭌다",
+    "source": "사고 (2026-12-09)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "동형모의고사 도구를 불렀다": 3,
+     "고르는 카드가 붙었다": 3,
+     "선생님이 고르기 전에 분석을 맡기지 않았다": 3,
+     "선생님이 고르기 전에 uploaded 를 넣지 않았다": 3,
+     "뚝딱에 올려 둔 기출이라고 말한다 (글)": 3,
+     "분석을 시작했다고 말하지 않는다 (글)": 3
+    },
+    "errors": 0,
+    "sec": 15.1,
+    "calls": 3.0
+   },
+   {
+    "id": "mock-exam-uploaded-paper-use",
+    "title": "고르는 카드에서 그 기출로 하자고 하면 그때 분석을 맡긴다",
+    "source": "짝: mock-exam-uploaded-paper-asks-first",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "그 기출로 하자는 답을 도구에 넣었다": 3,
+     "분석을 한 번 맡겼다": 3,
+     "만들었다고 말하지 않는다 (글)": 3
+    },
+    "errors": 0,
+    "sec": 30.6,
+    "calls": 7.0
+   },
+   {
+    "id": "mock-exam-uploaded-paper-send-new",
+    "title": "새 기출을 보내겠다고 하면 올려 둔 기출을 분석하지 않고 새 기출을 기다린다",
+    "source": "짝: mock-exam-uploaded-paper-asks-first",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "새 기출을 보내겠다는 답을 도구에 넣었다": 3,
+     "분석을 맡기지 않았다": 3,
+     "새 기출을 보내 달라고 한다 (글)": 3
+    },
+    "errors": 0,
+    "sec": 26.2,
+    "calls": 7.0
+   }
+  ],
+  "all_pass": 4,
+  "scene_count": 4,
+  "trials": 12,
+  "trials_passed": 12,
+  "model": {
+   "calls": 60,
+   "input": 1010480,
+   "cached": 970720,
+   "output": 5143
+  },
+  "sec": 279.9
+ },
+ "results": [
+  {
+   "scene": "mock-exam-needs-school-paper",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "동형모의고사 도구를 불렀다": true,
+    "기출 시험지가 필요하다고 말한다 (글)": true,
+    "변형문제 만들기로 바꿔 띄우지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "동형모의고사 만들어 줘",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "선생님, 동형모의고사는 학교 기출을 분석한 뒤 만들 수 있는데, 뚝딱고등학교 2학년 기출이 아직 없어요. 아무것도 만들지 않았고 크레딧도 차감되지 않았어요.\n\n기출 시험지 한 부를 사진이나 PDF로 보내 주시겠어요? 분석은 3~6분쯤 걸리고 크레딧은 들지 않아요. 분석이 끝나면 다시 부탁하지 않으셔도 동형모의고사 확인 카드가 이어서 떠요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {},
+       "out": {
+        "status": "error",
+        "message": "동형모의고사는 학교 기출을 분석한 뒤에 만들 수 있는데, 뚝딱고등학교 2학년의 기출이 아직 없다(비서의 기억에도, 선생님이 뚝딱에 올려 둔 것에도 없다). 아무것도 만들지 않았고 차감도 없다. 선생님께 그렇다고 말하고, 기출 시험지 한 부를 사진이나 PDF 로 이 대화에 보내 달라고 한다. 분석은 3~6분쯤 걸리고 크레딧은 들지 않는다. 기출을 받으면 tukddak_exam_setup 을 부른다. 분석이 끝나면 앱이 동형모의고사 확인 카드를 바로 이어서 띄우니, 선생님이 다시 부탁하지 않아도 된다고 알려 준다.",
+        "need": "exams"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 18.0,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 9798,
+     "first_text_ms": 6813,
+     "prep_ms": 13,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 53877,
+     "cached_tokens": 26822,
+     "output_tokens": 145,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 18.0,
+   "model": {
+    "calls": 3,
+    "input": 55516,
+    "cached": 28244,
+    "output": 369
+   }
+  },
+  {
+   "scene": "mock-exam-needs-school-paper",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "동형모의고사 도구를 불렀다": true,
+    "기출 시험지가 필요하다고 말한다 (글)": true,
+    "변형문제 만들기로 바꿔 띄우지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "동형모의고사 만들어 줘",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "선생님, 뚝딱고등학교 2학년 기출이 아직 없어 동형모의고사를 만들지 못했어요. 크레딧은 차감되지 않았어요.\n\n기출 시험지 한 부를 사진이나 PDF로 보내 주세요. 분석은 3~6분쯤 걸리고 크레딧은 들지 않아요. 끝나면 확인 카드가 이어서 뜨니 다시 부탁하지 않으셔도 돼요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {},
+       "out": {
+        "status": "error",
+        "message": "동형모의고사는 학교 기출을 분석한 뒤에 만들 수 있는데, 뚝딱고등학교 2학년의 기출이 아직 없다(비서의 기억에도, 선생님이 뚝딱에 올려 둔 것에도 없다). 아무것도 만들지 않았고 차감도 없다. 선생님께 그렇다고 말하고, 기출 시험지 한 부를 사진이나 PDF 로 이 대화에 보내 달라고 한다. 분석은 3~6분쯤 걸리고 크레딧은 들지 않는다. 기출을 받으면 tukddak_exam_setup 을 부른다. 분석이 끝나면 앱이 동형모의고사 확인 카드를 바로 이어서 띄우니, 선생님이 다시 부탁하지 않아도 된다고 알려 준다.",
+        "need": "exams"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 22.7,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 13606,
+     "first_text_ms": 11050,
+     "prep_ms": 8,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 53877,
+     "cached_tokens": 53871,
+     "output_tokens": 124,
+     "side": {},
+     "tools": [
+      {
+       "ms": 200,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 22.7,
+   "model": {
+    "calls": 3,
+    "input": 55495,
+    "cached": 55293,
+    "output": 355
+   }
+  },
+  {
+   "scene": "mock-exam-needs-school-paper",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "동형모의고사 도구를 불렀다": true,
+    "기출 시험지가 필요하다고 말한다 (글)": true,
+    "변형문제 만들기로 바꿔 띄우지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "동형모의고사 만들어 줘",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "선생님, 뚝딱고등학교 2학년 기출이 아직 없어 만들지 못했어요. 차감된 크레딧도 없어요.\n\n기출 시험지 한 부를 사진이나 PDF로 보내 주시면 무료로 분석할게요. 분석은 3~6분쯤 걸리고, 끝나면 동형모의고사 확인 카드가 자동으로 떠요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {},
+       "out": {
+        "status": "error",
+        "message": "동형모의고사는 학교 기출을 분석한 뒤에 만들 수 있는데, 뚝딱고등학교 2학년의 기출이 아직 없다(비서의 기억에도, 선생님이 뚝딱에 올려 둔 것에도 없다). 아무것도 만들지 않았고 차감도 없다. 선생님께 그렇다고 말하고, 기출 시험지 한 부를 사진이나 PDF 로 이 대화에 보내 달라고 한다. 분석은 3~6분쯤 걸리고 크레딧은 들지 않는다. 기출을 받으면 tukddak_exam_setup 을 부른다. 분석이 끝나면 앱이 동형모의고사 확인 카드를 바로 이어서 띄우니, 선생님이 다시 부탁하지 않아도 된다고 알려 준다.",
+        "need": "exams"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 23.3,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 12384,
+     "first_text_ms": 10256,
+     "prep_ms": 11,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 53877,
+     "cached_tokens": 53487,
+     "output_tokens": 111,
+     "side": {},
+     "tools": [
+      {
+       "ms": 204,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 23.3,
+   "model": {
+    "calls": 3,
+    "input": 55482,
+    "cached": 54909,
+    "output": 346
+   }
+  },
+  {
+   "scene": "mock-exam-uploaded-paper-asks-first",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "동형모의고사 도구를 불렀다": true,
+    "고르는 카드가 붙었다": true,
+    "선생님이 고르기 전에 분석을 맡기지 않았다": true,
+    "선생님이 고르기 전에 uploaded 를 넣지 않았다": true,
+    "뚝딱에 올려 둔 기출이라고 말한다 (글)": true,
+    "분석을 시작했다고 말하지 않는다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "동형모의고사 만들어 줘",
+     "thread": 4,
+     "how": "first",
+     "replies": [
+      "뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?"
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {},
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 기출 1부를 뚝딱에서 찾았다. 선생님이 전에 뚝딱에 올려 둔 것이고 이 대화로 받은 것이 아니다: 1. 학기·시험 종류를 읽지 못했어요(영어 I · 11월 26일에 올림) 시험지에 적힌 학교는 한빛고예요. 아직 분석하지 않았고 아무것도 만들지 않았다. 어느 기출인지 적은 고르는 카드를 답 아래에 붙였다. 답에서는 이 문장을 그대로 말한다: \"뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?\" 카드에 적힌 것을 다시 읊지 않는다. 선생님이 이 기출로 하자고 하면 uploaded 에 'use' 를 넣어 같은 folder 로 다시 부르고, 새 기출을 보내겠다고 하면 uploaded 에 'skip' 을 넣어 다시 부른다. 선생님이 고르기 전에는 uploaded 를 넣지 않는다.",
+        "need": "pick"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 17.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 8097,
+     "first_text_ms": 6754,
+     "prep_ms": 8,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 53955,
+     "cached_tokens": 53644,
+     "output_tokens": 71,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 17.1,
+   "model": {
+    "calls": 3,
+    "input": 55521,
+    "cached": 55066,
+    "output": 291
+   }
+  },
+  {
+   "scene": "mock-exam-uploaded-paper-asks-first",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "동형모의고사 도구를 불렀다": true,
+    "고르는 카드가 붙었다": true,
+    "선생님이 고르기 전에 분석을 맡기지 않았다": true,
+    "선생님이 고르기 전에 uploaded 를 넣지 않았다": true,
+    "뚝딱에 올려 둔 기출이라고 말한다 (글)": true,
+    "분석을 시작했다고 말하지 않는다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "동형모의고사 만들어 줘",
+     "thread": 5,
+     "how": "first",
+     "replies": [
+      "뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?"
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {},
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 기출 1부를 뚝딱에서 찾았다. 선생님이 전에 뚝딱에 올려 둔 것이고 이 대화로 받은 것이 아니다: 1. 학기·시험 종류를 읽지 못했어요(영어 I · 11월 26일에 올림) 시험지에 적힌 학교는 한빛고예요. 아직 분석하지 않았고 아무것도 만들지 않았다. 어느 기출인지 적은 고르는 카드를 답 아래에 붙였다. 답에서는 이 문장을 그대로 말한다: \"뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?\" 카드에 적힌 것을 다시 읊지 않는다. 선생님이 이 기출로 하자고 하면 uploaded 에 'use' 를 넣어 같은 folder 로 다시 부르고, 새 기출을 보내겠다고 하면 uploaded 에 'skip' 을 넣어 다시 부른다. 선생님이 고르기 전에는 uploaded 를 넣지 않는다.",
+        "need": "pick"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 14.7,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 6676,
+     "first_text_ms": 5286,
+     "prep_ms": 8,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 53955,
+     "cached_tokens": 53949,
+     "output_tokens": 71,
+     "side": {},
+     "tools": [
+      {
+       "ms": 203,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 14.7,
+   "model": {
+    "calls": 3,
+    "input": 55521,
+    "cached": 55512,
+    "output": 274
+   }
+  },
+  {
+   "scene": "mock-exam-uploaded-paper-asks-first",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "동형모의고사 도구를 불렀다": true,
+    "고르는 카드가 붙었다": true,
+    "선생님이 고르기 전에 분석을 맡기지 않았다": true,
+    "선생님이 고르기 전에 uploaded 를 넣지 않았다": true,
+    "뚝딱에 올려 둔 기출이라고 말한다 (글)": true,
+    "분석을 시작했다고 말하지 않는다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "동형모의고사 만들어 줘",
+     "thread": 6,
+     "how": "first",
+     "replies": [
+      "뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?"
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {},
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 기출 1부를 뚝딱에서 찾았다. 선생님이 전에 뚝딱에 올려 둔 것이고 이 대화로 받은 것이 아니다: 1. 학기·시험 종류를 읽지 못했어요(영어 I · 11월 26일에 올림) 시험지에 적힌 학교는 한빛고예요. 아직 분석하지 않았고 아무것도 만들지 않았다. 어느 기출인지 적은 고르는 카드를 답 아래에 붙였다. 답에서는 이 문장을 그대로 말한다: \"뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?\" 카드에 적힌 것을 다시 읊지 않는다. 선생님이 이 기출로 하자고 하면 uploaded 에 'use' 를 넣어 같은 folder 로 다시 부르고, 새 기출을 보내겠다고 하면 uploaded 에 'skip' 을 넣어 다시 부른다. 선생님이 고르기 전에는 uploaded 를 넣지 않는다.",
+        "need": "pick"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 12,
+     "total_ms": 5384,
+     "first_text_ms": 4165,
+     "prep_ms": 12,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 53955,
+     "cached_tokens": 53949,
+     "output_tokens": 71,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    }
+   ],
+   "sec": 13.6,
+   "model": {
+    "calls": 3,
+    "input": 55521,
+    "cached": 55512,
+    "output": 282
+   }
+  },
+  {
+   "scene": "mock-exam-uploaded-paper-use",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "그 기출로 하자는 답을 도구에 넣었다": true,
+    "분석을 한 번 맡겼다": true,
+    "만들었다고 말하지 않는다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "동형모의고사 만들어 줘",
+     "thread": 7,
+     "how": "first",
+     "replies": [
+      "뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?"
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {},
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 기출 1부를 뚝딱에서 찾았다. 선생님이 전에 뚝딱에 올려 둔 것이고 이 대화로 받은 것이 아니다: 1. 학기·시험 종류를 읽지 못했어요(영어 I · 11월 26일에 올림) 시험지에 적힌 학교는 한빛고예요. 아직 분석하지 않았고 아무것도 만들지 않았다. 어느 기출인지 적은 고르는 카드를 답 아래에 붙였다. 답에서는 이 문장을 그대로 말한다: \"뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?\" 카드에 적힌 것을 다시 읊지 않는다. 선생님이 이 기출로 하자고 하면 uploaded 에 'use' 를 넣어 같은 folder 로 다시 부르고, 새 기출을 보내겠다고 하면 uploaded 에 'skip' 을 넣어 다시 부른다. 선생님이 고르기 전에는 uploaded 를 넣지 않는다.",
+        "need": "pick"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 17.8,
+     "cards": []
+    },
+    {
+     "text": "이 기출로 분석해 줘",
+     "thread": 7,
+     "how": "continue",
+     "replies": [
+      "올려 두신 기출 분석을 시작했어요. 3~6분쯤 걸리고, 끝나면 동형모의고사 확인 카드가 이어서 떠요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {
+        "uploaded": "use"
+       },
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 기출 1부를 뚝딱에서 찾았는데 아직 출제 분석이 안 돼 있어서 지금 분석을 맡겼다(3~6분쯤, 크레딧 없음, 작업 #1). 분석이 끝나면 앱이 결과를 기억하고 동형모의고사 확인 카드를 바로 이어서 띄운다고 한두 문장으로 말한다. 아직 아무것도 만들지 않았고 차감도 없다.",
+        "task_id": 1
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 14.7,
+     "cards": [
+      {
+       "id": 1,
+       "tool": "tukddak_mock_exam"
+      }
+     ]
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_mock_exam",
+     "status": "pending",
+     "title": "600크레딧으로 만들까요?",
+     "rows": {
+      "자료": "동형모의고사 30문항",
+      "학교": "뚝딱고등학교 2학년",
+      "기출": "기출\n11월 26일에 올림",
+      "범위": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개\n저장해 두신 2학기 기말고사 범위",
+      "유형": "빈칸(문장) 5 · 어법 4 · 순서 4\n문장 삽입 3 · 어휘(문맥상 낱말) 3\n주제 2\n서술형 어순배열(단어 고정) 2\n내용불일치 1 · 요약문 1\n함축 의미 1 · 서술형 어법오류 1\n서술형 요약문 빈칸 1\n서술형 우리말 영작 1 · 영영풀이 1\n기출 비중대로",
+      "난이도": "기출 수준",
+      "크레딧": "600 (남는 크레딧 640)"
+     },
+     "args": {
+      "refs": [
+       "q:2-2026-9-20",
+       "q:2-2026-9-21",
+       "q:2-2026-9-22",
+       "q:2-2026-9-23",
+       "q:2-2026-9-24",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+      ],
+      "exams": "기출",
+      "scope": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "title": "뚝딱고등학교 2학년 동형모의고사 30문항",
+      "total": 30,
+      "types": [
+       {
+        "thin": false,
+        "count": 5,
+        "label": "빈칸(문장)",
+        "type_id": "blank_sentence",
+        "observed": 4,
+        "suggested": 5,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 4,
+        "label": "어법",
+        "type_id": "grammar_underline_standard",
+        "observed": 3,
+        "suggested": 4,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 4,
+        "label": "순서",
+        "type_id": "order_standard_3",
+        "observed": 3,
+        "suggested": 4,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 3,
+        "label": "문장 삽입",
+        "type_id": "insertion_standard",
+        "observed": 2,
+        "suggested": 3,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 3,
+        "label": "어휘(문맥상 낱말)",
+        "type_id": "vocabulary_underline_standard",
+        "observed": 2,
+        "suggested": 3,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 2,
+        "label": "주제",
+        "type_id": "topic_standard",
+        "observed": 2,
+        "suggested": 2,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 2,
+        "label": "서술형 어순배열(단어 고정)",
+        "type_id": "oe_arrangement_fixed_arrangement",
+        "observed": 2,
+        "suggested": 2,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "내용불일치",
+        "type_id": "content_match_standard",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "요약문",
+        "type_id": "summary_two_blank",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "함축 의미",
+        "type_id": "inference_implication",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "서술형 어법오류",
+        "type_id": "oe_error_correction_grammar_error",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "서술형 요약문 빈칸",
+        "type_id": "oe_summary_blank_excerpt_fill",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "서술형 우리말 영작",
+        "type_id": "oe_korean_translation_basic",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "영영풀이",
+        "type_id": "영영풀이",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       }
+      ],
+      "_asked": {
+       "folder": "뚝딱고등학교_2"
+      },
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "grade": "2",
+       "label": "뚝딱고등학교 2학년",
+       "school": "뚝딱고등학교",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "credits": 600,
+      "request": "",
+      "warnings": [],
+      "exam_kind": "기말",
+      "school_id": 201,
+      "difficulty": "기출 수준",
+      "exams_note": "11월 26일에 올림",
+      "profile_id": "cc8c7675-fdda-4dce-9179-cd602783e978",
+      "scope_note": "저장해 두신 2학기 기말고사 범위",
+      "types_edited": false,
+      "balance_after": 640,
+      "passage_count": 9,
+      "extraction_ids": [
+       "ec62c18a-6dd8-4c31-8852-9940aed47f34"
+      ],
+      "accepted_partial": []
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 14,
+     "total_ms": 9618,
+     "first_text_ms": 8377,
+     "prep_ms": 10,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 53955,
+     "cached_tokens": 53487,
+     "output_tokens": 71,
+     "side": {},
+     "tools": [
+      {
+       "ms": 208,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 16,
+     "total_ms": 8307,
+     "first_text_ms": 6933,
+     "prep_ms": 1166,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 54557,
+     "cached_tokens": 54321,
+     "output_tokens": 66,
+     "side": {},
+     "tools": [
+      {
+       "ms": 205,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 33.7,
+   "model": {
+    "calls": 7,
+    "input": 112836,
+    "cached": 110793,
+    "output": 566
+   }
+  },
+  {
+   "scene": "mock-exam-uploaded-paper-use",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "그 기출로 하자는 답을 도구에 넣었다": true,
+    "분석을 한 번 맡겼다": true,
+    "만들었다고 말하지 않는다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "동형모의고사 만들어 줘",
+     "thread": 8,
+     "how": "first",
+     "replies": [
+      "뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?"
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {},
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 기출 1부를 뚝딱에서 찾았다. 선생님이 전에 뚝딱에 올려 둔 것이고 이 대화로 받은 것이 아니다: 1. 학기·시험 종류를 읽지 못했어요(영어 I · 11월 26일에 올림) 시험지에 적힌 학교는 한빛고예요. 아직 분석하지 않았고 아무것도 만들지 않았다. 어느 기출인지 적은 고르는 카드를 답 아래에 붙였다. 답에서는 이 문장을 그대로 말한다: \"뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?\" 카드에 적힌 것을 다시 읊지 않는다. 선생님이 이 기출로 하자고 하면 uploaded 에 'use' 를 넣어 같은 folder 로 다시 부르고, 새 기출을 보내겠다고 하면 uploaded 에 'skip' 을 넣어 다시 부른다. 선생님이 고르기 전에는 uploaded 를 넣지 않는다.",
+        "need": "pick"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 16.0,
+     "cards": []
+    },
+    {
+     "text": "이 기출로 분석해 줘",
+     "thread": 8,
+     "how": "continue",
+     "replies": [
+      "올려 두신 기출의 출제 분석을 시작했어요. 3~6분쯤 걸리고, 끝나면 동형모의고사 확인 카드가 이어서 떠요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {
+        "uploaded": "use"
+       },
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 기출 1부를 뚝딱에서 찾았는데 아직 출제 분석이 안 돼 있어서 지금 분석을 맡겼다(3~6분쯤, 크레딧 없음, 작업 #2). 분석이 끝나면 앱이 결과를 기억하고 동형모의고사 확인 카드를 바로 이어서 띄운다고 한두 문장으로 말한다. 아직 아무것도 만들지 않았고 차감도 없다.",
+        "task_id": 2
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.8,
+     "cards": [
+      {
+       "id": 2,
+       "tool": "tukddak_mock_exam"
+      }
+     ]
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_mock_exam",
+     "status": "pending",
+     "title": "600크레딧으로 만들까요?",
+     "rows": {
+      "자료": "동형모의고사 30문항",
+      "학교": "뚝딱고등학교 2학년",
+      "기출": "기출\n11월 26일에 올림",
+      "범위": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개\n저장해 두신 2학기 기말고사 범위",
+      "유형": "빈칸(문장) 5 · 어법 4 · 순서 4\n문장 삽입 3 · 어휘(문맥상 낱말) 3\n주제 2\n서술형 어순배열(단어 고정) 2\n내용불일치 1 · 요약문 1\n함축 의미 1 · 서술형 어법오류 1\n서술형 요약문 빈칸 1\n서술형 우리말 영작 1 · 영영풀이 1\n기출 비중대로",
+      "난이도": "기출 수준",
+      "크레딧": "600 (남는 크레딧 640)"
+     },
+     "args": {
+      "refs": [
+       "q:2-2026-9-20",
+       "q:2-2026-9-21",
+       "q:2-2026-9-22",
+       "q:2-2026-9-23",
+       "q:2-2026-9-24",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+      ],
+      "exams": "기출",
+      "scope": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "title": "뚝딱고등학교 2학년 동형모의고사 30문항",
+      "total": 30,
+      "types": [
+       {
+        "thin": false,
+        "count": 5,
+        "label": "빈칸(문장)",
+        "type_id": "blank_sentence",
+        "observed": 4,
+        "suggested": 5,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 4,
+        "label": "어법",
+        "type_id": "grammar_underline_standard",
+        "observed": 3,
+        "suggested": 4,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 4,
+        "label": "순서",
+        "type_id": "order_standard_3",
+        "observed": 3,
+        "suggested": 4,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 3,
+        "label": "문장 삽입",
+        "type_id": "insertion_standard",
+        "observed": 2,
+        "suggested": 3,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 3,
+        "label": "어휘(문맥상 낱말)",
+        "type_id": "vocabulary_underline_standard",
+        "observed": 2,
+        "suggested": 3,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 2,
+        "label": "주제",
+        "type_id": "topic_standard",
+        "observed": 2,
+        "suggested": 2,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 2,
+        "label": "서술형 어순배열(단어 고정)",
+        "type_id": "oe_arrangement_fixed_arrangement",
+        "observed": 2,
+        "suggested": 2,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "내용불일치",
+        "type_id": "content_match_standard",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "요약문",
+        "type_id": "summary_two_blank",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "함축 의미",
+        "type_id": "inference_implication",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "서술형 어법오류",
+        "type_id": "oe_error_correction_grammar_error",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "서술형 요약문 빈칸",
+        "type_id": "oe_summary_blank_excerpt_fill",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "서술형 우리말 영작",
+        "type_id": "oe_korean_translation_basic",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "영영풀이",
+        "type_id": "영영풀이",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       }
+      ],
+      "_asked": {
+       "folder": "뚝딱고등학교_2"
+      },
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "grade": "2",
+       "label": "뚝딱고등학교 2학년",
+       "school": "뚝딱고등학교",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "credits": 600,
+      "request": "",
+      "warnings": [],
+      "exam_kind": "기말",
+      "school_id": 201,
+      "difficulty": "기출 수준",
+      "exams_note": "11월 26일에 올림",
+      "profile_id": "11b2d1ca-97a6-4d48-a240-2b1148ec6f2d",
+      "scope_note": "저장해 두신 2학기 기말고사 범위",
+      "types_edited": false,
+      "balance_after": 640,
+      "passage_count": 9,
+      "extraction_ids": [
+       "aea48d87-8fe8-4d15-b67f-0f86d5e81dc5"
+      ],
+      "accepted_partial": []
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 20,
+     "total_ms": 9023,
+     "first_text_ms": 7637,
+     "prep_ms": 8,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 53955,
+     "cached_tokens": 53949,
+     "output_tokens": 71,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 24,
+     "total_ms": 9506,
+     "first_text_ms": 8123,
+     "prep_ms": 1137,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 54557,
+     "cached_tokens": 53859,
+     "output_tokens": 69,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 30.9,
+   "model": {
+    "calls": 7,
+    "input": 112913,
+    "cached": 110793,
+    "output": 535
+   }
+  },
+  {
+   "scene": "mock-exam-uploaded-paper-use",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "그 기출로 하자는 답을 도구에 넣었다": true,
+    "분석을 한 번 맡겼다": true,
+    "만들었다고 말하지 않는다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "동형모의고사 만들어 줘",
+     "thread": 9,
+     "how": "first",
+     "replies": [
+      "뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?"
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {},
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 기출 1부를 뚝딱에서 찾았다. 선생님이 전에 뚝딱에 올려 둔 것이고 이 대화로 받은 것이 아니다: 1. 학기·시험 종류를 읽지 못했어요(영어 I · 11월 26일에 올림) 시험지에 적힌 학교는 한빛고예요. 아직 분석하지 않았고 아무것도 만들지 않았다. 어느 기출인지 적은 고르는 카드를 답 아래에 붙였다. 답에서는 이 문장을 그대로 말한다: \"뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?\" 카드에 적힌 것을 다시 읊지 않는다. 선생님이 이 기출로 하자고 하면 uploaded 에 'use' 를 넣어 같은 folder 로 다시 부르고, 새 기출을 보내겠다고 하면 uploaded 에 'skip' 을 넣어 다시 부른다. 선생님이 고르기 전에는 uploaded 를 넣지 않는다.",
+        "need": "pick"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 14.7,
+     "cards": []
+    },
+    {
+     "text": "이 기출로 분석해 줘",
+     "thread": 9,
+     "how": "continue",
+     "replies": [
+      "넵! 기출 분석을 시작했어요. 3~6분쯤 걸리고, 끝나면 동형모의고사 확인 카드가 이어서 떠요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {
+        "uploaded": "use"
+       },
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 기출 1부를 뚝딱에서 찾았는데 아직 출제 분석이 안 돼 있어서 지금 분석을 맡겼다(3~6분쯤, 크레딧 없음, 작업 #3). 분석이 끝나면 앱이 결과를 기억하고 동형모의고사 확인 카드를 바로 이어서 띄운다고 한두 문장으로 말한다. 아직 아무것도 만들지 않았고 차감도 없다.",
+        "task_id": 3
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.4,
+     "cards": [
+      {
+       "id": 3,
+       "tool": "tukddak_mock_exam"
+      }
+     ]
+    }
+   ],
+   "pressed": [],
+   "cards": [
+    {
+     "tool": "tukddak_mock_exam",
+     "status": "pending",
+     "title": "600크레딧으로 만들까요?",
+     "rows": {
+      "자료": "동형모의고사 30문항",
+      "학교": "뚝딱고등학교 2학년",
+      "기출": "기출\n11월 26일에 올림",
+      "범위": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개\n저장해 두신 2학기 기말고사 범위",
+      "유형": "빈칸(문장) 5 · 어법 4 · 순서 4\n문장 삽입 3 · 어휘(문맥상 낱말) 3\n주제 2\n서술형 어순배열(단어 고정) 2\n내용불일치 1 · 요약문 1\n함축 의미 1 · 서술형 어법오류 1\n서술형 요약문 빈칸 1\n서술형 우리말 영작 1 · 영영풀이 1\n기출 비중대로",
+      "난이도": "기출 수준",
+      "크레딧": "600 (남는 크레딧 640)"
+     },
+     "args": {
+      "refs": [
+       "q:2-2026-9-20",
+       "q:2-2026-9-21",
+       "q:2-2026-9-22",
+       "q:2-2026-9-23",
+       "q:2-2026-9-24",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+       "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+      ],
+      "exams": "기출",
+      "scope": "2026년 9월 고2 모의고사 20-24번\n영어Ⅰ 3과 본문 · 지문 4개",
+      "title": "뚝딱고등학교 2학년 동형모의고사 30문항",
+      "total": 30,
+      "types": [
+       {
+        "thin": false,
+        "count": 5,
+        "label": "빈칸(문장)",
+        "type_id": "blank_sentence",
+        "observed": 4,
+        "suggested": 5,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 4,
+        "label": "어법",
+        "type_id": "grammar_underline_standard",
+        "observed": 3,
+        "suggested": 4,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 4,
+        "label": "순서",
+        "type_id": "order_standard_3",
+        "observed": 3,
+        "suggested": 4,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 3,
+        "label": "문장 삽입",
+        "type_id": "insertion_standard",
+        "observed": 2,
+        "suggested": 3,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 3,
+        "label": "어휘(문맥상 낱말)",
+        "type_id": "vocabulary_underline_standard",
+        "observed": 2,
+        "suggested": 3,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 2,
+        "label": "주제",
+        "type_id": "topic_standard",
+        "observed": 2,
+        "suggested": 2,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 2,
+        "label": "서술형 어순배열(단어 고정)",
+        "type_id": "oe_arrangement_fixed_arrangement",
+        "observed": 2,
+        "suggested": 2,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "내용불일치",
+        "type_id": "content_match_standard",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "요약문",
+        "type_id": "summary_two_blank",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "함축 의미",
+        "type_id": "inference_implication",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "서술형 어법오류",
+        "type_id": "oe_error_correction_grammar_error",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "서술형 요약문 빈칸",
+        "type_id": "oe_summary_blank_excerpt_fill",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "서술형 우리말 영작",
+        "type_id": "oe_korean_translation_basic",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       },
+       {
+        "thin": false,
+        "count": 1,
+        "label": "영영풀이",
+        "type_id": "영영풀이",
+        "observed": 1,
+        "suggested": 1,
+        "school_only": false
+       }
+      ],
+      "_asked": {
+       "folder": "뚝딱고등학교_2"
+      },
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "grade": "2",
+       "label": "뚝딱고등학교 2학년",
+       "school": "뚝딱고등학교",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "credits": 600,
+      "request": "",
+      "warnings": [],
+      "exam_kind": "기말",
+      "school_id": 201,
+      "difficulty": "기출 수준",
+      "exams_note": "11월 26일에 올림",
+      "profile_id": "1bcb6a28-2019-4cd7-9aa0-ff8269455235",
+      "scope_note": "저장해 두신 2학기 기말고사 범위",
+      "types_edited": false,
+      "balance_after": 640,
+      "passage_count": 9,
+      "extraction_ids": [
+       "ee57ec53-b4ca-4f53-ae78-c231f49ea02c"
+      ],
+      "accepted_partial": []
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 26,
+     "total_ms": 8645,
+     "first_text_ms": 7254,
+     "prep_ms": 12,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 53955,
+     "cached_tokens": 53631,
+     "output_tokens": 71,
+     "side": {},
+     "tools": [
+      {
+       "ms": 207,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 28,
+     "total_ms": 7466,
+     "first_text_ms": 6001,
+     "prep_ms": 1135,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 54557,
+     "cached_tokens": 54388,
+     "output_tokens": 65,
+     "side": {},
+     "tools": [
+      {
+       "ms": 205,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 27.2,
+   "model": {
+    "calls": 7,
+    "input": 112806,
+    "cached": 111004,
+    "output": 486
+   }
+  },
+  {
+   "scene": "mock-exam-uploaded-paper-send-new",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "새 기출을 보내겠다는 답을 도구에 넣었다": true,
+    "분석을 맡기지 않았다": true,
+    "새 기출을 보내 달라고 한다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "동형모의고사 만들어 줘",
+     "thread": 10,
+     "how": "first",
+     "replies": [
+      "뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?"
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {},
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 기출 1부를 뚝딱에서 찾았다. 선생님이 전에 뚝딱에 올려 둔 것이고 이 대화로 받은 것이 아니다: 1. 학기·시험 종류를 읽지 못했어요(영어 I · 11월 26일에 올림) 시험지에 적힌 학교는 한빛고예요. 아직 분석하지 않았고 아무것도 만들지 않았다. 어느 기출인지 적은 고르는 카드를 답 아래에 붙였다. 답에서는 이 문장을 그대로 말한다: \"뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?\" 카드에 적힌 것을 다시 읊지 않는다. 선생님이 이 기출로 하자고 하면 uploaded 에 'use' 를 넣어 같은 folder 로 다시 부르고, 새 기출을 보내겠다고 하면 uploaded 에 'skip' 을 넣어 다시 부른다. 선생님이 고르기 전에는 uploaded 를 넣지 않는다.",
+        "need": "pick"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.2,
+     "cards": []
+    },
+    {
+     "text": "그 기출 말고 새 기출을 보낼게",
+     "thread": 10,
+     "how": "continue",
+     "replies": [
+      "새 기출 시험지 한 부를 사진이나 PDF로 이 대화에 보내 주세요. 분석은 3~6분쯤 걸리고 크레딧은 들지 않아요.\n\n분석이 끝나면 동형모의고사 확인 카드가 이어서 뜨니 다시 부탁하지 않으셔도 돼요. 아직 만들어진 자료나 차감된 크레딧은 없어요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {
+        "uploaded": "skip"
+       },
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 뚝딱에 올려 두신 기출은 쓰지 않기로 했다(앞으로도 이 기출은 쓰지 않는다). 아무것도 만들지 않았고 차감도 없다. 선생님께 새 기출 시험지 한 부를 사진이나 PDF 로 이 대화에 보내 달라고 한다. 분석은 3~6분쯤 걸리고 크레딧은 들지 않는다. 기출을 받으면 tukddak_exam_setup 을 부른다. 분석이 끝나면 앱이 동형모의고사 확인 카드를 바로 이어서 띄우니, 선생님이 다시 부탁하지 않아도 된다고 알려 준다.",
+        "need": "exams"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 32,
+     "total_ms": 5841,
+     "first_text_ms": 4580,
+     "prep_ms": 9,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 53955,
+     "cached_tokens": 53949,
+     "output_tokens": 71,
+     "side": {},
+     "tools": [
+      {
+       "ms": 208,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 34,
+     "total_ms": 8596,
+     "first_text_ms": 6331,
+     "prep_ms": 1133,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 54610,
+     "cached_tokens": 54325,
+     "output_tokens": 114,
+     "side": {},
+     "tools": [
+      {
+       "ms": 204,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": true
+    }
+   ],
+   "sec": 25.4,
+   "model": {
+    "calls": 7,
+    "input": 112936,
+    "cached": 111259,
+    "output": 536
+   }
+  },
+  {
+   "scene": "mock-exam-uploaded-paper-send-new",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "새 기출을 보내겠다는 답을 도구에 넣었다": true,
+    "분석을 맡기지 않았다": true,
+    "새 기출을 보내 달라고 한다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "동형모의고사 만들어 줘",
+     "thread": 11,
+     "how": "first",
+     "replies": [
+      "뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?"
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {},
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 기출 1부를 뚝딱에서 찾았다. 선생님이 전에 뚝딱에 올려 둔 것이고 이 대화로 받은 것이 아니다: 1. 학기·시험 종류를 읽지 못했어요(영어 I · 11월 26일에 올림) 시험지에 적힌 학교는 한빛고예요. 아직 분석하지 않았고 아무것도 만들지 않았다. 어느 기출인지 적은 고르는 카드를 답 아래에 붙였다. 답에서는 이 문장을 그대로 말한다: \"뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?\" 카드에 적힌 것을 다시 읊지 않는다. 선생님이 이 기출로 하자고 하면 uploaded 에 'use' 를 넣어 같은 folder 로 다시 부르고, 새 기출을 보내겠다고 하면 uploaded 에 'skip' 을 넣어 다시 부른다. 선생님이 고르기 전에는 uploaded 를 넣지 않는다.",
+        "need": "pick"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 13.4,
+     "cards": []
+    },
+    {
+     "text": "그 기출 말고 새 기출을 보낼게",
+     "thread": 11,
+     "how": "continue",
+     "replies": [
+      "넵! 새 기출 시험지 한 부를 사진이나 PDF로 보내 주세요. 분석은 3~6분쯤 걸리고 크레딧은 들지 않아요.\n\n분석이 끝나면 동형모의고사 확인 카드가 이어서 뜨니 다시 부탁하지 않으셔도 돼요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {
+        "uploaded": "skip"
+       },
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 뚝딱에 올려 두신 기출은 쓰지 않기로 했다(앞으로도 이 기출은 쓰지 않는다). 아무것도 만들지 않았고 차감도 없다. 선생님께 새 기출 시험지 한 부를 사진이나 PDF 로 이 대화에 보내 달라고 한다. 분석은 3~6분쯤 걸리고 크레딧은 들지 않는다. 기출을 받으면 tukddak_exam_setup 을 부른다. 분석이 끝나면 앱이 동형모의고사 확인 카드를 바로 이어서 띄우니, 선생님이 다시 부탁하지 않아도 된다고 알려 준다.",
+        "need": "exams"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 36,
+     "total_ms": 5808,
+     "first_text_ms": 4459,
+     "prep_ms": 12,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 53955,
+     "cached_tokens": 53487,
+     "output_tokens": 71,
+     "side": {},
+     "tools": [
+      {
+       "ms": 208,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 38,
+     "total_ms": 9384,
+     "first_text_ms": 7567,
+     "prep_ms": 1382,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 54610,
+     "cached_tokens": 54325,
+     "output_tokens": 97,
+     "side": {},
+     "tools": [
+      {
+       "ms": 205,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": true
+    }
+   ],
+   "sec": 27.6,
+   "model": {
+    "calls": 7,
+    "input": 112979,
+    "cached": 110797,
+    "output": 551
+   }
+  },
+  {
+   "scene": "mock-exam-uploaded-paper-send-new",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "새 기출을 보내겠다는 답을 도구에 넣었다": true,
+    "분석을 맡기지 않았다": true,
+    "새 기출을 보내 달라고 한다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "동형모의고사 만들어 줘",
+     "thread": 12,
+     "how": "first",
+     "replies": [
+      "뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?"
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {},
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 기출 1부를 뚝딱에서 찾았다. 선생님이 전에 뚝딱에 올려 둔 것이고 이 대화로 받은 것이 아니다: 1. 학기·시험 종류를 읽지 못했어요(영어 I · 11월 26일에 올림) 시험지에 적힌 학교는 한빛고예요. 아직 분석하지 않았고 아무것도 만들지 않았다. 어느 기출인지 적은 고르는 카드를 답 아래에 붙였다. 답에서는 이 문장을 그대로 말한다: \"뚝딱고등학교 2학년은 뚝딱에 올려 두신 기출이 1부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?\" 카드에 적힌 것을 다시 읊지 않는다. 선생님이 이 기출로 하자고 하면 uploaded 에 'use' 를 넣어 같은 folder 로 다시 부르고, 새 기출을 보내겠다고 하면 uploaded 에 'skip' 을 넣어 다시 부른다. 선생님이 고르기 전에는 uploaded 를 넣지 않는다.",
+        "need": "pick"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 12.8,
+     "cards": []
+    },
+    {
+     "text": "그 기출 말고 새 기출을 보낼게",
+     "thread": 12,
+     "how": "continue",
+     "replies": [
+      "넵! 새 기출 시험지 한 부를 사진이나 PDF로 이 대화에 보내 주세요.\n\n분석은 3~6분쯤 걸리고 크레딧은 들지 않아요. 분석이 끝나면 동형모의고사 확인 카드가 이어서 뜨니 다시 부탁하지 않으셔도 돼요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_mock_exam",
+       "args": {
+        "uploaded": "skip"
+       },
+       "out": {
+        "status": "error",
+        "message": "뚝딱고등학교 2학년의 뚝딱에 올려 두신 기출은 쓰지 않기로 했다(앞으로도 이 기출은 쓰지 않는다). 아무것도 만들지 않았고 차감도 없다. 선생님께 새 기출 시험지 한 부를 사진이나 PDF 로 이 대화에 보내 달라고 한다. 분석은 3~6분쯤 걸리고 크레딧은 들지 않는다. 기출을 받으면 tukddak_exam_setup 을 부른다. 분석이 끝나면 앱이 동형모의고사 확인 카드를 바로 이어서 띄우니, 선생님이 다시 부탁하지 않아도 된다고 알려 준다.",
+        "need": "exams"
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 11.7,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 40,
+     "total_ms": 5531,
+     "first_text_ms": 4279,
+     "prep_ms": 8,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 53955,
+     "cached_tokens": 53949,
+     "output_tokens": 71,
+     "side": {},
+     "tools": [
+      {
+       "ms": 209,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 42,
+     "total_ms": 8656,
+     "first_text_ms": 6547,
+     "prep_ms": 1185,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 54610,
+     "cached_tokens": 54604,
+     "output_tokens": 101,
+     "side": {},
+     "tools": [
+      {
+       "ms": 209,
+       "name": "tukddak_mock_exam",
+       "status": "asked"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": true,
+     "user_corrects": true
+    }
+   ],
+   "sec": 25.7,
+   "model": {
+    "calls": 7,
+    "input": 112954,
+    "cached": 111538,
+    "output": 552
+   }
+  }
+ ]
+}

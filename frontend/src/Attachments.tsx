@@ -284,6 +284,17 @@ export function ChoicesCard({ c, onPick, disabled }: { c: Json; onPick?: (text: 
   return (
     <div className="card choices-card">
       <div className="card-title"><span className="q">?</span><b>{c.title}</b></div>
+      {/* 무엇을 두고 고르는지 적은 목록(예: 뚝딱에 올려 둔 기출). 시험지에서 못 읽은 줄은 흐리게, 알릴 것은 눈에 띄게 적는다 */}
+      {(c.items as Json[] | undefined)?.length ? (
+        <ol className="card-detail choice-items">
+          {(c.items as Json[]).map((it, i) => (
+            <li key={i}>
+              <span className="n">{i + 1}</span>
+              <div><b className={it.dim ? 'dim' : undefined}>{it.title}</b>{it.sub && <small>{it.sub}</small>}{it.warn && <em>{it.warn}</em>}</div>
+            </li>
+          ))}
+        </ol>
+      ) : null}
       <div className="choices">
         {(c.options as Json[]).map((o) => (
           <button key={o.key} type="button" data-choice={o.key} disabled={disabled || !onPick} onClick={() => onPick?.(o.prompt)}>{o.label}{o.sub && <small>{o.sub}</small>}</button>

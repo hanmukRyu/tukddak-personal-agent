@@ -714,12 +714,14 @@ register(ToolSpec(
     description="뚝딱에서 동형모의고사를 만든다: 그 학교 기출의 유형 비중대로, 선생님의 시험 범위 지문으로 한 회분(기본 30문항, 1~60문항)을 만든다. "
                 "\"동형모의고사 만들어 줘\", \"우리 학교 시험처럼 한 회분 만들어 줘\"에 쓴다. 한 문항에 20크레딧이 드는 일이라 부르면 확인 카드가 뜨고, "
                 "선생님이 카드의 '만들기'를 눌러야 시작된다. 학교·학년, 기출, 범위, 유형별 문항 수, 크레딧과 남는 크레딧은 서버가 정해 카드에 적는다(직접 계산해 말하지 않는다). "
-                "인자는 선생님이 말한 것만 넣는다. 아무것도 말하지 않았으면 인자 없이 부른다: 기출은 비서가 기억한 것(없으면 선생님이 뚝딱에 올려 둔 것)을, "
+                "인자는 선생님이 말한 것만 넣는다. 아무것도 말하지 않았으면 인자 없이 부른다: 기출은 비서가 기억한 것을, "
                 "범위는 저장해 둔 시험 범위를, 문항 수는 30을 쓴다. 범위를 말했으면 tukddak_find_material 로 찾은 refs 를 넣는다. "
                 "유형별 문항 수를 말로 고치면 types 에 바뀐 줄만 넣고 count 는 넣지 않는다(type_id 는 앞선 결과의 '지금 줄'에 적힌 것. 나머지 줄과 범위는 띄워 둔 카드 그대로 남는다). 난이도는 기출 수준, 더 어렵게, 조금 쉽게 셋 가운데 하나다. "
                 "유형과 난이도 밖의 바꿀 점(예: '어법은 관계사 위주로')은 request 에 한 줄로 넣는다. 뚝딱이 반영하지 못할 수 있다는 말을 함께 한다. "
                 "결과가 error 이면 아무것도 만들어지지 않았고 차감도 없다. message 에 적힌 원인과 다음에 할 일을 그대로 전한다"
                 "(기출이 없음 → 기출을 보내 달라고 한다, 범위가 없음 → 범위를 여쭤본다, 분석 중 → 끝나면 앱이 확인 카드를 이어 띄운다). "
+                "비서가 받은 적 없는 기출이 뚝딱에 올라가 있으면 분석하지 않고, 그 기출을 적은 고르는 카드가 붙는다. 선생님이 그 기출로 하자고 하면 uploaded 에 'use' 를, "
+                "새 기출을 보내겠다고 하면 'skip' 을 넣어 다시 부른다. 선생님이 고르기 전에는 uploaded 를 넣지 않는다. "
                 "크레딧이 모자라면 고르는 카드가 붙는다. 선생님이 줄여 만들기를 고르면 count 에 그 문항 수를 넣어 다시 부른다. "
                 "만들기는 20~45분(31문항부터 40~60분) 걸리고, 끝나면 결과가 이 대화에 남는다. 다 만든 뒤 빠진 문항을 더 만들지 먼저 묻지 않는다.",
     parameters={"type": "object", "properties": {
@@ -729,10 +731,12 @@ register(ToolSpec(
         "types": {"type": "array", "items": {"type": "object", "properties": {"type_id": {"type": "string"}, "count": {"type": "integer"}}},
                   "description": "유형별 문항 수를 고칠 때만: [{type_id, count}]. 넣은 줄만 바뀌고 전체 문항 수는 그 합으로 바뀐다"},
         "difficulty": {"type": "string", "enum": ["기출 수준", "더 어렵게", "조금 쉽게"]},
-        "request": {"type": "string", "description": "유형과 난이도 밖의 바꿀 점을 선생님의 말 그대로 한 줄로"}},
+        "request": {"type": "string", "description": "유형과 난이도 밖의 바꿀 점을 선생님의 말 그대로 한 줄로"},
+        "uploaded": {"type": "string", "enum": ["use", "skip"],
+                     "description": "고르는 카드(뚝딱에 올려 둔 기출)에 선생님이 답했을 때만: 그 기출로 하자고 했으면 use, 새 기출을 보내겠다고 했으면 skip"}},
         "required": []},
     handler=lambda ctx, a: _mock("start")(ctx, a),
-    prepare=lambda ctx, a: _mock("prepare")(ctx, {k: a.get(k) for k in ("folder", "refs", "count", "types", "difficulty", "request")}),   # 그 밖의 값(크레딧 등)은 받지 않는다
+    prepare=lambda ctx, a: _mock("prepare")(ctx, {k: a.get(k) for k in ("folder", "refs", "count", "types", "difficulty", "request", "uploaded")}),   # 그 밖의 값(크레딧 등)은 받지 않는다
     preview=lambda a: f"뚝딱에서 만들기: {a.get('title') or '동형모의고사'}",
     ask="이대로 만들까요?", ask_fn=_mock("ask_of"), rows=_mock("rows_of"), note_fn=_mock("note_of"), brief=_mock("brief_of"), form=_mock("form_of"),
     done="만들기 시작했어요", doing="만들기를 시작하는 중", labels=("바꾸기", "만들기"),

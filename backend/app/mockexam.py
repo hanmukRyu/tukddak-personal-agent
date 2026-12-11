@@ -3,6 +3,8 @@
 선생님이 "동형모의고사 만들어 줘"라고 하면
 - prepare: 서버가 확인 카드에 적을 값을 모두 정한다. 학교·학년, 기출(비서가 기억한 것, 없으면 선생님이 뚝딱에 올려 둔 것), 시험 범위(말한 것, 없으면 저장해 둔 것),
   유형별 문항 수(기출 분석의 비중을 문항 수로 나눈 것), 난이도, 크레딧과 남는 크레딧. 기출이 없거나 분석 중이거나 범위가 없으면 카드 없이 그 까닭을 돌려준다.
+  비서가 받은 적 없는 기출(선생님이 뚝딱 웹에서 올려 둔 것)은 바로 분석하지 않는다. 어느 기출인지 적은 고르는 카드를 띄우고, 선생님이 그 기출로 하자고 한 뒤에만 쓴다
+  (2026-12-09: 학교 이름만 말했는데 올려 둔 기출을 말없이 분석해 기억했고, 그 시험지는 다른 학교의 것이었다).
 - start: 선생님이 카드의 '만들기'를 누른 뒤에만 불린다. 뚝딱 웹과 같은 순서로 접수한다(차감과 작업 기록 → 생성 서버 → 접수 확정).
 - poll: 생성 서버가 적는 회차 기록을 읽어 진행 카드를 고친다. 문항이 하나 채택될 때마다 수가 오른다.
 - finish: 뚝딱 웹에서는 열려 있는 브라우저가 하는 뒤처리를 이 서버가 한다. 순서는 뚝딱 웹과 같다: 문제지로 묶고 → 실린 문항 수로 환불하고 → 작업을 닫는다.
@@ -38,6 +40,7 @@ SCHOOL_ONLY = "imitation:"                  # 그 학교 시험에만 있는 유
 MAX_PASSAGES = 80                           # 한 회차에 싣는 범위 지문의 상한
 INSTRUCTIONS_MAX = 600                      # 말로 받은 바꿀 점의 길이. 뚝딱은 4,000자까지 받는다
 WISH_KEY = "mockexam:wish"
+WEB_KEY = "mockexam:web"                    # 뚝딱에 올려 둔 기출을 두고 선생님이 고른 것(학교·학년마다)
 WISH_KEEP_SEC = 6 * 3600                    # 기출이 없어 미뤄 둔 부탁을 기억하는 시간. 이 안에 분석이 끝나면 확인 카드를 이어 띄운다
 NEAR_DAYS = 14                              # 시험이 이만큼 안으로 다가오면 먼저 권한다(첫 화면의 제안이 쉬는 기간과 같은 두 주)
 REDISPATCH_SEC = 30                         # 생성 서버에 회차 기록이 안 보이면 이만큼 뒤에 같은 요청을 다시 보낸다(뚝딱 웹과 같다)
@@ -172,8 +175,14 @@ def _pick_folder(wanted: str | None) -> dict:
                   ui_summary="어느 학교·학년인지 여쭤볼게요", ui_asks=True)
 
 
-def _no_exams(folder: dict | None) -> Refused:
+def _no_exams(folder: dict | None, skipped: bool = False) -> Refused:
     where = f"{folder['label']}의 " if folder else ""
+    if skipped:      # 뚝딱에 올려 둔 기출은 쓰지 않기로 하셨다. 새 기출을 받는다
+        return Refused(
+            f"{where}뚝딱에 올려 두신 기출은 쓰지 않기로 했다(앞으로도 이 기출은 쓰지 않는다). 아무것도 만들지 않았고 차감도 없다. "
+            "선생님께 새 기출 시험지 한 부를 사진이나 PDF 로 이 대화에 보내 달라고 한다. 분석은 3~6분쯤 걸리고 크레딧은 들지 않는다. "
+            "기출을 받으면 tukddak_exam_setup 을 부른다. 분석이 끝나면 앱이 동형모의고사 확인 카드를 바로 이어서 띄우니, 선생님이 다시 부탁하지 않아도 된다고 알려 준다.",
+            ui_summary="새 기출을 보내 주세요", ui_asks=True, need="exams")
     return Refused(
         f"동형모의고사는 학교 기출을 분석한 뒤에 만들 수 있는데, {where}기출이 아직 없다(비서의 기억에도, 선생님이 뚝딱에 올려 둔 것에도 없다). 아무것도 만들지 않았고 차감도 없다. "
         "선생님께 그렇다고 말하고, 기출 시험지 한 부를 사진이나 PDF 로 이 대화에 보내 달라고 한다. 분석은 3~6분쯤 걸리고 크레딧은 들지 않는다. "
@@ -215,7 +224,9 @@ def _questions(row: dict) -> int | None:
 
 def exams_for(folder: dict) -> dict:
     """이 학교·학년에서 쓸 기출을 고른다. 비서가 기억한 기출을 먼저 쓰고, 선생님이 뚝딱에 올려 둔 것이 더 많으면 그쪽을 쓴다.
-    {ids, accepted, exam_kind, label, note, stale, weak, setup, rows(뚝딱의 기록), school_id}. 쓸 기출이 없으면 ids 가 비어 있다."""
+    {ids, accepted, exam_kind, label, note, when, stale, weak, setup, rows(뚝딱의 기록), school_id, unasked}. 쓸 기출이 없으면 ids 가 비어 있다.
+    선생님이 쓰지 않기로 한 기출(고르는 카드에서 새 기출을 보내기로 한 것)은 뺀다. unasked 는 비서가 받은 적이 없고 선생님께 여쭤본 적도 없는 기출이다:
+    비어 있지 않으면 고르는 카드로 여쭤본 뒤에 쓴다(_settle_uploaded)."""
     from . import examsetup
 
     ps = tukddak.project_school(folder["project_id"]) or {}
@@ -229,7 +240,9 @@ def exams_for(folder: dict) -> dict:
     remote = [r for r in found if r.get("status") == "succeeded"]
     partial = [r["id"] for r in remote if isinstance(r.get("partial"), dict) and int(r["partial"].get("missing_question_count") or 0) > 0]
     consents = tukddak.partial_consents(partial) if partial else set()
-    usable = [r for r in remote if (r["id"] in consents if r["id"] in partial else r.get("is_valid") is not False and not r.get("errors"))]
+    web = _web(folder["key"])
+    usable = [r for r in remote if (r["id"] in consents if r["id"] in partial else r.get("is_valid") is not False and not r.get("errors"))
+              and r["id"] not in (web.get("no") or [])]
     # ↑ 뚝딱 웹의 blocksProfileAnalysis 와 같다: 읽기에 실패한 기출은 빼고, 일부만 읽힌 기출은 선생님이 동의한 것만 쓴다
     by_id = {r["id"]: r for r in remote}
     setup = examsetup.for_folder(folder["key"])
@@ -253,9 +266,88 @@ def exams_for(folder: dict) -> dict:
         note = f"뚝딱에 올려 두신 {len(theirs)}부를 모두 썼어요\n(비서가 기억한 것은 {len(mine_ids)}부)"
     elif from_web:
         note = "뚝딱에 올려 두신 기출이에요"
-    return {"ids": ids, "accepted": accepted, "exam_kind": kind, "label": first + (f" 외 {len(ids) - 1}부" if len(ids) > 1 else ""), "note": note,
+    rows = [by_id[i] for i in ids if i in by_id]
+    newest = max((d for d in (_uploaded(r) for r in rows) if d), default=None)
+    when = f"{'가장 최근 ' if len(rows) > 1 else ''}{newest.month}월 {newest.day}일에 올림" if newest else ""
+    return {"ids": ids, "accepted": accepted, "exam_kind": kind, "label": first + (f" 외 {len(ids) - 1}부" if len(ids) > 1 else ""), "note": note, "when": when,
             "stale": bool(ids) and not any(i not in by_id or _fresh(by_id[i], today) for i in ids), "from_web": from_web, "setup": setup, "school_id": school_id,
-            "rows": [by_id[i] for i in ids if i in by_id]}
+            "rows": rows, "unasked": [] if mine_ids else [i for i in theirs if i not in (web.get("ok") or [])]}
+
+
+# ---------------------------------------------------------------- 뚝딱에 올려 둔 기출: 무엇이 있는지 보여 드리고, 고르신 뒤에만 쓴다
+
+def _web(folder_key: str) -> dict:
+    """뚝딱에 올려 둔 기출을 두고 선생님이 고른 것: {shown: 고르는 카드에 보여 드리고 답을 기다리는 것, ok: 쓰기로 한 것, no: 쓰지 않기로 한 것}. 값은 추출 번호의 목록."""
+    got = (db.ukv_get(WEB_KEY) or {}).get(folder_key)
+    return got if isinstance(got, dict) else {}
+
+
+def _web_set(folder_key: str, **lists: list[str]) -> None:
+    every = db.ukv_get(WEB_KEY) or {}
+    db.ukv_set(WEB_KEY, {**every, folder_key: {**_web(folder_key), **{k: sorted(set(v)) for k, v in lists.items()}}})
+
+
+def _uploaded(row: dict) -> date | None:
+    """그 기출을 뚝딱에 올린 날(한국 날짜)."""
+    try:
+        return datetime.fromisoformat(str(row.get("created_at")).replace("Z", "+00:00")).astimezone(db.KST).date()
+    except ValueError:
+        return None
+
+
+def _exam_item(row: dict, folder: dict) -> dict:
+    """고르는 카드의 기출 한 줄. 시험지에서 읽은 것만 적는다: 학기와 시험 종류를 못 읽었으면 그렇다고 적고, 시험지에 적힌 학교가 폴더와 다르면 알린다."""
+    meta = row.get("exam_meta") or {}
+    name, n, day = _exam_name(meta), _questions(row), _uploaded(row)
+    item: dict[str, Any] = {"title": name} if name != "기출" else {"title": "학기·시험 종류를 읽지 못했어요", "dim": True}
+    item["sub"] = " · ".join(x for x in (f"{n}문항" if n else "", str(meta.get("subject") or "").strip(), f"{day.month}월 {day.day}일에 올림" if day else "") if x)
+    school = str(meta.get("school_name") or "").strip()
+    if school and _norm(school) not in _norm(folder["school"]) and _norm(folder["school"]) not in _norm(school):
+        short = school.replace("고등학교", "고")
+        last = short[-1]
+        item["warn"] = f"시험지에 적힌 학교는 {short}{'이에요' if '가' <= last <= '힣' and (ord(last) - 0xAC00) % 28 else '예요'}"
+    return item
+
+
+def pick_head(label: str, n: int) -> str:
+    return f"{label}은 뚝딱에 올려 두신 기출이 {n}부 있어요. 이 기출로 분석할까요, 새 기출을 보내 주실래요?"
+
+
+def _pick(folder: dict, ex: dict) -> Refused:
+    """고르는 카드: 뚝딱에 올려 둔 기출을 보여 드리고, 그 기출로 할지 새 기출을 보낼지 여쭌다. 아직 아무것도 분석하지 않았다."""
+    rows = [r for r in ex["rows"] if r["id"] in ex["unasked"]]
+    items = [_exam_item(r, folder) for r in rows]
+    n = len(rows)
+    lines = " / ".join(f"{i}. {x['title']}({x['sub']}){' ' + x['warn'] if x.get('warn') else ''}" for i, x in enumerate(items, 1))
+    use = {"key": "use", "label": "이 기출로 분석하기" if n == 1 else f"{n}부 모두로 분석하기", "sub": "3~6분쯤 걸려요 · 크레딧은 들지 않아요",
+           "prompt": "이 기출로 분석해 줘" if n == 1 else f"이 기출 {n}부로 분석해 줘"}
+    new = {"key": "new", "label": "새 기출 보내기", "sub": "사진이나 PDF 로 보내 주세요", "prompt": "그 기출 말고 새 기출을 보낼게"}
+    return Refused(
+        f"{folder['label']}의 기출 {n}부를 뚝딱에서 찾았다. 선생님이 전에 뚝딱에 올려 둔 것이고 이 대화로 받은 것이 아니다: {lines}. "
+        "아직 분석하지 않았고 아무것도 만들지 않았다. 어느 기출인지 적은 고르는 카드를 답 아래에 붙였다. "
+        f"답에서는 이 문장을 그대로 말한다: \"{pick_head(folder['label'], n)}\" 카드에 적힌 것을 다시 읊지 않는다. "
+        "선생님이 이 기출로 하자고 하면 uploaded 에 'use' 를 넣어 같은 folder 로 다시 부르고, 새 기출을 보내겠다고 하면 uploaded 에 'skip' 을 넣어 다시 부른다. "
+        "선생님이 고르기 전에는 uploaded 를 넣지 않는다.",
+        ui_summary="어느 기출로 할지 여쭤볼게요", ui_asks=True, need="pick",
+        ui_card={"kind": "choices", "title": "어느 기출로 할까요?", "items": items, "options": [use, new]})
+
+
+def _settle_uploaded(ctx: Ctx, a: dict, folder: dict, ex: dict) -> dict:
+    """비서가 받은 적 없는 기출(선생님이 뚝딱에 올려 둔 것)은 선생님이 고른 뒤에만 쓴다. 고르기 전이면 분석하지 않고 고르는 카드를 띄운다.
+    고른 것은 기억한다: 쓰기로 한 기출은 다시 묻지 않고, 쓰지 않기로 한 기출은 다시 끌어오지 않는다."""
+    key, web = folder["key"], _web(folder["key"])
+    asked_before = set(ex["unasked"]) <= set(web.get("shown") or [])      # 카드로 보여 드린 적이 없으면 모델이 넣은 값은 받지 않는다
+    choice = a.get("uploaded") if asked_before else None
+    if choice == "use":
+        _web_set(key, ok=[*(web.get("ok") or []), *ex["unasked"]], shown=[])
+        db.ukv_set(WISH_KEY, None)      # 카드를 띄우며 미뤄 둔 부탁은 지금 잇는다(분석이 더 필요하면 아래에서 다시 적어 둔다)
+        return {**ex, "unasked": []}
+    if choice == "skip":
+        _web_set(key, no=[*(web.get("no") or []), *ex["unasked"]], shown=[])
+        return {**exams_for(folder), "skipped": True}
+    _web_set(key, shown=ex["unasked"])
+    _remember_wish(ctx, a, key)
+    raise _pick(folder, ex)
 
 
 def _profile(folder: dict, ex: dict) -> dict:
@@ -399,9 +491,11 @@ def _plan(ctx: Ctx, a: dict) -> dict:
                       "한 문장으로 말한다(선생님이 다시 부탁하지 않아도 된다). 아직 아무것도 만들지 않았고 차감도 없다.",
                       ui_summary="기출 분석이 끝나면 바로 이어서 준비할게요", ui_asks=True)
     ex = exams_for(folder)
+    if ex["unasked"]:
+        ex = _settle_uploaded(ctx, a, folder, ex)
     if not ex["ids"]:
         _remember_wish(ctx, a, folder["key"])
-        raise _no_exams(folder)
+        raise _no_exams(folder, skipped=bool(ex.get("skipped")))
     try:
         pf = _profile(folder, ex)
     except TukddakError as e:
@@ -484,7 +578,7 @@ def _plan(ctx: Ctx, a: dict) -> dict:
         warnings.append("이번 학기 기출이 없어서 지난 학기 기출을 근거로 만들어요.")
     return {"folder": {"key": folder["key"], "label": folder["label"], "project_id": folder["project_id"], "school": folder["school"], "grade": folder["grade"]},
             "school_id": ex["school_id"], "extraction_ids": ex["ids"], "accepted_partial": ex["accepted"], "exam_kind": ex["exam_kind"], "profile_id": pf.get("id"),
-            "exams": ex["label"], "exams_note": ex["note"], "refs": [p["ref"] for p in passages], "scope": generation._scope_label(passages),
+            "exams": ex["label"], "exams_note": "\n".join(x for x in (ex["note"], ex["when"]) if x), "refs": [p["ref"] for p in passages], "scope": generation._scope_label(passages),
             "scope_note": f"저장해 두신 {saved['season'].split('년 ', 1)[-1]} 범위" if saved else kept_scope, "passage_count": len(passages),
             "types": rows, "types_edited": edited, "total": total, "difficulty": level, "request": request, "warnings": warnings,
             "credits": credits, "balance": bal["balance"], "balance_after": bal["balance"] - credits, "exempt": bal["exempt"],
@@ -1061,6 +1155,9 @@ def after_setup(thread_id: int | None, setup: dict) -> bool:
     """기출 분석이 끝나 기억했다. 그 전에 동형모의고사를 부탁받았으면 확인 카드를 바로 이어 띄운다. 띄웠거나 범위를 여쭸으면 True."""
     from . import workflows
 
+    web = _web(setup["folder_key"])
+    if web.get("shown"):      # 고르는 카드에 답하지 않고 새 기출을 보냈다. 보여 드린 기출은 쓰지 않기로 한 것으로 본다(다시 끌어오지 않는다)
+        _web_set(setup["folder_key"], no=[*(web.get("no") or []), *web["shown"]], shown=[])
     wish = wish_for(setup["folder_key"])
     if not wish:
         return False
@@ -1175,6 +1272,11 @@ def accept_card(card: dict) -> dict:
     try:
         got = _card(ctx, dict(card["action"]["args"]), {"card_id": card["id"]})
     except Refused as e:
+        if e.extra.get("need") == "pick":      # 비서가 받은 적 없는 기출이다. 분석하지 않고, 어느 기출인지 보여 드리며 여쭌다
+            pick = e.extra["ui_card"]
+            say(pick_head(card["action"]["rows"][0][1], len(pick["items"])),
+                [{"type": "tool", "name": TOOL, "status": "asked", "summary": e.extra["ui_summary"], "card": pick}])
+            return {"thread_id": th, "started": False}
         if e.extra.get("need") == "scope":      # 저장해 둔 범위가 없다. 말로 받는다. 답을 들으면 모델이 범위를 찾아 확인 카드를 띄운다
             asked = card["action"]["args"]
             say(f"{card['action']['rows'][0][1]} 동형모의고사 {asked.get('count') or DEFAULT_COUNT}문항을 준비할게요. 기출은 준비돼 있으니 이번 시험 범위만 알려 주세요. "
