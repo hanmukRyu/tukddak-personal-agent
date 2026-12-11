@@ -242,9 +242,9 @@ def test_the_card_and_the_brief_name_what_the_setup_is_based_on(tk):  # noqa: F8
     with db.acting_as(TEACHER):
         folder = next(f for f in generation.folders() if f["label"] == "한빛고등학교 2학년")
         profile = examsetup.defaults(folder["key"])
-    today = db.now_kst()
+        day = examsetup.for_folder(folder["key"])["analyzed_at"].astimezone(db.KST)      # 분석이 끝난 날
     assert profile["basis"] == "기출 1부 · 25문항 기준" and profile["weak"] is False and profile["edited"] is False and profile["updated_at"]
-    assert profile["line"] == f"기출 1부 · 25문항 기준 · {today.month}월 {today.day}일에 분석"
+    assert profile["analyzed_at"] and profile["line"] == f"기출 1부 · 25문항 기준 · {day.month}월 {day.day}일에 분석"
     p = plan(folder="한빛고등학교 2학년")
     assert dict(generation.rows_of(p))["근거"] == profile["line"] and p["setup_basis"]["setup_id"] == profile["setup_id"]
     brief = generation.brief_of(p)
@@ -262,8 +262,38 @@ def test_the_card_and_the_brief_name_what_the_setup_is_based_on(tk):  # noqa: F8
     with db.acting_as(TEACHER):
         examsetup.update(profile["setup_id"], difficulties=["중"])
     edited = plan(folder="한빛고등학교 2학년")
-    assert dict(generation.rows_of(edited))["근거"] == f"기출 1부 · 25문항 기준 · {today.month}월 {today.day}일에 선생님이 고침"
+    assert dict(generation.rows_of(edited))["근거"] == f"기출 1부 · 25문항 기준 · {day.month}월 {day.day}일에 분석 · 선생님이 고친 값이 있어요"
     assert "선생님이 고쳐 둔 값이 들어 있다" in generation.brief_of(edited)
+
+
+def test_the_analysis_date_does_not_move_when_the_teacher_edits_and_reverts(tk):  # noqa: F811
+    """리뷰(#84, 첫 번째): 선생님이 값을 고쳤다가 되돌리면 고친 날이 '분석한 날'로 적혔다. 분석한 날은 분석이 끝났을 때만 바뀐다."""
+    run_setup(tk)
+    with db.acting_as(TEACHER):
+        folder = next(f for f in generation.folders() if f["label"] == "한빛고등학교 2학년")
+        setup_id = examsetup.defaults(folder["key"])["setup_id"]
+        db.q("update exam_setups set analyzed_at = timestamptz '2026-12-10 12:00+09', updated_at = timestamptz '2026-12-10 12:00+09' where id=:i", i=setup_id)
+        original = examsetup.get(setup_id)["difficulties"]
+        examsetup.update(setup_id, difficulties=["중"])
+        assert examsetup.defaults(folder["key"])["line"] == "기출 1부 · 25문항 기준 · 12월 10일에 분석 · 선생님이 고친 값이 있어요"
+        examsetup.update(setup_id, difficulties=original)      # 되돌렸다: 고친 값이 없다
+        after = examsetup.defaults(folder["key"])
+        assert after["line"] == "기출 1부 · 25문항 기준 · 12월 10일에 분석" and after["edited"] is False
+        assert after["updated_at"] > after["analyzed_at"]      # 마지막으로 바뀐 때는 따로 남는다
+        # 분석한 날을 적어 두기 전에 만든 세팅에는 날짜를 적지 않는다(언제 분석했는지 모른다)
+        db.q("update exam_setups set analyzed_at = null where id=:i", i=setup_id)
+        assert examsetup.defaults(folder["key"])["line"] == "기출 1부 · 25문항 기준"
+
+
+def test_a_card_cut_down_for_credits_still_shows_the_basis(tk):  # noqa: F811
+    """리뷰(#84, 첫 번째): 크레딧이 모자라 줄인 카드의 답은 정해 둔 한 문장이다. 근거는 카드의 줄에 남는다."""
+    from tests.test_credit_short import make, set_balance
+
+    run_setup(tk)
+    set_balance(tk, 100)
+    got = make(tk, kind="variant", refs=EXT, folder="한빛고등학교 2학년")
+    rows = dict(got["card"]["rows"])
+    assert "줄인 곳" in rows and rows["근거"].startswith("기출 1부 · 25문항 기준") and rows["난이도"] == "상\n기출로 정한 세팅"
 
 
 def test_a_weak_setup_says_so_where_it_is_used(tk):  # noqa: F811

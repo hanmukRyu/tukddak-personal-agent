@@ -299,6 +299,8 @@ create table if not exists exam_setups (
   unique (user_id, folder_key)
 );
 
+alter table exam_setups add column if not exists analyzed_at timestamptz;      -- 분석이 끝난 때. updated_at 은 선생님이 값을 고쳐도 바뀐다. 이 칸을 넣기 전의 세팅은 비어 있다
+
 -- 사용자별 데이터 분리
 alter table settings add column if not exists last_seen_at timestamptz not null default now();   -- 마지막으로 들어온 때(뒤에서 도는 제안은 최근에 온 사람 것만 만든다)
 alter table proactive_cards drop constraint if exists proactive_cards_dedupe_key_key;            -- 같은 제안 키를 두 사람이 따로 가질 수 있다

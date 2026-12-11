@@ -731,7 +731,7 @@ def plan(a: dict) -> dict:
                 out["difficulties"] = mixed
         if SETUP_SOURCE in (out.get("types_guessed"), out.get("difficulty_guessed")) and setup.get("basis"):
             # 기출로 정해 둔 값을 썼다. 무엇을 근거로 한 값인지 카드와 답에서 밝힐 수 있게 함께 싣는다(app/examsetup.py 의 Profile)
-            out["setup_basis"] = {k: setup[k] for k in ("setup_id", "basis", "weak", "edited", "updated_at", "line") if k in setup}
+            out["setup_basis"] = {k: setup[k] for k in ("setup_id", "basis", "weak", "edited", "analyzed_at", "updated_at", "line") if k in setup}
         slots = split(len(passages), counts, seed)
         charges = _variant_charges(passages, slots, owned)
         grade = next((p["exam"]["grade"] for p in passages if p["kind"] == "mock"), None) or folder["grade"] or 2      # 학년을 모르면 고2 로 둔다(문항의 학년 표시에만 쓰인다)

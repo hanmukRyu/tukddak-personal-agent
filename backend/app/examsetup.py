@@ -184,7 +184,7 @@ def exam_label(a: dict, year: bool = True) -> str:
 
 # ---------------------------------------------------------------- 기억: 읽고 쓰기
 
-COLS = "id, folder_key, school, grade, exams, profile_id, type_counts, unsupported, difficulty_counts, weak, type_ids, difficulties, edited, created_at, updated_at"
+COLS = "id, folder_key, school, grade, exams, profile_id, type_counts, unsupported, difficulty_counts, weak, type_ids, difficulties, edited, created_at, updated_at, analyzed_at"
 
 
 def get(setup_id: int) -> dict | None:
@@ -216,20 +216,20 @@ class Profile(TypedDict, total=False):
     basis: str                   # 무엇을 보고 정했나: "기출 1부 · 25문항 기준", 일부만 읽혔으면 "기출 1부 · 25문항 가운데 읽힌 21문항 기준"
     weak: bool                   # 근거가 약한가: 나온 유형이 모두 한두 문항뿐이라 어느 것이 그 학교의 습관인지 가릴 수 없다
     edited: bool                 # 선생님이 고친 값이 들어 있는가
-    updated_at: str              # 마지막으로 분석했거나 선생님이 고친 때(ISO)
+    analyzed_at: str             # 분석이 끝난 때(ISO). 이 칸을 적기 전에 만든 세팅이면 빈 글
+    updated_at: str              # 마지막으로 바뀐 때(ISO): 분석이 끝났거나 선생님이 값을 고쳤다(고쳤다가 되돌려도 바뀐다)
     line: str                    # 확인 카드의 '근거' 한 줄(source_line)
 
 
 def source_line(row: dict) -> str:
     """기출로 정해 둔 값을 기본값으로 쓸 때 확인 카드에 적는 한 줄: '기출 1부 · 25문항 기준 · 12월 10일에 분석'.
-    선생님이 고친 값이 들어 있거나 근거가 약하면 그것도 적는다."""
-    when = row.get("updated_at")
-    day = when.astimezone(db.KST) if when else None
+    선생님이 고친 값이 들어 있거나 근거가 약하면 그것도 적는다. 날짜는 분석이 끝난 날이다(선생님이 값을 고친 날이 아니다)."""
     parts = [basis(row)]
-    if day:
-        parts.append(f"{day.month}월 {day.day}일에 " + ("선생님이 고침" if row.get("edited") else "분석"))
-    elif row.get("edited"):
-        parts.append("선생님이 고친 값")
+    if row.get("analyzed_at"):
+        day = row["analyzed_at"].astimezone(db.KST)
+        parts.append(f"{day.month}월 {day.day}일에 분석")
+    if row.get("edited"):
+        parts.append("선생님이 고친 값이 있어요")
     if row["weak"]:
         parts.append("근거가 적어요(나온 유형이 모두 한두 문항씩)")
     return " · ".join(parts)
@@ -245,6 +245,7 @@ def defaults(folder_key: str) -> Profile:
     ids, diffs = effective(row)
     return {**({"type_ids": ids} if ids else {}), **({"difficulties": diffs} if diffs else {}), "setup_id": row["id"],
             "basis": basis(row), "weak": bool(row["weak"]), "edited": bool(row.get("edited")),
+            "analyzed_at": row["analyzed_at"].isoformat() if row.get("analyzed_at") else "",
             "updated_at": row["updated_at"].isoformat() if row.get("updated_at") else "", "line": source_line(row)}
 
 
@@ -349,11 +350,11 @@ def remember(inp: dict, profile: dict, extraction: dict) -> dict:
             "expected": (part or {}).get("expected") or questions, "missing": (part or {}).get("numbers") or [], "accepted_partial": bool(part)}
     exams = [x for x in (inp.get("prior_exams") or []) if x.get("extraction_id") != exam["extraction_id"]] + [exam]
     row = db.one(
-        """insert into exam_setups (user_id, folder_key, school, grade, exams, profile_id, type_counts, unsupported, difficulty_counts, weak, type_ids, difficulties)
-           values (:u,:k,:s,:g,cast(:x as jsonb),:p,cast(:tc as jsonb),cast(:un as jsonb),cast(:dc as jsonb),:w,cast(:ti as jsonb),cast(:df as jsonb))
+        """insert into exam_setups (user_id, folder_key, school, grade, exams, profile_id, type_counts, unsupported, difficulty_counts, weak, type_ids, difficulties, analyzed_at)
+           values (:u,:k,:s,:g,cast(:x as jsonb),:p,cast(:tc as jsonb),cast(:un as jsonb),cast(:dc as jsonb),:w,cast(:ti as jsonb),cast(:df as jsonb), now())
            on conflict (user_id, folder_key) do update set school=excluded.school, grade=excluded.grade, exams=excluded.exams, profile_id=excluded.profile_id,
              type_counts=excluded.type_counts, unsupported=excluded.unsupported, difficulty_counts=excluded.difficulty_counts, weak=excluded.weak,
-             type_ids=excluded.type_ids, difficulties=excluded.difficulties, edited=null, updated_at=now()
+             type_ids=excluded.type_ids, difficulties=excluded.difficulties, edited=null, updated_at=now(), analyzed_at=now()
            returning id""",
         u=db.uid(), k=inp["folder_key"], s=inp["school"], g=int(inp["grade"]), x=db.jsonb(exams), p=inp.get("profile_job_id"),
         tc=db.jsonb(built["type_counts"]), un=db.jsonb(built["unsupported"]), dc=db.jsonb(built["difficulty_counts"]), w=built["weak"],
