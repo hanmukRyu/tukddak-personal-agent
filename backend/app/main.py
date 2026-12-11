@@ -638,12 +638,14 @@ SOON_SERVICES = [
 @app.get("/api/connections")
 def connections() -> dict:
     c = cal.get_calendar()
+    on_mac = isinstance(c, cal.DeviceCalendar)
     b = get_browser()
     items: list[dict[str, Any]] = [
-        {"id": "calendar", "name": "데모 캘린더" if c.is_fake else "구글 캘린더", "desc": "일정 확인과 추가, 수정, 초대",
+        {"id": "calendar", "name": "데모 캘린더" if c.is_fake else "맥 캘린더" if on_mac else "구글 캘린더", "desc": "일정 확인과 추가, 수정" if on_mac else "일정 확인과 추가, 수정, 초대",
          "category": "일정", "tile": "#3b82f6", "mark": "31", "status": "connected",
          "note": ("이 기기에만 있는 데모용 캘린더예요. 실제 구글 캘린더와는 이어져 있지 않고, 초대를 승인해도 메일이 나가지 않아요."
-                  if c.is_fake else "데모용 보조 캘린더에만 써요. 초대 메일은 보내지 않아요.")},
+                  if c.is_fake else "선생님 맥의 캘린더예요. 맥 앱이 꺼져 있어도 받아 둔 일정은 볼 수 있고, 일정을 넣거나 고치는 것은 맥 앱이 켜져 있을 때만 돼요. 다른 사람을 초대하는 일정은 만들지 못해요."
+                  if on_mac else "데모용 보조 캘린더에만 써요. 초대 메일은 보내지 않아요.")},
         {"id": "web", "name": "웹 검색과 페이지 읽기", "desc": "찾아보고, 읽고, 견줘서 정리하기",
          "category": "검색", "tile": "#111111", "mark": "W", "status": "connected",
          "note": ("웹 조회가 꺼진 시험 모드예요." if b.is_fake else
@@ -1048,7 +1050,10 @@ def calendar_events(days: int = 7, back: int = 0) -> dict:
 
 @app.post("/api/calendar/events/{event_id}/undo")
 def undo_event(event_id: str) -> dict:
-    ok = cal.get_calendar().delete(event_id)
+    try:
+        ok = cal.get_calendar().delete(event_id)
+    except cal.Unavailable:      # 맥 캘린더인데 맥 앱이 꺼져 있다. 되돌리지 못했다고 답한다
+        ok = False
     gateway.audit("calendar_add_event", "v1", "T1", {"event_id": event_id}, "undone" if ok else "undo_failed",
                   gateway.Ctx(thread_id=None))
     starter.request("calendar")      # 일정이 달라졌다. 첫 화면 담당이 다시 고른다
