@@ -236,6 +236,145 @@ def test_later_the_make_card_is_filled_from_the_remembered_setup(tk):  # noqa: F
     assert "지난번 기출로 정해 둔 세팅대로 잡았다고 말한다" in generation.brief_of(p)
 
 
+def test_the_card_and_the_brief_name_what_the_setup_is_based_on(tk):  # noqa: F811
+    """이슈 #66 의 7번: 기출로 정해 둔 값을 기본값으로 쓸 때마다, 무엇을 보고 정한 값인지 한 줄로 밝힌다."""
+    run_setup(tk)
+    with db.acting_as(TEACHER):
+        folder = next(f for f in generation.folders() if f["label"] == "한빛고등학교 2학년")
+        profile = examsetup.defaults(folder["key"])
+        day = examsetup.for_folder(folder["key"])["analyzed_at"].astimezone(db.KST)      # 분석이 끝난 날
+    assert profile["basis"] == "기출 1부 · 25문항 기준" and profile["weak"] is False and profile["edited"] is False and profile["updated_at"]
+    assert profile["analyzed_at"] and profile["line"] == f"기출 1부 · 25문항 기준 · {day.month}월 {day.day}일에 분석"
+    p = plan(folder="한빛고등학교 2학년")
+    assert dict(generation.rows_of(p))["근거"] == profile["line"] and p["setup_basis"]["setup_id"] == profile["setup_id"]
+    brief = generation.brief_of(p)
+    assert "그 세팅의 근거는 '기출 1부 · 25문항 기준'이다" in brief and "근거가 적다" not in brief
+    # 이번에 유형과 난이도를 모두 말했으면 기출 세팅을 쓰지 않았다. 근거 줄도 없다
+    said = plan(folder="한빛고등학교 2학년", types=[{"type_id": 12, "count": 4}], difficulty="중")
+    assert "setup_basis" not in said and "근거" not in dict(generation.rows_of(said)) and "근거" not in generation.brief_of(said)
+    # 유형만 말했으면 난이도는 기출 세팅에서 온다. 근거 줄이 있다
+    half = plan(folder="한빛고등학교 2학년", types=[{"type_id": 12, "count": 4}])
+    assert half["difficulty_guessed"] == "기출로 정한 세팅" and dict(generation.rows_of(half))["근거"] == profile["line"]
+    # 기출 세팅이 없는 폴더에는 근거 줄이 없다
+    other = plan(folder="뚝딱고등학교 2학년")
+    assert "setup_basis" not in other and "근거" not in dict(generation.rows_of(other))
+    # 선생님이 고친 값이 들어 있으면 그렇다고 적는다
+    with db.acting_as(TEACHER):
+        examsetup.update(profile["setup_id"], difficulties=["중"])
+    edited = plan(folder="한빛고등학교 2학년")
+    assert dict(generation.rows_of(edited))["근거"] == f"기출 1부 · 25문항 기준 · {day.month}월 {day.day}일에 분석 · 선생님이 고친 값이 있어요"
+    assert "선생님이 고쳐 둔 값이 들어 있다" in generation.brief_of(edited)
+
+
+def test_the_analysis_date_does_not_move_when_the_teacher_edits_and_reverts(tk):  # noqa: F811
+    """리뷰(#84, 첫 번째): 선생님이 값을 고쳤다가 되돌리면 고친 날이 '분석한 날'로 적혔다. 분석한 날은 분석이 끝났을 때만 바뀐다."""
+    run_setup(tk)
+    with db.acting_as(TEACHER):
+        folder = next(f for f in generation.folders() if f["label"] == "한빛고등학교 2학년")
+        setup_id = examsetup.defaults(folder["key"])["setup_id"]
+        db.q("update exam_setups set analyzed_at = timestamptz '2026-12-10 12:00+09', updated_at = timestamptz '2026-12-10 12:00+09' where id=:i", i=setup_id)
+        original = examsetup.get(setup_id)["difficulties"]
+        examsetup.update(setup_id, difficulties=["중"])
+        assert examsetup.defaults(folder["key"])["line"] == "기출 1부 · 25문항 기준 · 12월 10일에 분석 · 선생님이 고친 값이 있어요"
+        examsetup.update(setup_id, difficulties=original)      # 되돌렸다: 고친 값이 없다
+        after = examsetup.defaults(folder["key"])
+        assert after["line"] == "기출 1부 · 25문항 기준 · 12월 10일에 분석" and after["edited"] is False
+        assert after["updated_at"] > after["analyzed_at"]      # 마지막으로 바뀐 때는 따로 남는다
+        # 분석한 날을 적어 두기 전에 만든 세팅에는 날짜를 적지 않는다(언제 분석했는지 모른다)
+        db.q("update exam_setups set analyzed_at = null where id=:i", i=setup_id)
+        assert examsetup.defaults(folder["key"])["line"] == "기출 1부 · 25문항 기준"
+
+
+def test_a_card_cut_down_for_credits_still_shows_the_basis(tk):  # noqa: F811
+    """리뷰(#84, 첫 번째): 크레딧이 모자라 줄인 카드의 답은 정해 둔 한 문장이다. 근거는 카드의 줄에 남는다."""
+    from tests.test_credit_short import make, set_balance
+
+    run_setup(tk)
+    set_balance(tk, 100)
+    got = make(tk, kind="variant", refs=EXT, folder="한빛고등학교 2학년")
+    rows = dict(got["card"]["rows"])
+    assert "줄인 곳" in rows and rows["근거"].startswith("기출 1부 · 25문항 기준") and rows["난이도"] == "상\n기출로 정한 세팅"
+
+
+def test_a_cut_down_card_keeps_the_basis_when_only_the_types_came_from_the_setup(tk):  # noqa: F811
+    """리뷰(#84, 두 번째): 난이도는 선생님이 말하고 유형만 기출 세팅에서 온 부탁을 크레딧에 맞춰 줄이면, 줄인 계획은 유형을 적어서 다시 세운다.
+    그래서 '기출로 정한 세팅' 표시가 사라지고 근거 줄도 함께 빠졌다. 줄인 유형도 기출 세팅에서 온 것이다."""
+    from tests.test_credit_short import make, set_balance
+
+    run_setup(tk)
+    whole = plan(folder="한빛고등학교 2학년", difficulty="중")
+    assert whole["types_guessed"] == "기출로 정한 세팅" and "difficulty_guessed" not in whole and dict(generation.rows_of(whole))["근거"]
+    set_balance(tk, 100)
+    got = make(tk, kind="variant", refs=EXT, folder="한빛고등학교 2학년", difficulty="중")
+    rows = dict(got["card"]["rows"])
+    assert "줄인 곳" in rows and rows["난이도"] == "중" and rows["근거"].startswith("기출 1부 · 25문항 기준")
+    # 기출 세팅과 관계없는 부탁을 줄인 카드에는 근거 줄이 없다
+    plain = make(tk, kind="variant", refs=EXT, folder="한빛고등학교 2학년", types=[{"type_id": 12, "count": 20}], difficulty="중")
+    assert "줄인 곳" in dict(plain["card"]["rows"]) and "근거" not in dict(plain["card"]["rows"])
+
+
+def test_the_suggestion_card_keeps_the_basis_when_it_plans_again(tk):  # noqa: F811
+    """리뷰(#84, 세 번째): 제안 카드의 '만들기'는 카드에 보여 준 유형과 난이도를 적어서 계획을 다시 세운다. 그때 근거 줄이 빠졌다.
+    그대로 시작할 때도, 잔액이 줄어 줄인 확인 카드를 띄울 때도 근거는 남는다."""
+    from tests.test_credit_short import set_balance
+
+    def press(shown: dict) -> dict:
+        out = generation.accept_card({"id": 1, "title": "변형문제", "body": "3과 변형문제를 만들어 둘까요?", "action": {"args": shown}})
+        return dict(generation.rows_of(db.one("select args from approvals where id=:i", i=out["approval_id"])["args"]))
+
+    run_setup(tk)
+    with db.acting_as(TEACHER):
+        shown = generation.plan({"kind": "variant", "refs": EXT, "folder": "한빛고등학교 2학년"})
+        line = dict(generation.rows_of(shown))["근거"]
+        assert press(shown)["근거"] == line                                   # 그대로 시작한다
+        set_balance(tk, 100)
+        cut = press(shown)
+        assert "줄인 곳" in cut and cut["근거"] == line                       # 잔액이 줄어 줄인 카드
+        # 제안을 준비한 뒤에 선생님이 세팅을 고쳤다: 카드에 보여 준 값은 이제 그 세팅의 값이 아니다. 지금 세팅의 근거를 대지 않는다
+        examsetup.update(shown["setup_basis"]["setup_id"], difficulties=["중"])
+        assert "근거" not in press(shown)
+        # 리뷰(#84, 네 번째): 난이도 둘을 섞은 카드도 같다. 카드의 난이도 둘을 그대로 다시 넘기는 길이 "기출로 정한 세팅"으로 적혀서 지금 세팅의 근거가 붙었다
+        set_balance(tk, 5000)
+        examsetup.update(shown["setup_basis"]["setup_id"], difficulties=["상", "하"])
+        mixed = generation.plan({"kind": "variant", "refs": EXT, "folder": "한빛고등학교 2학년"})
+        assert mixed["difficulties"] == ["상", "하"] and press(mixed)["근거"] == dict(generation.rows_of(mixed))["근거"]
+        examsetup.update(shown["setup_basis"]["setup_id"], type_ids=[12])
+        assert "근거" not in press(mixed)
+
+
+def test_what_is_left_after_a_cut_down_card_names_the_basis_only_while_the_setup_is_the_same(tk):  # noqa: F811
+    """리뷰(#84, 세 번째): 줄여서 만든 뒤 남은 부탁은 충전한 뒤에 다시 계획한다(만들기 도구의 준비 걸음을 거친다).
+    기출 세팅이 그대로면 근거를 밝히고, 그 사이 세팅이 바뀌었으면 옛 값에 새 세팅의 근거를 붙이지 않는다."""
+    from tests.test_credit_short import make, set_balance
+
+    run_setup(tk)
+    set_balance(tk, 100)
+    got = make(tk, kind="variant", refs=EXT, folder="한빛고등학교 2학년", difficulty="중")
+    rest = db.one("select args from approvals where id=:i", i=got["card"]["id"])["args"]["_fit"]["rest"]
+    set_balance(tk, 5000)
+    spec = gateway.REGISTRY["tukddak_generate"]
+    with db.acting_as(TEACHER):
+        again = spec.prepare(gateway.Ctx(thread_id=tk.thread, call_id="rest-1"), rest)
+        assert dict(generation.rows_of(again))["근거"] == dict(got["card"]["rows"])["근거"]
+        examsetup.update(again["setup_basis"]["setup_id"], type_ids=[12])      # 세팅이 바뀌었다
+        later = spec.prepare(gateway.Ctx(thread_id=tk.thread, call_id="rest-2"), rest)
+        assert "setup_basis" not in later and "근거" not in dict(generation.rows_of(later))
+        # 모델이 이 값을 지어 넣어도 지금 세팅의 표와 다르면 근거는 붙지 않는다
+        forged = spec.prepare(gateway.Ctx(thread_id=tk.thread, call_id="rest-3"), {**rest, "_from_setup": "1@아무 값"})
+        assert "setup_basis" not in forged
+
+
+def test_a_weak_setup_says_so_where_it_is_used(tk):  # noqa: F811
+    """근거가 약한 세팅(유형이 모두 한두 문항뿐)을 기본값으로 쓰면 카드와 모델에게 주는 글에 그렇다고 적는다."""
+    tk.world.exam_types = stub.EXAM_TYPES_SMALL
+    run_setup(tk)
+    p = plan(folder="한빛고등학교 2학년")
+    assert p["setup_basis"]["weak"] is True and p["setup_basis"]["basis"] == "기출 1부 · 12문항 기준"
+    assert dict(generation.rows_of(p))["근거"].endswith("근거가 적어요(나온 유형이 모두 한두 문항씩)")
+    brief = generation.brief_of(p)
+    assert "근거가 적다는 것을 한마디로 알리고" in brief and "기출을 한 부 더 올려 주시면" in brief
+
+
 def test_defaults_are_read_in_order_said_then_exam_setup_then_usual(tk, monkeypatch):  # noqa: F811
     monkeypatch.setattr(steward, "defaults", lambda key: {"type_ids": [12, 16], "difficulty": "하"})
     usual = plan()                                                    # 기출 세팅이 없는 폴더: 쓰시던 조합

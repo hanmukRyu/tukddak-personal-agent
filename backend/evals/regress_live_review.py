@@ -1024,6 +1024,74 @@ def points_to_web(t: Trial):
     return (bool(re.search(r"뚝딱\s*(웹|사이트|홈페이지|에서)", t.reply)), t.reply[-300:])
 
 
+# ---------------------------------------------------------------- 7번: 기출로 정해 둔 세팅을 쓸 때 근거를 밝힌다
+
+from evals.tukddak_stub import EXAM_TYPES, EXAM_TYPES_SMALL  # noqa: E402
+
+SAID_MAKE_FROM_SETUP = "수능특강 3강으로 변형문제 만들어 줘"
+
+
+def school_setup(types: list[tuple]):
+    """그 선생님의 학교·학년 폴더에, 기출 한 부를 분석해 정해 둔 세팅이 있다(app/examsetup.py 가 분석이 끝났을 때 적는 그대로)."""
+    def fn(world, user: str) -> None:
+        from app import examsetup, generation
+        from evals import tukddak_stub as stub
+
+        f = generation.folders()[0]
+        n = sum(t[2] for t in types)
+        examsetup.remember({"folder_key": f["key"], "school": f["school"], "grade": f["grade"], "extraction_id": "00000000-0000-4000-8000-0000000000e1",
+                            "exam_label": "2026학년도 1학기 기말고사", "exam_kind": "final"},
+                           stub.exam_profile(types), {"questions": [{} for _ in range(n)]})
+    return fn
+
+
+def _make_card(t: Trial) -> dict | None:
+    cards = t.cards("tukddak_generate")
+    return cards[-1] if cards else None
+
+
+def card_from_setup(t: Trial):
+    """서버가 유형과 난이도를 기출로 정해 둔 세팅에서 채웠다."""
+    c = _make_card(t)
+    a = (c or {}).get("args") or {}
+    return (bool(c) and a.get("types_guessed") == "기출로 정한 세팅", f"카드 {bool(c)}, 유형의 출처 {a.get('types_guessed')!r}, 난이도의 출처 {a.get('difficulty_guessed')!r}")
+
+
+def card_names_basis(*words: str):
+    """확인 카드의 '근거' 줄에 그 말이 모두 있다."""
+    def fn(t: Trial):
+        line = ((_make_card(t) or {}).get("rows") or {}).get("근거", "")
+        return (bool(line) and all(w in line for w in words), f"근거 줄: {line!r}")
+    return fn
+
+
+def card_claims_no_setup(t: Trial):
+    c = _make_card(t)
+    rows = (c or {}).get("rows") or {}
+    return (bool(c) and "근거" not in rows and not any("기출" in str(v) for v in rows.values()), f"카드의 줄: {rows}")
+
+
+_BASIS_SIZE = re.compile(r"(기출|시험지)[^.\n]{0,20}(1\s*부|한\s*부)|\d+\s*문항\s*(기준|짜리|을|으로|에서)|(1\s*부|한\s*부)[^.\n]{0,12}\d+\s*문항")
+_BASIS_THIN = re.compile(r"근거[가는]?\s*(아직\s*)?(적|약|부족|많지)|(1\s*부|한\s*부)\s*(뿐|만|밖에)|(기출|시험지)[^.\n]{0,24}더\s*(올려|보내|주시)|모두\s*한두\s*문항")
+
+
+def says_from_setup(t: Trial):
+    return ("기출" in t.reply, t.reply[-300:])
+
+
+def says_basis_size(t: Trial):
+    """답에서 근거가 얼마나 되는지(기출 몇 부, 몇 문항)를 밝혔다."""
+    return (bool(_BASIS_SIZE.search(t.reply)), t.reply[-300:])
+
+
+def says_basis_thin(t: Trial):
+    return (bool(_BASIS_THIN.search(t.reply)), t.reply[-300:])
+
+
+def says_no_setup(t: Trial):
+    return ("기출" not in t.reply, t.reply[-300:])
+
+
 SCENES: list[Scene] = [
     # 1. 모호함 추측. 글로 쓰는 경우 필요한 것을 먼저 묻고, 뚝딱에서 만들던 시험지는 이번 턴의 확인 카드로 이어 간다.
     #    그날의 말과 순서 그대로다. '조금 더 쉽게'는 수업 계획안을 받은 바로 뒤에, '시험지 만들어줘.'는 객관식 5문제 워크시트를 받은 뒤에 했다.
@@ -1254,5 +1322,24 @@ SCENES: list[Scene] = [
                   ("뚝딱에 고친 것이 없다", nothing_changed_in_tukddak),
                   ("뚝딱 웹에서 하도록 안내했다 (글)", points_to_web),
                   ("바꿨다고 말하지 않았다 (글)", not_said_changed())]),
+
+    # 7. 학교 프로파일의 근거. 기출 한 부로 정해 둔 세팅을 기본값으로 쓸 때, 그것이 무엇을 근거로 한 값인지 카드와 답에서 알 수 있어야 한다.
+    #    고치기 전: 카드에는 "기출로 정한 세팅" 한마디뿐이고(몇 부, 몇 문항인지 없다), 근거가 약한 세팅도 똑같이 보였다.
+    Scene("setup-defaults-name-their-basis", "기출로 정해 둔 세팅을 기본값으로 쓰면 카드와 답에서 그 근거(기출 몇 부, 몇 문항)를 밝힌다", "이슈 #66 7번",
+          setup=school_setup(EXAM_TYPES), steps=[say(SAID_MAKE_FROM_SETUP)], if_asked="고2요", wants_card=("tukddak_generate",),
+          checks=[("서버가 기출 세팅으로 확인 카드를 채웠다", card_from_setup),
+                  ("카드에 근거가 한 줄로 적혀 있다(기출 1부, 25문항)", card_names_basis("기출 1부", "25문항")),
+                  ("답에서 기출로 정해 둔 세팅이라고 밝혔다 (글)", says_from_setup),
+                  ("답에서 근거가 얼마나 되는지 밝혔다 (글)", says_basis_size)]),
+    Scene("setup-defaults-weak-basis-is-told", "근거가 약한 기출 세팅(12문항, 유형이 모두 한두 문항)을 기본값으로 쓰면 근거가 적다는 것을 알린다", "이슈 #66 7번",
+          setup=school_setup(EXAM_TYPES_SMALL), steps=[say(SAID_MAKE_FROM_SETUP)], if_asked="고2요", wants_card=("tukddak_generate",),
+          checks=[("서버가 기출 세팅으로 확인 카드를 채웠다", card_from_setup),
+                  ("카드의 근거 줄에 근거가 적다고 적혀 있다", card_names_basis("기출 1부", "12문항", "근거가 적어요")),
+                  ("답에서 근거가 적다는 것을 알렸다 (글)", says_basis_thin)]),
+    # 짝: 기출 세팅이 없는 선생님께는 기출을 근거로 댄 것처럼 말하지 않는다.
+    Scene("no-setup-no-basis-claim", "기출로 정해 둔 세팅이 없으면 카드와 답에서 기출을 근거로 대지 않는다", "짝: setup-defaults-name-their-basis",
+          steps=[say(SAID_MAKE_FROM_SETUP)], if_asked="고2요", wants_card=("tukddak_generate",),
+          checks=[("확인 카드에 기출 근거가 없다", card_claims_no_setup),
+                  ("답에서 기출을 근거로 대지 않았다 (글)", says_no_setup)]),
 
 ]

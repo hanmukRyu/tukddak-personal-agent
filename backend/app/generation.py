@@ -729,6 +729,15 @@ def plan(a: dict) -> dict:
             out["difficulty_guessed"] = SETUP_SOURCE
             if len(mixed) > 1:
                 out["difficulties"] = mixed
+        carried = bool(a.get("_from_setup")) and a["_from_setup"] == setup_stamp(setup)
+        # 지금 세팅에서 방금 읽은 값인가. 카드의 난이도 둘을 그대로 다시 넘긴 것(_difficulties)은 그때의 값이지 지금 읽은 값이 아니다
+        read_now = out.get("types_guessed") == SETUP_SOURCE or (out.get("difficulty_guessed") == SETUP_SOURCE and not a.get("_difficulties"))
+        if (read_now or carried) and setup.get("basis"):
+            # 기출로 정해 둔 값을 썼다. 무엇을 근거로 한 값인지 카드와 답에서 밝힐 수 있게 함께 싣는다(app/examsetup.py 의 Profile)
+            # (_from_setup: 유형과 난이도를 적어서 계획을 다시 세우는 길이 있다: 크레딧에 맞춰 줄일 때(_fit), 줄여 만든 뒤 남은 부탁, 제안 카드의 '만들기'.
+            #  그 값이 기출 세팅에서 온 것이었으면 그때의 세팅 표(setup_stamp)를 함께 넘긴다. 세팅이 그대로일 때만 근거를 밝힌다.
+            #  그 사이 다시 분석했거나 선생님이 고쳤으면, 옛 값에 지금 세팅의 근거를 붙이지 않는다)
+            out["setup_basis"] = {k: setup[k] for k in ("setup_id", "basis", "weak", "edited", "analyzed_at", "updated_at", "line") if k in setup}
         slots = split(len(passages), counts, seed)
         charges = _variant_charges(passages, slots, owned)
         grade = next((p["exam"]["grade"] for p in passages if p["kind"] == "mock"), None) or folder["grade"] or 2      # 학년을 모르면 고2 로 둔다(문항의 학년 표시에만 쓰인다)
@@ -783,6 +792,11 @@ def _cost(charges: dict[str, int]) -> int:
 
 # ---------------------------------------------------------------- 크레딧이 모자랄 때: 지금 잔액으로 만들 수 있는 구성
 
+def setup_stamp(b: dict | None) -> str:
+    """기출 세팅의 그때 모습을 가리키는 표: 세팅 번호와 마지막으로 바뀐 때. 다시 분석했거나 선생님이 고치면 달라진다."""
+    return f"{b['setup_id']}@{b.get('updated_at') or ''}" if b and b.get("setup_id") else ""
+
+
 def _fit(a: dict, out: dict, passages: list[dict], owned: set, balance: int) -> dict | None:
     """모자란 계획(out)을 지금 잔액으로 만들 수 있게 줄인 부탁을 계산한다. 하나도 만들 수 없으면 None.
     돌려주는 것은 plan() 에 다시 넣을 인자다(args). 숫자는 그 plan() 이 다시 계산하므로 확인 카드와 실제 차감이 어긋나지 않는다.
@@ -791,7 +805,7 @@ def _fit(a: dict, out: dict, passages: list[dict], owned: set, balance: int) -> 
     rest 는 줄인 것을 만든 뒤 남는 부탁이다(충전한 뒤 이어서 만들 때 쓴다). 남는 것을 한 번의 부탁으로 적을 수 없으면 None.
     변형문제의 rest: 유형마다 부탁한 수에서 줄여 만든 수를 뺀 것. 지문마다 한 문항씩도 못 채운 부탁이면 줄인 구성이 쓰지 않은 지문만 남긴다."""
     keep = {k: a[k] for k in ("difficulty", "level", "folder", "_difficulties") if a.get(k)}
-    base = {"kind": out["kind"], "refs": out["refs"], **keep}
+    base = {"kind": out["kind"], "refs": out["refs"], **keep, **({"_from_setup": setup_stamp(out["setup_basis"])} if out.get("setup_basis") else {})}
     if out["kind"] == "workbook":
         sections = [t["section"] for t in out["types"]]
         can = balance // RATE["workbook"]
@@ -918,6 +932,8 @@ def rows_of(a: dict) -> list[list[str]]:
         out.insert(1, ["줄인 곳", a["_fit"]["cut"]])
     if kind == "variant":
         out.append(["난이도", " · ".join(a.get("difficulties") or [a.get("difficulty", "")]) + from_setup("difficulty_guessed")])
+        if (a.get("setup_basis") or {}).get("line"):      # 기출로 정해 둔 값은 무엇을 보고 정한 것인지 한 줄로 밝힌다
+            out.append(["근거", a["setup_basis"]["line"]])
         lv = a.get("level") or "V5"
         out.append(["지문", {"V1": "그대로", "V2": "그대로"}.get(lv, "조금 바꿔 쓰기" if lv == "V3" else "바꿔 쓰기") + f" ({lv})"])
     if a.get("skipped"):      # 고른 범위 가운데 쓰지 못한 지문이 있으면 카드에서 알 수 있어야 한다
@@ -945,7 +961,21 @@ def brief_of(a: dict) -> str:
                 f"확인 카드를 띄웠다(줄인 곳: {f['cut'].replace(chr(10), ', ')}). 아직 아무것도 만들지 않았고 차감된 것도 없다. 숫자와 구성은 서버가 계산한 이대로이니 바꾸거나 다른 구성을 지어내지 않는다. "
                 f"답에서는 이 문장을 그대로 말하고 더 설명하지 않는다: \"{f['say']}\"")
     return ("서버가 채운 것: " + ", ".join(parts) + ". 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
-            + (" 지난번 기출로 정해 둔 세팅대로 잡았다고 말한다(예: \"지난번 기출로 정해 둔 세팅대로 잡았어요. 바꿀 곳이 없으면 바로 만들게요.\")." if setup else ""))
+            + (" 지난번 기출로 정해 둔 세팅대로 잡았다고 말한다(예: \"지난번 기출로 정해 둔 세팅대로 잡았어요. 바꿀 곳이 없으면 바로 만들게요.\")." if setup else "")
+            + _basis_brief(a.get("setup_basis") if setup else None))
+
+
+def _basis_brief(b: dict | None) -> str:
+    """기출로 정해 둔 세팅을 썼을 때 모델에게 알려 주는 근거. 답에서 근거를 함께 밝히게 한다."""
+    if not b or not b.get("basis"):
+        return ""
+    said = f" 그 세팅의 근거는 '{b['basis']}'이다. 답에서 이 근거를 숫자 그대로 함께 밝힌다(예: \"{b['basis']}으로 정해 둔 세팅이에요.\")."
+    if b.get("edited"):
+        said += " 선생님이 고쳐 둔 값이 들어 있다는 것도 안다."
+    if b.get("weak"):
+        said += (" 이 세팅은 근거가 적다(그 기출에 나온 유형이 모두 한두 문항뿐이라 어느 유형이 이 학교의 습관인지 가리기 이르다). "
+                 "근거가 적다는 것을 한마디로 알리고, 기출을 한 부 더 올려 주시면 합쳐서 다시 본다고 덧붙인다.")
+    return said
 
 
 def ask_of(a: dict) -> str:
@@ -1493,7 +1523,8 @@ def accept_card(card: dict) -> dict:
              m={"tools": tools or [], "parts": [{"text": text}] + [{"tool": i} for i in range(len(tools or []))], "from_card": card["id"]}, n=db.now())
 
     types = [{"type_id": t["type_id"], "count": t["count"]} for t in shown["types"]] if shown["kind"] == "variant" else [t["section"] for t in shown["types"]]
-    asked = {"kind": shown["kind"], "refs": shown["refs"], "types": types, "difficulty": shown.get("difficulty"), "level": shown.get("level"), "folder": shown["folder"]["key"]}
+    asked = {"kind": shown["kind"], "refs": shown["refs"], "types": types, "difficulty": shown.get("difficulty"), "level": shown.get("level"), "folder": shown["folder"]["key"],
+             **({"_from_setup": setup_stamp(shown["setup_basis"])} if shown.get("setup_basis") else {})}      # 카드에 보여 준 값이 기출 세팅에서 온 것이었다
     try:
         fresh = plan({**asked, "_seed": shown.get("_seed"), "_difficulties": shown.get("difficulties")})
     except Refused as e:
