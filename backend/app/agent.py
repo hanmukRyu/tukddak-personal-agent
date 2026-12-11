@@ -1039,7 +1039,7 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
     # 화면에 보여 줄 순서: {"text": 문단} 또는 {"tool": ui_events 의 번호}. 말하고 → 찾아보고 → 다시 말하는 흐름을 그대로 남긴다
     parts: list[dict] = [{"tool": i} for i in range(len(ui_events))]
     final_text = ""
-    quiet_notes: dict[int, str] = {}      # 이 답에서 저장한 메모 → 선생님께 덧붙이는 말. 답이 한 글자도 없이 끝나면 이 메모의 글을 내보낸다
+    quiet_notes: dict[int, str] = {}      # 이 답에서 저장한 메모 → 선생님께 덧붙이는 말. 답이 한 글자도 없이 끝나면 이 메모의 글을 내보낸다(show_content=false 로 저장한 것은 뺀다)
     try:
         for _ in range(MAX_TOOL_ROUNDS):
             if starter.privacy_state()["starter_revision"] != privacy_revision:
@@ -1131,7 +1131,10 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                     followup = followup if isinstance(followup, str) else ""
                     if tc.arguments.get("show_content") is True:
                         display_notes[model_out["note_id"]] = followup
-                    quiet_notes[model_out["note_id"]] = followup
+                    if tc.arguments.get("show_content") is False:
+                        quiet_notes.pop(model_out["note_id"], None)      # 보여 주지 않겠다고 적은 저장은 답이 비어도 내보내지 않는다
+                    else:
+                        quiet_notes[model_out["note_id"]] = followup
             # Finish feedback from the persisted copy, not a second model-authored draft.
             # Process the whole tool batch first, so unrelated actions are never silently dropped.
             displayed = False

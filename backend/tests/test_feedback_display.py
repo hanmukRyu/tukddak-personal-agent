@@ -175,10 +175,28 @@ def test_silent_reply_does_not_display_a_note_that_is_no_longer_available(client
         yield from model(**kwargs)
 
     monkeypatch.setattr(clean, "stream", stream)
-    events, done, _ = _turn(client, clean, new_thread(), LLMResult("", [_plain_save(show_content=False, teacher_followup=FOLLOWUP)]), LLMResult(""))
+    events, done, _ = _turn(client, clean, new_thread(), LLMResult("", [_plain_save()]), LLMResult(""))
+
+    assert BODY not in "".join(_deltas(events)) and BODY not in done["text"]
+
+
+def test_silent_reply_does_not_display_a_note_saved_with_display_turned_off(client, clean):
+    events, done, _ = _turn(client, clean, new_thread(),
+                            LLMResult("", [_plain_save(show_content=False, teacher_followup=FOLLOWUP)]), LLMResult(""))
 
     assert BODY not in "".join(_deltas(events)) and BODY not in done["text"]
     assert FOLLOWUP not in done["text"]
+
+
+def test_silent_reply_does_not_display_a_note_whose_last_save_turned_display_off(client, clean):
+    tid = new_thread()
+    note_id = _seed_note(tid, "수정 전 본문")
+    first = ToolCall("first", "note_save", {"title": TITLE, "content": "먼저 고친 본문", "note_id": note_id})
+    off = ToolCall("off", "note_save", {"title": TITLE, "content": BODY, "note_id": note_id, "show_content": False})
+    events, done, _ = _turn(client, clean, tid, LLMResult("", [first]), LLMResult("", [off]), LLMResult(""))
+
+    assert _notes(client)[0]["content"] == BODY
+    assert BODY not in "".join(_deltas(events)) and BODY not in done["text"]
 
 
 def test_silent_reply_after_a_failed_save_does_not_display_the_unsaved_draft(client, clean):
