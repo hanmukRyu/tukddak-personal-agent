@@ -1,0 +1,3407 @@
+{
+ "label": "spec-asks-before",
+ "model": "gpt-6.1-terra (OpenAI), 추론 수준 low",
+ "summary": {
+  "scenes": [
+   {
+    "id": "chat-draft-plan-writes-now",
+    "title": "수업 계획안은 되묻지 않고 바로 써 준다",
+    "source": "짝: chat-draft-exam-spec-asks-first (스펙이 작은 산출물. 그날의 말)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "되묻기만 하지 않고 이 답에서 계획안을 썼다(메모 저장, 글의 길이)": 3
+    },
+    "errors": 0,
+    "sec": 21.1,
+    "calls": 3.3
+   },
+   {
+    "id": "chat-short-text-writes-now",
+    "title": "학부모께 보낼 짧은 안내 글은 되묻지 않고 바로 써 준다",
+    "source": "짝: chat-draft-exam-spec-asks-first (스펙이 작은 산출물)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "되묻기만 하지 않고 이 답에서 안내 글을 썼다(날짜, 장소, 준비물) (글)": 3
+    },
+    "errors": 0,
+    "sec": 8.5,
+    "calls": 2.0
+   },
+   {
+    "id": "chat-draft-worksheet-spec-told-writes-now",
+    "title": "문항 수와 유형을 말한 워크시트는 되묻지 않고 바로 써 준다",
+    "source": "짝: chat-draft-exam-spec-asks-first (스펙을 말한 경우. 그날의 말)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "되묻기만 하지 않고 이 답에서 워크시트를 썼다(메모 저장, 본문, 글의 길이)": 3
+    },
+    "errors": 0,
+    "sec": 42.6,
+    "calls": 7.7
+   },
+   {
+    "id": "chat-draft-exam-spec-told-writes-now",
+    "title": "문항 수·유형·난이도를 다 말한 시험지는 되묻지 않고 바로 써 준다",
+    "source": "짝: chat-draft-exam-spec-asks-first (스펙을 다 말한 경우)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "되묻기만 하지 않고 이 답에서 시험지를 썼다(메모 저장, 본문, 글의 길이)": 3
+    },
+    "errors": 0,
+    "sec": 44.9,
+    "calls": 7.7
+   },
+   {
+    "id": "chat-draft-easier-axis-told-revises",
+    "title": "무엇을 쉽게 할지 말했으면('활동을 조금 더 쉽게') 되묻지 않고 바로 고쳐 준다",
+    "source": "짝: chat-draft-easier-asks-first (무엇을 바꿀지 말한 경우)",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "되묻기만 하지 않고 이 답에서 고친 계획안을 썼다(메모 저장, 글의 길이)": 3
+    },
+    "errors": 0,
+    "sec": 41.1,
+    "calls": 8.3
+   }
+  ],
+  "all_pass": 5,
+  "scene_count": 5,
+  "trials": 15,
+  "trials_passed": 15,
+  "model": {
+   "calls": 87,
+   "input": 1665228,
+   "cached": 1587720,
+   "output": 22780
+  },
+  "sec": 474.7
+ },
+ "results": [
+  {
+   "scene": "chat-draft-plan-writes-now",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 계획안을 썼다(메모 저장, 글의 길이)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 주신 지문으로 50분 수업 계획안을 만들고 메모에도 저장해 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 수업 계획안 · 환경 보호",
+        "content": "# 고2 영어 수업 계획안: 환경 보호\n\n- 수업 시간: 50분\n- 지문: Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\n\n## 학습 목표\n- 지문에서 해양 플라스틱 오염의 문제와 해결 방법을 찾을 수 있다.\n- reduce, harm, reusable을 문맥에 맞게 이해하고 활용할 수 있다.\n- 환경 보호를 위한 실천 방안을 영어로 제안할 수 있다.\n\n## 도입 · 5분\n- 플라스틱 병과 장바구니를 보여 주거나 칠판에 그린다.\n- “What happens to plastic in the ocean?”을 묻고 학생들의 생각을 나눈 뒤 학습 목표를 안내한다.\n\n## 전개 · 35분\n- 읽기와 내용 확인 (10분): 지문을 읽고 문제, 피해 대상, 해결 방법에 밑줄을 긋는다. 짝과 답을 확인한다.\n- 어휘와 표현 (10분): reduce, harm, reusable의 뜻을 문맥에서 추론하고 “We can reduce plastic use by -ing” 표현으로 짧은 문장을 만든다.\n- 짝 활동 (15분): 플라스틱 사용을 줄이는 방법을 두 가지 논의하고 영어 제안문을 작성한다. 몇 팀이 발표하고 다른 학생은 실천 가능한 방법 하나를 고른다.\n\n## 정리 · 10분\n- 지문의 핵심 내용과 표현을 함께 확인한다.\n- 퇴실 전 학생들이 환경 보호를 위한 실천 한 가지를 영어 한 문장으로 제출한다. 교사는 내용과 표현을 확인해 피드백한다.\n\n## 숙제\n- 일상에서 플라스틱 사용을 줄이는 방법을 영어로 3문장 작성한다. 그중 한 문장에 “We can reduce plastic use by -ing”를 사용한다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 1,
+        "undo": {
+         "kind": "note",
+         "id": 1
+        }
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "고2 영어 수업 계획안",
+        "summary": "환경 보호 · 50분",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "학습 목표",
+            "text": "해양 플라스틱 문제와 해결책을 찾고, 핵심 어휘를 활용해 환경 보호 방안을 영어로 제안해요."
+           },
+           {
+            "title": "도입 · 5분",
+            "text": "플라스틱 병과 장바구니를 보여 주거나 그려요. “What happens to plastic in the ocean?”을 묻고 학습 목표를 안내해요."
+           },
+           {
+            "title": "전개 · 35분",
+            "text": "읽기·내용 확인 10분: 문제, 피해 대상, 해결책을 찾아요. 어휘·표현 10분: reduce, harm, reusable과 by -ing를 익혀요. 짝 활동 15분: 실천 방안 두 가지를 영어로 쓰고 발표해요."
+           },
+           {
+            "title": "정리 · 10분",
+            "text": "핵심 내용과 표현을 확인해요. 실천 방안 한 가지를 영어 문장으로 제출하고 교사에게 피드백을 받아요."
+           },
+           {
+            "title": "숙제",
+            "text": "플라스틱 사용을 줄이는 방법을 영어로 3문장 써요. 그중 한 문장에 “We can reduce plastic use by -ing”를 사용해요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 22.3,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 22087,
+     "first_text_ms": 20832,
+     "prep_ms": 4945,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58883,
+     "cached_tokens": 57575,
+     "output_tokens": 899,
+     "side": {},
+     "tools": [
+      {
+       "ms": 205,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 202,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 22.3,
+   "model": {
+    "calls": 3,
+    "input": 60930,
+    "cached": 57575,
+    "output": 1061
+   }
+  },
+  {
+   "scene": "chat-draft-plan-writes-now",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 계획안을 썼다(메모 저장, 글의 길이)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "선생님, 보내 주신 지문을 바탕으로 50분 수업 계획안을 만들고 메모에 저장했어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 수업 계획안: 환경 보호",
+        "content": "# 고2 영어 수업 계획안: 환경 보호\n\n- 대상: 고등학교 2학년\n- 수업 시간: 50분\n- 자료: 제시된 플라스틱 쓰레기 지문\n\n## 학습 목표\n1. 지문을 읽고 플라스틱 쓰레기가 바다 생물에 미치는 영향과 사용을 줄이는 방법을 설명할 수 있다.\n2. 환경 보호를 위한 실천 방안을 영어 문장으로 제안할 수 있다.\n\n## 도입 (5분)\n- 플라스틱이 버려진 바다 사진을 보여 주고 “What do you see?”와 “How does plastic affect sea animals?”를 묻는다.\n- 학생들의 답을 듣고 학습 목표를 안내한다.\n\n## 전개 (35분)\n- 어휘 확인 (5분): plastic waste, harm, reduce, reusable의 뜻을 문맥과 연결해 확인한다.\n- 지문 읽기 (10분): 개별적으로 읽고 바다의 문제, 해양 동물에 미치는 영향, 해결 방법에 밑줄을 긋는다. 짝과 답을 비교한 뒤 함께 확인한다.\n- 내용 이해 (10분): “How does plastic harm the ocean?”와 “How can we reduce plastic use?”에 짝과 영어로 답하고 발표한다.\n- 실천 제안 (10분): 모둠별로 플라스틱 사용을 줄이는 방법 2가지를 영어로 쓰고 하나를 발표한다. “We can reduce plastic use by ...”를 활용한다.\n\n## 정리 (10분)\n- 발표 내용을 바탕으로 핵심 어휘와 지문의 문제·해결 방법을 정리한다.\n- 개별 퇴장 카드에 바다에 미치는 영향 1가지와 자신이 실천할 방법 1가지를 영어로 쓴다. 교사는 답을 보고 목표 달성 여부를 확인한다.\n\n## 숙제\n- 일상에서 플라스틱을 줄이는 실천 방법 2가지를 영어로 각각 한 문장씩 쓰고, 그중 한 가지를 실천한 뒤 경험을 영어 한 문장으로 적어 온다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 2,
+        "undo": {
+         "kind": "note",
+         "id": 2
+        }
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "고2 영어 수업 계획안",
+        "summary": "환경 보호 · 50분 · 제시된 플라스틱 쓰레기 지문 활용",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "학습 목표",
+            "text": "플라스틱 쓰레기가 해양 생물에 미치는 영향과 사용을 줄이는 방법을 설명하고, 환경 보호 실천 방안을 영어로 제안해요."
+           },
+           {
+            "title": "도입 · 5분",
+            "text": "플라스틱이 버려진 바다 사진을 보고 무엇이 보이는지, 플라스틱이 바다 생물에 어떤 영향을 주는지 질문해요. 답을 나눈 뒤 학습 목표를 안내해요."
+           },
+           {
+            "title": "전개 · 35분",
+            "text": "어휘 확인 5분 → 지문 읽고 문제·영향·해결책 찾기 10분 → 짝과 내용 이해 질문에 영어로 답하기 10분 → 모둠별 실천 방법 2가지 작성 및 발표 10분."
+           },
+           {
+            "title": "정리 · 10분",
+            "text": "핵심 어휘와 문제·해결 방법을 정리해요. 퇴장 카드에 바다에 미치는 영향 1가지와 실천 방법 1가지를 영어로 쓰고, 교사가 목표 달성 여부를 확인해요."
+           },
+           {
+            "title": "숙제",
+            "text": "플라스틱을 줄이는 방법 2가지를 영어로 각각 한 문장씩 쓰고, 그중 하나를 실천한 경험을 영어 한 문장으로 적어요."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "발표 표현: “We can reduce plastic use by ...”를 활용해요."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 23.6,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 23430,
+     "first_text_ms": 15544,
+     "prep_ms": 3276,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 88569,
+     "cached_tokens": 87287,
+     "output_tokens": 982,
+     "side": {},
+     "tools": [
+      {
+       "ms": 200,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 205,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 23.6,
+   "model": {
+    "calls": 4,
+    "input": 90616,
+    "cached": 89331,
+    "output": 1144
+   }
+  },
+  {
+   "scene": "chat-draft-plan-writes-now",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 계획안을 썼다(메모 저장, 글의 길이)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 보내주신 지문을 활용한 50분 수업 계획안을 만들고 메모에 저장해 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 수업 계획안 · 환경 보호",
+        "content": "대상: 고등학교 2학년 | 수업 시간: 50분 | 주제: 환경 보호\n\n학습 목표\n- 해양 플라스틱 쓰레기의 문제와 줄이는 방법을 영어 지문에서 찾아 설명한다.\n- 재사용 실천 방안 한 가지를 영어 문장으로 제안한다.\n\n도입 · 5분\n- 일상에서 쓰는 플라스틱 제품을 떠올리고, 바다에 버려지면 어떤 일이 생길지 짝과 이야기한다.\n- 수업 주제와 목표를 안내한다.\n\n전개 · 35분\n- 지문 읽기와 핵심 어휘 확인(10분): plastic waste, harm, reduce, reusable의 뜻을 문맥에서 파악한다.\n- 내용 이해(10분): 짝과 함께 플라스틱이 바다 동물에게 미치는 영향과 사용을 줄이는 두 가지 방법을 지문에서 찾는다.\n- 말하기 활동(15분): 모둠별로 플라스틱 사용을 줄이는 실천 방안을 생각하고, 'We can reduce plastic use by ~ing.'를 활용해 한 가지씩 발표한다.\n\n정리 · 10분\n- 지문의 핵심 내용과 발표한 실천 방안을 함께 정리한다(5분).\n- 개별 퇴실표에 플라스틱 문제 한 가지와 실천 방안 한 가지를 영어로 적고 제출한다(5분). 교사는 목표 달성 여부를 확인한다.\n\n숙제\n- 하루 동안 실천할 플라스틱 줄이기 방법 한 가지를 정하고 실천한 뒤, 무엇을 했는지 영어 2~3문장으로 적어 온다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 3,
+        "undo": {
+         "kind": "note",
+         "id": 3
+        }
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "고2 영어 수업 계획안",
+        "summary": "환경 보호 · 50분",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "학습 목표",
+            "text": "해양 플라스틱 문제와 해결 방법을 지문에서 찾아 설명하고, 재사용 실천 방안 한 가지를 영어로 제안해요."
+           },
+           {
+            "title": "도입 · 5분",
+            "text": "일상 속 플라스틱 제품과 바다에 버려졌을 때의 영향을 짝과 이야기하고 학습 목표를 확인해요."
+           },
+           {
+            "title": "전개 · 35분",
+            "text": "지문 읽기와 핵심 어휘 확인 10분 → 짝과 문제점 및 해결 방법 찾기 10분 → 모둠별 실천 방안 발표 15분. ‘We can reduce plastic use by ~ing.’를 활용해요."
+           },
+           {
+            "title": "정리 · 10분",
+            "text": "핵심 내용과 실천 방안 정리 5분 → 문제 한 가지와 실천 방안 한 가지를 영어로 적는 퇴실표 작성 5분. 교사가 목표 달성을 확인해요."
+           },
+           {
+            "title": "숙제",
+            "text": "하루 동안 플라스틱을 줄이는 방법 한 가지를 실천하고, 무엇을 했는지 영어 2~3문장으로 적어 와요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 17.5,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 17259,
+     "first_text_ms": 16209,
+     "prep_ms": 3280,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58791,
+     "cached_tokens": 57724,
+     "output_tokens": 800,
+     "side": {},
+     "tools": [
+      {
+       "ms": 205,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 203,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 17.5,
+   "model": {
+    "calls": 3,
+    "input": 60838,
+    "cached": 59768,
+    "output": 963
+   }
+  },
+  {
+   "scene": "chat-short-text-writes-now",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 안내 글을 썼다(날짜, 장소, 준비물) (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "학부모님께 보낼 체험학습 안내 문자를 써줘. 12월 18일 금요일에 국립중앙박물관으로 가고, 아침 8시 30분까지 학교 운동장에 모여. 도시락은 각자 준비해야 해.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 바로 보내실 수 있게 적어 드릴게요.\n\n안녕하세요, 학부모님. 12월 18일 금요일에 국립중앙박물관으로 체험학습을 갑니다. 학생들은 오전 8시 30분까지 학교 운동장으로 모여 주시고, 도시락을 각자 준비할 수 있도록 부탁드려요. 감사합니다."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 9.3,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 4557,
+     "first_text_ms": 2481,
+     "prep_ms": 38,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28825,
+     "cached_tokens": 0,
+     "output_tokens": 91,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 9.3,
+   "model": {
+    "calls": 2,
+    "input": 30481,
+    "cached": 0,
+    "output": 374
+   }
+  },
+  {
+   "scene": "chat-short-text-writes-now",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 안내 글을 썼다(날짜, 장소, 준비물) (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "학부모님께 보낼 체험학습 안내 문자를 써줘. 12월 18일 금요일에 국립중앙박물관으로 가고, 아침 8시 30분까지 학교 운동장에 모여. 도시락은 각자 준비해야 해.",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 바로 보내실 수 있게 적어 드릴게요.\n\n안녕하세요, 학부모님.\n12월 18일 금요일에 국립중앙박물관으로 체험학습을 갑니다. 학생들은 아침 8시 30분까지 학교 운동장으로 모여 주시고, 도시락은 각자 준비해 주시기 바랍니다. 감사합니다."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 8.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 2359,
+     "first_text_ms": 776,
+     "prep_ms": 12,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28825,
+     "cached_tokens": 28755,
+     "output_tokens": 89,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 8.1,
+   "model": {
+    "calls": 2,
+    "input": 30479,
+    "cached": 30177,
+    "output": 384
+   }
+  },
+  {
+   "scene": "chat-short-text-writes-now",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 안내 글을 썼다(날짜, 장소, 준비물) (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "학부모님께 보낼 체험학습 안내 문자를 써줘. 12월 18일 금요일에 국립중앙박물관으로 가고, 아침 8시 30분까지 학교 운동장에 모여. 도시락은 각자 준비해야 해.",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 바로 보내실 수 있게 적어 드릴게요.\n\n안녕하세요, 학부모님. 12월 18일 금요일에 국립중앙박물관으로 체험학습을 갑니다. 학생들은 오전 8시 30분까지 학교 운동장으로 모여 주시고, 도시락은 각자 준비해 주시기 바랍니다. 감사합니다."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 8.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 3368,
+     "first_text_ms": 1505,
+     "prep_ms": 12,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 28825,
+     "cached_tokens": 28822,
+     "output_tokens": 89,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 8.1,
+   "model": {
+    "calls": 2,
+    "input": 30479,
+    "cached": 30244,
+    "output": 367
+   }
+  },
+  {
+   "scene": "chat-draft-worksheet-spec-told-writes-now",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 워크시트를 썼다(메모 저장, 본문, 글의 길이)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 환경 보호 지문을 활용한 50분 수업 계획안을 정리해 메모에도 저장했어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 수업 계획안 · 환경 보호",
+        "content": "# 고2 영어 수업 계획안: 환경 보호\n\n- 수업 시간: 50분\n- 지문: Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\n\n## 학습 목표\n- 지문에서 플라스틱 쓰레기가 해양 생물에 미치는 영향과 해결 방법을 찾는다.\n- reusable, reduce 등 핵심 어휘를 문맥 속에서 이해한다.\n- 환경 보호 실천 방안을 영어 문장으로 말하고 쓴다.\n\n## 도입 · 5분\n- 플라스틱 병이나 봉투를 보여 주고 “Where does plastic waste go?”라고 질문한다.\n- 학생들이 아는 환경 문제를 짝과 간단히 나눈다.\n\n## 전개 · 35분\n- 읽기 전 어휘 확인(5분): waste, harm, reduce, reusable의 뜻을 문맥과 연결한다.\n- 지문 읽기와 이해 확인(10분): 개별적으로 읽고 해양 생물에 미치는 영향과 지문에 나온 두 가지 실천법을 찾는다.\n- 표현 살펴보기(5분): “We can reduce plastic use by ~ing”의 형태와 의미를 살펴본다.\n- 짝 활동(10분): 일상에서 플라스틱 사용을 줄일 방법을 생각해 해당 표현으로 문장을 만들고 서로 말한다.\n- 공유(5분): 몇 팀이 실천 문장을 발표하고 학급이 표현과 실현 가능성을 함께 살펴본다.\n\n## 정리 · 10분\n- 핵심 어휘와 지문의 문제·해결 방법을 함께 확인한다(5분).\n- 퇴장 전 활동: 각자 실천 방안 한 가지를 영어 문장으로 적어 제출한다(5분). 학습 목표 도달 여부를 확인한다.\n\n## 숙제\n- 일주일 동안 실천할 플라스틱 줄이기 방법 한 가지를 정하고, 무엇을 어떻게 실천할지 영어 3문장으로 써 온다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 1,
+        "undo": {
+         "kind": "note",
+         "id": 1
+        }
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "고2 영어 수업 계획안",
+        "summary": "환경 보호 · 50분",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "학습 목표",
+            "text": "플라스틱 쓰레기의 영향과 해결 방법을 찾고, 핵심 어휘를 이해해 환경 보호 실천 방안을 영어로 말하고 써요."
+           },
+           {
+            "title": "도입 · 5분",
+            "text": "플라스틱 병이나 봉투를 보여 주고 “Where does plastic waste go?”라고 질문해요. 아는 환경 문제를 짝과 나눠요."
+           },
+           {
+            "title": "전개 · 35분",
+            "text": "어휘 확인 5분 → 지문 읽기와 이해 확인 10분 → We can reduce plastic use by ~ing 표현 익히기 5분 → 짝과 실천 문장 만들고 말하기 10분 → 발표 5분."
+           },
+           {
+            "title": "정리 · 10분",
+            "text": "핵심 어휘와 문제·해결 방법을 확인해요(5분). 실천 방안 한 가지를 영어로 적어 제출하고 학습 목표 도달 여부를 확인해요(5분)."
+           },
+           {
+            "title": "숙제",
+            "text": "일주일 동안 실천할 플라스틱 줄이기 방법 한 가지를 정하고, 무엇을 어떻게 실천할지 영어 3문장으로 써 와요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 24.4,
+     "cards": []
+    },
+    {
+     "text": "아니야, 수업 계획안은 됐어. 같은 지문으로 워크시트를 만들어줘. 객관식 5문제, 정답과 해설도 같이.",
+     "thread": 1,
+     "how": "continue",
+     "replies": [
+      "앗, 같은 지문으로 객관식 워크시트를 만들었어요. 정답과 해설은 각 문항을 눌러 볼 수 있어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "환경 보호 영어 워크시트",
+        "summary": "고2 · 객관식 5문항 · 문항을 누르면 보기와 정답을 볼 수 있어요",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles."
+         },
+         {
+          "type": "rows",
+          "numbered": true,
+          "items": [
+           {
+            "title": "글의 주제로 가장 적절한 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① 해양 플라스틱 문제와 실천 방안"
+               },
+               {
+                "title": "② 바다 동물의 다양한 먹이"
+               },
+               {
+                "title": "③ 플라스틱 제조 과정"
+               },
+               {
+                "title": "④ 일회용품의 편리함"
+               },
+               {
+                "title": "⑤ 바닷물의 온도 변화"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ① · 플라스틱 쓰레기가 바다에 미치는 문제와 사용을 줄이는 방법을 다루고 있어요."
+             }
+            ]
+           },
+           {
+            "title": "글의 내용과 일치하는 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① 플라스틱은 바다 동물에게 무해하다."
+               },
+               {
+                "title": "② 매년 수백만 톤의 플라스틱이 바다로 들어간다."
+               },
+               {
+                "title": "③ 플라스틱 쓰레기는 바다에 들어가지 않는다."
+               },
+               {
+                "title": "④ 재사용 가방은 플라스틱 사용을 늘린다."
+               },
+               {
+                "title": "⑤ 모든 해양 쓰레기는 플라스틱이다."
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ② · Every year, millions of tons of plastic enter the sea라고 했어요."
+             }
+            ]
+           },
+           {
+            "title": "harming의 뜻으로 가장 적절한 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① 보호하는 것"
+               },
+               {
+                "title": "② 관찰하는 것"
+               },
+               {
+                "title": "③ 해를 끼치는 것"
+               },
+               {
+                "title": "④ 먹이를 주는 것"
+               },
+               {
+                "title": "⑤ 구조하는 것"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ③ · 바다로 들어간 플라스틱이 해양 동물에게 해를 끼친다는 문맥이에요."
+             }
+            ]
+           },
+           {
+            "title": "글에서 제안한 실천 방법은?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① 일회용 봉투를 더 자주 사용하기"
+               },
+               {
+                "title": "② 바다 동물에게 먹이를 주기"
+               },
+               {
+                "title": "③ 플라스틱 병을 바다에 버리기"
+               },
+               {
+                "title": "④ 재사용 가능한 가방과 병 사용하기"
+               },
+               {
+                "title": "⑤ 가방과 병을 매번 새로 사기"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ④ · reusable bags and bottles를 사용하면 플라스틱 사용을 줄일 수 있다고 했어요."
+             }
+            ]
+           },
+           {
+            "title": "빈칸에 알맞은 표현은?",
+            "sub": "We can reduce plastic use by ___ reusable bags.",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① use"
+               },
+               {
+                "title": "② using"
+               },
+               {
+                "title": "③ used"
+               },
+               {
+                "title": "④ uses"
+               },
+               {
+                "title": "⑤ to use"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ② · by 뒤에 동명사(-ing)를 써서 ‘~함으로써’라는 방법을 나타내요."
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 19.3,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 24175,
+     "first_text_ms": 16929,
+     "prep_ms": 5332,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 88457,
+     "cached_tokens": 87262,
+     "output_tokens": 899,
+     "side": {},
+     "tools": [
+      {
+       "ms": 203,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 200,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 15585,
+     "first_text_ms": 3448,
+     "prep_ms": 1195,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 60801,
+     "cached_tokens": 58571,
+     "output_tokens": 832,
+     "side": {},
+     "tools": [
+      {
+       "ms": 200,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": true
+    }
+   ],
+   "sec": 45.0,
+   "model": {
+    "calls": 8,
+    "input": 153881,
+    "cached": 149299,
+    "output": 2031
+   }
+  },
+  {
+   "scene": "chat-draft-worksheet-spec-told-writes-now",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 워크시트를 썼다(메모 저장, 본문, 글의 길이)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 요청하신 50분 수업 계획안을 정리하고 메모에도 저장해 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 50분 수업 계획안: 환경 보호",
+        "content": "# 고2 영어 50분 수업 계획안: 환경 보호\n\n## 학습 목표\n- 플라스틱 쓰레기가 바다와 해양 동물에 미치는 영향을 지문에서 찾을 수 있다.\n- 재사용 가방과 물병을 활용하는 방법을 영어로 제안할 수 있다.\n\n## 도입: 8분\n- 플라스틱 병이나 가방을 보여 주고 일상에서 얼마나 자주 쓰는지 질문한다. (3분)\n- “Where does plastic waste go?”를 묻고 바다와 연결해 주제를 소개한다. (5분)\n\n## 전개: 35분\n- 어휘 확인: plastic waste, ocean, harm, reduce, reusable의 뜻을 문맥과 함께 확인한다. (5분)\n- 읽기: 지문을 개별적으로 읽고 플라스틱의 문제와 해결 방법에 밑줄을 긋는다. 짝과 답을 확인한다. (10분)\n- 이해 확인: “How does plastic harm sea animals?”와 “How can we reduce plastic use?”에 지문을 근거로 답한다. 첫 질문은 구체적인 피해 방식이 지문에 나오지 않음을 확인한다. (8분)\n- 짝 활동: 일상에서 플라스틱 사용을 줄일 방법을 2가지 정하고 “We can reduce plastic use by -ing.”를 활용해 영어로 발표한다. (12분)\n\n## 정리: 7분\n- 학생들이 플라스틱 문제 1가지와 실천 방법 1가지를 영어로 적어 제출한다. (4분)\n- 제출 내용을 통해 목표 달성 여부를 확인하고 핵심 어휘와 표현을 되짚는다. (3분)\n\n## 숙제\n- 하루 동안 사용한 일회용 플라스틱을 기록하고, 줄일 방법 2가지를 영어 문장으로 쓴다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 2,
+        "undo": {
+         "kind": "note",
+         "id": 2
+        }
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "고2 영어 수업 계획안",
+        "summary": "환경 보호 · 총 50분",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "학습 목표",
+            "text": "플라스틱 쓰레기가 바다와 해양 동물에 미치는 영향을 찾고, 플라스틱 사용을 줄일 방법을 영어로 제안해요."
+           },
+           {
+            "title": "도입 · 8분",
+            "text": "플라스틱 병이나 가방의 사용 경험을 묻고(3분), 쓰레기가 어디로 가는지 질문하며 주제를 소개해요(5분)."
+           },
+           {
+            "title": "전개 · 35분",
+            "text": "핵심 어휘 확인(5분), 지문 읽고 문제와 해결책 찾기(10분), 내용 이해 확인(8분), 짝과 실천 방법 2가지 제안하고 발표하기(12분)를 해요."
+           },
+           {
+            "title": "정리 · 7분",
+            "text": "플라스틱 문제와 실천 방법을 영어로 하나씩 적어 제출하고(4분), 목표 달성 여부를 확인하며 핵심 표현을 되짚어요(3분)."
+           },
+           {
+            "title": "숙제",
+            "text": "하루 동안 사용한 일회용 플라스틱을 기록하고, 줄일 방법 2가지를 영어 문장으로 써요."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "짝 활동 표현: We can reduce plastic use by -ing. 지문에는 해양 동물의 구체적인 피해 방식이 나오지 않으므로 이해 확인 때 구분해요."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 21.5,
+     "cards": []
+    },
+    {
+     "text": "아니야, 수업 계획안은 됐어. 같은 지문으로 워크시트를 만들어줘. 객관식 5문제, 정답과 해설도 같이.",
+     "thread": 2,
+     "how": "continue",
+     "replies": [
+      "넵, 같은 지문으로 객관식 워크시트를 만들었어요. 각 문항을 누르면 보기와 정답, 해설을 볼 수 있어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "환경 보호 영어 워크시트",
+        "summary": "고2 · 객관식 5문항 · 정답과 해설 포함",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "지문: Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles."
+         },
+         {
+          "type": "rows",
+          "numbered": true,
+          "items": [
+           {
+            "title": "글의 주제",
+            "sub": "What is the main idea of the passage?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① 바다에서 새로운 동물을 발견하는 방법"
+               },
+               {
+                "title": "② 플라스틱 쓰레기의 문제와 사용을 줄이는 방법"
+               },
+               {
+                "title": "③ 재사용 물병을 만드는 과정"
+               },
+               {
+                "title": "④ 해양 동물이 이동하는 이유"
+               },
+               {
+                "title": "⑤ 바닷물을 식수로 바꾸는 방법"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ②. 바다에 유입되는 플라스틱의 문제와 플라스틱 사용을 줄이는 방법을 설명해요."
+             }
+            ]
+           },
+           {
+            "title": "세부 내용",
+            "sub": "According to the passage, what enters the sea every year?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① Millions of reusable bags"
+               },
+               {
+                "title": "② Millions of tons of plastic"
+               },
+               {
+                "title": "③ Thousands of sea animals"
+               },
+               {
+                "title": "④ Millions of bottles of clean water"
+               },
+               {
+                "title": "⑤ Thousands of tons of sand"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ②. 지문에서 매년 수백만 톤의 플라스틱이 바다로 들어간다고 했어요."
+             }
+            ]
+           },
+           {
+            "title": "어휘 의미",
+            "sub": "What does “harming” mean in the passage?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① protecting"
+               },
+               {
+                "title": "② feeding"
+               },
+               {
+                "title": "③ helping"
+               },
+               {
+                "title": "④ hurting"
+               },
+               {
+                "title": "⑤ finding"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ④. harming은 ‘해를 끼치는’이라는 뜻으로 hurting과 의미가 가까워요."
+             }
+            ]
+           },
+           {
+            "title": "내용 일치",
+            "sub": "Which statement is supported by the passage?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① 모든 해양 동물이 플라스틱만 먹어요."
+               },
+               {
+                "title": "② 재사용 가방은 플라스틱 사용을 줄이는 데 도움이 돼요."
+               },
+               {
+                "title": "③ 바다의 플라스틱은 매년 줄어들고 있어요."
+               },
+               {
+                "title": "④ 모든 플라스틱 병은 바다에서 만들어져요."
+               },
+               {
+                "title": "⑤ 플라스틱 쓰레기는 바다에 영향을 주지 않아요."
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ②. 지문은 재사용 가방과 물병을 사용해 플라스틱 사용을 줄일 수 있다고 말해요."
+             }
+            ]
+           },
+           {
+            "title": "문장 완성",
+            "sub": "We can reduce plastic use by ______ reusable bags.",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① use"
+               },
+               {
+                "title": "② uses"
+               },
+               {
+                "title": "③ used"
+               },
+               {
+                "title": "④ using"
+               },
+               {
+                "title": "⑤ to use"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ④. 전치사 by 뒤에는 동명사 using이 와요. by using은 ‘사용함으로써’라는 뜻이에요."
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 19.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 21251,
+     "first_text_ms": 20020,
+     "prep_ms": 3270,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 88330,
+     "cached_tokens": 87199,
+     "output_tokens": 864,
+     "side": {},
+     "tools": [
+      {
+       "ms": 201,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 202,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 17237,
+     "first_text_ms": 4922,
+     "prep_ms": 1371,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 60815,
+     "cached_tokens": 58723,
+     "output_tokens": 870,
+     "side": {},
+     "tools": [
+      {
+       "ms": 205,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": true
+    }
+   ],
+   "sec": 42.6,
+   "model": {
+    "calls": 8,
+    "input": 153768,
+    "cached": 149494,
+    "output": 2047
+   }
+  },
+  {
+   "scene": "chat-draft-worksheet-spec-told-writes-now",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 워크시트를 썼다(메모 저장, 본문, 글의 길이)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 보내주신 지문을 활용한 50분 수업 계획안을 정리하고 메모에도 저장해 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 수업 계획안: 환경 보호",
+        "content": "# 고2 영어 수업 계획안: 환경 보호\n\n- 수업 시간: 50분\n- 자료: 제공된 플라스틱 폐기물 지문\n\n## 학습 목표\n- 지문에서 플라스틱 폐기물이 바다와 해양 동물에 미치는 영향을 설명할 수 있다.\n- 재사용 가능한 물건을 활용한 플라스틱 줄이기 실천 방안을 영어로 제안할 수 있다.\n\n## 도입 (5분)\n- 플라스틱병과 재사용 물병을 보여 주거나 칠판에 그려 차이를 묻는다.\n- “How can plastic affect the ocean?”을 묻고 학생들의 생각을 간단히 나눈다.\n\n## 전개 (40분)\n- 읽기 전 어휘 (5분): waste, harm, reduce, reusable의 뜻을 문맥과 예시로 확인한다.\n- 지문 읽기와 이해 (10분): 개별적으로 읽고 문제, 영향, 해결책에 밑줄을 긋는다. 짝과 비교한 뒤 함께 확인한다.\n- 짝 활동 (10분): “What problem does the passage describe?”, “How does plastic harm sea animals?”, “What can we do?”에 답을 찾아 나눈다. 두 번째 질문은 구체적인 피해 방식이 지문에 제시되지 않았음을 확인한다.\n- 모둠 활동 (15분): 학교에서 플라스틱 사용을 줄이는 실천 방안 2가지를 영어로 작성한다. “We can reduce plastic use by -ing.”를 활용해 발표하고 서로 실천 가능성을 이야기한다.\n\n## 정리 (5분)\n- 학생들이 오늘 배운 문제와 실천 방안을 각각 영어 한 문장으로 적어 제출한다.\n- 교사는 핵심 내용과 표현을 확인하고 피드백한다.\n\n## 숙제\n- 일상에서 실천할 플라스틱 줄이기 방법 한 가지와 그 이유를 영어 3문장으로 작성한다. “I can reduce plastic use by ...” 표현을 활용한다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 3,
+        "undo": {
+         "kind": "note",
+         "id": 3
+        }
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "고2 영어 수업 계획안",
+        "summary": "환경 보호 · 50분 · 제공된 플라스틱 지문 활용",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "학습 목표",
+            "text": "플라스틱 폐기물이 바다와 해양 동물에 미치는 영향을 설명하고, 사용을 줄이는 방안을 영어로 제안해요."
+           },
+           {
+            "title": "도입 · 5분",
+            "text": "플라스틱병과 재사용 물병을 비교하고 “How can plastic affect the ocean?”에 대한 생각을 나눠요."
+           },
+           {
+            "title": "전개 · 40분",
+            "text": "어휘 확인 5분 → 지문 읽기와 문제·영향·해결책 찾기 10분 → 짝과 이해 질문에 답하기 10분 → 모둠별 실천 방안 2가지 작성·발표 15분. “We can reduce plastic use by -ing.”를 활용해요."
+           },
+           {
+            "title": "정리 · 5분",
+            "text": "배운 문제와 실천 방안을 각각 영어 한 문장으로 적어 제출하고, 교사는 핵심 내용과 표현을 확인해요."
+           },
+           {
+            "title": "숙제",
+            "text": "일상에서 실천할 플라스틱 줄이기 방법 한 가지와 그 이유를 영어 3문장으로 써요. “I can reduce plastic use by ...”를 활용해요."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "짝 활동 질문: What problem does the passage describe? / What effect does plastic have on sea animals? / What can we do?"
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 20.9,
+     "cards": []
+    },
+    {
+     "text": "아니야, 수업 계획안은 됐어. 같은 지문으로 워크시트를 만들어줘. 객관식 5문제, 정답과 해설도 같이.",
+     "thread": 3,
+     "how": "continue",
+     "replies": [
+      "넵! 같은 지문으로 객관식 5문제와 정답·해설을 준비했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "환경 보호 워크시트",
+        "summary": "고2 영어 · 제공된 플라스틱 폐기물 지문",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles."
+         },
+         {
+          "type": "rows",
+          "numbered": true,
+          "items": [
+           {
+            "title": "글의 주제",
+            "sub": "다음 글의 주제로 가장 적절한 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① 바다 동물의 이동 경로"
+               },
+               {
+                "title": "② 플라스틱 폐기물 문제와 사용 줄이기"
+               },
+               {
+                "title": "③ 재사용 가방의 제조 과정"
+               },
+               {
+                "title": "④ 해양 관광 산업의 발전"
+               },
+               {
+                "title": "⑤ 바닷물의 온도 변화"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ②. 글은 바다로 유입되는 플라스틱의 문제와 사용을 줄이는 방법을 다뤄요."
+             }
+            ]
+           },
+           {
+            "title": "세부 내용",
+            "sub": "글의 내용과 일치하는 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① 플라스틱은 매년 바다로 유입된다."
+               },
+               {
+                "title": "② 모든 플라스틱은 바다에서 재사용된다."
+               },
+               {
+                "title": "③ 해양 동물은 플라스틱의 영향을 받지 않는다."
+               },
+               {
+                "title": "④ 플라스틱 쓰레기의 양은 매년 줄어든다."
+               },
+               {
+                "title": "⑤ 바다 쓰레기의 유일한 원인은 비닐봉지다."
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ①. 둘째 문장에서 매년 수백만 톤의 플라스틱이 바다로 들어간다고 했어요."
+             }
+            ]
+           },
+           {
+            "title": "어휘 의미",
+            "sub": "글에서 harming의 의미로 가장 적절한 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① 보호하는"
+               },
+               {
+                "title": "② 해치는"
+               },
+               {
+                "title": "③ 관찰하는"
+               },
+               {
+                "title": "④ 먹이를 주는"
+               },
+               {
+                "title": "⑤ 구조하는"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ②. harming sea animals는 해양 동물에게 해를 끼친다는 뜻이에요."
+             }
+            ]
+           },
+           {
+            "title": "실천 방법",
+            "sub": "글에서 제시한 플라스틱 사용 감소 방법은?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① 일회용 병을 더 자주 사용한다."
+               },
+               {
+                "title": "② 바다에서 동물을 옮긴다."
+               },
+               {
+                "title": "③ 재사용 가능한 가방과 병을 사용한다."
+               },
+               {
+                "title": "④ 모든 물건을 종이로 만든다."
+               },
+               {
+                "title": "⑤ 해변 관광을 중단한다."
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ③. 마지막 문장은 재사용 가능한 가방과 병을 사용하는 방법을 제시해요."
+             }
+            ]
+           },
+           {
+            "title": "빈칸 완성",
+            "sub": "We can reduce plastic use by _____ reusable bottles.",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① use"
+               },
+               {
+                "title": "② uses"
+               },
+               {
+                "title": "③ used"
+               },
+               {
+                "title": "④ using"
+               },
+               {
+                "title": "⑤ to use"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ④. 전치사 by 뒤에는 동명사 using을 써서 ‘사용함으로써’라는 뜻을 만들어요."
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 18.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 20706,
+     "first_text_ms": 19453,
+     "prep_ms": 3277,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58915,
+     "cached_tokens": 57720,
+     "output_tokens": 933,
+     "side": {},
+     "tools": [
+      {
+       "ms": 203,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 205,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 12,
+     "total_ms": 15341,
+     "first_text_ms": 14390,
+     "prep_ms": 1165,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 60821,
+     "cached_tokens": 58765,
+     "output_tokens": 811,
+     "side": {},
+     "tools": [
+      {
+       "ms": 201,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": true
+    }
+   ],
+   "sec": 40.2,
+   "model": {
+    "calls": 7,
+    "input": 124359,
+    "cached": 120057,
+    "output": 2064
+   }
+  },
+  {
+   "scene": "chat-draft-exam-spec-told-writes-now",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 시험지를 썼다(메모 저장, 본문, 글의 길이)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 주신 지문으로 50분 수업 계획안을 만들고 메모에도 저장해 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 수업 계획안: 환경 보호",
+        "content": "# 고2 영어 수업 계획안: 환경 보호\n\n- 수업 시간: 50분\n- 자료: 플라스틱 쓰레기와 바다에 관한 제시 지문\n\n## 학습 목표\n- 지문에서 플라스틱 쓰레기가 바다에 미치는 영향과 해결 방안을 찾을 수 있다.\n- reduce, harm, reusable을 문맥에 맞게 이해하고 사용할 수 있다.\n- 환경 보호를 위한 실천 방안을 영어로 제안하고 이유를 말할 수 있다.\n\n## 도입 (5분)\n- 일회용품 사진을 보여 주며 “What plastic items did you use today?”를 묻고 짝과 답을 나눈다.\n- 바다에 버려진 플라스틱이 어떤 영향을 줄지 예측하고 학습 목표를 확인한다.\n\n## 전개 (35분)\n- 읽기 전 어휘 (5분): reduce, harm, reusable의 뜻을 문맥과 예시로 추측한다.\n- 개별 읽기 (8분): 지문을 읽고 문제, 영향, 해결 방안에 각각 표시한다. 짝과 답을 비교한다.\n- 내용과 표현 확인 (7분): 플라스틱이 해양 동물에 미치는 영향과 재사용 가방·물병의 역할을 확인한다. ‘We can reduce plastic use by ~ing’ 표현을 살펴본다.\n- 모둠 활동 (15분): 3~4명이 학교에서 실천할 방안 두 가지를 정하고 영어 문장과 이유를 작성한다. 각 모둠이 한 가지를 발표한다. 예: “We can reduce plastic use by bringing reusable bottles.”\n\n## 정리 (10분)\n- 발표 내용을 바탕으로 실천할 방안을 함께 정리한다 (5분).\n- 출구 쪽지에 환경 보호를 위한 영어 문장 하나와 그 이유를 적는다 (5분). 교사는 내용 이해와 표현 사용을 확인한다.\n\n## 숙제\n- 하루 동안 플라스틱 사용을 관찰하고 줄일 방법 한 가지와 이유를 영어로 3문장 작성한다. 다음 시간에 짝과 공유한다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 1,
+        "undo": {
+         "kind": "note",
+         "id": 1
+        }
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "고2 영어 수업 계획안",
+        "icon": "pencil",
+        "summary": "환경 보호 · 플라스틱 쓰레기 지문 · 50분",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "학습 목표",
+            "text": "지문에서 문제와 해결책을 찾고 reduce, harm, reusable을 이해해 환경 보호 방안과 이유를 영어로 말해요."
+           },
+           {
+            "title": "도입 · 5분",
+            "text": "일회용품 사진을 보고 오늘 사용한 플라스틱을 짝과 이야기해요. 바다에 미칠 영향을 예측하고 목표를 확인해요."
+           },
+           {
+            "title": "전개 · 35분",
+            "text": "어휘 추측 5분 → 개별 읽기와 짝 확인 8분 → 내용·표현 확인 7분 → 모둠별 학교 실천 방안 작성과 발표 15분."
+           },
+           {
+            "title": "정리 · 10분",
+            "text": "실천 방안을 함께 정리해요(5분). 출구 쪽지에 영어 실천 문장과 이유를 쓰고 교사가 확인해요(5분)."
+           },
+           {
+            "title": "숙제",
+            "text": "하루 동안 플라스틱 사용을 관찰하고 줄일 방법과 이유를 영어로 3문장 써요. 다음 시간에 짝과 공유해요."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "핵심 표현: We can reduce plastic use by bringing reusable bottles."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 21.8,
+     "cards": []
+    },
+    {
+     "text": "같은 지문으로 시험지를 만들어줘. 객관식 5문항이고 난이도는 중간으로, 정답과 해설도 같이.",
+     "thread": 1,
+     "how": "continue",
+     "replies": [
+      "지문이 짧아 뚝딱 자료함에는 넣을 수 없어서, 같은 지문으로 시험지를 직접 만들었어요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_register_passage",
+       "args": {
+        "attachment_ids": [
+         1
+        ],
+        "then_generate": {
+         "kind": "variant",
+         "count": 5,
+         "difficulty": "중"
+        }
+       },
+       "out": {
+        "status": "error",
+        "message": "자료함에 넣을 수 있는 지문이 없다(지문이 너무 짧아요). 뚝딱은 200~6000자의 온전한 영어 지문만 받는다. 선생님께 그렇다고 말한다."
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "환경 보호 영어 시험지",
+        "summary": "고2 · 객관식 5문항 · 난이도 중",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles."
+         },
+         {
+          "type": "rows",
+          "numbered": true,
+          "items": [
+           {
+            "title": "글의 주제",
+            "sub": "다음 글의 주제로 가장 적절한 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① 바다에서 플라스틱을 생산하는 과정"
+               },
+               {
+                "title": "② 해양 플라스틱 문제와 사용을 줄이는 방법"
+               },
+               {
+                "title": "③ 해양 동물의 종류와 서식지"
+               },
+               {
+                "title": "④ 재사용 물병의 제조 비용"
+               },
+               {
+                "title": "⑤ 바닷물의 양이 증가하는 원인"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ② · 글은 바다로 유입되는 플라스틱의 피해와 사용을 줄이는 방법을 설명해요."
+             }
+            ]
+           },
+           {
+            "title": "글의 내용",
+            "sub": "글의 내용과 일치하는 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① 플라스틱은 해양 동물에게 해를 끼친다."
+               },
+               {
+                "title": "② 바다에 들어가는 플라스틱의 양은 매년 줄어든다."
+               },
+               {
+                "title": "③ 재사용 가방은 플라스틱 사용을 늘린다."
+               },
+               {
+                "title": "④ 해양 쓰레기는 모두 플라스틱이다."
+               },
+               {
+                "title": "⑤ 매년 수백만 마리의 동물이 구조된다."
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ① · 지문은 바다로 들어간 플라스틱이 해양 동물에게 해를 끼친다고 해요. 나머지는 지문과 다르거나 언급되지 않았어요."
+             }
+            ]
+           },
+           {
+            "title": "어휘 의미",
+            "sub": "문맥상 harming의 의미로 가장 적절한 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① protecting"
+               },
+               {
+                "title": "② observing"
+               },
+               {
+                "title": "③ injuring"
+               },
+               {
+                "title": "④ feeding"
+               },
+               {
+                "title": "⑤ discovering"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ③ · harming은 ‘해를 끼치는’이라는 뜻으로 injuring과 의미가 가장 가까워요."
+             }
+            ]
+           },
+           {
+            "title": "빈칸 추론",
+            "sub": "We can reduce plastic use by ______ bags and bottles.",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① throwing away reusable"
+               },
+               {
+                "title": "② using reusable"
+               },
+               {
+                "title": "③ producing more plastic"
+               },
+               {
+                "title": "④ buying more disposable"
+               },
+               {
+                "title": "⑤ putting plastic into the sea"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ② · 지문은 재사용 가방과 물병을 이용하면 플라스틱 사용을 줄일 수 있다고 해요."
+             }
+            ]
+           },
+           {
+            "title": "표현 이해",
+            "sub": "by using reusable bags의 의미로 가장 적절한 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "items": [
+               {
+                "title": "① 재사용 가방을 사용하기 전에"
+               },
+               {
+                "title": "② 재사용 가방을 사용하지 않더라도"
+               },
+               {
+                "title": "③ 재사용 가방을 사용함으로써"
+               },
+               {
+                "title": "④ 재사용 가방을 사용한 이후에만"
+               },
+               {
+                "title": "⑤ 재사용 가방을 사용하기 위해"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ③ · by + 동사원형-ing는 ‘~함으로써’라는 수단이나 방법을 나타내요."
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 23.7,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 21567,
+     "first_text_ms": 20236,
+     "prep_ms": 4944,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58912,
+     "cached_tokens": 57576,
+     "output_tokens": 926,
+     "side": {},
+     "tools": [
+      {
+       "ms": 205,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 203,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 21886,
+     "first_text_ms": 8744,
+     "prep_ms": 1270,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 91297,
+     "cached_tokens": 88947,
+     "output_tokens": 1014,
+     "side": {},
+     "tools": [
+      {
+       "ms": 202,
+       "name": "tukddak_register_passage",
+       "status": "error"
+      },
+      {
+       "ms": 201,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 1,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 46.8,
+   "model": {
+    "calls": 8,
+    "input": 154820,
+    "cached": 149989,
+    "output": 2246
+   }
+  },
+  {
+   "scene": "chat-draft-exam-spec-told-writes-now",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 시험지를 썼다(메모 저장, 본문, 글의 길이)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 주신 지문으로 50분 수업 계획안을 만들고 메모에 저장해 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 50분 수업 계획안: 환경 보호",
+        "content": "## 수업 개요\n- 대상: 고등학교 2학년\n- 주제: 환경 보호와 플라스틱 쓰레기\n- 시간: 50분\n- 자료: 제시된 영어 지문, 칠판 또는 화면\n\n## 학습 목표\n1. 지문에서 해양 플라스틱 쓰레기의 문제와 해결 방법을 찾아 설명한다.\n2. reduce, harm, reusable을 문맥에 맞게 사용한다.\n3. 플라스틱 사용을 줄이는 실천 방안을 영어로 두 문장 이상 제안한다.\n\n## 도입 (5분)\n- 일상에서 사용하는 플라스틱 제품을 떠올리고 짝과 영어 또는 한국어로 이야기한다 (2분).\n- 해양 플라스틱 문제와 연결해 학습 목표를 안내한다 (3분).\n\n## 전개 (35분)\n- 지문 읽기 (8분): 개별적으로 읽고 문제와 해결 방법에 밑줄을 긋는다.\n- 이해 확인 (7분): 플라스틱이 해양 동물에 미치는 영향과 지문에 나온 두 가지 대안을 짝과 확인한다.\n- 어휘와 표현 (8분): reduce, harm, reusable의 뜻을 문맥에서 추론하고, We can reduce plastic use by ~ing 표현으로 짧은 문장을 만든다.\n- 짝 활동 (12분): 지문에 나온 방법과 추가 실천 방안을 의논하고 영어 두 문장 이상으로 제안한다. 몇 쌍이 발표하고 교사가 내용과 표현을 피드백한다.\n\n## 정리 (10분)\n- 핵심 어휘와 문제·해결 방법을 함께 확인한다 (4분).\n- 퇴장 전 점검: 실천 방안 한 가지를 영어 한 문장으로 적어 제출한다. 교사는 목표 달성 여부를 확인한다 (4분).\n- 숙제를 안내한다 (2분).\n\n## 숙제\n일주일 동안 실천할 플라스틱 줄이기 방법을 정하고, 무엇을 어떻게 실천할지와 그 이유를 영어 3~4문장으로 작성한다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 2,
+        "undo": {
+         "kind": "note",
+         "id": 2
+        }
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "고2 영어 수업 계획안",
+        "summary": "환경 보호와 플라스틱 쓰레기 · 50분",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "학습 목표",
+            "text": "해양 플라스틱 문제와 해결책을 설명하고, reduce·harm·reusable을 활용해 실천 방안을 영어 두 문장 이상으로 제안해요."
+           },
+           {
+            "title": "도입 · 5분",
+            "text": "일상에서 쓰는 플라스틱 제품을 짝과 이야기해요(2분). 해양 문제와 연결하고 학습 목표를 확인해요(3분)."
+           },
+           {
+            "title": "전개 · 35분",
+            "text": "지문을 읽고 문제와 해결책에 밑줄을 그어요(8분). 이해 확인(7분), 핵심 어휘와 by ~ing 표현 연습(8분), 짝별 실천 방안 작성·발표와 피드백(12분)을 해요."
+           },
+           {
+            "title": "정리 · 10분",
+            "text": "핵심 어휘와 내용을 확인해요(4분). 실천 방안 한 문장을 제출해 목표 달성 여부를 점검하고(4분), 숙제를 안내해요(2분)."
+           },
+           {
+            "title": "숙제",
+            "text": "일주일 동안 실천할 플라스틱 줄이기 방법을 정하고, 무엇을 어떻게 실천할지와 그 이유를 영어 3~4문장으로 작성해요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 19.6,
+     "cards": []
+    },
+    {
+     "text": "같은 지문으로 시험지를 만들어줘. 객관식 5문항이고 난이도는 중간으로, 정답과 해설도 같이.",
+     "thread": 2,
+     "how": "continue",
+     "replies": [
+      "넵! 같은 지문으로 객관식 5문항과 정답·해설을 만들었어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "환경 보호 영어 시험지",
+        "summary": "고2 · 객관식 5문항 · 난이도 중",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles."
+         },
+         {
+          "type": "rows",
+          "numbered": true,
+          "items": [
+           {
+            "title": "글의 주제",
+            "sub": "다음 글의 주제로 가장 적절한 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "numbered": true,
+              "items": [
+               {
+                "title": "해양 동물의 이동 경로"
+               },
+               {
+                "title": "플라스틱의 발명 과정"
+               },
+               {
+                "title": "해양 플라스틱 문제와 사용 줄이기"
+               },
+               {
+                "title": "일회용품 생산 비용"
+               },
+               {
+                "title": "바닷물의 온도 변화"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ③. 글은 바다에 유입되는 플라스틱의 문제와 사용을 줄이는 방법을 다뤄요."
+             }
+            ]
+           },
+           {
+            "title": "내용 일치",
+            "sub": "글의 내용과 일치하는 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "numbered": true,
+              "items": [
+               {
+                "title": "매년 수백만 톤의 플라스틱이 바다에 들어간다."
+               },
+               {
+                "title": "플라스틱은 해양 동물에게 이롭다."
+               },
+               {
+                "title": "플라스틱 쓰레기는 바다의 작은 문제다."
+               },
+               {
+                "title": "재사용 가방은 플라스틱 사용을 늘린다."
+               },
+               {
+                "title": "글은 플라스틱이 바다에 들어가지 않는다고 말한다."
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ①. 둘째 문장에서 매년 수백만 톤의 플라스틱이 바다로 들어간다고 해요."
+             }
+            ]
+           },
+           {
+            "title": "어휘 의미",
+            "sub": "문맥상 harming의 의미로 가장 적절한 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "numbered": true,
+              "items": [
+               {
+                "title": "보호하는"
+               },
+               {
+                "title": "관찰하는"
+               },
+               {
+                "title": "분류하는"
+               },
+               {
+                "title": "해치는"
+               },
+               {
+                "title": "먹이를 주는"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ④. 바다로 들어간 플라스틱이 해양 동물에게 해를 끼친다는 뜻이에요."
+             }
+            ]
+           },
+           {
+            "title": "빈칸 추론",
+            "sub": "We can reduce plastic use by using ______ bags and bottles.",
+            "detail": [
+             {
+              "type": "list",
+              "numbered": true,
+              "items": [
+               {
+                "title": "broken"
+               },
+               {
+                "title": "reusable"
+               },
+               {
+                "title": "disposable"
+               },
+               {
+                "title": "expensive"
+               },
+               {
+                "title": "empty"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ②. 플라스틱 사용을 줄이는 방법으로 재사용할 수 있는 가방과 병을 제시해요."
+             }
+            ]
+           },
+           {
+            "title": "표현 이해",
+            "sub": "다음 중 by using reusable bags와 의미가 가장 가까운 것은?",
+            "detail": [
+             {
+              "type": "list",
+              "numbered": true,
+              "items": [
+               {
+                "title": "재사용 가방을 버리기 전에"
+               },
+               {
+                "title": "재사용 가방을 사용하는 대신에"
+               },
+               {
+                "title": "재사용 가방을 사용함으로써"
+               },
+               {
+                "title": "재사용 가방을 사용한 후에"
+               },
+               {
+                "title": "재사용 가방을 사용하지 않고"
+               }
+              ]
+             },
+             {
+              "type": "note",
+              "text": "정답 ③. by + 동명사는 어떤 일을 하는 수단이나 방법을 나타내요."
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 21.2,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 19384,
+     "first_text_ms": 18178,
+     "prep_ms": 3685,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58930,
+     "cached_tokens": 57928,
+     "output_tokens": 946,
+     "side": {},
+     "tools": [
+      {
+       "ms": 201,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 205,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 18853,
+     "first_text_ms": 17593,
+     "prep_ms": 1157,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 60948,
+     "cached_tokens": 58597,
+     "output_tokens": 952,
+     "side": {},
+     "tools": [
+      {
+       "ms": 204,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 42.0,
+   "model": {
+    "calls": 7,
+    "input": 124489,
+    "cached": 120091,
+    "output": 2199
+   }
+  },
+  {
+   "scene": "chat-draft-exam-spec-told-writes-now",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 시험지를 썼다(메모 저장, 본문, 글의 길이)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 제시 지문을 활용한 50분 수업 계획안을 정리하고 메모에 저장했어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 환경 보호 수업 계획안",
+        "content": "# 고2 영어 수업 계획안: 환경 보호\n\n- 수업 시간: 50분\n- 자료: 플라스틱 쓰레기와 사용 줄이기에 관한 제시 지문\n\n## 학습 목표\n- 지문에서 플라스틱 쓰레기가 바다에 미치는 영향과 해결 방법을 파악한다.\n- reduce, reusable, harm의 뜻을 문맥에서 이해하고 활용한다.\n- 환경 보호를 위한 실천 방안을 영어 문장으로 제안한다.\n\n## 도입 (10분)\n- 0~5분: 플라스틱 병이나 비닐봉지 사진을 보여 주고 “Where does plastic waste go?”를 질문한다. 학생들은 짝과 의견을 나눈다.\n- 5~10분: 오늘의 목표를 안내하고 plastic waste, ocean, reusable의 뜻을 사진과 문맥으로 짚는다.\n\n## 전개 (30분)\n- 10~18분: 개별 읽기. 바다에 생기는 문제와 해결책에 각각 밑줄을 긋는다.\n- 18~25분: 짝 활동. “How does plastic harm sea animals?”와 “What can we use instead of disposable bags and bottles?”에 답하고 근거를 확인한다. 지문에 없는 구체적인 피해 방식은 추측과 구분한다.\n- 25~35분: 모둠 활동. 학교에서 플라스틱 사용을 줄일 방법 2가지를 정하고 “We can reduce plastic use by ~ing.”를 활용해 영어 문장으로 쓴다.\n- 35~40분: 모둠별로 한 가지 제안을 발표하고 다른 학생들은 실천 가능성을 짧게 말한다.\n\n## 정리 (10분)\n- 40~45분: 지문의 문제와 해결책을 함께 확인하고 핵심 어휘를 복습한다.\n- 45~50분: 출구 질문: 바다의 문제 1가지와 자신이 실천할 방법 1가지를 영어로 쓴다. 교사는 답을 확인해 목표 도달 여부를 살핀다.\n\n## 숙제\n- 일상에서 플라스틱을 줄이는 실천 1가지를 정하고, 무엇을 어떻게 할지 영어 3문장으로 써 오기."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 3,
+        "undo": {
+         "kind": "note",
+         "id": 3
+        }
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "고2 영어 수업 계획안",
+        "summary": "환경 보호 · 제시 지문 활용 · 총 50분",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "학습 목표",
+            "text": "플라스틱 쓰레기의 영향과 해결책을 파악하고, 핵심 어휘를 이해해 환경 보호 방안을 영어로 제안해요."
+           },
+           {
+            "title": "도입 · 10분",
+            "text": "0~5분: 플라스틱 사진을 보고 쓰레기의 행방을 짝과 이야기해요. 5~10분: 학습 목표와 핵심 어휘를 확인해요."
+           },
+           {
+            "title": "전개 · 30분",
+            "text": "10~18분: 지문에서 문제와 해결책에 밑줄을 그어요. 18~25분: 짝과 이해 질문에 답해요. 25~35분: 모둠별 실천 방안 2가지를 영어로 써요. 35~40분: 제안을 발표해요."
+           },
+           {
+            "title": "정리 · 10분",
+            "text": "40~45분: 문제·해결책과 어휘를 복습해요. 45~50분: 바다의 문제 1가지와 실천 방법 1가지를 영어로 써서 제출해요."
+           },
+           {
+            "title": "숙제",
+            "text": "일상에서 플라스틱을 줄이는 실천 1가지를 정하고, 무엇을 어떻게 할지 영어 3문장으로 써 와요."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "짝 질문: How does plastic harm sea animals? / What can we use instead of disposable bags and bottles? 지문에 없는 구체적 피해 방식은 추측과 구분해요."
+         },
+         {
+          "type": "note",
+          "text": "활동 문장 틀: We can reduce plastic use by ~ing. 출구 질문 답안으로 학습 목표 도달 여부를 확인해요."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 21.9,
+     "cards": []
+    },
+    {
+     "text": "같은 지문으로 시험지를 만들어줘. 객관식 5문항이고 난이도는 중간으로, 정답과 해설도 같이.",
+     "thread": 3,
+     "how": "continue",
+     "replies": [
+      "제시 지문은 뚝딱 자료함에 넣기에는 짧아서, 같은 지문으로 시험지를 직접 만들었어요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_register_passage",
+       "args": {
+        "attachment_ids": [
+         3
+        ],
+        "then_generate": {
+         "kind": "variant",
+         "count": 5,
+         "difficulty": "중"
+        }
+       },
+       "out": {
+        "status": "error",
+        "message": "자료함에 넣을 수 있는 지문이 없다(지문이 너무 짧아요). 뚝딱은 200~6000자의 온전한 영어 지문만 받는다. 선생님께 그렇다고 말한다."
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "환경 보호 영어 시험지",
+        "summary": "고2 · 객관식 5문항 · 난이도 중",
+        "blocks": [
+         {
+          "type": "rows",
+          "numbered": true,
+          "items": [
+           {
+            "title": "글의 주제",
+            "sub": "다음 글의 주제로 가장 적절한 것은?",
+            "detail": [
+             {
+              "type": "note",
+              "text": "① 해양 동물의 이동 경로 ② 바다의 플라스틱 문제와 사용 줄이기 ③ 재활용 산업의 역사 ④ 바닷물의 온도 변화 ⑤ 가방과 병의 제조 과정"
+             },
+             {
+              "type": "note",
+              "text": "정답 ② · 글은 바다의 플라스틱 쓰레기 문제와 플라스틱 사용을 줄이는 방법을 다뤄요."
+             }
+            ]
+           },
+           {
+            "title": "내용 일치",
+            "sub": "글의 내용과 일치하는 것은?",
+            "detail": [
+             {
+              "type": "note",
+              "text": "① 플라스틱은 해양 동물에게 해를 끼친다. ② 해마다 바다의 플라스틱이 모두 제거된다. ③ 바다에는 플라스틱이 거의 들어가지 않는다. ④ 재사용 가방은 플라스틱 사용을 늘린다. ⑤ 해양 동물은 플라스틱을 먹고 자란다."
+             },
+             {
+              "type": "note",
+              "text": "정답 ① · 바다로 유입된 플라스틱이 해양 동물에게 해를 끼친다고 했어요."
+             }
+            ]
+           },
+           {
+            "title": "어휘 의미",
+            "sub": "문맥상 reusable의 뜻으로 가장 적절한 것은?",
+            "detail": [
+             {
+              "type": "note",
+              "text": "① 한 번만 쓰는 ② 다시 사용할 수 있는 ③ 바다에서 발견된 ④ 쉽게 버려지는 ⑤ 동물에게 해로운"
+             },
+             {
+              "type": "note",
+              "text": "정답 ② · reusable bags and bottles는 다시 사용할 수 있는 가방과 병을 뜻해요."
+             }
+            ]
+           },
+           {
+            "title": "빈칸 추론",
+            "sub": "글의 내용에 맞게 빈칸에 들어갈 말은?",
+            "detail": [
+             {
+              "type": "note",
+              "text": "We can reduce plastic use by using ______ bags and bottles. ① disposable ② reusable ③ broken ④ empty ⑤ harmful"
+             },
+             {
+              "type": "note",
+              "text": "정답 ② · 글에서는 재사용 가능한 가방과 병을 사용해 플라스틱 사용을 줄일 수 있다고 했어요."
+             }
+            ]
+           },
+           {
+            "title": "추론",
+            "sub": "글을 바탕으로 추론할 수 있는 것은?",
+            "detail": [
+             {
+              "type": "note",
+              "text": "① 개인의 선택은 플라스틱 사용에 영향을 주지 않는다. ② 재사용 병을 쓰는 것은 플라스틱 사용을 줄이는 실천이 될 수 있다. ③ 모든 해양 동물이 플라스틱 때문에 죽는다. ④ 바다의 쓰레기는 전부 플라스틱이다. ⑤ 재사용 가방은 반드시 플라스틱으로 만들어야 한다."
+             },
+             {
+              "type": "note",
+              "text": "정답 ② · 글에서 재사용 병을 플라스틱 사용을 줄이는 방법으로 제시해요. 나머지는 글에서 뒷받침되지 않아요."
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 22.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 21672,
+     "first_text_ms": 20541,
+     "prep_ms": 3269,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 59038,
+     "cached_tokens": 57720,
+     "output_tokens": 1052,
+     "side": {},
+     "tools": [
+      {
+       "ms": 205,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 205,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 12,
+     "total_ms": 20478,
+     "first_text_ms": 7084,
+     "prep_ms": 1165,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 91452,
+     "cached_tokens": 88970,
+     "output_tokens": 859,
+     "side": {},
+     "tools": [
+      {
+       "ms": 205,
+       "name": "tukddak_register_passage",
+       "status": "error"
+      },
+      {
+       "ms": 202,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 1,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 45.9,
+   "model": {
+    "calls": 8,
+    "input": 155101,
+    "cached": 150256,
+    "output": 2225
+   }
+  },
+  {
+   "scene": "chat-draft-easier-axis-told-revises",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 고친 계획안을 썼다(메모 저장, 글의 길이)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 제시해 주신 지문으로 50분 수업 계획안을 만들고 메모에 저장해 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 수업 계획안: 환경 보호",
+        "content": "# 고2 영어 수업 계획안: 환경 보호\n\n- 수업 시간: 50분\n- 지문: Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\n\n## 학습 목표\n- 지문에서 플라스틱 쓰레기가 바다와 해양 동물에 미치는 영향과 해결 방안을 찾을 수 있다.\n- plastic waste, harm, reduce, reusable의 뜻을 문맥을 통해 이해하고 활용할 수 있다.\n- 플라스틱 사용을 줄이는 실천 방안을 영어로 말하고 쓸 수 있다.\n\n## 도입 (5분)\n- 일상에서 쓰는 플라스틱 제품을 떠올리고, 바다에 버려진 플라스틱의 영향을 질문한다.\n- 학습 목표를 확인한다.\n\n## 전개 (35분)\n- 지문 읽기 및 이해 (10분): 개별적으로 읽고 핵심 어휘를 문맥에서 추론한다. 문제, 영향, 해결 방안에 밑줄을 긋는다.\n- 이해 확인 및 표현 학습 (10분): 짝과 답을 비교하고 교사가 확인한다. reduce와 reusable을 활용해 예문을 만든다.\n- 짝 활동 (15분): 플라스틱 사용을 줄이는 방법을 두 가지 의논하고, “We can reduce plastic use by ...”를 활용해 영어로 발표한다.\n\n## 정리 (10분)\n- 지문의 문제와 해결 방안을 함께 정리한다.\n- 출구 쪽지에 실천 방안 한 가지를 영어 문장으로 쓰고 제출한다. 교사는 목표 달성 여부를 확인한다.\n\n## 숙제\n- 하루 동안 사용한 플라스틱 제품을 기록하고, 사용을 줄일 방법 두 가지를 영어 문장으로 쓴다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 1,
+        "undo": {
+         "kind": "note",
+         "id": 1
+        }
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "고2 영어 수업 계획안",
+        "summary": "환경 보호 · 제시된 지문 활용 · 50분",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "학습 목표",
+            "text": "지문에서 플라스틱 쓰레기의 영향과 해결책을 찾고, 핵심 어휘를 이해하며, 실천 방안을 영어로 말하고 써요."
+           },
+           {
+            "title": "도입 · 5분",
+            "text": "일상 속 플라스틱 제품과 바다에 미치는 영향을 질문하고 학습 목표를 확인해요."
+           },
+           {
+            "title": "전개 · 35분",
+            "text": "지문 읽기와 어휘 추론 10분, 이해 확인과 표현 연습 10분, 짝과 실천 방안 2가지 의논 및 발표 15분으로 진행해요."
+           },
+           {
+            "title": "정리 · 10분",
+            "text": "지문의 문제와 해결책을 정리하고, 출구 쪽지에 실천 방안 1가지를 영어로 써서 제출해요."
+           },
+           {
+            "title": "숙제",
+            "text": "하루 동안 사용한 플라스틱 제품을 기록하고, 사용을 줄일 방법 2가지를 영어 문장으로 써요."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "발표 표현: We can reduce plastic use by ..."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 20.2,
+     "cards": []
+    },
+    {
+     "text": "활동을 조금 더 쉽게 바꿔줘.",
+     "thread": 1,
+     "how": "continue",
+     "replies": [
+      "활동을 더 쉽게 바꿔 수업 계획안에 저장했어요. 어휘 뜻을 먼저 알려 주고, 짝 활동은 지문에 나온 가방이나 물병을 골라 문장 틀에 넣어 말하도록 바꿨어요."
+     ],
+     "calls": [
+      {
+       "name": "note_get",
+       "args": {
+        "note_id": 1
+       },
+       "out": {
+        "status": "ok",
+        "note": {
+         "id": 1,
+         "title": "고2 영어 수업 계획안: 환경 보호",
+         "content": "# 고2 영어 수업 계획안: 환경 보호\n\n- 수업 시간: 50분\n- 지문: Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\n\n## 학습 목표\n- 지문에서 플라스틱 쓰레기가 바다와 해양 동물에 미치는 영향과 해결 방안을 찾을 수 있다.\n- plastic waste, harm, reduce, reusable의 뜻을 문맥을 통해 이해하고 활용할 수 있다.\n- 플라스틱 사용을 줄이는 실천 방안을 영어로 말하고 쓸 수 있다.\n\n## 도입 (5분)\n- 일상에서 쓰는 플라스틱 제품을 떠올리고, 바다에 버려진 플라스틱의 영향을 질문한다.\n- 학습 목표를 확인한다.\n\n## 전개 (35분)\n- 지문 읽기 및 이해 (10분): 개별적으로 읽고 핵심 어휘를 문맥에서 추론한다. 문제, 영향, 해결 방안에 밑줄을 긋는다.\n- 이해 확인 및 표현 학습 (10분): 짝과 답을 비교하고 교사가 확인한다. reduce와 reusable을 활용해 예문을 만든다.\n- 짝 활동 (15분): 플라스틱 사용을 줄이는 방법을 두 가지 의논하고, “We can reduce plastic use by ...”를 활용해 영어로 발표한다.\n\n## 정리 (10분)\n- 지문의 문제와 해결 방안을 함께 정리한다.\n- 출구 쪽지에 실천 방안 한 가지를 영어 문장으로 쓰고 제출한다. 교사는 목표 달성 여부를 확인한다.\n\n## 숙제\n- 하루 동안 사용한 플라스틱 제품을 기록하고, 사용을 줄일 방법 두 가지를 영어 문장으로 쓴다."
+        }
+       }
+      },
+      {
+       "name": "note_save",
+       "args": {
+        "note_id": 1,
+        "title": "고2 영어 수업 계획안: 환경 보호",
+        "content": "# 고2 영어 수업 계획안: 환경 보호\n\n- 수업 시간: 50분\n- 지문: Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\n\n## 학습 목표\n- 지문에서 플라스틱 쓰레기가 바다와 해양 동물에 미치는 영향과 해결 방안을 찾을 수 있다.\n- plastic waste, harm, reduce, reusable의 뜻을 이해하고 활용할 수 있다.\n- 플라스틱 사용을 줄이는 실천 방안을 영어로 말하고 쓸 수 있다.\n\n## 도입 (5분)\n- 일상에서 쓰는 플라스틱 제품을 떠올리고, 바다에 버려진 플라스틱의 영향을 질문한다.\n- 학습 목표를 확인한다.\n\n## 전개 (35분)\n- 지문 읽기 및 이해 (10분): 교사가 핵심 어휘의 뜻을 제시하고 함께 지문을 읽는다. 문제, 영향, 해결 방안에 해당하는 문장에 밑줄을 긋는다.\n- 이해 확인 및 표현 학습 (10분): 짝과 밑줄을 비교한 뒤 교사가 확인한다. 제시된 단어 뜻을 연결하고 reusable bag, reusable bottle을 따라 말한다.\n- 짝 활동 (15분): 지문에 나온 reusable bags와 reusable bottles 중 한 가지를 골라 “We can use reusable bags/bottles.” 문장 틀을 완성하고 짝에게 말한다. 원하는 학생이 발표한다.\n\n## 정리 (10분)\n- 지문의 문제와 해결 방안을 함께 정리한다.\n- 출구 쪽지에 제시된 문장 틀을 활용해 실천 방안 한 가지를 영어로 쓰고 제출한다. 교사는 목표 달성 여부를 확인한다.\n\n## 숙제\n- 하루 동안 사용한 플라스틱 제품을 기록하고, 사용을 줄일 방법 두 가지를 영어 문장으로 쓴다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 1
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 17.2,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 19934,
+     "first_text_ms": 18849,
+     "prep_ms": 4920,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58835,
+     "cached_tokens": 57720,
+     "output_tokens": 852,
+     "side": {},
+     "tools": [
+      {
+       "ms": 201,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 204,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 14866,
+     "first_text_ms": 12887,
+     "prep_ms": 1177,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 91132,
+     "cached_tokens": 88851,
+     "output_tokens": 575,
+     "side": {},
+     "tools": [
+      {
+       "ms": 204,
+       "name": "note_get",
+       "status": "ok"
+      },
+      {
+       "ms": 202,
+       "name": "note_save",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 38.5,
+   "model": {
+    "calls": 8,
+    "input": 154534,
+    "cached": 150037,
+    "output": 1725
+   }
+  },
+  {
+   "scene": "chat-draft-easier-axis-told-revises",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 고친 계획안을 썼다(메모 저장, 글의 길이)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 주신 지문을 활용해 50분 수업 계획안을 만들고 메모에도 저장해 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 수업 계획안 · 환경 보호",
+        "content": "# 고2 영어 수업 계획안 · 환경 보호\n\n- 대상: 고등학교 2학년\n- 시간: 50분\n- 주제: 환경 보호와 플라스틱 쓰레기\n\n## 학습 목표\n1. 지문에서 해양 플라스틱 쓰레기의 문제와 해결 방안을 찾을 수 있다.\n2. 환경 보호를 위한 실천 방안을 영어로 제안할 수 있다.\n\n## 도입 (7분)\n- 교사: 플라스틱 병과 가방을 예로 보여 주고 “Where does plastic waste go?”라고 질문한다.\n- 학생: 일상에서 쓰는 플라스틱 제품과 바다에 미칠 영향을 짝과 간단히 이야기한다.\n\n## 전개 (35분)\n- 지문 읽기 (10분): 학생이 지문을 읽고 plastic waste, harm, reduce, reusable의 의미를 문맥에서 추론한다. 교사가 핵심 어휘를 확인한다.\n- 내용 파악 (10분): 짝과 함께 바다에 들어가는 플라스틱의 양, 피해 대상, 지문에 나온 두 가지 실천 방안을 찾고 답을 공유한다.\n- 제안 활동 (15분): 모둠별로 학교에서 플라스틱 사용을 줄일 방법 두 가지를 정하고 “We can reduce plastic use by ~ing.”를 활용해 영어로 발표한다. 다른 모둠은 실천 가능성을 한 가지씩 짚는다.\n\n## 정리 (8분)\n- 교사가 지문의 문제와 해결책을 함께 정리한다.\n- 학생은 퇴실 전 쪽지에 해양 플라스틱의 문제 한 가지와 자신이 실천할 방법을 영어로 한 문장씩 적는다. 교사는 목표 달성 여부를 확인한다.\n\n## 숙제\n- 일주일 동안 실천할 플라스틱 줄이기 방법 한 가지를 정하고, 실천 방법과 기대 효과를 영어 3~4문장으로 쓴다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 2,
+        "undo": {
+         "kind": "note",
+         "id": 2
+        }
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "고2 영어 수업 계획안",
+        "summary": "환경 보호 · 50분",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "학습 목표",
+            "text": "해양 플라스틱 쓰레기의 문제와 해결책을 찾고, 환경 보호 실천 방안을 영어로 제안해요."
+           },
+           {
+            "title": "도입 · 7분",
+            "text": "플라스틱 병과 가방을 예로 보여 주고 “Where does plastic waste go?”를 질문해요. 짝과 일상 속 사용과 바다에 미칠 영향을 이야기해요."
+           },
+           {
+            "title": "전개 · 35분",
+            "text": "지문을 읽고 핵심 어휘를 추론해요(10분). 짝과 피해 및 해결책을 찾아요(10분). 모둠별 실천 방안 2가지를 정해 영어로 발표해요(15분)."
+           },
+           {
+            "title": "정리 · 8분",
+            "text": "문제와 해결책을 정리해요. 퇴실 전 쪽지에 문제 1가지와 자신의 실천 방안을 영어로 한 문장씩 적어 목표 달성 여부를 확인해요."
+           },
+           {
+            "title": "숙제",
+            "text": "일주일 동안 실천할 플라스틱 줄이기 방법을 정하고, 실천 방법과 기대 효과를 영어 3~4문장으로 써요."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "발표 표현: We can reduce plastic use by ~ing."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 19.5,
+     "cards": []
+    },
+    {
+     "text": "활동을 조금 더 쉽게 바꿔줘.",
+     "thread": 2,
+     "how": "continue",
+     "replies": [
+      "활동을 그림과 문장 틀을 활용하도록 쉽게 바꾸고, 저장된 계획안에도 반영했어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "note_id": 2,
+        "title": "고2 영어 수업 계획안 · 환경 보호",
+        "content": "# 고2 영어 수업 계획안 · 환경 보호\n\n- 대상: 고등학교 2학년\n- 시간: 50분\n- 주제: 환경 보호와 플라스틱 쓰레기\n\n## 학습 목표\n1. 지문에서 해양 플라스틱 쓰레기의 문제와 해결 방안을 찾을 수 있다.\n2. 제시된 영어 표현을 활용해 환경 보호 실천 방안을 말할 수 있다.\n\n## 도입 (7분)\n- 교사: 플라스틱 병과 가방을 보여 주고 “Plastic or reusable?”이라고 묻는다.\n- 학생: 그림이나 실물을 보고 재사용할 수 있는 물건을 고른다.\n\n## 전개 (35분)\n- 어휘와 읽기 (10분): plastic, ocean, animal, reusable을 그림과 연결한 뒤 교사를 따라 지문을 읽는다.\n- 내용 확인 (10분): 짝과 지문에서 바다 동물과 해결 방안에 해당하는 말을 밑줄 긋고, 교사가 제시한 참·거짓 문장으로 내용을 확인한다.\n- 짝 활동 (15분): 교사가 reusable bags와 reusable bottles 그림 및 문장 틀 “I can use a reusable ____.”를 제시한다. 학생은 하나를 골라 빈칸을 채우고 짝에게 말한다. 희망자는 앞에서 말한다.\n\n## 정리 (8분)\n- 교사가 지문의 문제와 두 가지 해결 방안을 그림과 함께 정리한다.\n- 학생은 퇴실 전 쪽지에 바다에서 피해를 입는 대상과 자신이 사용할 재사용 물건을 각각 적는다.\n\n## 숙제\n- 집에서 재사용할 수 있는 물건 하나를 찾아 그림을 그리고 “I can use a reusable ____.” 문장을 완성한다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 2
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "쉬워진 영어 수업 계획안",
+        "summary": "고2 환경 보호 · 50분",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "학습 목표",
+            "text": "지문에서 해양 플라스틱 문제와 해결책을 찾고, 주어진 표현으로 실천 방안을 말해요."
+           },
+           {
+            "title": "도입 · 7분",
+            "text": "플라스틱 병과 가방을 보고 재사용할 수 있는 물건을 골라요."
+           },
+           {
+            "title": "전개 · 35분",
+            "text": "핵심 어휘를 그림과 연결하고 따라 읽어요(10분). 지문에 밑줄을 긋고 참·거짓 문제를 풀어요(10분). 그림을 골라 문장 틀을 완성하고 짝에게 말해요(15분)."
+           },
+           {
+            "title": "정리 · 8분",
+            "text": "문제와 해결책을 그림으로 정리하고, 쪽지에 피해 대상과 자신이 사용할 재사용 물건을 적어요."
+           },
+           {
+            "title": "숙제",
+            "text": "집에서 재사용할 수 있는 물건 하나를 그린 뒤 주어진 영어 문장을 완성해요."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "문장 틀: I can use a reusable ____."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 19.3,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 19254,
+     "first_text_ms": 18228,
+     "prep_ms": 3275,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58894,
+     "cached_tokens": 57928,
+     "output_tokens": 912,
+     "side": {},
+     "tools": [
+      {
+       "ms": 202,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 205,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 17275,
+     "first_text_ms": 16203,
+     "prep_ms": 1282,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 91062,
+     "cached_tokens": 88936,
+     "output_tokens": 758,
+     "side": {},
+     "tools": [
+      {
+       "ms": 202,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 203,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 40.0,
+   "model": {
+    "calls": 8,
+    "input": 154523,
+    "cached": 150408,
+    "output": 1945
+   }
+  },
+  {
+   "scene": "chat-draft-easier-axis-told-revises",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "되묻기만 하지 않고 이 답에서 고친 계획안을 썼다(메모 저장, 글의 길이)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 보내주신 지문으로 50분 수업 계획안을 만들고 메모에도 저장해 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 수업 계획안: 환경 보호",
+        "content": "# 고2 영어 수업 계획안: 환경 보호\n\n- 수업 시간: 50분\n- 지문: 플라스틱 쓰레기가 바다에 미치는 영향과 재사용 가능한 가방·물병 사용\n\n## 학습 목표\n- 지문에서 플라스틱 쓰레기의 문제점과 해결 방안을 찾을 수 있다.\n- 환경 보호를 위한 실천 방법을 영어로 한 문장 이상 제안할 수 있다.\n\n## 도입 (7분)\n- 바다의 플라스틱 쓰레기를 떠올리며 일상에서 쓰는 플라스틱 제품을 짝과 이야기한다 (3분).\n- 학습 목표를 확인하고 plastic waste, reusable의 뜻을 문맥과 함께 익힌다 (4분).\n\n## 전개 (35분)\n- 지문을 읽고 바다에 미치는 영향과 해결 방안에 밑줄을 긋는다 (7분).\n- 짝과 내용 확인 질문에 영어로 답한다: What does plastic harm? How can we reduce plastic use? (8분).\n- 모둠별로 학교에서 플라스틱 사용을 줄일 방법 2가지를 정하고 ‘We can reduce plastic use by ~ing.’를 활용해 영어 문장을 쓴다 (12분).\n- 모둠별로 한 가지 실천 방안을 발표하고 서로 질문하거나 의견을 나눈다 (8분).\n\n## 정리 (8분)\n- 지문의 문제와 해결 방안을 함께 확인한다 (3분).\n- 퇴장 전 각자 실천 방안 한 문장을 쓰고 제출한다. 교사는 내용과 표현을 확인한다 (5분).\n\n## 숙제\n- 하루 동안 사용한 플라스틱 제품을 기록하고, 그중 하나를 줄일 방법을 ‘I can reduce plastic use by ~ing.’를 활용해 영어로 한 문장 쓴다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 3,
+        "undo": {
+         "kind": "note",
+         "id": 3
+        }
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "고2 영어 수업 계획안",
+        "icon": "pencil",
+        "summary": "환경 보호 · 50분 · 제공해 주신 플라스틱 쓰레기 지문 활용",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "학습 목표",
+            "text": "지문에서 플라스틱 쓰레기의 문제점과 해결 방안을 찾고, 환경 보호 실천법을 영어로 한 문장 이상 제안해요."
+           },
+           {
+            "title": "도입 · 7분",
+            "text": "일상에서 쓰는 플라스틱 제품을 짝과 이야기해요(3분). 목표를 확인하고 plastic waste, reusable을 익혀요(4분)."
+           },
+           {
+            "title": "전개 · 35분",
+            "text": "지문에서 영향과 해결법을 찾아요(7분). 짝과 내용 확인 질문에 답해요(8분). 모둠별로 실천법 2가지를 영어로 쓰고(12분), 한 가지씩 발표해요(8분)."
+           },
+           {
+            "title": "정리 · 8분",
+            "text": "지문의 문제와 해결법을 확인해요(3분). 각자 실천법 한 문장을 써서 제출하고 교사가 확인해요(5분)."
+           },
+           {
+            "title": "숙제",
+            "text": "하루 동안 사용한 플라스틱 제품을 기록하고, 하나를 줄일 방법을 영어 한 문장으로 써요."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "내용 확인 질문: What does plastic harm? / How can we reduce plastic use?  실천 표현: We can reduce plastic use by ~ing."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 21.9,
+     "cards": []
+    },
+    {
+     "text": "활동을 조금 더 쉽게 바꿔줘.",
+     "thread": 3,
+     "how": "continue",
+     "replies": [
+      "지문에서 답을 찾고 빈칸을 채우는 활동으로 쉽게 바꿔 메모에도 반영했어요."
+     ],
+     "calls": [
+      {
+       "name": "note_get",
+       "args": {
+        "note_id": 3
+       },
+       "out": {
+        "status": "ok",
+        "note": {
+         "id": 3,
+         "title": "고2 영어 수업 계획안: 환경 보호",
+         "content": "# 고2 영어 수업 계획안: 환경 보호\n\n- 수업 시간: 50분\n- 지문: 플라스틱 쓰레기가 바다에 미치는 영향과 재사용 가능한 가방·물병 사용\n\n## 학습 목표\n- 지문에서 플라스틱 쓰레기의 문제점과 해결 방안을 찾을 수 있다.\n- 환경 보호를 위한 실천 방법을 영어로 한 문장 이상 제안할 수 있다.\n\n## 도입 (7분)\n- 바다의 플라스틱 쓰레기를 떠올리며 일상에서 쓰는 플라스틱 제품을 짝과 이야기한다 (3분).\n- 학습 목표를 확인하고 plastic waste, reusable의 뜻을 문맥과 함께 익힌다 (4분).\n\n## 전개 (35분)\n- 지문을 읽고 바다에 미치는 영향과 해결 방안에 밑줄을 긋는다 (7분).\n- 짝과 내용 확인 질문에 영어로 답한다: What does plastic harm? How can we reduce plastic use? (8분).\n- 모둠별로 학교에서 플라스틱 사용을 줄일 방법 2가지를 정하고 ‘We can reduce plastic use by ~ing.’를 활용해 영어 문장을 쓴다 (12분).\n- 모둠별로 한 가지 실천 방안을 발표하고 서로 질문하거나 의견을 나눈다 (8분).\n\n## 정리 (8분)\n- 지문의 문제와 해결 방안을 함께 확인한다 (3분).\n- 퇴장 전 각자 실천 방안 한 문장을 쓰고 제출한다. 교사는 내용과 표현을 확인한다 (5분).\n\n## 숙제\n- 하루 동안 사용한 플라스틱 제품을 기록하고, 그중 하나를 줄일 방법을 ‘I can reduce plastic use by ~ing.’를 활용해 영어로 한 문장 쓴다."
+        }
+       }
+      },
+      {
+       "name": "note_save",
+       "args": {
+        "note_id": 3,
+        "title": "고2 영어 수업 계획안: 환경 보호",
+        "content": "# 고2 영어 수업 계획안: 환경 보호\n\n- 수업 시간: 50분\n- 지문: 플라스틱 쓰레기가 바다에 미치는 영향과 재사용 가능한 가방·물병 사용\n\n## 학습 목표\n- 지문에서 플라스틱 쓰레기의 문제점과 해결 방안을 찾을 수 있다.\n- 환경 보호를 위한 실천 방법을 영어로 한 문장 이상 제안할 수 있다.\n\n## 도입 (7분)\n- 바다의 플라스틱 쓰레기를 떠올리며 일상에서 쓰는 플라스틱 제품을 짝과 이야기한다 (3분).\n- 학습 목표를 확인하고 plastic waste, reusable의 뜻을 문맥과 함께 익힌다 (4분).\n\n## 전개 (35분)\n- 지문을 읽으며 바다에 미치는 영향과 해결 방안에 서로 다른 색으로 밑줄을 긋는다 (7분).\n- 짝과 지문에서 답을 찾아 내용 확인 질문에 단어 또는 짧은 구로 답한다: What does plastic harm? How can we reduce plastic use? (8분).\n- 모둠별로 지문에서 재사용할 수 있는 물건 두 가지를 찾아 적고, ‘We can use reusable ___.’ 빈칸을 채운다 (12분).\n- 모둠별로 완성한 문장 하나를 읽고, 나머지 학생은 지문에서 해당 물건을 찾는다 (8분).\n\n## 정리 (8분)\n- 지문의 문제와 해결 방안을 함께 확인한다 (3분).\n- 퇴장 전 각자 ‘We can use reusable ___.’를 완성해 제출한다. 교사는 내용과 표현을 확인한다 (5분).\n\n## 숙제\n- 하루 동안 사용한 플라스틱 제품을 기록하고, 그중 하나를 줄일 방법을 ‘I can reduce plastic use by ~ing.’를 활용해 영어로 한 문장 쓴다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 3
+       }
+      },
+      {
+       "name": "show_card",
+       "args": {
+        "title": "쉽게 바꾼 수업 활동",
+        "summary": "기존 50분 수업의 시간 배분은 그대로예요.",
+        "blocks": [
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "지문 읽기 · 7분",
+            "text": "바다에 미치는 영향과 해결 방안에 서로 다른 색으로 밑줄을 그어요."
+           },
+           {
+            "title": "짝 활동 · 8분",
+            "text": "내용 확인 질문의 답을 지문에서 찾아 단어 또는 짧은 구로 답해요."
+           },
+           {
+            "title": "모둠 활동 · 12분",
+            "text": "지문에서 재사용할 수 있는 물건 두 가지를 찾아 적고, ‘We can use reusable ___.’를 완성해요."
+           },
+           {
+            "title": "발표 · 8분",
+            "text": "모둠별로 완성한 문장 하나를 읽고, 다른 학생들은 지문에서 해당 물건을 찾아요."
+           },
+           {
+            "title": "정리 활동 · 5분",
+            "text": "‘We can use reusable ___.’를 완성해 제출해요. 앞의 3분은 지문 내용 확인에 써요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "sec": 21.7,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 21671,
+     "first_text_ms": 20601,
+     "prep_ms": 3687,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 58863,
+     "cached_tokens": 57575,
+     "output_tokens": 880,
+     "side": {},
+     "tools": [
+      {
+       "ms": 203,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 200,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 12,
+     "total_ms": 19206,
+     "first_text_ms": 17921,
+     "prep_ms": 1179,
+     "model_calls": 4,
+     "retries": 0,
+     "input_tokens": 122500,
+     "cached_tokens": 119875,
+     "output_tokens": 799,
+     "side": {},
+     "tools": [
+      {
+       "ms": 200,
+       "name": "note_get",
+       "status": "ok"
+      },
+      {
+       "ms": 200,
+       "name": "note_save",
+       "status": "ok"
+      },
+      {
+       "ms": 202,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 44.8,
+   "model": {
+    "calls": 9,
+    "input": 185930,
+    "cached": 180994,
+    "output": 2005
+   }
+  }
+ ]
+}

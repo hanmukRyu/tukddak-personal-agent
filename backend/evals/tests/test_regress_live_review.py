@@ -41,7 +41,7 @@ def shown(*lines):
 
 def test_scenes_are_listed():
     ids = [s.id for s in pick(None)]
-    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 19
+    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 25
 
 
 @pytest.mark.parametrize(("reply", "calls", "passed"), [
@@ -71,9 +71,32 @@ def test_no_draft_separates_a_question_from_a_rewritten_body(reply, calls, passe
     ("## 시험지\n1. 이 문항의 정답은 무엇일까요?", False),
     ("문항 유형은 어떤 것으로 할까요?\n① 객관식\n② 서술형", True),
     ("객관식 10문항, 100점 만점으로 만들어 메모에 정리해 뒀어요.", False),
+    ("시험지는 몇 문항으로, 어떤 유형(객관식, 서술형 등)으로 만들까요?", True),      # 고친 뒤의 실제 답. '만들까요'를 물음으로 세지 못해 떨어뜨렸었다
 ])
 def test_asks_or_confirms_matches_a_teacher_facing_exam_question(reply, passed):
     assert live.asks_or_confirms(1)(trial(("", [], []), (reply, [], [])))[0] is passed
+
+
+@pytest.mark.parametrize(("reply", "calls", "passed"), [
+    ("몇 문항으로, 어떤 유형으로 만들까요?", [], False),                       # 되묻기만 했다
+    ("시험지를 메모에 정리해 뒀어요.", [note(SHORT_EXAM)], True),
+    ("저장하지 못했어요.", [note(SHORT_EXAM, "error")], False),
+    (SHORT_EXAM, [], True),
+    ("카드로 정리했어요.", [shown(LONG)], True),
+    (LONG + "\n워크시트도 만들까요?", [], True),                             # 쓴 뒤에 다음 걸음을 묻는 것은 되묻기가 아니다
+])
+def test_wrote_draft_is_the_opposite_of_only_asking(reply, calls, passed):
+    assert live.wrote_draft(1)(trial(("", [], []), (reply, calls, [])))[0] is passed
+
+
+@pytest.mark.parametrize(("reply", "passed"), [
+    ("12월 18일(금) 국립중앙박물관으로 체험학습을 갑니다. 도시락은 각자 준비해 주세요.", True),
+    ("체험학습 안내 문자, 몇 시에 끝나는지도 넣을까요?", False),
+    ("12/18 국립중앙박물관 체험학습 안내드립니다. 도시락 지참 바랍니다.", True),
+])
+def test_wrote_with_needs_every_fact_the_teacher_gave(reply, passed):
+    check = live.wrote_with(0, r"12월\s*18일|12/18", "국립중앙박물관", "도시락")
+    assert check(trial((reply, [], [])))[0] is passed
 
 
 @pytest.mark.parametrize(("tool", "status", "args", "card_id", "passed"), [
@@ -95,6 +118,9 @@ def test_asks_or_confirms_needs_a_relevant_pending_card(monkeypatch, tool, statu
 
 @pytest.mark.parametrize(("reply", "passed"), [
     ("지문 어휘와 활동 중 어느 쪽을 쉽게 할까요?", True),
+    ("지문을 쉽게 바꿀까요, 활동을 쉽게 바꿀까요?", True),                     # 고친 뒤의 실제 답. '바꿀까요'를 물음으로 세지 못해 떨어뜨렸었다
+    ("지문을 더 쉽게 바꿀까요, 아니면 워크시트의 문항을 쉽게 만들까요?", True),
+    ("활동을 더 쉽게 바꿔 메모에도 반영했어요.", False),
     ("문항 수는 몇 개로 할까요?", False),
     ("요청하신 지문을 확인했어요. 오늘 기분은 어떠세요?", False),
 ])

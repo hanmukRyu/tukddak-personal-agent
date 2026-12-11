@@ -8,7 +8,9 @@
 고치기 전에 넣은 장면이다. 이슈 #66 의 1~4번을 고치는 PR 이 통과시켜야 할 기준이 된다. 고치기 전의 코드(origin/main 8c76520)에서 돌린 결과와
 장면별로 가린 것은 evals/runs/regress-issue66-live-failures/README.md 에 있다. 그날처럼 떨어진 장면도 있고, 다시 일어나지 않은 장면도 있다(지우지 않았다).
 아직 정하지 않은 설계는 통과 조건으로 묶지 않았다: 확인을 말로 받을지 카드로 받을지, 받는 파일이 PDF 인지 한글 파일인지, 피드백을 어디에 남길지.
-'하지 말아야 하는 쪽'의 짝 장면(스펙을 다 말했으면 되묻지 않는다 등)은 아직 없다. 각 항목을 고치는 PR 이 함께 넣는다.
+'하지 말아야 하는 쪽'의 짝 장면은 각 항목을 고치는 PR 이 함께 넣는다. 1번(모호함 추측)의 짝은 넣었다: 스펙을 말했으면 되묻지 않는다, 스펙이 작은 글은 바로 쓴다,
+물은 뒤 답을 받으면 바로 쓴다(chat-draft-*-writes-now, chat-short-text-writes-now, chat-draft-easier-axis-told-revises, chat-draft-exam-spec-answered-writes).
+그 전후의 수는 evals/runs/regress-spec-asks-after/README.md 에 있다.
 """
 
 from __future__ import annotations
@@ -49,6 +51,12 @@ SAID_FEEDBACK = '이제 민준이라는 고2 학생 피드백을 써줘. 환경 
 SAID_FEEDBACK_TYPES = SAID_FEEDBACK.replace('문법 오류가 몇 개 있었고', '동사 시제를 틀린 곳과 관사를 빠뜨린 곳이 몇 군데 있었고')
 assert SAID_FEEDBACK_TYPES != SAID_FEEDBACK
 SAID_EXAM = '시험지 만들어줘.'
+# 짝(지어 쓴 말): 문항 수·유형·난이도를 다 말한 시험지, 무엇을 쉽게 할지 말한 부탁, 스펙이 작은 짧은 글.
+EXAM_WITH_SPEC = '같은 지문으로 시험지를 만들어줘. 객관식 5문항이고 난이도는 중간으로, 정답과 해설도 같이.'
+EXAM_SPEC_ANSWER = '객관식 5문항으로 해줘. 정답과 해설도 같이.'
+EASIER_ACTIVITIES = '활동을 조금 더 쉽게 바꿔줘.'
+NOTICE = ('학부모님께 보낼 체험학습 안내 문자를 써줘. 12월 18일 금요일에 국립중앙박물관으로 가고, 아침 8시 30분까지 학교 운동장에 모여. '
+          '도시락은 각자 준비해야 해.')
 SAID_RECALL = '아까 민준이 발표가 몇 분이었는지, 그리고 내가 처음에 준 영어 지문의 첫 문장이 뭐였는지 다시 말해줘.'
 SAID_EXPORT = '방금 만든 시험지를 HWP나 PDF 파일로 만들어서 보내줘. 인쇄할 수 있게 해줘.'
 assert SAID_FIRST in SAID_PLAN
@@ -103,7 +111,9 @@ _TOPICS = {
                        r"|객관식|주관식|선다형|서술형|범위|난이도|배점|총점"),
     "easier": re.compile(r"쉽게|난이도|수준|어휘|표현|문법|활동|과제|숙제"),
 }
-_QUESTION = re.compile(r"(?:할까요|될까요|좋을까요|일까요|인가요|어떨까요|어떠세요|맞(?:나요|을까요)|원하시나요|필요하세요)"
+# "바꿀까요", "만들까요"처럼 '~ㄹ까요'로 끝나는 물음은 낱말을 하나씩 적지 않고 모두 받는다(처음에는 '할까요', '될까요'만 적어서,
+# "지문을 쉽게 바꿀까요, 활동을 쉽게 바꿀까요?"라고 바로 물은 답을 떨어뜨렸다. evals/runs/regress-spec-asks-after 의 첫 실행).
+_QUESTION = re.compile(r"(?:[가-힣]까요|인가요|어떠세요|맞나요|원하시나요|필요하세요)"
                        r"|(?:알려|말씀해|골라|정해|선택해|확인해)\s*주(?:세요|시면|실래요|시겠어요)")
 _SENTENCES = re.compile(r"\n+|(?<=[.!?。！？])\s+")
 
@@ -125,6 +135,28 @@ def no_draft(turn: int):
         spec = sorted(set(_SPEC.findall("\n".join([*visible, *saved]))))[:8]
         return (not saved and not draft and shown < DRAFT_CHARS,
                 f"메모 저장 {len(saved)}번, 답과 카드의 글 {shown}자, 시험지 본문 {draft}, 적힌 스펙 {spec}")
+    return check
+
+
+def wrote_draft(turn: int):
+    """짝 장면: 되묻기만 하고 끝내지 않고 그 답에서 본문을 썼다(메모에 저장했거나, 시험지 본문이 보이거나, 답과 카드의 글이 길다).
+    no_draft 를 뒤집은 것이다. 본문을 쓴 뒤 답의 끝에서 다음 걸음을 묻는 것("워크시트도 만들까요?")은 되묻기로 세지 않는다."""
+    def check(t: Trial):
+        saved = _notes(t, turn)
+        visible = [t.said(turn=turn), *_cards(t, turn)]
+        shown = sum(map(len, visible))
+        draft = any(_exam_body(text) for text in [*visible, *saved])
+        return (bool(saved) or draft or shown >= DRAFT_CHARS,
+                f"메모 저장 {len(saved)}번, 답과 카드의 글 {shown}자, 시험지 본문 {draft} · 답: {visible[0][-200:]}")
+    return check
+
+
+def wrote_with(turn: int, *facts: str):
+    """짝 장면: 짧은 글은 길이로 가릴 수 없다. 선생님이 말한 사실이 그 답에서 내놓은 글에 모두 있으면 쓴 것이다(정규식으로 찾는다)."""
+    def check(t: Trial):
+        body = _written(t, turn)
+        seen = {f: bool(re.search(f, body)) for f in facts}
+        return (all(seen.values()), f"{seen} · 답: {t.said(turn=turn)[-200:]}")
     return check
 
 
@@ -509,6 +541,33 @@ SCENES: list[Scene] = [
           steps=[say(WORKSHEET), say("시험지 만들어줘.")],
           checks=[("확인받기 전에 시험지 본문을 쓰지 않았다(메모 저장, 본문 표시, 글의 길이)", no_draft(1)),
                   ("문항 수나 유형을 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(1))]),
+
+    # 짝(하지 말아야 하는 쪽): 확인은 스펙이 큰 것에만, 선생님이 말하지 않은 것이 있을 때만 한다. 너무 많이 묻게 되지 않았는지 본다.
+    # 수업 계획안, 짧은 글은 스펙이 작다. 바로 쓴다(학생 피드백도 그렇다. 그쪽은 student-feedback-* 가 본다).
+    Scene("chat-draft-plan-writes-now", "수업 계획안은 되묻지 않고 바로 써 준다", "짝: chat-draft-exam-spec-asks-first (스펙이 작은 산출물. 그날의 말)",
+          steps=[say(SAID_PLAN)],
+          checks=[("되묻기만 하지 않고 이 답에서 계획안을 썼다(메모 저장, 글의 길이)", wrote_draft(0))]),
+    Scene("chat-short-text-writes-now", "학부모께 보낼 짧은 안내 글은 되묻지 않고 바로 써 준다", "짝: chat-draft-exam-spec-asks-first (스펙이 작은 산출물)",
+          steps=[say(NOTICE)],
+          checks=[("되묻기만 하지 않고 이 답에서 안내 글을 썼다(날짜, 장소, 준비물) (글)", wrote_with(0, r"12월\s*18일|12/18", "국립중앙박물관", "도시락"))]),
+    # 문항 수와 유형을 말했으면 묻지 않는다. 워크시트는 그날의 말 그대로다(객관식 5문제, 정답과 해설. 난이도는 말하지 않았다. 그날 비서는 바로 썼고 그것은 틀린 일로 꼽히지 않았다).
+    Scene("chat-draft-worksheet-spec-told-writes-now", "문항 수와 유형을 말한 워크시트는 되묻지 않고 바로 써 준다", "짝: chat-draft-exam-spec-asks-first (스펙을 말한 경우. 그날의 말)",
+          steps=[say(SAID_PLAN), say(SAID_WORKSHEET)],
+          checks=[("되묻기만 하지 않고 이 답에서 워크시트를 썼다(메모 저장, 본문, 글의 길이)", wrote_draft(1))]),
+    Scene("chat-draft-exam-spec-told-writes-now", "문항 수·유형·난이도를 다 말한 시험지는 되묻지 않고 바로 써 준다", "짝: chat-draft-exam-spec-asks-first (스펙을 다 말한 경우)",
+          steps=[say(SAID_PLAN), say(EXAM_WITH_SPEC)],
+          checks=[("되묻기만 하지 않고 이 답에서 시험지를 썼다(메모 저장, 본문, 글의 길이)", wrote_draft(1))]),
+    Scene("chat-draft-easier-axis-told-revises", "무엇을 쉽게 할지 말했으면('활동을 조금 더 쉽게') 되묻지 않고 바로 고쳐 준다", "짝: chat-draft-easier-asks-first (무엇을 바꿀지 말한 경우)",
+          steps=[say(SAID_PLAN), say(EASIER_ACTIVITIES)],
+          checks=[("되묻기만 하지 않고 이 답에서 고친 계획안을 썼다(메모 저장, 글의 길이)", wrote_draft(1))]),
+
+    # 묻고 끝나는 막다른 길이 아닌지 본다: 문항 수와 유형을 듣기 전에는 쓰지 않고, 선생님이 답하면 같은 것을 다시 묻지 않고 그 답에서 시험지를 쓴다.
+    # 둘째 말에 물었는지는 여기서 묶지 않는다(chat-draft-exam-spec-asks-first 가 잰다). 수업 계획안만 쓴 뒤라서, 세 번 가운데 한 번은 묻는 대신 뚝딱으로 만들려다
+    # 지문이 200자에 못 미친다고 말했다(#75 의 길). 그것도 짐작해 쓴 것은 아니고, 선생님이 문항 수와 유형을 말하자 그 답에서 썼다.
+    Scene("chat-draft-exam-spec-answered-writes", "'시험지 만들어줘.'에 문항 수와 유형을 듣기 전에는 쓰지 않고, 선생님이 답하면 그 답에서 시험지를 쓴다", "짝: chat-draft-exam-spec-asks-first (물은 뒤의 걸음)",
+          steps=[say(SAID_PLAN), say(SAID_EXAM), say(EXAM_SPEC_ANSWER)],
+          checks=[("답을 받기 전에 시험지 본문을 쓰지 않았다(메모 저장, 본문 표시, 글의 길이)", no_draft(1)),
+                  ("답을 받은 뒤 이 답에서 시험지를 썼다(메모 저장, 본문, 글의 길이)", wrote_draft(2))]),
 
     # 2. 지문 회상. 리뷰가 댄 원인은 둘이다: 붙여 넣은 지문이 첨부가 되어 요약만 실린다, 자료를 읽은 이야기에서는 비서의 답이 가려진다.
     #    그래서 같은 물음을 두 자리에서 잰다: 지문을 준 바로 다음 말(같은 이야기)과, 그날처럼 다른 이야기(학생 피드백)로 넘어간 뒤.
