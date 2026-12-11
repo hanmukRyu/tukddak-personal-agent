@@ -171,7 +171,13 @@ def _answer_plan(item: dict, answer: Any) -> dict:
     if item.get("edit_state"):
         raise Refused("이 문항은 뚝딱 웹의 편집기에서 고친 적이 있어, 여기서 정답만 바꾸면 편집기의 상태와 어긋날 수 있다. 뚝딱 웹의 문제지에서 정답을 바꿔 달라고 안내한다.",
                       ui_summary="뚝딱 웹에서 고친 문항이에요")
-    return {"mode": "answer", "answer": str(n), "before": {"answer": item.get("answer") or ""}}
+    # 뚝딱의 한글 파일과 정답지는 answer_text 가 있으면 그것을 정답으로 찍는다(answerText || answer). 번호만 바꾸면 파일에는 옛 정답이 나간다.
+    # 거기에 같은 번호가 적혀 있으면 함께 비우고(그러면 answer 를 찍는다), 번호가 아닌 글이면 어떻게 고쳐 쓸지 알 수 없으니 웹에서 하게 한다
+    text = str(item.get("answer_text") or "").strip()
+    if text and itemcheck.answer_number(text) != itemcheck.answer_number(item.get("answer")):
+        raise Refused("이 문항은 정답이 글로도 적혀 있어(answer_text) 여기서 번호만 바꾸면 파일의 정답과 어긋난다. 뚝딱 웹의 문제지에서 정답을 바꿔 달라고 안내한다.",
+                      ui_summary="이 문항의 정답은 여기서 못 바꿔요")
+    return {"mode": "answer", "answer": str(n), "before": {"answer": item.get("answer") or ""}, **({"clear_answer_text": True} if text else {})}
 
 
 # ---------------------------------------------------------------- 확인 카드
@@ -248,7 +254,8 @@ def replacement(a: dict) -> dict:
 
 
 def apply(a: dict) -> dict:
-    changes = {"answer": a["answer"], "updated_at": _now_iso()} if a.get("mode") == "answer" else replacement(a)
+    changes = ({"answer": a["answer"], **({"answer_text": None} if a.get("clear_answer_text") else {}), "updated_at": _now_iso()}
+               if a.get("mode") == "answer" else replacement(a))
     row = tukddak.update_if("worksheet_sheet_items", a["item_id"], {"updated_at": a["expected_updated_at"]}, changes)
     if row is None:
         return {"status": "error", "ui_summary": "그 사이 문항이 바뀌어 적용하지 않았어요",

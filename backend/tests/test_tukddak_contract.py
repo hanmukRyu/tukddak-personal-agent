@@ -443,6 +443,8 @@ def test_editing_one_item_goes_the_way_the_web_editor_does():
     assert ours == changed - {"question_type_id", "type", "transform_type"}, (ours ^ changed)      # 유형은 다시 만들어도 그대로다(웹도 원래 값을 다시 적는다)
     assert not ours & kept and ".eq('updated_at', expectedUpdatedAt)" in api
     assert "question_type_id: input.item.question_type_id," in web and "type: input.item.type," in web
+    # 정답만 바꿀 때: 뚝딱의 한글 파일과 정답지는 answer_text 가 있으면 그것을 찍는다. 그래서 번호가 거기에도 적혀 있으면 함께 비운다(app/itemedit.py 의 _answer_plan)
+    assert "item.answerText || item.answer" in src("src/utils/hwpx/answerEndnote.ts") and "item.answerText || item.answer" in src("src/pages/material/answerSheet/entries.tsx")
 
 
 def test_credit_packs_and_payment_confirm_match_tukddak():

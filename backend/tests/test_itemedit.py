@@ -431,3 +431,19 @@ def test_a_late_refresh_does_not_undo_a_newer_change(monkeypatch):
     late = itemedit.review_after(r, {"item_id": "a", "number": 1, "was_solvable": True, "check": {"state": "ok"}, "applied_fp": itemcheck.fingerprint(first)}, now)
     assert (late["solved"], late["skipped"], len(late["ok"])) == (2, 0, 2)
     assert [v.get("check", {}).get("state") for v in itemcheck.marks(late, [{} for _ in now], now)] == ["ok", "ok"]
+
+
+def test_changing_the_answer_also_clears_the_answer_text_the_files_print(tk, on):  # noqa: F811
+    """리뷰(#83, 여섯 번째): 뚝딱의 한글 파일과 정답지는 answer_text 가 있으면 그것을 정답으로 찍는다. 번호만 바꾸면 파일에는 옛 정답이 나간다."""
+    task = made(tk)
+    rows = rows_of(tk, task)
+    rows[1]["answer_text"] = "②"      # 2번의 정답 번호가 answer_text 에도 적혀 있다
+    press(tk, edit(tk, number=2, answer=4))
+    assert (rows_of(tk, task)[1]["answer"], rows_of(tk, task)[1]["answer_text"]) == ("4", None)
+    assert patches(tk)[-1].keys() == {"answer", "answer_text", "updated_at"}
+    # 번호가 아닌 글이 적혀 있으면 어떻게 고쳐 쓸지 알 수 없다. 여기서 바꾸지 않고 뚝딱 웹을 안내한다
+    rows[2]["answer_text"] = "the third choice, written out"
+    before = len(patches(tk))
+    out = edit(tk, number=3, answer=1)
+    assert "events" in out and len(patches(tk)) == before
+    assert any("이 문항의 정답은 여기서 못 바꿔요" in str(e) for e in out["events"])
