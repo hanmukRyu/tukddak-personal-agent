@@ -73,6 +73,32 @@ def test_the_mac_window_reads_what_is_allowed_and_what_was_done(mac):
     assert mac.c.get("/api/mac").json()["paused"] is True
 
 
+def test_what_was_done_on_the_mac_shows_even_when_the_demo_clock_is_ahead():
+    """데모 시계를 앞으로 옮긴 뒤 맥을 연결해도 맥에서 한 일이 보인다. 활동 기록의 시각은 실제 시각이고 맥을 등록한 때는 데모 시계라, 둘을 그대로 견주면 한 일이 숨는다."""
+    db.q("update settings set time_offset_minutes=:m where user_id=:u", m=3 * 24 * 60, u=db.uid())
+    m = FakeMac(answers={"files.search": FILES}).start()
+    try:
+        call("mac_files_search", {"query": "3과"}, new_thread())
+        assert [r["tool"] for r in m.c.get("/api/mac").json()["recent"]] == ["mac_files_search"]
+    finally:
+        m.stop()
+
+
+def test_calendar_work_done_before_the_macs_calendar_was_on_is_not_shown_as_done_on_the_mac(mac):
+    """맥 캘린더를 켜기 전에 데모 캘린더로 한 일은 '이 맥에서 한 일'이 아니다. 맥 캘린더로 한 일은 캘린더를 꺼도 남는다."""
+    week = {"start_date": "2030-01-01", "end_date": "2030-01-08"}
+    assert mac.hello(calendar=False).status_code == 200
+    call("calendar_list", week, new_thread())                                                        # 데모 캘린더에서 읽었다
+    assert mac.c.get("/api/mac").json()["recent"] == []
+    assert mac.hello(calendar=True).status_code == 200
+    assert mac.c.get("/api/mac").json()["recent"] == []                                              # 캘린더를 켰다고 앞의 일이 맥의 일이 되지 않는다
+    mac.push_calendar([])
+    call("calendar_list", week, new_thread(), call_id="c2")                                          # 맥 캘린더에서 읽었다
+    assert [r["tool"] for r in mac.c.get("/api/mac").json()["recent"]] == ["calendar_list"]
+    assert mac.hello(calendar=False).status_code == 200
+    assert [r["tool"] for r in mac.c.get("/api/mac").json()["recent"]] == ["calendar_list"]
+
+
 def test_a_mac_that_stays_away_for_two_weeks_is_disconnected(mac):
     mac.stop()
     db.q("update devices set last_seen_at=:t", t=db.now() - timedelta(days=device.LAPSE_DAYS, minutes=1))

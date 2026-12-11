@@ -721,11 +721,11 @@ a { color: inherit; }
 .mac-chip { position: absolute; z-index: 4; top: 34px; right: 18px; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 999px; background: #fff; border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(20, 20, 40, .06); font-size: 13px; font-weight: 600; }
 
 /* 대화 */
-.app.desk .top { position: absolute; z-index: 3; top: 0; left: 0; right: 0; justify-content: center; padding: 14px 16px 0; pointer-events: none; }
+.app.desk .top { position: absolute; z-index: 3; top: 0; left: 0; right: 0; justify-content: center; padding: 30px 16px 0; pointer-events: none; }      /* 캐릭터 단추도 창을 끄는 자리(28px) 아래에 둔다 */
 .app.desk .top .who { pointer-events: auto; }
 .app.desk .top .round-gap { display: none; }
 .app.desk .clock-chip { top: 76px; right: 18px; }
-.app.desk .msgs { padding: 124px max(28px, calc((100% - 780px) / 2)) 0; -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 92px, #000 120px); mask-image: linear-gradient(180deg, transparent 0, transparent 92px, #000 120px); }
+.app.desk .msgs { padding: 140px max(28px, calc((100% - 780px) / 2)) 0; -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 108px, #000 136px); mask-image: linear-gradient(180deg, transparent 0, transparent 108px, #000 136px); }
 .app.desk .bubble { max-width: 78%; }
 .app.desk .msgs .card, .app.desk .msgs .cards, .app.desk .starters { max-width: 480px; }
 .app.desk .composer { align-self: center; width: min(780px, calc(100% - 56px)); margin: 8px 0 22px; }
@@ -733,6 +733,10 @@ a { color: inherit; }
 
 /* 옆 창: 문항 넘겨 보기, 비서의 브라우저. .app 의 맨 끝에 붙어 대화 옆에 선다. 결제 창처럼 .main 안에 뜨는 것은 전처럼 그 칸을 덮는다. */
 .app.desk > .viewer { position: relative; inset: auto; z-index: 1; flex: none; width: min(46%, 640px); height: 100%; border-left: 1px solid var(--line); background: #fafafb; animation: none; }
+/* 자리를 차지하는 옆 창은 하나뿐이다. 그 위에 하나를 더 열면 먼저 연 것 위에 겹친다(둘이 나란히 서면 대화 칸이 남지 않는다).
+   대화가 아닌 화면(맡긴 일, 나)에서는 칸을 줄이지 않고 그 위에 뜬다(세 줄이나 메뉴 옆 칸이 읽을 수 없게 좁아진다). */
+.app.desk > .viewer ~ .viewer, .app.desk:not([data-tab=chat]) > .viewer { position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; }
+.app.desk:not([data-tab=chat]) > .viewer { box-shadow: -14px 0 44px rgba(20, 20, 40, .14); }
 .app.desk .viewer header { padding-top: 34px; }
 .app.desk > .viewer .viewer-body { padding: 8px 26px 20px; }
 .app.desk > .viewer .card-detail, .app.desk > .viewer .viewer-body > * { max-width: 100%; }

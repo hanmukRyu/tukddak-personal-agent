@@ -693,10 +693,13 @@ def mac_status() -> dict:
     if mac is None:
         return {"connected": False}
     caps = mac["capabilities"] or {}
-    names = list(MAC_TOOLS) + (list(MAC_CALENDAR_TOOLS) if caps.get("calendar") else [])
+    # 맥 캘린더로 한 일정 일만 센다(그때 어느 캘린더였는지는 gateway.audit 가 적어 둔다). 지금 캘린더가 켜져 있는지로 가리지 않는다.
+    # 등록한 때는 실제 시각(registered_at)으로 견준다. 활동 기록의 시각이 실제 시각이기 때문이다.
     recent = db.q("""select id, tool, outcome, created_at from audit_log
-                     where user_id=:u and tool = any(:t) and created_at >= :since order by id desc limit 30""",
-                  u=db.uid(), t=names, since=mac["created_at"])
+                     where user_id=:u and created_at >= :since
+                       and (tool = any(:mac) or (tool = any(:cal) and detail->>'calendar' = 'mac'))
+                     order by id desc limit 30""",
+                  u=db.uid(), mac=list(MAC_TOOLS), cal=list(MAC_CALENDAR_TOOLS), since=mac["registered_at"])
     return {"connected": True, "name": mac["name"], "online": device.online(mac), "paused": mac["paused"],
             "folders": list(caps.get("folders") or []), "notes": caps.get("notes") is True, "calendar": caps.get("calendar") is True,
             "last_seen_at": mac["last_seen_at"].isoformat(), "recent": [_iso(r) for r in recent]}

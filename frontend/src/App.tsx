@@ -297,7 +297,7 @@ export default function App() {
             {settings?.time_offset_minutes ? <span className="clock-chip">데모 시계 {status ? `${fmtDay(status.now_kst)}` : ''}</span> : null}
           </header>
         )}
-        {DESK && tab !== 'mac' && <MacChip mac={macState(mac)} onClick={() => go('mac')} />}
+        {DESK && tab !== 'mac' && mac && <MacChip mac={macState(mac)} onClick={() => go('mac')} />}      {/* 서버의 답을 받기 전에는 '연결 안 됨'이라고 띄우지 않는다 */}
 
         {toast && (
           <button type="button" className="toast" onClick={openToast}>
@@ -333,7 +333,7 @@ export default function App() {
           )}
           {tab === 'cal' && (calendar ? <Week data={calendar} name={name} now={status?.now_kst} /> : <div className="page"><CalendarList data={calendar} name={name} /></div>)}
           {tab === 'notes' && <NotesPane items={notes} reload={reloadNotes} />}
-          {tab === 'mac' && <MacPage mac={mac} now={status?.now_kst} />}
+          {tab === 'mac' && <MacPage mac={mac} />}
           {tab === 'me' && (
             <Me
               page={mePage} setPage={setMePage} settings={settings} status={status} memories={memories} notifications={notifications}

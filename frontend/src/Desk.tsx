@@ -1,7 +1,7 @@
 /** 맥 앱의 창에서만 쓰는 화면 조각: 왼쪽 줄, 위쪽 꼬리표, 일정(한 주), 메모(목록과 내용), 이 맥.
     켜는 조건은 shell.ts 에 있다. 브라우저로 들어온 화면에서는 이 파일의 것이 하나도 그려지지 않는다. */
 import { useState } from 'react'
-import { fmtClock, fmtDay, fmtStamp, josa, type Json } from './api'
+import { fmtClock, fmtDay, josa, type Json } from './api'
 import { macState, openAppSettings, type MacState } from './shell'
 import { Empty, Icon, Markdown } from './ui'
 
@@ -47,6 +47,19 @@ export function MacChip({ mac, onClick }: { mac: MacState; onClick: () => void }
 
 const day0 = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
 
+/** 그날 칸에 드는 일정인가. 며칠에 걸친 일정은 걸친 날마다 든다(오늘보다 앞서 시작해 아직 끝나지 않은 일정이 빠지지 않게). */
+const onDay = (e: Json, d: Date, next: Date) => {
+  const s = new Date(e.start), en = new Date(e.end)
+  return day0(s).getTime() === d.getTime() || (s < next && en > d)
+}
+/** 그날 칸에 적을 시각. 그날 안에서 시작하고 끝나면 둘 다, 걸친 날에는 그날에 해당하는 쪽만 적는다. */
+const dayTime = (e: Json, d: Date, next: Date) => {
+  const s = new Date(e.start), en = new Date(e.end)
+  if (e.all_day) return '하루 종일'
+  if (day0(s).getTime() === d.getTime() && en <= next) return `${fmtClock(e.start)}–${fmtClock(e.end)}`
+  return s > d ? `${fmtClock(e.start)}부터` : en < next ? `${fmtClock(e.end)}까지` : '하루 종일'
+}
+
 /** 일정: 오늘부터 7일을 한 줄로 본다. 일정이 없는 날도 칸은 있다. */
 export function Week({ data, name, now }: { data: Json; name: string; now?: string }) {
   if (!data) return null
@@ -59,13 +72,14 @@ export function Week({ data, name, now }: { data: Json; name: string; now?: stri
       {data.error && <p className="err">{data.error}</p>}
       <div className="week">
         {days.map((d, i) => {
-          const evs = events.filter((e) => day0(new Date(e.start)).getTime() === d.getTime())
+          const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
+          const evs = events.filter((e) => onDay(e, d, next))
           return (
             <section key={i} className={i === 0 ? 'day today' : 'day'}>
               <h3><em>{d.getDate()}</em>{'일월화수목금토'[d.getDay()]}{i === 0 ? ' · 오늘' : ''}</h3>
               {evs.map((e) => (
                 <div key={e.id} className={e.created_by_agent ? 'ev agent' : 'ev'}>
-                  <time>{e.all_day ? '하루 종일' : `${fmtClock(e.start)}–${fmtClock(e.end)}`}</time>
+                  <time>{dayTime(e, d, next)}</time>
                   <b>{e.summary}</b>
                   {(e.location || e.attendees?.length > 0) && <small>{[e.location, ...(e.attendees ?? [])].filter(Boolean).join(' · ')}</small>}
                   {e.created_by_agent && <small className="by">{josa(name, '이', '가')} 넣었어요</small>}
@@ -129,8 +143,14 @@ const did = (r: Json) => ['ok', 'approved_done'].includes(r.outcome) ? DID[r.too
 
 /** 이 맥: 무엇을 허락해 뒀는지와 맥에서 한 일. 허락을 바꾸는 것은 맥 앱의 설정 창에서 한다(폴더를 고르는 창은 맥 앱만 띄울 수 있고,
     이 화면이 스스로 허락을 넓힐 수 없어야 한다). */
-export function MacPage({ mac, now }: { mac: Json | null; now?: string }) {
+export function MacPage({ mac }: { mac: Json | null }) {
   const state = macState(mac)
+  if (!mac) return (      // 아직 서버의 답을 받지 못했다. '연결되지 않았다'고 먼저 말하지 않는다
+    <div className="page desk-mac">
+      <div className="page-head"><h1>이 맥</h1><span className="hint">제가 이 컴퓨터에서 볼 수 있는 곳은 선생님이 정해요.</span></div>
+      <div className="mac-banner"><i className="lamp" /><span>연결을 확인하고 있어요.</span></div>
+    </div>
+  )
   const folders: string[] = mac?.folders ?? []
   const recent: Json[] = mac?.recent ?? []
   const onOff = (on: boolean) => <span className={on ? 'onoff on' : 'onoff'}>{on ? '켜짐' : '꺼짐'}</span>
@@ -162,7 +182,7 @@ export function MacPage({ mac, now }: { mac: Json | null; now?: string }) {
           <h3>이 맥에서 한 일</h3>
           {recent.length === 0 && <p className="hint">아직 이 맥에서 한 일이 없어요. 대화에서 "문서 폴더에서 3과 본문 찾아 줘"처럼 말씀해 보세요.</p>}
           <ul className="log">
-            {recent.map((r) => <li key={r.id}><time>{fmtStamp(r.created_at, now)}</time><span>{did(r)}</span></li>)}
+            {recent.map((r) => <li key={r.id}><time>{fmtDay(r.created_at)} {fmtClock(r.created_at)}</time><span>{did(r)}</span></li>)}
           </ul>
           {recent.length > 0 && <p className="hint">제가 한 일 전부는 나 › 활동 기록에 있어요.</p>}
         </section>

@@ -485,6 +485,8 @@ create table if not exists devices (
   calendar_to timestamptz,
   calendar_synced_at timestamptz
 );
+-- 이 맥을 등록한 실제 시각. created_at 은 데모 시계(db.now())로 적혀서, 실제 시각으로 적히는 활동 기록(audit_log.created_at)과 견줄 수 없다.
+alter table devices add column if not exists registered_at timestamptz not null default now();
 -- 맥에게 시킨 일. 도구가 적고 맥 앱이 가져가 결과를 돌려준다.
 create table if not exists device_requests (
   id bigserial primary key,

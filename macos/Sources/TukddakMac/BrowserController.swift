@@ -126,8 +126,11 @@ final class BrowserController: NSObject, NSWindowDelegate, WKNavigationDelegate,
             closeIfEmptyPopup(webView)
         case .openSettings:
             decisionHandler(.cancel)
-            // 서버의 화면이 한 부탁만 듣는다(로그인·결제 때 지나가는 바깥 쪽이 한 것은 듣지 않는다)
-            if webView === self.webView, let here = webView.url, policy.isServer(here) { onOpenSettings?() }
+            // 서버의 화면이 한 부탁만 듣는다(로그인·결제 때 지나가는 바깥 쪽이나, 화면 안에 든 남의 틀이 한 것은 듣지 않는다)
+            let source = navigationAction.sourceFrame
+            if webView === self.webView, let here = webView.url, policy.isServer(here),
+               policy.mayAskForSettings(fromMainFrame: source.isMainFrame, scheme: source.securityOrigin.protocol,
+                                        host: source.securityOrigin.host, port: source.securityOrigin.port) { onOpenSettings?() }
         case .cancel:
             decisionHandler(.cancel)
         }

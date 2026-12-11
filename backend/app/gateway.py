@@ -145,6 +145,11 @@ def _hash_args(args: dict) -> str:
 
 def audit(spec_name: str, version: str, tier: str, args: dict, outcome: str, ctx: Ctx,
           approval_id: int | None = None, detail: dict | None = None) -> None:
+    if spec_name.startswith("calendar_"):      # 어느 캘린더로 한 일인지 남긴다. 맥 앱의 '이 맥에서 한 일'이 맥 캘린더로 한 것만 고른다(main.mac_status)
+        from .calendar import local_table
+
+        if local_table() == "device_calendar_events":
+            detail = {**(detail or {}), "calendar": "mac"}
     db.q(
         """insert into audit_log (user_id, thread_id, tool, tool_version, tier, args_hash, outcome, approval_id, tainted, detail)
            values (:u,:t,:tool,:v,:tier,:h,:o,:a,:tn,cast(:d as jsonb))""",

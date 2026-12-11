@@ -87,6 +87,16 @@ public struct NavigationPolicy: Equatable, Sendable {
             && Self.port(url) == Self.port(serverURL)
     }
 
+    /// 설정 창을 열어 달라는 부탁을 들어도 되는 쪽인가: 창 전체에 뜬 서버의 화면만이다.
+    /// 그 안에 든 남의 틀(결제 위젯 등)이 창 전체를 설정 주소로 보내도 듣지 않는다. `port` 가 0 이면 그 방식의 기본 포트다(WKSecurityOrigin 이 그렇게 준다).
+    public func mayAskForSettings(fromMainFrame: Bool, scheme: String, host: String, port: Int) -> Bool {
+        guard fromMainFrame else { return false }
+        let scheme = scheme.lowercased()
+        return scheme == serverURL.scheme?.lowercased()
+            && host.lowercased() == (serverURL.host ?? "").lowercased()
+            && (port == 0 ? (scheme == "https" ? 443 : 80) : port) == Self.port(serverURL)
+    }
+
     public func passesThrough(host: String) -> Bool {
         let host = host.lowercased()
         guard !host.isEmpty else { return false }
