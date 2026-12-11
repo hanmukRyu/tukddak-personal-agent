@@ -1868,7 +1868,10 @@ register(ToolSpec(
 ))
 
 
+from . import mactools  # noqa: E402,F401  (맥 도구 등록. 맥을 연결한 계정에서만 보인다)
+
+
 def tool_definitions() -> list[dict[str, Any]]:
     from .gateway import REGISTRY
 
-    return [s.openai_tool() for s in REGISTRY.values() if not s.internal]
+    return [s.openai_tool() for s in REGISTRY.values() if not s.internal and s.offered()]
