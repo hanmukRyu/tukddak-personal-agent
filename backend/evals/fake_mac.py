@@ -6,13 +6,26 @@
 
 from __future__ import annotations
 
+import importlib
 import threading
 import time
 import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
-from app import db, device, materials
+
+class _App:
+    """앱의 모듈을 처음 쓸 때 읽는다. 이 파일은 장면 목록과 함께 일찍 읽히는데, 앱의 설정(app/config.py)은
+    평가가 DB 와 흉내 서버를 정한 뒤에 읽혀야 한다(먼저 읽히면 평가가 '평가용 DB 로 설정되지 않았다'며 멈춘다)."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    def __getattr__(self, attr: str) -> Any:
+        return getattr(importlib.import_module(f"app.{self._name}"), attr)
+
+
+db, device, materials = _App("db"), _App("device"), _App("materials")
 
 MACS: dict[str, "EvalMac"] = {}      # 사용자 id → 그 사용자의 가짜 맥(검사가 찾아 본다)
 _latest: "EvalMac | None" = None      # 이 프로세스에서 마지막으로 켠 맥. 장면은 하나씩 돌므로, 다음 맥이 켜지면 앞의 맥은 묻기를 그만둔다
