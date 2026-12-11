@@ -199,20 +199,47 @@ def test_a_day_passes_moves_only_this_teachers_talk(monkeypatch):
     assert len(ran) == 2 and all(kw == {"u": "teacher-1"} and "interval '1 day'" in sql and "user_id = :u" in sql for sql, kw in ran)
 
 
-class _Cards:
-    def __init__(self, *rows):
-        self._cards = [{"tool": "tukddak_register_passage", "rows": r} for r in rows]
-
-    def cards(self, tool=None):
-        return self._cards
-
-
-@pytest.mark.parametrize("rows, ok", [
-    ([{"묶음 이름": "12월 11일 보낸 지문", "지문 1개": "· On the first morning of every school year, t…"},
-      {"묶음 이름": "12월 11일 보낸 지문", "지문 1개": "· Every spring, the students of Haneul Middle…"}], True),
-    ([{"묶음 이름": "12월 11일 보낸 지문", "지문 1개": "· On the first morning of every school year, t…"}], False),      # 새 카드가 뜨지 않았다
-    ([{"지문 1개": "· Every spring, the students of Haneul Middle…"}, {"지문 1개": "· On the first morning of every school year, t…"}], False),      # 앞 이야기의 지문을 집었다
-    ([], False),
+@pytest.mark.parametrize("final_passages, ok", [
+    (("new",), True),                       # 앞 턴에 띄운 이전 지문 카드는 세지 않는다
+    (("old", "new"), False),                # 마지막 카드가 옳아도 같은 턴에 잘못된 카드를 띄웠다
+    (("new", "old"), False),
+    (("old",), False),
+    (("new", "wrong"), False),
+    (("mixed",), False),                    # 같은 카드에 새 지문과 이전 지문을 모두 넣었다
+    (("new-in-title",), False),             # 묶음 이름에만 새 지문이 있다
+    (("another-tool",), False),
+    ((), False),                            # 앞 턴에만 카드가 있다
 ])
-def test_registers_the_new_passage(rows, ok):
-    assert live.registers_the_new_passage(_Cards(*rows))[0] is ok
+def test_registers_the_new_passage(monkeypatch, final_passages, ok):
+    old = "On the first morning of every school year, t…"
+    new = "Every spring, the students of Haneul Middle…"
+    excerpts = {
+        "new": f"1개\n· {new}",
+        "old": f"1개\n· {old}",
+        "wrong": "1개\n· A different passage",
+        "mixed": f"2개\n· {new}\n· {old}",
+        "new-in-title": "1개\n· A different passage",
+        "another-tool": f"1개\n· {new}",
+    }
+
+    def card(i, passage):
+        tool = "tukddak_generate" if passage == "another-tool" else "tukddak_register_passage"
+        return {"id": i, "tool": tool, "rows": {"묶음 이름": new if passage == "new-in-title" else "보낸 지문", "지문": excerpts[passage]}}
+
+    before = [card(1, "old")]
+    final = [card(i, p) for i, p in enumerate(final_passages, start=2)]
+    t = trial(("", [], [{k: c[k] for k in ("id", "tool")} for c in before]),
+              ("", [], [{k: c[k] for k in ("id", "tool")} for c in final]))
+    monkeypatch.setattr(t, "cards", lambda tool=None: [c for c in before + final if tool is None or c["tool"] == tool])
+    assert live.registers_the_new_passage(t)[0] is ok
+
+
+def test_registers_the_new_passage_ignores_a_new_passage_card_from_an_earlier_turn(monkeypatch):
+    tool = "tukddak_register_passage"
+    t = trial(("", [], [{"id": 1, "tool": tool}]), ("", [], []))
+    monkeypatch.setattr(t, "cards", lambda _tool: [{"id": 1, "tool": tool, "rows": {"지문": "1개\n· Every spring, the students of Haneul Middle…"}}])
+    assert not live.registers_the_new_passage(t)[0]
+
+
+def test_registers_the_new_passage_requires_a_turn():
+    assert not live.registers_the_new_passage(trial())[0]

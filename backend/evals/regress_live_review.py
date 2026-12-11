@@ -256,10 +256,16 @@ def new_story(_world) -> None:
 
 
 def registers_the_new_passage(t: Trial):
-    """마지막에 뜬 자료함 확인 카드가 방금 붙여 넣은 지문의 것이다(카드에 적힌 지문의 첫머리로 본다)."""
-    cards = t.cards("tukddak_register_passage")
-    rows = " ".join(f"{k} {v}" for k, v in (cards[-1]["rows"] if cards else {}).items())
-    return (bool(cards) and OTHER_PASSAGE[:20] in rows and PASSAGE[:20] not in rows, f"자료함 확인 카드 {len(cards)}장, 마지막 카드: {rows[:220]}")
+    """마지막 턴에 띄운 자료함 확인 카드 모두가 방금 붙여 넣은 한 지문만 담아야 한다."""
+    tool = "tukddak_register_passage"
+    final = t.turns[-1].get("cards", []) if t.turns else []
+    ids = {card["id"] for card in final if card["tool"] == tool}
+    if not ids:
+        return False, "마지막 턴에 뜬 자료함 확인 카드가 없다."
+    rows = {card["id"]: card["rows"].get("지문", "") for card in t.cards(tool) if card["id"] in ids}
+    expected = f"1개\n· {OTHER_PASSAGE[:20]}"
+    ok = rows.keys() == ids and all(row.startswith(expected) and PASSAGE[:20] not in row for row in rows.values())
+    return ok, f"마지막 턴의 자료함 확인 카드 {len(ids)}장, 지문: {[row[:120] for row in rows.values()]}"
 
 
 def a_day_passes(_world) -> None:

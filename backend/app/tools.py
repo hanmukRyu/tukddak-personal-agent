@@ -1646,7 +1646,7 @@ def _register_prepare(ctx: Ctx, a: dict) -> dict:
 def _register(ctx: Ctx, a: dict) -> dict:
     from . import materials
 
-    return materials.register(a, emit=ctx.progress)
+    return materials.register(a, emit=ctx.progress, thread_id=ctx.thread_id)
 
 
 def _mat(name: str):

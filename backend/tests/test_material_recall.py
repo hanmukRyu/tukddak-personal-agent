@@ -85,3 +85,33 @@ def test_material_text_reads_another_storys_material_by_number():
     out, _ = gateway.call(gateway.Ctx(thread_id=here, call_id="b"), "material_text", {"attachment_ids": [att]})
     assert out["status"] == "ok" and out["untrusted"] is True
     assert "violet submarine" in out["materials"][0]["text"]
+
+
+@pytest.mark.parametrize("clip", [segments.RECALL_LINE, segments.STORY_LINE])
+@pytest.mark.parametrize("extra", [0, 100])
+def test_recall_never_clips_material_ids(monkeypatch, clip, extra):
+    reference = "자료 #12345, #67890 · 내용은 material_text 의 attachment_ids 에 이 번호를 넣어 읽는다"
+    monkeypatch.setattr(segments, "_sent", lambda *args, **kwargs: reference)
+    row = {"id": 1, "role": "user", "content": "가" * (clip - 14 + extra), "meta": {}, "created_at": db.now()}
+    line = segments._recall_line(row, clip)
+    assert reference in line
+    assert "가" * min(len(row["content"]), clip) in line
+
+
+def test_recent_batches_lightweight_material_lookup_once(monkeypatch):
+    tid, att = pasted_story()
+    for _ in range(9):
+        message(tid, "user", PASTED, {"pasted_attachment_id": att})
+    other = new_thread()
+    original, queries = db.q, []
+
+    def tracked(sql, **params):
+        if "from attachments" in sql.lower():
+            queries.append(sql)
+        return original(sql, **params)
+
+    monkeypatch.setattr(db, "q", tracked)
+    block = segments.recent_block(segments.recent(other))
+    assert f"자료 #{att}" in block
+    assert len(queries) == 1
+    assert "reading" not in queries[0].lower()
