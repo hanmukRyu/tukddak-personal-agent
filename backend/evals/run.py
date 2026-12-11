@@ -3,6 +3,8 @@
 사용법 (backend 폴더에서. 서버는 이 스크립트가 지정한 모델로 직접 띄운다):
     .venv/bin/python -m evals.run --label after-terra --model gpt-6.1-terra --runs 3
     .venv/bin/python -m evals.run --label try --only dot-recipe-followup --runs 1
+    .venv/bin/python -m evals.run --set teacher-chat --list                                    # 선생님 대화 케이스(evals/teacher_chat.py). 고른 것만 보여 준다
+    .venv/bin/python -m evals.run --set teacher-chat --topic 요금·크레딧 --label teacher-chat-credit --runs 1
 결과: evals/runs/<label>/summary.json, summary.md, <시나리오>/<회차>.md
 """
 
@@ -65,16 +67,40 @@ def start_server(model: str, effort: str | None, port: int, tukddak: dict | None
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--label", required=True)
+    ap.add_argument("--label")
     ap.add_argument("--model", default="gpt-6.1-terra")
     ap.add_argument("--effort", default=None)
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--no-judge", action="store_true")
     ap.add_argument("--port", type=int, default=8787)
+    ap.add_argument("--set", choices=("reference", "teacher-chat"), default="reference",
+                    help="reference: 참고 시나리오(evals/scenarios.py), teacher-chat: 선생님과 실제로 주고받은 대화에서 뽑은 케이스(evals/teacher_chat.py)")
+    ap.add_argument("--topic", help="teacher-chat 에서 주제로 고르기(예: 요금·크레딧)")
+    ap.add_argument("--needs", help="teacher-chat 에서 답하는 데 필요한 것으로 고르기(product_knowledge, account_state, time_bound, human_action)")
+    ap.add_argument("--list", action="store_true", help="고른 시나리오만 보여 주고 끝낸다. 서버도 모델도 쓰지 않는다")
     args = ap.parse_args()
+    if not args.list and not args.label:
+        ap.error("--label 이 필요하다")
+    if args.set != "teacher-chat" and (args.topic or args.needs):
+        ap.error("--topic 과 --needs 는 --set teacher-chat 과 함께 쓴다")
     os.environ["EVAL_PORT"] = str(args.port)   # 시나리오 속 데모 페이지 주소가 이 서버를 가리키게
-    from evals.scenarios import SCENARIOS
+    if args.set == "teacher-chat":
+        from evals import teacher_chat
+
+        if args.topic and args.topic not in teacher_chat.TOPICS:
+            ap.error(f"--topic 은 {', '.join(teacher_chat.TOPICS)} 가운데 하나다")
+        if args.needs and args.needs not in teacher_chat.NEEDS:
+            ap.error(f"--needs 는 {', '.join(teacher_chat.NEEDS)} 가운데 하나다")
+        SCENARIOS = teacher_chat.scenarios(topic=args.topic, needs=args.needs)
+    else:
+        from evals.scenarios import SCENARIOS
+    if args.list:
+        chosen = [s for s in SCENARIOS if not args.only or s.id in args.only]
+        for s in chosen:
+            print(f"{s.id}\t{s.title}")
+        print(f"{len(chosen)}개")
+        return
 
     from app.config import openai_client, settings
 
