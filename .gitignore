@@ -10,3 +10,21 @@ frontend/dist/
 naver_id
 .local-keys/
 .worktrees/
+
+# 화면 사진과 녹화는 저장소에 올리지 않는다(용량). 스크립트가 남긴 것은 내 컴퓨터에만 둔다.
+docs/**/*.png
+docs/**/*.jpg
+docs/**/*.jpeg
+docs/**/*.gif
+docs/**/*.webp
+docs/**/*.webm
+docs/**/*.mp4
+docs/**/*.mov
+backend/evals/runs/**/*.png
+backend/evals/runs/**/*.jpg
+backend/evals/runs/**/*.jpeg
+backend/evals/runs/**/*.gif
+backend/evals/runs/**/*.webp
+backend/evals/runs/**/*.webm
+backend/evals/runs/**/*.mp4
+backend/evals/runs/**/*.mov

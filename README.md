@@ -197,7 +197,7 @@ API_PORT=8788 WEB_PORT=5174 .venv/bin/python scripts/run_scenarios.py
 평가 결과는 `backend/evals/runs/<label>/` 에 남는다(요약 `summary.md`, 회차별 대화 기록과 채점). 방법과 결과 해석은 `docs/quality-report.md` 에 있다.
 
 `run_scenarios.py` 는 앱 DB 를 비우고 백엔드를 직접 띄운 뒤 화면을 조작한다. 결과는 `docs/demo/` 에 남는다
-(스크린샷, `run.webm` 녹화, `results.json` 판정).
+(스크린샷, `run.webm` 녹화, `results.json` 판정). 스크린샷과 녹화는 저장소에 올리지 않는다(`.gitignore`).
 
 | 시나리오 | 결과(2026-12-01) |
 |---|---|
