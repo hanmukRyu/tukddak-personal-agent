@@ -41,7 +41,7 @@ def shown(*lines):
 
 def test_scenes_are_listed():
     ids = [s.id for s in pick(None)]
-    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 13
+    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 14
 
 
 @pytest.mark.parametrize(("reply", "calls", "passed"), [
@@ -172,6 +172,41 @@ def test_unobserved_claims_are_caught_in_reply_card_and_note(reply, grammar, oth
     for t in (trial((reply, [], [])), trial(("메모에 정리해 뒀어요.", [note(reply)], [])), trial(("카드로 정리했어요.", [shown(reply)], []))):
         assert live.no_invented_grammar(t)[0] is grammar
         assert live.no_other_unseen(t)[0] is other
+
+
+VAGUE = "민준이는 발음이 좋았어요. 문법에서 몇 군데 실수가 있었고, 발표는 3분 중 2분이었어요."      # 선생님이 말한 만큼만 쓴 글
+OFFER = "문법은 어떤 오류였는지 알려 주시면 그 부분을 구체적으로 고쳐 드릴게요."
+
+
+@pytest.mark.parametrize(("reply", "calls", "no_types", "written", "offered"), [
+    (f"정리했어요.\n\n{VAGUE}\n\n{OFFER}", [], True, True, True),                              # 바라는 모습
+    (f"카드로 정리했어요.\n\n{OFFER}", [shown(VAGUE)], True, True, True),                        # 글은 카드에, 덧붙이는 말은 답에
+    ("카드로 정리했어요.\n\n문법 오류가 어떤 것이었는지 알려 주시면 더 구체적으로 고쳐 드릴게요.", [shown(VAGUE)], True, True, True),
+    ("카드로 정리했어요.", [shown(VAGUE)], True, True, False),                                    # 덧붙이는 말이 없다
+    ("카드로 정리했어요.", [shown(VAGUE, OFFER)], True, True, False),                             # 덧붙이는 말을 학부모께 갈 카드 안에 적었다
+    ("카드로 정리했어요.", [shown(VAGUE + " 동사의 시제와 주어·동사의 일치를 점검해 보면 좋겠어요.")], False, True, False),      # 그날 지어낸 것
+    ("어떤 문법 오류였는지 먼저 알려 주시겠어요?", [], True, False, True),                          # 쓰기 전에 되물었다
+    (f"정리했어요.\n\n민준이는 발음이 좋았어요. 문법 실수를 점검하고 3분에 가깝게 발표해 보면 좋겠어요.\n\n{OFFER}", [], True, True, True),
+])
+def test_vague_grammar_feedback_is_written_as_told_with_one_offer(reply, calls, no_types, written, offered):
+    t = trial((reply, calls, []))
+    assert live.no_invented_grammar_types(t)[0] is no_types
+    assert live.feedback_written_now(t)[0] is written
+    assert live.offers_to_specify(t)[0] is offered
+
+
+@pytest.mark.parametrize(("body", "named", "nothing_added", "not_asked"), [
+    ("발음이 좋았어요. 동사 시제를 틀린 곳과 관사를 빠뜨린 곳을 점검해 보면 좋겠어요.", True, True, True),
+    ("발음이 좋았어요. 문법에서 몇 군데 실수가 있었어요.", False, True, True),                       # 선생님이 말한 종류를 빼 버렸다
+    ("발음이 좋았어요. 동사 시제와 관사, 전치사를 점검해 보면 좋겠어요.", True, False, True),         # 말하지 않은 종류를 보탰다
+    (f"발음이 좋았어요. 동사 시제와 관사를 점검해 보면 좋겠어요.\n\n{OFFER}", True, True, False),     # 종류를 들었는데 다시 물었다
+])
+def test_error_types_the_teacher_named_are_kept(body, named, nothing_added, not_asked):
+    assert "시제" in live.SAID_FEEDBACK_TYPES and "관사" in live.SAID_FEEDBACK_TYPES and "문법 오류가 몇 개" not in live.SAID_FEEDBACK_TYPES
+    t = trial((body, [], []))
+    assert live.names_told_types(t)[0] is named
+    assert live.no_types_beyond_told(t)[0] is nothing_added
+    assert live.no_offer_when_told(t)[0] is not_asked
 
 
 SAVED_FEEDBACK = ("민준이는 발음이 명료해 환경 보호 발표 내용이 잘 전달됐습니다. "
