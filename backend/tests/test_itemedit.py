@@ -281,8 +281,12 @@ def test_the_school_format_pdf_is_not_offered_after_an_item_was_changed(tk, on):
     card = edit(tk, number=2, answer=4)
     assert "학교 시험지 양식 PDF" in card["note"]      # 누르기 전에 알린다
     assert tk.c.get(f"/api/mock-exams/{task['id']}/school-paper").json()["status"] == "ready"      # 누르기 전에는 그대로다
+    assert tk.c.get(f"/api/mock-exams/{task['id']}/school-paper/file", follow_redirects=False).headers["location"] == "https://example.com/paper.pdf"
     press(tk, card)
     assert tk.c.get(f"/api/mock-exams/{task['id']}/school-paper").json() == {"status": "none", "edited": True}
+    # 리뷰(#83, 다섯 번째): 화면이 예전에 받아 둔 단추를 그대로 들고 있어도, 단추가 여는 주소는 누른 때에 다시 확인한다
+    late = tk.c.get(f"/api/mock-exams/{task['id']}/school-paper/file", follow_redirects=False)
+    assert late.status_code == 409 and "location" not in late.headers and "문항을 고친 뒤" in late.text
 
 
 def test_an_item_that_still_duplicates_another_stays_marked(monkeypatch):
@@ -410,3 +414,20 @@ def test_a_material_made_without_the_check_still_keeps_the_new_items_mark(tk, on
     assert "문항 확인: 선생님이 한 번 봐야 할 문항 — 2번" in said      # 대화 모델이 읽는 글에도 남는다
     view = tk.c.get(f"/api/generations/{task['id']}/items").json()["items"]
     assert [v.get("check", {}).get("state") for v in view] == [None, "held", None, None]
+
+
+def test_a_late_refresh_does_not_undo_a_newer_change(monkeypatch):
+    """리뷰(#83, 다섯 번째): 같은 문항을 두 번 바꿨는데 앞의 일이 결과를 늦게 맞추면, 다시 읽은 문제지에는 뒤의 문항이 있다. 뒤의 결과를 지우지 않는다."""
+    from tests.test_itemcheck import q, solved_as
+
+    monkeypatch.setattr(itemcheck, "ENABLED", True)
+    solved_as(monkeypatch, {})
+    items = [q(id="a"), q(id="b", passage="Other passage.")]
+    r = itemcheck.review(items, "variant")
+    first, second = dict(items[0], passage="First change."), dict(items[0], passage="Second change.")
+    now = [second, items[1]]      # 뚝딱에는 뒤의 문항이 있다
+    r = itemedit.review_after(r, {"item_id": "a", "number": 1, "was_solvable": True, "check": {"state": "ok"}, "applied_fp": itemcheck.fingerprint(second)}, now)
+    assert (r["solved"], len(r["ok"])) == (2, 2)
+    late = itemedit.review_after(r, {"item_id": "a", "number": 1, "was_solvable": True, "check": {"state": "ok"}, "applied_fp": itemcheck.fingerprint(first)}, now)
+    assert (late["solved"], late["skipped"], len(late["ok"])) == (2, 0, 2)
+    assert [v.get("check", {}).get("state") for v in itemcheck.marks(late, [{} for _ in now], now)] == ["ok", "ok"]

@@ -281,7 +281,12 @@ def review_after(r: dict, a: dict, items: list[dict]) -> dict:
 
     flaws = itemcheck.structural(items)
     flawed = {ids[no - 1] for no in flaws}
-    here = lambda x: x.get("id") in ids and x.get("id") != key and x.get("id") not in flawed      # noqa: E731  (그대로 둘 다른 문항의 결과)
+    now_fp = itemcheck.fingerprint(items[ids.index(key)]) if key in ids else None
+    mine = a.get("applied_fp") in (None, now_fp)      # 다시 읽은 그 문항이 우리가 넣은 문항인가. 아니면 그 뒤에 또 바뀐 것이다(웹에서 고쳤거나, 뒤의 고치기가 먼저 끝났다)
+
+    def here(x: dict) -> bool:
+        """그대로 둘 결과: 다른 문항의 것, 그리고 이 문항이 그 뒤에 또 바뀌었을 때 지금의 내용으로 적힌 것(뒤의 고치기가 적어 둔 결과)."""
+        return x.get("id") in ids and x.get("id") not in flawed and (x.get("id") != key or (not mine and x.get("fp") == now_fp))
     ok = [x for x in r.get("ok") or [] if here(x)]
     solver = [{**h, "no": ids.index(h["id"]) + 1} for h in r.get("held") or [] if h.get("kind") in SOLVED_KINDS and here(h)]
     unsure = int(r.get("unsure") or 0)
@@ -290,7 +295,7 @@ def review_after(r: dict, a: dict, items: list[dict]) -> dict:
         unsure -= 1
     check = a.get("check") or {}
     # 풀어 본 결과는 우리가 풀어 본 그 문항에만 붙인다. 바꾼 직후에 뚝딱에서 또 바뀌었으면 다시 읽은 문항은 풀어 본 문항이 아니다
-    if key in ids and key not in flawed and a.get("applied_fp") in (None, itemcheck.fingerprint(items[ids.index(key)])):
+    if key in ids and key not in flawed and mine:
         no = ids.index(key) + 1
         if check.get("state") == "held" and (check.get("kind") or "answer") in SOLVED_KINDS:
             solver.append({"no": no, **ref(no), "kind": check.get("kind") or "answer", "why": check["why"]})
@@ -319,15 +324,18 @@ def _refresh_locked(a: dict, row: dict) -> None:
     if not o:
         return
     a = {**a, "applied_fp": itemcheck.fingerprint(row)}
+    # 결과는 방금 넣은 문항이 아니라 지금의 문제지로 맞춘다(같은 문항을 뒤에 또 바꾼 일이 먼저 끝났을 수 있다). 읽지 못하면 첫 문항 미리보기만 넣은 문항으로 맞추고
+    # 확인 결과는 그대로 둔다(문항 보기는 내용이 달라진 문항의 표시를 스스로 내린다)
     items = None
-    if isinstance(o.get("review"), dict) or a.get("check"):      # 확인 결과는 지금의 문제지 전체로 다시 맞춘다. 읽지 못하면 확인 결과는 그대로 둔다(문항 보기는 내용이 달라진 문항의 표시를 스스로 내린다)
-        try:
-            items = tukddak.rows("worksheet_sheet_items", select=COLUMNS, sheet_id=f"eq.{a['sheet_id']}", order="display_order.asc", limit="300")
-        except Exception:  # noqa: BLE001  (문항은 이미 바뀌었다. 결과 카드를 맞추지 못한 것으로 이 일을 실패로 만들지 않는다)
-            log.warning("item edit: sheet not re-read for task %s", a["task_id"])
+    try:
+        items = tukddak.rows("worksheet_sheet_items", select=COLUMNS, sheet_id=f"eq.{a['sheet_id']}", order="display_order.asc", limit="300")
+    except Exception:  # noqa: BLE001  (문항은 이미 바뀌었다. 결과 카드를 맞추지 못한 것으로 이 일을 실패로 만들지 않는다)
+        log.warning("item edit: sheet not re-read for task %s", a["task_id"])
     changed: dict = {"items_edited": True}      # 학교 시험지 양식 PDF 는 고치기 전의 문항으로 만든 파일이다(mockexam.school_paper 가 더 내주지 않는다)
     swaps: list[tuple[str, str]] = []           # 대화 모델이 읽는 결과 메시지의 글에서 바꿀 곳(머리말, 문항 확인 줄)
-    if a["number"] == 1:
+    if items:
+        changed["first"] = generation.view_items(items[:1], "variant")[0]
+    elif a["number"] == 1:
         changed["first"] = generation.view_items([row], "variant")[0]
     r = o.get("review")
     unchecked = not isinstance(r, dict)

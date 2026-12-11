@@ -94,5 +94,6 @@ export function SchoolPaperButton({ taskId }: { taskId: number }) {
     return () => { alive = false; window.clearTimeout(timer) }
   }, [taskId])
   if (paper?.status !== 'ready') return null
-  return <a className="pill white school-paper" href={paper.url} target="_blank" rel="noreferrer">학교 시험지 양식 PDF 받기{paper.pages ? ` (${paper.pages}쪽)` : ''}</a>
+  // 뚝딱의 주소를 바로 걸지 않는다. 누른 때에 서버가 다시 확인한다(문항을 고친 뒤에는 이 PDF 가 옛 문항이다)
+  return <a className="pill white school-paper" href={`/api/mock-exams/${taskId}/school-paper/file`} target="_blank" rel="noreferrer">학교 시험지 양식 PDF 받기{paper.pages ? ` (${paper.pages}쪽)` : ''}</a>
 }
