@@ -31,6 +31,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, WKHT
             guard let agent = self?.services.agent else { return }
             Task { await agent.setForeground(visible) }
         }
+        browser.onOpenSettings = { [weak self] in self?.openSettings() }
         browser.onPageFinished = { [weak self] in
             self?.refreshCookie()
             if self?.learnedLoginHost == false { self?.learnLoginHost() }      // 켤 때 서버에 닿지 못했으면 화면이 뜬 뒤에 다시 묻는다

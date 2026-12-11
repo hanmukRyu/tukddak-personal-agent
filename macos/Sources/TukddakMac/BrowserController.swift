@@ -16,6 +16,8 @@ final class BrowserController: NSObject, NSWindowDelegate, WKNavigationDelegate,
     var onVisibilityChange: ((Bool) -> Void)?
     /// 쪽을 다 읽으면 불린다(로그인 쿠키를 다시 본다)
     var onPageFinished: (() -> Void)?
+    /// 화면이 설정 창을 열어 달라고 하면 불린다
+    var onOpenSettings: (() -> Void)?
 
     private var popups: [(web: WKWebView, window: NSWindow, committed: Bool)] = []
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
@@ -30,17 +32,30 @@ final class BrowserController: NSObject, NSWindowDelegate, WKNavigationDelegate,
         // 로그인 쿠키가 앱을 껐다 켜도 남는 기본 저장소
         config.websiteDataStore = .default()
         // 로그인·결제 쪽이 낯선 브라우저로 보고 막지 않게 Safari 처럼 알린다
-        config.applicationNameForUserAgent = "Version/18.1 Safari/605.1.15 TukddakJogyoMac/\(AppInfo.version)"
+        // 끝의 `TukddakApp/버전 (mac)` 을 보고 웹 화면이 넓은 창에 맞춘 배치를 켠다(frontend/src/shell.ts)
+        config.applicationNameForUserAgent = "Version/18.1 Safari/605.1.15 TukddakApp/\(AppInfo.version) (mac)"
         webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1100, height: 780), configuration: config)
         webView.allowsBackForwardNavigationGestures = false
         if settings.defaults.bool(forKey: "webInspector") { webView.isInspectable = true }
 
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 780),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        // 제목 줄을 투명하게 두고 화면을 창 맨 위까지 깐다. 신호등 단추는 화면의 왼쪽 줄 위에 놓인다.
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "뚝딱 조교"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = .white
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 420, height: 520)
-        window.contentView = webView
+        window.minSize = NSSize(width: 940, height: 600)
+        // 웹 화면은 누르면 창이 끌리지 않는다. 맨 위 한 줄에 투명한 손잡이를 얹어 그 자리를 잡고 창을 끌게 한다.
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820))
+        webView.frame = content.bounds
+        webView.autoresizingMask = [.width, .height]
+        content.addSubview(webView)
+        let grip = WindowGrip(frame: NSRect(x: 0, y: content.bounds.height - WindowGrip.height, width: content.bounds.width, height: WindowGrip.height))
+        grip.autoresizingMask = [.width, .minYMargin]
+        content.addSubview(grip)
+        window.contentView = content
         window.center()
         window.setFrameAutosaveName("TukddakMainWindow")
         super.init()
@@ -109,6 +124,13 @@ final class BrowserController: NSObject, NSWindowDelegate, WKNavigationDelegate,
             decisionHandler(.cancel)
             showNotice(PassThroughHosts.googleLoginNotice, for: webView)
             closeIfEmptyPopup(webView)
+        case .openSettings:
+            decisionHandler(.cancel)
+            // 서버의 화면이 한 부탁만 듣는다(로그인·결제 때 지나가는 바깥 쪽이나, 화면 안에 든 남의 틀이 한 것은 듣지 않는다)
+            let source = navigationAction.sourceFrame
+            if webView === self.webView, let here = webView.url, policy.isServer(here),
+               policy.mayAskForSettings(fromMainFrame: source.isMainFrame, scheme: source.securityOrigin.protocol,
+                                        host: source.securityOrigin.host, port: source.securityOrigin.port) { onOpenSettings?() }
         case .cancel:
             decisionHandler(.cancel)
         }
@@ -320,6 +342,21 @@ final class BrowserController: NSObject, NSWindowDelegate, WKNavigationDelegate,
             alert.beginSheetModal(for: window, completionHandler: done)
         } else {
             done(alert.runModal())
+        }
+    }
+}
+
+/// 창 맨 위에 얹는 투명한 손잡이. 잡고 끌면 창이 움직이고, 두 번 누르면 시스템 설정대로 창을 키우거나 접는다.
+/// 웹 화면은 이 높이 안에 누르는 것을 두지 않는다(frontend/src/App.css 의 "넓은 창").
+final class WindowGrip: NSView {
+    static let height: CGFloat = 28
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick")
+            if action == "Minimize" { window?.performMiniaturize(nil) } else if action != "None" { window?.performZoom(nil) }
+        } else {
+            window?.performDrag(with: event)
         }
     }
 }

@@ -680,6 +680,31 @@ def connections() -> dict:
     return {"categories": ["전체", "일정", "검색", "생활", "쇼핑", "금융", "교통", "정부", "업무"], "items": items}
 
 
+# 맥에서 한 일로 보여 주는 도구. 캘린더 도구는 이 계정의 캘린더가 맥 캘린더일 때만 든다.
+MAC_TOOLS = ("mac_files_search", "mac_file_read", "mac_notes_search", "mac_note_read")
+MAC_CALENDAR_TOOLS = ("calendar_list", "calendar_add_event", "calendar_update_event", "calendar_cancel_event")
+
+
+@app.get("/api/mac")
+def mac_status() -> dict:
+    """맥 앱의 창이 읽는다(왼쪽 줄의 '이 맥' 화면과 위쪽 꼬리표): 연결된 맥, 허락해 둔 것, 연결한 뒤 맥에서 한 일.
+    맥을 연결하지 않은 계정에는 connected=False 만 준다. 무엇을 허락할지는 여기서 바꾸지 못한다(맥 앱의 설정 창에서 한다)."""
+    mac = device.current()
+    if mac is None:
+        return {"connected": False}
+    caps = mac["capabilities"] or {}
+    # 맥 캘린더로 한 일정 일만 센다(그때 어느 캘린더였는지는 gateway.audit 가 적어 둔다). 지금 캘린더가 켜져 있는지로 가리지 않는다.
+    # 등록한 때는 실제 시각(registered_at)으로 견준다. 활동 기록의 시각이 실제 시각이기 때문이다.
+    recent = db.q("""select id, tool, outcome, created_at from audit_log
+                     where user_id=:u and created_at >= :since
+                       and (tool = any(:mac) or (tool = any(:cal) and detail->>'calendar' = 'mac'))
+                     order by id desc limit 30""",
+                  u=db.uid(), mac=list(MAC_TOOLS), cal=list(MAC_CALENDAR_TOOLS), since=mac["registered_at"])
+    return {"connected": True, "name": mac["name"], "online": device.online(mac), "paused": mac["paused"],
+            "folders": list(caps.get("folders") or []), "notes": caps.get("notes") is True, "calendar": caps.get("calendar") is True,
+            "last_seen_at": mac["last_seen_at"].isoformat(), "recent": [_iso(r) for r in recent]}
+
+
 # ---------------------------------------------------------------- 작업 카드
 
 @app.get("/api/tasks")

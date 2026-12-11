@@ -48,6 +48,27 @@ final class NavigationPolicyTests: XCTestCase {
         XCTAssertEqual(decide("https://www.google.com/search?q=x"), .openExternally)
     }
 
+    func testOnlyTheServersOwnPageCanAskForTheSettingsWindow() {
+        // 부탁한 쪽이 창 전체에 뜬 서버의 화면일 때만 듣는다. 그 안에 든 남의 틀(결제 위젯 등)이 창 전체를 그 주소로 보내도 듣지 않는다.
+        let policy = NavigationPolicy(serverURL: URL(string: "https://assistant.example.com")!)
+        XCTAssertTrue(policy.mayAskForSettings(fromMainFrame: true, scheme: "https", host: "assistant.example.com", port: 0))
+        XCTAssertTrue(policy.mayAskForSettings(fromMainFrame: true, scheme: "https", host: "Assistant.Example.com", port: 443))
+        XCTAssertFalse(policy.mayAskForSettings(fromMainFrame: false, scheme: "https", host: "assistant.example.com", port: 0))
+        XCTAssertFalse(policy.mayAskForSettings(fromMainFrame: true, scheme: "https", host: "widget.tosspayments.com", port: 0))
+        XCTAssertFalse(policy.mayAskForSettings(fromMainFrame: true, scheme: "http", host: "assistant.example.com", port: 0))
+        let local = NavigationPolicy(serverURL: URL(string: "http://localhost:8787")!)
+        XCTAssertTrue(local.mayAskForSettings(fromMainFrame: true, scheme: "http", host: "localhost", port: 8787))
+        XCTAssertFalse(local.mayAskForSettings(fromMainFrame: true, scheme: "http", host: "localhost", port: 9999))
+    }
+
+    func testThePageCanAskOnlyForTheSettingsWindow() {
+        XCTAssertEqual(decide("tukddak-app://settings"), .openSettings)
+        // 값을 실은 주소, 다른 일을 시키는 주소, 화면 안의 틀이 한 부탁은 듣지 않는다
+        XCTAssertEqual(decide("tukddak-app://settings?folder=/Users"), .cancel)
+        XCTAssertEqual(decide("tukddak-app://allow/Documents"), .cancel)
+        XCTAssertEqual(decide("tukddak-app://settings", main: false), .cancel)
+    }
+
     func testFramesInsideThePageAreLeftAlone() {
         XCTAssertEqual(decide("https://widget.example.net/frame", main: false), .allow)
         XCTAssertEqual(decide("https://accounts.google.com/gsi/iframe", main: false), .allow)

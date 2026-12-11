@@ -38,9 +38,14 @@ public struct NavigationPolicy: Equatable, Sendable {
         case openExternally
         /// Google 로그인: 가지 않고 알린다
         case blockGoogleLogin
+        /// 가지 않고 앱의 설정 창을 연다(화면의 '맥 앱 설정 열기' 단추)
+        case openSettings
         /// 가지 않는다
         case cancel
     }
+
+    /// 화면이 앱에게 설정 창을 열어 달라고 할 때 가려는 주소. 값은 싣지 않는다: 화면이 앱에게 시킬 수 있는 일은 이 창을 여는 것 하나다.
+    public static let settingsURL = "tukddak-app://settings"
 
     public var serverURL: URL
     /// 앱이 켜진 뒤에 더한 주소(서버가 알려 준 Supabase 주소)
@@ -60,6 +65,9 @@ public struct NavigationPolicy: Equatable, Sendable {
             break
         case "file", "javascript":
             return .cancel
+        case "tukddak-app":
+            // 창 전체가 가려 할 때만, 정확히 그 주소일 때만 듣는다
+            return isMainFrame && url.absoluteString == Self.settingsURL ? .openSettings : .cancel
         default:
             // mailto:, tel:, 다른 앱을 여는 주소
             return .openExternally
@@ -77,6 +85,16 @@ public struct NavigationPolicy: Equatable, Sendable {
         url.scheme?.lowercased() == serverURL.scheme?.lowercased()
             && (url.host ?? "").lowercased() == (serverURL.host ?? "").lowercased()
             && Self.port(url) == Self.port(serverURL)
+    }
+
+    /// 설정 창을 열어 달라는 부탁을 들어도 되는 쪽인가: 창 전체에 뜬 서버의 화면만이다.
+    /// 그 안에 든 남의 틀(결제 위젯 등)이 창 전체를 설정 주소로 보내도 듣지 않는다. `port` 가 0 이면 그 방식의 기본 포트다(WKSecurityOrigin 이 그렇게 준다).
+    public func mayAskForSettings(fromMainFrame: Bool, scheme: String, host: String, port: Int) -> Bool {
+        guard fromMainFrame else { return false }
+        let scheme = scheme.lowercased()
+        return scheme == serverURL.scheme?.lowercased()
+            && host.lowercased() == (serverURL.host ?? "").lowercased()
+            && (port == 0 ? (scheme == "https" ? 443 : 80) : port) == Self.port(serverURL)
     }
 
     public func passesThrough(host: String) -> Bool {

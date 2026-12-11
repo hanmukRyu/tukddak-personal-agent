@@ -1,5 +1,5 @@
 /** 맡긴 일: 확인이 필요한 일, 하는 중인 일, 끝난 일을 모아 본다. 일정과 메모도 여기서 본다. */
-import { useState } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { fmtClock, fmtDay, josa, type Json } from './api'
 import { ApprovalCard, HandoffCard, TaskCard } from './Chat'
 import { Empty, Icon, Markdown } from './ui'
@@ -35,32 +35,48 @@ export function Inbox({ name, approvals, tasks, handoffs, calendar, notes, reloa
   )
 }
 
-function Work({ name, approvals, tasks, handoffs, reload, openThread }: Omit<Props, 'calendar' | 'notes'>) {
+/** lanes 를 주면 세 묶음을 나란히 선 칸으로 그린다(맥 앱의 넓은 창). 주지 않으면 전처럼 위에서 아래로 잇는다. */
+export function Work({ name, approvals, tasks, handoffs, reload, openThread, lanes = false }: Omit<Props, 'calendar' | 'notes'> & { lanes?: boolean }) {
   const pending = approvals.filter((a) => a.status === 'pending')
   const openHandoffs = handoffs.filter((h) => h.status === 'open')
   const running = tasks.filter((t) => ['queued', 'running'].includes(t.status))
   const doneTasks = tasks.filter((t) => !['queued', 'running'].includes(t.status))
   const doing = approvals.filter((a) => a.status === 'executing' && a.running)      // 승인받아 지금 뒤에서 하고 있는 일
   const decided = approvals.filter((a) => a.status !== 'pending' && !doing.includes(a))
-  const nothing = !pending.length && !openHandoffs.length && !doing.length && !running.length && !doneTasks.length && !decided.length
   const goto = (tid?: number) => tid ? <button type="button" className="text-btn" onClick={() => openThread(tid)}>대화에서 보기</button> : null
+  const groups: [string, ReactNode[]][] = [
+    ['확인이 필요해요', [
+      ...pending.map((a) => <div key={`a${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} plain />{goto(a.thread_id)}</div>),
+      ...openHandoffs.map((h) => <div key={`h${h.id}`} className="stack"><HandoffCard h={h} onChange={reload} />{goto(h.thread_id)}</div>),
+    ]],
+    ['하는 중', [
+      ...doing.map((a) => <div key={`a${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} plain />{goto(a.thread_id)}</div>),
+      ...running.map((t) => <div key={t.id} className="stack"><TaskCard task={t} title={t.title} name={name} onChange={reload} />{goto(t.thread_id)}</div>),
+    ]],
+    ['끝난 일', [
+      ...doneTasks.map((t) => <div key={t.id} className="stack"><TaskCard task={t} title={t.title} name={name} onChange={reload} /></div>),
+      ...decided.map((a) => <div key={`d${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} plain /></div>),
+    ]],
+  ]
+  if (lanes) return (
+    <div className="lanes">
+      {groups.map(([title, items], i) => (
+        <section key={title} className="lane">
+          <h3 className="section">{title}{items.length > 0 && <i className={i === 0 ? '' : 'quiet'}>{items.length}</i>}</h3>
+          {items.length > 0 ? items : <p className="lane-empty">{['확인을 기다리는 일이 없어요.', '지금 하고 있는 일이 없어요.', '아직 끝난 일이 없어요.'][i]}</p>}
+        </section>
+      ))}
+    </div>
+  )
   return (
     <>
-      {nothing && <Empty>아직 맡겨 둔 일이 없어요. 대화에서 부탁하시면 여기에 모여요.</Empty>}
-      {(pending.length > 0 || openHandoffs.length > 0) && <h3 className="section">확인이 필요해요</h3>}
-      {pending.map((a) => <div key={`a${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} plain />{goto(a.thread_id)}</div>)}
-      {openHandoffs.map((h) => <div key={`h${h.id}`} className="stack"><HandoffCard h={h} onChange={reload} />{goto(h.thread_id)}</div>)}
-      {(doing.length > 0 || running.length > 0) && <h3 className="section">하는 중</h3>}
-      {doing.map((a) => <div key={`a${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} plain />{goto(a.thread_id)}</div>)}
-      {running.map((t) => <div key={t.id} className="stack"><TaskCard task={t} title={t.title} name={name} onChange={reload} />{goto(t.thread_id)}</div>)}
-      {(doneTasks.length > 0 || decided.length > 0) && <h3 className="section">끝난 일</h3>}
-      {doneTasks.map((t) => <div key={t.id} className="stack"><TaskCard task={t} title={t.title} name={name} onChange={reload} /></div>)}
-      {decided.map((a) => <div key={`d${a.id}`} className="stack"><ApprovalCard a={a} name={name} onChange={reload} plain /></div>)}
+      {groups.every(([, items]) => items.length === 0) && <Empty>아직 맡겨 둔 일이 없어요. 대화에서 부탁하시면 여기에 모여요.</Empty>}
+      {groups.map(([title, items]) => items.length > 0 && <Fragment key={title}><h3 className="section">{title}</h3>{items}</Fragment>)}
     </>
   )
 }
 
-function CalendarList({ data, name }: { data: Json; name: string }) {
+export function CalendarList({ data, name }: { data: Json; name: string }) {
   if (!data) return null
   const byDay: Record<string, Json[]> = {}
   for (const e of data.events) (byDay[fmtDay(e.start)] ??= []).push(e)
@@ -94,7 +110,7 @@ function CalendarList({ data, name }: { data: Json; name: string }) {
   )
 }
 
-function NoteList({ items, reload }: { items: Json[]; reload: () => void }) {
+export function NoteList({ items, reload }: { items: Json[]; reload: () => void }) {
   const [open, setOpen] = useState<number | null>(null)
   return (
     <>
