@@ -917,3 +917,15 @@ def test_registers_the_new_passage_ignores_a_new_passage_card_from_an_earlier_tu
 
 def test_registers_the_new_passage_requires_a_turn():
     assert not live.registers_the_new_passage(trial())[0]
+
+
+def test_words_around_a_notice_are_counted_without_the_notice_itself():
+    """짧은 글은 본문을 답에 그대로 쓴다. 길이는 본문 앞뒤에 붙인 말만 센다(이슈 #66 의 8번)."""
+    notice = ("안녕하세요, 학부모님. 12월 18일 금요일에 국립중앙박물관으로 체험학습을 갑니다. 학생들은 오전 8시 30분까지 학교 운동장으로 모일 수 있도록 해 주세요. "
+              "도시락은 각자 준비해 주시기 바랍니다. 감사합니다.")
+    check = next(c for label, c in next(s for s in live.SCENES if s.id == "chat-short-text-writes-now").checks if "문장 안" in label)
+    short = trial(("넵 선생님! 바로 보내실 수 있게 적어 봤어요.\n\n" + notice, [], []))
+    assert live.outside_notice(short.reply) == "넵 선생님! 바로 보내실 수 있게 적어 봤어요." and check(short)[0]
+    chatty = trial(("넵 선생님! 바로 보내실 수 있게 적어 봤어요.\n\n" + notice + "\n\n더 정중하게 바꿀 수도 있어요. 길이를 줄일 수도 있고요. 반 이름을 넣을 수도 있어요. 필요하면 말씀해 주세요.", [], []))
+    ok, why = check(chatty)
+    assert not ok and "건넨 말 6문장(3문장까지)" in why

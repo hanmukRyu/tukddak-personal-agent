@@ -1323,6 +1323,40 @@ def serve() -> dict:
     return {"mode": mode, "items": items, "pending": pending}
 
 
+EXPLORE_ROOM = 5      # 둘러보기에 놓는 권유의 상한
+OFFER_BODY = {        # 뚝딱의 한마디(lead)가 없는 줄에 붙이는 설명. 누르면 무슨 일이 일어나는지를 적는다
+    "variant": "문항 수와 드는 크레딧을 확인 카드에서 보고 만들어요.",
+    "workbook": "드는 크레딧을 확인 카드에서 보고 만들어요.",
+    "schedule": "캘린더에서 일정을 읽고 챙길 점을 짚어 드려요.",
+    "routine": "정한 시각에 그날 일정과 챙길 점을 보내 드려요.",
+    "lookup": "웹에서 찾아보고 후보를 추려 드려요.",
+}
+
+
+def offers(room: int = EXPLORE_ROOM) -> list[dict]:
+    """둘러보기에 놓을 권유. 첫 화면의 기본 문구와 같은 줄을 같은 조건으로 고른다(_lines: 챙길 일, 지금 만들 수 있다고 확인한 자료, 일정).
+    그래서 첫 화면과 둘러보기가 서로 다른 것을 권하지 않고, 여기서도 누르면 일이 진행되는 줄만 놓인다(이슈 #66 의 9번).
+    읽기만 한다. 보였다는 기록(starter_views)도 건넨 한마디(_say)도 남기지 않고, 뒤에서 다시 고르게 하지도 않는다.
+    둘러보기는 선생님이 찾아 들어오는 곳이라, 여기서 누르지 않은 것을 지나친 것으로 세지 않는다.
+    첫 화면에서 쉬게 된 유형과 줄(며칠 안에 눌렀다, 여러 날 지나쳤다)과 그만 받기로 한 갈래는 여기서도 뺀다."""
+    state = privacy_state()
+    blocked = {kind for kind, category in TYPE_CATEGORY.items() if category in _stopped_categories()}
+    f = facts(_last_run())
+    resting: dict[int, str] = {}
+    if ENABLED and state and state["memory_enabled"]:      # 기억을 끈 선생님은 반응을 적지 않으니 쉬는 것도 없다(serve 와 같다)
+        now, views = db.now(), _views()
+        blocked |= {k for k, status in standing(views, now).items() if status["state"] == "rest"}
+        resting = _resting_lines(views, now, _line_rests(f))
+    rows = _intro_rows() if resting else {}
+    out = []
+    for x in _lines(f):
+        row = rows.get(_row_key(x))
+        if not x["ok"] or x["type"] in blocked or row and row["id"] in resting:
+            continue
+        out.append({"type": x["type"], "text": x["text"], "body": x.get("lead") or OFFER_BODY.get(x["type"], ""), "hint": x.get("hint", "")})
+    return out[:room]
+
+
 SAID_KEPT = 3      # 건넨 한마디를 몇 개까지 적어 두는가(화면이 조금 전의 것을 보여 주고 있을 수 있다)
 
 

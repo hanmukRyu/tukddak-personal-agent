@@ -1249,6 +1249,12 @@ def starters() -> dict:
     return {**starter.serve(), "welcome": mode}
 
 
+@app.get("/api/explore/offers")
+def explore_offers() -> dict:
+    """둘러보기에 놓을 권유. 첫 화면과 같은 줄을 같은 조건으로 고르되, 보였다는 기록은 남기지 않는다(starter.offers)."""
+    return {"items": starter.offers()}
+
+
 @app.post("/api/starters/seen")
 def starters_seen(body: SeenIn) -> dict:
     """제안이 화면에 2초 넘게 떠 있었다. 이때부터 '보였다'로 친다."""

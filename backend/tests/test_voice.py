@@ -23,6 +23,26 @@ def test_checker_catches_formal_endings_emoticons_and_calling_by_name():
         assert found and any(why in f for f in found), (text, found)
 
 
+def test_talk_sentences_count_what_is_said_and_skip_listed_lines_quotes_and_links():
+    """'한 답변은 보통 1~3문장, 길어도 5문장'을 세는 방법(이슈 #66 의 8번). 한 줄에 하나씩 적은 후보·일정 줄, 따옴표 안에 옮긴 말, 링크는 세지 않는다."""
+    count = lambda text: len(voice.talk_sentences(text))  # noqa: E731
+    assert count("넵 선생님! 12/16(수) 16:00에 학부모 상담 넣어 뒀어요.") == 2
+    assert count("시청률은 14.3%까지 올랐어요.") == 1                                   # 소수점은 문장의 끝이 아니다
+    assert count("찾아봤어요.\n① 온기정 · 룸 있음. 주차 가능.\n- 12/4(금) 19:00 송년회\n2. 우동집 · 역 앞\n어디로 할까요?") == 2      # 후보 줄은 몇 개든 세지 않는다
+    assert count("페이지에 \"예약은 전화로만 받습니다. 방문 전에 확인하세요.\"라고 적혀 있어요.") == 1
+    assert count("[공식몰](https://shop.example.com/a.b?c=1)에서 확인했어요. 지금 품절이에요.") == 2
+    assert count("넵!\n\n…\n\n- \n") == 1                                             # 낱말이 없는 토막은 문장이 아니다
+    assert count("") == 0
+
+
+def test_checker_counts_sentences_only_when_asked():
+    long = "하나예요. 둘이에요. 셋이에요. 넷이에요. 다섯이에요. 여섯이에요."
+    assert voice.problems(long) == []                                                   # 기본은 전과 같다. 써 드린 글의 본문에는 문장 수를 묻지 않는다
+    assert voice.problems(long, max_sentences=6) == []
+    assert voice.problems(long, max_sentences=5) == ["말이 6문장이다(5문장까지)"]
+    assert voice.problems("확인했습니다. 둘이에요.", max_sentences=1) == ["합쇼체 문장: 확인했습니다", "말이 2문장이다(1문장까지)"]
+
+
 def test_default_name_and_tone_are_tukddak_and_old_defaults_move_over():
     assert agent.DEFAULT_NAME == "뚝딱" and "선생님" in agent.DEFAULT_TONE and "해요체" in agent.DEFAULT_TONE
     assert len(agent.DEFAULT_TONE) <= 300            # persona_update 가 저장하는 길이 안에 들어야 설정 화면에서 그대로 보인다

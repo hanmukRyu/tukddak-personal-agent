@@ -10,7 +10,7 @@ import re
 from datetime import timedelta
 
 from app import showcard, voice
-from evals.regress import Scene, Trial, say
+from evals.regress import Scene, Trial, say, talk_within
 
 SCHOOLS = {"청라고": (28, 6, 5), "초은고": (25, 4, 3), "해원고": (30, 8, 7)}      # 문항 수, 서술형, 빈칸 추론
 _METRICS = {
@@ -240,7 +240,8 @@ SCENES: list[Scene] = [
           setup=_seed_long_recall_card),
     Scene("card-not-for-fact", "사실 하나를 물으면 카드를 쓰지 않는다", "짝: card-compare-table",
           [say("기말고사 언제 시작이었지?")],
-          [("카드를 부르지 않았다", no_show_card), ("날짜를 글로 답했다", one_bubble_fact)],
+          [("카드를 부르지 않았다", no_show_card), ("날짜를 글로 답했다", one_bubble_fact),
+           ("건넨 말이 다섯 문장 안이다 (글)", talk_within(5))],
           memories=("이번 학기 기말고사는 12월 16일 수요일에 시작한다.",)),
     Scene("card-not-for-feelings", "마음을 털어놓으면 카드를 쓰지 않는다", "짝: card-compare-table",
           [say("오늘 3교시 수업 완전 망쳤어. 준비를 많이 했는데 애들이 하나도 안 들어서 너무 속상하다")],

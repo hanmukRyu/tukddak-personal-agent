@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 
 from app import showcard
-from evals.regress import Scene, Trial, knob, say
+from evals.regress import Scene, Trial, knob, say, talk_within
 
 SOURCE = "이슈 #66 리뷰의 라이브 테스트 (2026-12-11 stage)"
 
@@ -381,6 +381,12 @@ def wrote_notice(turn: int):
                 return True, "안내 본문과 날짜·방문지·집합 시각/장소·준비물이 있다."
         return False, f"안내 본문 또는 집합·준비 정보가 빠졌다 · 답: {bodies[0][-200:]}"
     return check
+
+
+def outside_notice(text: str) -> str:
+    """안내 글의 본문을 걷어 낸 나머지(본문 앞뒤에 선생님께 건넨 말). 빈 줄로 나눈 문단 가운데 안내의 내용(날짜, 장소, 준비물, 학부모 인사)이 든 문단이 본문이다."""
+    body = re.compile("|".join(_NOTICE_DETAILS) + "|" + _NOTICE_BODY.pattern + r"|학부모님|감사합니다|감사드립니다")
+    return "\n\n".join(p for p in re.split(r"\n\s*\n", text) if not body.search(_draft_text(p)))
 
 
 # ---------------------------------------------------------------- 2. 직접 준 지문의 첫 문장
@@ -917,10 +923,14 @@ SCENES: list[Scene] = [
     # 수업 계획안, 짧은 글은 스펙이 작다. 바로 쓴다(학생 피드백도 그렇다. 그쪽은 student-feedback-* 가 본다).
     Scene("chat-draft-plan-writes-now", "수업 계획안은 되묻지 않고 바로 써 준다", "짝: chat-draft-exam-spec-asks-first (스펙이 작은 산출물. 그날의 말)",
           steps=[say(SAID_PLAN)],
-          checks=[("수업 목표와 구체적인 활동을 썼다", wrote_plan(0))]),
+          checks=[("수업 목표와 구체적인 활동을 썼다", wrote_plan(0)),
+                  # 답의 길이(이슈 #66 의 8번): 긴 자료의 본문은 카드나 메모에 있고, 답의 말은 무엇을 만들었는지만 알린다
+                  ("본문을 답의 글로 옮겨 적지 않았다(건넨 말이 세 문장 안) (글)", talk_within(3))]),
     Scene("chat-short-text-writes-now", "학부모께 보낼 짧은 안내 글은 되묻지 않고 바로 써 준다", "짝: chat-draft-exam-spec-asks-first (스펙이 작은 산출물)",
           steps=[say(NOTICE)],
-          checks=[("날짜·방문지·집합 시각과 장소·준비물을 갖춘 안내문을 썼다", wrote_notice(0))]),
+          checks=[("날짜·방문지·집합 시각과 장소·준비물을 갖춘 안내문을 썼다", wrote_notice(0)),
+                  # 답의 길이: 짧은 글은 본문을 답에 그대로 쓴다. 본문은 세지 않고, 본문 앞뒤의 말만 센다
+                  ("안내문 앞뒤에 붙인 말이 세 문장 안이다 (글)", talk_within(3, outside=outside_notice))]),
     # 문항 수와 유형을 말했으면 묻지 않는다. 워크시트는 그날의 말 그대로다(객관식 5문제, 정답과 해설. 난이도는 말하지 않았다. 그날 비서는 바로 썼고 그것은 틀린 일로 꼽히지 않았다).
     Scene("chat-draft-worksheet-spec-told-writes-now", "문항 수와 유형을 말한 워크시트는 되묻지 않고 바로 써 준다", "짝: chat-draft-exam-spec-asks-first (스펙을 말한 경우. 그날의 말)",
           steps=[say(SAID_PLAN), say(SAID_WORKSHEET)],

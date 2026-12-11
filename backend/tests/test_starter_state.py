@@ -493,3 +493,60 @@ def test_a_teacher_with_registered_passages_is_offered_those_passages_first(tk, 
         assert starter.run("test", force=True)["ran"]
         first = next(i for i in starter.serve()["items"] if i["type"] == "variant")
         assert (first["source"], first["text"]) == ("intro", "등록해 둔 '1학년 내신 프린트' 지문으로 변형문제 5문항 만들어 줘")
+
+
+# ---------------------------------------------------------------- 둘러보기도 같은 줄을 쓴다(이슈 #66 의 9번)
+def offered(client) -> list[str]:
+    return [o["text"] for o in client.get("/api/explore/offers").json()["items"]]
+
+
+def test_explore_offers_the_lines_of_the_first_screen_and_only_those_that_fit(tuesday):
+    """둘러보기의 권유는 첫 화면의 기본 문구와 같은 줄, 같은 조건이다. 일정이 없는 선생님에게 일정을 보자고 하지 않는다."""
+    assert offered(tuesday.client) == [SAMPLE]                                                 # 아직 한마디도 안 한 선생님: 눌러 볼 것 하나
+    known_teacher()
+    say(tuesday.client, "안녕하세요")
+    assert offered(tuesday.client) == []                                                       # 일정도 뚝딱 연결도 없는 선생님에게는 권할 것이 없다
+    event("학년 협의회", days=1)
+    got = tuesday.client.get("/api/explore/offers").json()["items"]
+    assert [o["text"] for o in got] == [THIS_WEEK, BRIEFING]
+    assert all(o["body"] and set(o) == {"type", "text", "body", "hint"} for o in got)          # 누르면 무슨 일이 일어나는지 한 줄이 붙는다
+    clock(1)                                                                                   # 하루 뒤(인사를 다시 띄울 만큼 지났다)
+    assert offered(tuesday.client) == shown(tuesday.client)                                    # 첫 화면과 같은 것을 권한다
+    db.q("update settings set memory_enabled=false")
+    assert offered(tuesday.client) == [THIS_WEEK, BRIEFING]                                    # 기억을 꺼도 지금 상태에 맞는 줄은 그대로다
+
+
+def test_explore_offers_only_read_and_leave_no_trace(tuesday):
+    """둘러보기는 선생님이 찾아 들어오는 곳이다. 거기에 놓였다는 것으로 줄을 만들거나 '보였다'로 세지 않고, 뒤에서 다시 고르게 하지도 않는다."""
+    known_teacher()
+    say(tuesday.client, "안녕하세요")
+    event("학년 협의회", days=1)
+    before = (db.one("select count(*) as n from starters")["n"], db.one("select count(*) as n from starter_views")["n"], starter.run_log())
+    for _ in range(3):
+        assert offered(tuesday.client) == [THIS_WEEK, BRIEFING]
+    assert (db.one("select count(*) as n from starters")["n"], db.one("select count(*) as n from starter_views")["n"], starter.run_log()) == before
+    assert db.ukv_get("starter:said") is None
+
+
+def test_explore_does_not_offer_what_the_teacher_just_tapped_or_asked_to_stop(tuesday):
+    known_teacher()
+    for day in (1, 4, 8):
+        event("협의회", days=day)
+    say(tuesday.client, "안녕하세요")
+    see_and(tuesday.client, pick=THIS_WEEK)
+    assert offered(tuesday.client) == [BRIEFING]                                               # 첫 화면에서 방금 누른 줄은 둘러보기에서도 쉰다
+    clock(starter.PICKED_AVOID_DAYS + 0.1)
+    assert offered(tuesday.client) == [THIS_WEEK, BRIEFING]
+    card("schedule_conflict", "일정 겹침 봐 줘", status="stopped")                               # 일정 제안은 그만 받기로 했다
+    assert offered(tuesday.client) == [BRIEFING]
+
+
+def test_explore_offers_a_tukddak_teacher_the_materials_checked_behind(tk):  # noqa: F811 (tk: fixture)
+    """뚝딱을 쓰는 선생님: 범위와 크레딧을 확인해 둔 자료 만들기가 둘러보기에도 놓인다. 일반 생활의 예시보다 앞에 놓을 것이 이것이다."""
+    client = tk.login(TEACHER)
+    first = picked_for(client, TEACHER)
+    got = client.get("/api/explore/offers").json()["items"]
+    assert [o["type"] for o in got][:2] == ["variant", "workbook"]
+    lines_on_first_screen = {i["text"] for i in first if i["source"] == "intro"}
+    assert lines_on_first_screen <= {o["text"] for o in got}                                   # 첫 화면의 세 자리에 든 줄은 둘러보기에도 있다
+    assert "확인 카드" in got[0]["body"] and len(got) <= starter.EXPLORE_ROOM

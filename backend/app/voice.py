@@ -111,9 +111,30 @@ def formal_sentences(text: str) -> list[str]:
     return [s.strip() for s in _SENTENCE.findall(bare) if _formal(s)]
 
 
-def problems(text: str, names: tuple[str, ...] = ()) -> list[str]:
-    """뚝딱의 목소리에서 기계로 가릴 수 있는 규칙을 어긴 곳을 돌려준다. 비어 있으면 통과."""
+_LIST_LINE = re.compile(r"\s*(?:[-•·▪◦]|[0-9]{1,2}[.)]|[①-⑳]|\([0-9]{1,2}\))\s+")      # 후보나 일정을 한 줄에 하나씩 적은 줄
+_WORD = re.compile(r"[가-힣A-Za-z]")
+_DECIMAL = re.compile(r"(?<=[0-9])\.(?=[0-9])")      # 14.3%, 3.5점의 점은 문장의 끝이 아니다
+
+
+def talk_sentences(text: str) -> list[str]:
+    """선생님께 건네는 말의 문장들. '한 답변은 보통 1~3문장, 길어도 5문장'을 셀 때 쓴다.
+    한 줄에 하나씩 적은 후보·일정 줄(-, ①, 1.)과 따옴표 안에 옮긴 말, 링크는 세지 않는다.
+    써 달라고 하신 글의 본문과 도구를 부르기 전에 건넨 한마디를 빼는 일은 부르는 쪽이 한다(어디가 본문인지는 글만 보고 알 수 없다)."""
+    out = []
+    for line in text.splitlines():
+        if _LIST_LINE.match(line):
+            continue
+        bare = _DECIMAL.sub("", _QUOTE.sub(" 인용 ", line))
+        out += [s.strip() for s in _SENTENCE.findall(bare) if _WORD.search(s)]
+    return out
+
+
+def problems(text: str, names: tuple[str, ...] = (), max_sentences: int | None = None) -> list[str]:
+    """뚝딱의 목소리에서 기계로 가릴 수 있는 규칙을 어긴 곳을 돌려준다. 비어 있으면 통과.
+    max_sentences 를 주면 말의 문장 수도 본다. text 에는 선생님께 건네는 말만 넘긴다(talk_sentences)."""
     out = [f"합쇼체 문장: {s}" for s in formal_sentences(text)]
+    if max_sentences is not None and len(talk_sentences(text)) > max_sentences:
+        out.append(f"말이 {len(talk_sentences(text))}문장이다({max_sentences}문장까지)")
     bare = _QUOTE.sub(" ", text)      # 따옴표 안에 옮긴 남의 말과 링크는 보지 않는다
     if _LAUGH.search(bare):
         out.append("ㅋㅋ·ㅎㅎ 를 썼다")

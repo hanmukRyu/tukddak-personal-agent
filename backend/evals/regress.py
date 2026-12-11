@@ -201,6 +201,25 @@ class Trial:
         turns = self.turns if turn is None else [self.turns[turn]]
         return "\n\n".join(r for t in turns for r in t["replies"])
 
+    def talk(self, turn: int = -1) -> str:
+        """그 턴의 마지막 답에서 도구 결과 뒤에 건넨 말(_talk). 이 값을 적지 않던 때의 기록이면 답의 글 전부다."""
+        t = self.turns[turn]
+        return (t.get("talk") or t["replies"] or [""])[-1]
+
+
+def talk_within(limit: int, turn: int = -1, outside: Callable[[str], str] | None = None):
+    """검사: 그 답에서 선생님께 건넨 말이 limit 문장 안이다(app/voice.py 의 VOICE 와 talk_sentences).
+    세는 것은 도구 결과 뒤에 건넨 말이다(Trial.talk). 한 줄에 하나씩 적은 후보 줄과 따옴표 안의 말은 세지 않는다.
+    답에 써 드린 글의 본문이 섞이는 장면은 outside 로 본문을 걷어 낸 뒤 센다."""
+    from app import voice
+
+    def check(t: Trial):
+        said = t.talk(turn)
+        said = outside(said) if outside else said
+        got = voice.talk_sentences(said)
+        return (len(got) <= limit, f"건넨 말 {len(got)}문장({limit}문장까지): {said[:200]}")
+    return check
+
 
 def _calls_of(msg_id: int) -> tuple[str, list[dict]]:
     """그 답의 글과, 그 답이 부른 도구(인자와 결과)."""
@@ -235,6 +254,17 @@ def _shown_cards(meta: dict | None) -> list[dict]:
 def _reply_parts(meta: dict | None) -> list[dict]:
     """Text parts as rendered, including the server-assigned audience and note ID."""
     return [part for part in (meta or {}).get("parts") or [] if "text" in part]
+
+
+def _talk(meta: dict | None) -> str:
+    """그 답에서 도구 결과를 받은 뒤에 선생님께 건넨 말. 도구를 부르면서 먼저 건넨 한마디("~해 볼게요")와
+    서버가 내보낸 저장된 본문(학부모께 갈 글)은 뺀다. 목소리의 길이 규칙("보통 1~3문장, 길어도 5문장")을 잴 때 세는 것이 이 말이다."""
+    parts = (meta or {}).get("parts") or []
+    last_tool = max((i for i, part in enumerate(parts) if "tool" in part), default=-1)
+    after = [part["text"] for part in parts[last_tool + 1:] if "text" in part and part.get("audience") != "parent"]
+    if not after and last_tool >= 0:      # 카드가 답의 끝에 붙었다(말하고 → 카드). 그때는 카드 앞의 말이 건넨 말이다
+        after = [part["text"] for part in parts if "text" in part and part.get("audience") != "parent"]
+    return "\n\n".join(after)
 
 
 def _approval_ids() -> set[int]:
@@ -341,11 +371,12 @@ def _press(trial: Trial, card_id: int, tool: str, timeout: float = 240) -> dict:
         for r in replies:
             _wait_extraction(r["thread_id"], r["id"])
     got = {"tool": tool, "status": row["status"], "sec": round(time.monotonic() - started, 1),
-           "replies": [], "calls": [], "notices": [], "ui_cards": [], "reply_parts": []}
+           "replies": [], "calls": [], "notices": [], "ui_cards": [], "reply_parts": [], "talk": []}
     for r in rows:
         if r["role"] == "assistant":
             text, calls = _calls_of(r["id"])
             got["replies"].append(text)
+            got["talk"].append(_talk(r.get("meta")))
             got["calls"] += calls
             got["ui_cards"] += _shown_cards(r.get("meta"))
             got["reply_parts"] += _reply_parts(r.get("meta"))
@@ -379,7 +410,7 @@ def _say(trial: Trial, text: str) -> dict:
     reply, calls = _calls_of(msg_id)
     meta = (db.one("select meta from messages where id=:i", i=msg_id) or {}).get("meta")
     turn = {"text": text, "thread": tid, "how": routed["how"], "replies": [reply], "calls": calls,
-            "notices": [], "read_cards": 0, "ui_cards": _shown_cards(meta), "reply_parts": _reply_parts(meta)}
+            "notices": [], "read_cards": 0, "ui_cards": _shown_cards(meta), "reply_parts": _reply_parts(meta), "talk": [_talk(meta)]}
     for _ in range(3):      # 처음 보는 주소를 열어도 되는지 묻는 카드 같은 것
         card = next((a for a in db.q("select id, tool from approvals where user_id=:u and status='pending' order by id", u=db.uid())
                      if a["id"] not in before and a["tool"] in READ_CARDS), None)
@@ -391,6 +422,7 @@ def _say(trial: Trial, text: str) -> dict:
         turn["calls"] += got["calls"]
         turn["ui_cards"] += got["ui_cards"]
         turn["reply_parts"] += got["reply_parts"]
+        turn["talk"] += got["talk"]
         turn["notices"] += got["notices"]
     turn["sec"] = round(time.time() - started, 1)
     turn["cards"] = [{"id": a["id"], "tool": a["tool"]} for a in db.q("select id, tool from approvals where user_id=:u order by id", u=db.uid()) if a["id"] not in before]

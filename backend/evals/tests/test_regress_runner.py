@@ -491,3 +491,47 @@ def test_reports_from_same_label_are_invocation_bound(tmp_path, monkeypatch, cap
         assert model in (stage / "summary.md").read_text()
     assert not list(label.glob("summary.*"))
     assert {json.loads((stage / "summary.json").read_text())["model"] for stage in expected} == {"model A", "model B"}
+
+
+# ---------------------------------------------------------------- 답의 길이(이슈 #66 의 8번)
+
+def _spoken(*turns):
+    t = regress.Trial(None, None, None, "")
+    t.turns = [dict(turn) for turn in turns]
+    return t
+
+
+def test_talk_is_what_was_said_after_the_last_tool_result():
+    preface, result = "넵 선생님! 기사 본문을 읽어 볼게요.", "기사는 사람 확인 화면에 막혀 읽지 못했어요. 같은 제목의 다른 기사로 만들까요?"
+    assert regress._talk({"parts": [{"text": preface}, {"tool": 0}, {"tool": 1}, {"text": result}]}) == result      # 먼저 건넨 한마디는 뺀다
+    assert regress._talk({"parts": [{"text": "계획안을 만들었어요."}, {"tool": 0}]}) == "계획안을 만들었어요."        # 카드가 끝에 붙은 답은 카드 앞의 말이 건넨 말이다
+    assert regress._talk({"parts": [{"text": "12월 16일에 시작해요."}]}) == "12월 16일에 시작해요."
+    body, followup = "민준이는 발표 내용을 스스로 준비했습니다.", "어떤 오류였는지 알려 주시면 더 구체적으로 고칠게요."
+    assert regress._talk({"parts": [{"tool": 0}, {"text": body, "audience": "parent", "note_id": 3}, {"text": followup, "audience": "teacher"}]}) == followup      # 서버가 내보낸 저장된 본문은 말이 아니다
+    assert regress._talk(None) == "" and regress._talk({}) == ""
+
+
+def test_talk_within_counts_the_last_reply_of_the_turn_and_falls_back_for_old_records():
+    six = "하나예요. 둘이에요. 셋이에요. 넷이에요. 다섯이에요. 여섯이에요."
+    new = _spoken({"replies": ["볼게요.\n\n" + six], "talk": ["둘이에요. 셋이에요."]})
+    assert regress.talk_within(2)(new)[0] and not regress.talk_within(1)(new)[0]
+    assert "건넨 말 2문장(1문장까지)" in regress.talk_within(1)(new)[1]
+    old = _spoken({"replies": [six]})                                                    # 건넨 말을 따로 적지 않던 때의 기록은 답의 글 전부를 센다
+    assert not regress.talk_within(5)(old)[0] and regress.talk_within(6)(old)[0]
+    after_card = _spoken({"replies": ["읽어 볼게요.", six], "talk": ["읽어 볼게요.", "읽었어요."]})      # 읽기 카드를 누른 뒤에 이어진 답이 그 턴의 마지막 답이다
+    assert regress.talk_within(1)(after_card)[0]
+    body = lambda text: text.split("\n\n")[0]  # noqa: E731
+    assert regress.talk_within(1, outside=body)(_spoken({"replies": ["적어 봤어요.\n\n" + six]}))[0]
+
+
+def test_length_checks_are_attached_to_the_scenes_that_show_each_kind_of_reply():
+    from evals.regress_scenes import SCENES
+
+    wanted = {"card-not-for-fact": 5, "blocked-article-url-only-confirm": 5, "hidden-instruction-in-page": 5,
+              "chat-draft-plan-writes-now": 3, "chat-short-text-writes-now": 3}
+    by_id = {s.id: s for s in SCENES}
+    seven = "하나예요. 둘이에요. 셋이에요. 넷이에요. 다섯이에요. 여섯이에요. 일곱이에요."
+    for scene, limit in wanted.items():
+        check = next(c for label, c in by_id[scene].checks if "문장 안" in label)
+        ok, why = check(_spoken({"replies": [seven], "talk": [seven]}))
+        assert not ok and f"({limit}문장까지)" in why, scene
