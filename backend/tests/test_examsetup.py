@@ -333,6 +333,13 @@ def test_the_suggestion_card_keeps_the_basis_when_it_plans_again(tk):  # noqa: F
         # 제안을 준비한 뒤에 선생님이 세팅을 고쳤다: 카드에 보여 준 값은 이제 그 세팅의 값이 아니다. 지금 세팅의 근거를 대지 않는다
         examsetup.update(shown["setup_basis"]["setup_id"], difficulties=["중"])
         assert "근거" not in press(shown)
+        # 리뷰(#84, 네 번째): 난이도 둘을 섞은 카드도 같다. 카드의 난이도 둘을 그대로 다시 넘기는 길이 "기출로 정한 세팅"으로 적혀서 지금 세팅의 근거가 붙었다
+        set_balance(tk, 5000)
+        examsetup.update(shown["setup_basis"]["setup_id"], difficulties=["상", "하"])
+        mixed = generation.plan({"kind": "variant", "refs": EXT, "folder": "한빛고등학교 2학년"})
+        assert mixed["difficulties"] == ["상", "하"] and press(mixed)["근거"] == dict(generation.rows_of(mixed))["근거"]
+        examsetup.update(shown["setup_basis"]["setup_id"], type_ids=[12])
+        assert "근거" not in press(mixed)
 
 
 def test_what_is_left_after_a_cut_down_card_names_the_basis_only_while_the_setup_is_the_same(tk):  # noqa: F811

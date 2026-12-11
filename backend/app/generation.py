@@ -730,7 +730,9 @@ def plan(a: dict) -> dict:
             if len(mixed) > 1:
                 out["difficulties"] = mixed
         carried = bool(a.get("_from_setup")) and a["_from_setup"] == setup_stamp(setup)
-        if (SETUP_SOURCE in (out.get("types_guessed"), out.get("difficulty_guessed")) or carried) and setup.get("basis"):
+        # 지금 세팅에서 방금 읽은 값인가. 카드의 난이도 둘을 그대로 다시 넘긴 것(_difficulties)은 그때의 값이지 지금 읽은 값이 아니다
+        read_now = out.get("types_guessed") == SETUP_SOURCE or (out.get("difficulty_guessed") == SETUP_SOURCE and not a.get("_difficulties"))
+        if (read_now or carried) and setup.get("basis"):
             # 기출로 정해 둔 값을 썼다. 무엇을 근거로 한 값인지 카드와 답에서 밝힐 수 있게 함께 싣는다(app/examsetup.py 의 Profile)
             # (_from_setup: 유형과 난이도를 적어서 계획을 다시 세우는 길이 있다: 크레딧에 맞춰 줄일 때(_fit), 줄여 만든 뒤 남은 부탁, 제안 카드의 '만들기'.
             #  그 값이 기출 세팅에서 온 것이었으면 그때의 세팅 표(setup_stamp)를 함께 넘긴다. 세팅이 그대로일 때만 근거를 밝힌다.
