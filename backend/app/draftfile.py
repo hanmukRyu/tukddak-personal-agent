@@ -28,9 +28,17 @@ LOOK_BACK = 40            # 초안을 찾아 거슬러 올라가는 답의 수
 LONG_REPLY = 400          # 카드도 메모도 없을 때 초안으로 치는 답의 길이
 RENDER_MS = 30_000
 FMT = "pdf"
-# 정답과 해설은 학생에게 나눠 줄 문제와 다른 쪽에 찍는다(선생님은 앞쪽만 복사해 나눠 준다). 글은 바꾸지 않고 쪽만 나눈다.
-_ANSWERS = re.compile(r"정답|해설|답안|교사용")
-_ANSWER_NOTE = re.compile(r"\s*(?:\[|\(|<)?\s*(?:교사용|정답|해설|답안)")
+# 별도 답안 영역만 새 쪽으로 넘긴다. '정답을 고르시오' 같은 발문은 답안 제목이 아니다.
+_ANSWER_LABEL = r"(?:정답(?:\s*(?:및|과|[·/])\s*해설)?|해설|답안(?:지)?|교사용)"
+_ANSWER_HEADING = re.compile(rf"{_ANSWER_LABEL}(?:\s*(?:[·/-]\s*교사용|\(\s*교사용\s*\)))?\s*[:：]?")
+_ANSWER_CONTENT = re.compile(rf"(?<!\w){_ANSWER_LABEL}(?:은|는)?(?:\s*[:：=]\s*\S|\s+[①-⑳]|\s+[1-9A-E](?!\w))")
+_ITEM_NUMBER = re.compile(r"^(?:\d+\s*번|\d+[.)])\s*[·.]?\s*")
+
+
+def _starts_answer(text: str) -> bool:
+    lines = text.strip().splitlines()
+    label = _ITEM_NUMBER.sub("", lines[0].strip("*[] ")) if lines else ""
+    return bool(_ANSWER_HEADING.fullmatch(label) or _ANSWER_CONTENT.match(label))
 
 
 # ---------------------------------------------------------------- 어느 초안인가
@@ -50,40 +58,47 @@ def _from_card(card: dict, message_id: int | None) -> dict:
 
 
 def _answers(thread_id: int | None, turn_ui: list[dict]) -> list[dict]:
-    """초안이 있을 만한 답을 최근 것부터. 지금 쓰고 있는 답(아직 적히지 않았다)이 맨 앞이다. {id, tools, text}.
+    """초안이 있을 만한 답을 최근 것부터. 지금 쓰고 있는 답(아직 적히지 않았다)이 맨 앞이다.
     다른 이야기의 답도 본다(파일로 달라는 말이 새 이야기로 갈릴 수 있다). 잊기로 닫히거나 참고하지 않기로 한 이야기는 지금 이야기일 때만 본다."""
-    rows = db.q("""select m.id, m.content, m.meta->'tools' as tools from messages m join threads t on t.id=m.thread_id
+    rows = db.q("""select m.id, m.content, m.meta->'tools' as tools, t.tainted from messages m join threads t on t.id=m.thread_id
                    where t.user_id=:u and m.role='assistant' and (t.id = cast(:t as bigint) or (not t.private and not t.closed))
                    order by m.id desc limit :n""", u=db.uid(), t=thread_id, n=LOOK_BACK)
-    return [{"id": None, "tools": turn_ui, "text": ""}] + [{"id": r["id"], "tools": r["tools"] or [], "text": r["content"] or ""} for r in rows]
+    return [{"id": None, "tools": turn_ui, "text": "", "tainted": False}] + [
+        {"id": r["id"], "tools": r["tools"] or [], "text": r["content"] or "", "tainted": r["tainted"]} for r in rows
+    ]
 
 
-def find(thread_id: int | None, note_id: int | None = None, card_title: str | None = None, turn_ui: list[dict] | None = None) -> tuple[dict | None, list[str]]:
-    """파일로 줄 초안을 고른다. (초안, 못 찾았을 때 모델에 알려 줄 제목들).
-    note_id 를 주면 그 메모, card_title 을 주면 그 제목으로 보여 준 가장 최근 카드, 둘 다 없으면 가장 최근에 보여 줬거나 저장한 것이다."""
+def find(thread_id: int | None, note_id: int | None = None, card_title: str | None = None, turn_ui: list[dict] | None = None) -> tuple[dict | None, list[str], bool]:
+    """(초안, 못 찾았을 때 제시할 제목, 모델에 넘길 제목의 신뢰 표시).
+    note_id 면 그 메모, card_title 이면 그 제목의 가장 최근 카드, 둘 다 없으면 가장 최근 답의 카드·메모·긴 본문을 고른다."""
     if note_id:
-        return _note(note_id), []
+        return _note(note_id), [], False
     answers = _answers(thread_id, turn_ui or [])
-    shown = [(a["id"], t["card"]) for a in answers for t in reversed(a["tools"]) if (t.get("card") or {}).get("kind") == "show"]
     if card_title:
+        shown = [(a, t["card"]) for a in answers for t in reversed(a["tools"]) if (t.get("card") or {}).get("kind") == "show"]
         want = _norm(card_title)
         for same in (lambda title: _norm(title) == want, lambda title: want in _norm(title) or _norm(title) in want):
-            for mid, card in shown:
+            for a, card in shown:
                 if same(card["title"]):
-                    return _from_card(card, mid), []
-        return None, list(dict.fromkeys(card["title"] for _, card in shown))[:8]
-    for a in answers:      # 가장 최근 답부터: 보여 준 카드, 없으면 그 답에서 저장한 메모
+                    return _from_card(card, a["id"]), [], a["tainted"]
+        candidates = {}
+        for a, card in shown:
+            candidates.setdefault(card["title"], a["tainted"])
+            if len(candidates) == 8:
+                break
+        return None, list(candidates), any(candidates.values())
+    for a in answers:      # 답 사이에는 최신순, 같은 답 안에서는 카드 → 메모 → 긴 본문
         cards = [t["card"] for t in reversed(a["tools"]) if t.get("card")]
         for card in cards:
             if card.get("kind") == "show":
-                return _from_card(card, a["id"]), []
+                return _from_card(card, a["id"]), [], a["tainted"]
         for card in cards:
             if card.get("kind") == "note" and card.get("note_id") and (note := _note(card["note_id"])):
-                return note, []
-    for a in answers:      # 카드도 메모도 없으면 길게 써 드린 답의 글
-        if len(a["text"]) >= LONG_REPLY:
-            return {"kind": "note", "title": a["text"].strip().splitlines()[0].lstrip("# ").strip()[:40] or "써 드린 글", "text": a["text"], "source": {"message_id": a["id"]}}, []
-    return None, []
+                return note, [], a["tainted"]
+        if len(text := a["text"].strip()) >= LONG_REPLY:
+            title = text.splitlines()[0].lstrip("# ").strip()[:40] or "써 드린 글"
+            return {"kind": "note", "title": title, "text": a["text"], "source": {"message_id": a["id"]}}, [], a["tainted"]
+    return None, [], False
 
 
 def save(thread_id: int | None, found: dict) -> int:
@@ -137,14 +152,14 @@ def _t(s: Any) -> str:
 def _block(b: dict, top: bool, first: bool) -> str:
     kind = b.get("type")
     if kind == "note":      # 정답으로 시작하는 덧붙이는 말은 문제와 다른 쪽에 찍는다
-        split = top and not first and _ANSWER_NOTE.match(b["text"])
+        split = top and not first and _starts_answer(b["text"])
         return f'<p class="block{" answers" if split else ""}">{_t(b["text"])}</p>'
     if kind == "table":
         head = "<thead><tr>" + "".join(f"<th>{_t(c)}</th>" for c in b["columns"]) + "</tr></thead>" if b.get("columns") else ""
         rows = "".join("<tr>" + "".join(f"<td>{_t(v)}</td>" for v in r) + "</tr>" for r in b["rows"])
         return f'<table class="block">{head}<tbody>{rows}</tbody></table>'
     if kind == "list":      # 정답으로 시작하는 목록("1번 정답 ②", "정답 및 해설")도 다른 쪽에
-        split = top and not first and _ANSWERS.search(b["items"][0]["title"])
+        split = top and not first and _starts_answer(b["items"][0]["title"])
         items = "".join(f'<div class="item"><b>{f"{i}. " if b.get("numbered") else ""}{_t(it["title"])}</b>' + (f'<div>{_t(it["text"])}</div>' if it.get("text") else "") + "</div>"
                         for i, it in enumerate(b["items"], 1))
         return f'<div class="block{" answers" if split else ""}">{items}</div>'
@@ -152,7 +167,7 @@ def _block(b: dict, top: bool, first: bool) -> str:
         out = []
         for i, it in enumerate(b["items"], 1):
             aside = " · ".join(_t(x) for x in (it.get("sub"), it.get("value")) if x)
-            split = top and not (first and i == 1) and _ANSWERS.search(it["title"])
+            split = top and not (first and i == 1) and _starts_answer(it["title"])
             out.append(f'<section class="row{" answers" if split else ""}"><h2>{f"{i}. " if b.get("numbered") else ""}{_t(it["title"])}'
                        + (f" <small>{aside}</small>" if aside else "") + "</h2>"
                        + "".join(_block(d, False, False) for d in it.get("detail") or []) + "</section>")
@@ -177,7 +192,16 @@ def _inline(s: str) -> str:
 
 
 def _cells(line: str) -> list[str]:
-    return [c.strip() for c in line.strip().strip("|").split("|")]
+    line = line.strip().removeprefix("|")
+    cells = [""]
+    for token in re.split(r"(\\[\\|]|\|)", line):
+        if token == "|":
+            cells.append("")
+        else:
+            cells[-1] += token.removeprefix("\\") if token in (r"\|", r"\\") else token
+    if len(cells) > 1 and not cells[-1]:       # 맨 끝의 이스케이프되지 않은 | 는 표 테두리다
+        cells.pop()
+    return [cell.strip() for cell in cells]
 
 
 def _markdown_html(text: str, title: str) -> str:
@@ -204,8 +228,9 @@ def _markdown_html(text: str, title: str) -> str:
         if m:
             flush()
             level = min(len(m.group(1)), 6)
-            split = bool(out) and level <= 2 and _ANSWERS.search(m.group(2))
-            out.append(f'<h{level}{" class=answers" if split else ""}>{_inline(m.group(2).rstrip("# ").strip() or m.group(2))}</h{level}>')
+            heading = re.sub(r"[ \t]+#+$", "", m.group(2)).strip() or m.group(2)
+            split = bool(out) and level <= 2 and _starts_answer(heading)
+            out.append(f'<h{level}{" class=answers" if split else ""}>{_inline(heading)}</h{level}>')
             seen_heading = True
         elif re.match(r"^\s*([-*])(\s*\1){2,}\s*$", line):      # 밑줄만 있는 줄은 답을 적는 칸이다. 가로줄로 바꾸지 않는다
             flush()
@@ -237,9 +262,15 @@ def _markdown_html(text: str, title: str) -> str:
 
 
 def splits_answers(row: dict) -> bool:
-    """정답과 해설이 문제와 다른 쪽에 찍히는가. 문항마다 정답이 붙어 있는 글(줄을 눌러야 정답이 보이던 카드)은 나누지 못한다."""
+    """별도 답안 영역이 다음 쪽에서 시작하고 그 앞에 명시된 정답·해설이 없는가."""
     page = page_html(row)
-    return bool(re.search(r'class="?[^">]*\banswers\b', page[page.index("<body>"):]))
+    body = page[page.index("<body>"):]
+    split = re.search(r'<\w+ class=(?:"(?:block |row )answers"|answers)>', body)
+    if not split:
+        return False
+    # 실제 인쇄 순서에서 새 쪽 이전에 붙은 정답·해설이 있으면 전체를 분리했다고 할 수 없다.
+    prefix = html.unescape(re.sub(r"<[^>]*>", "\n", body[:split.start()]))
+    return not _ANSWER_CONTENT.search(prefix)
 
 
 def page_html(row: dict) -> str:
@@ -277,11 +308,14 @@ def _pages(data: bytes) -> int | None:
     try:
         import pypdfium2
 
-        pdf = pypdfium2.PdfDocument(data)
-        try:
-            return len(pdf)
-        finally:
-            pdf.close()
+        from .materials import _pdf_lock
+
+        with _pdf_lock:      # 업로드의 PDFium 호출과 같은 프로세스 잠금을 쓴다
+            pdf = pypdfium2.PdfDocument(data)
+            try:
+                return len(pdf)
+            finally:
+                pdf.close()
     except Exception:  # noqa: BLE001  (쪽수는 버튼 옆에 보이는 값일 뿐이다)
         return None
 

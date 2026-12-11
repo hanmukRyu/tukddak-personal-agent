@@ -12,7 +12,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from app import agent, db, draftfile, export, main
+from app import agent, db, draftfile, export, gateway, main, materials
 from app.llm import LLMResult, ToolCall
 from tests.conftest import new_thread
 from tests.test_export import chromium
@@ -104,7 +104,7 @@ def test_asking_for_a_pdf_attaches_a_card_for_the_exam_as_it_was_shown(clean):
     # 모델에는 파일의 내용이 돌아가지 않는다. 그대로 찍힌다는 것만 안다
     out = json.loads(next(i for i in db.one("select meta from messages where thread_id=:t order by id desc limit 1", t=tid)["meta"]["items"] if i["type"] == "function_call_output")["output"])
     assert out["status"] == "ok" and out["from"] == "보여 드린 카드" and "그대로 PDF 로" in out["message"] and PASSAGE not in json.dumps(out, ensure_ascii=False)
-    assert out["answers_on_their_own_page"] is True and "정답과 해설은 문제와 다른 쪽에 찍힌다" in out["message"]
+    assert out["answers_on_their_own_page"] is True and "구분된 정답·해설 부분은 새 쪽에서 시작한다" in out["message"]
 
 
 def test_the_title_picks_the_card_even_when_another_was_shown_later(clean):
@@ -141,8 +141,9 @@ def test_a_note_is_exported_as_it_was_when_the_card_was_attached(clean):
     assert "best title" in draft(again["card"]["draft_id"])["doc"]["text"]
 
 
-def test_a_long_answer_without_card_or_note_is_exported_as_text(clean):
+def test_a_pdf_prefers_the_latest_long_answer_to_an_older_card(clean):
     tid = new_thread()
+    say(clean, tid, "시험지", call("show_card", **EXAM), LLMResult("시험지예요."))
     letter = "# 체험학습 안내\n\n" + " ".join(["학부모님께, 다음 주 금요일에 체험학습을 갑니다. 준비물은 도시락과 물입니다."] * 12)
     say(clean, tid, "안내문 써줘", LLMResult(letter))
     [tool] = tool_events(say(clean, tid, "PDF 로", call("draft_export_pdf"), LLMResult("네.")))
@@ -194,6 +195,32 @@ def test_a_closed_or_private_story_is_not_searched_from_another_story(clean):
     assert tool["status"] == "ok"      # 그 이야기 안에서는 받는다
 
 
+@pytest.mark.parametrize("selection", ["title", "default", "miss", "body", "note"])
+@pytest.mark.parametrize("tainted", [False, True])
+def test_a_draft_export_keeps_the_title_sources_trust_mark(clean, selection, tainted):
+    old, now = new_thread(), new_thread()
+    if selection == "body":
+        title = "체험학습 안내"
+        say(clean, old, "안내문", LLMResult(f"# {title}\n\n" + PASSAGE * 3))
+    elif selection == "note":
+        title = "메모 제목"
+        say(clean, old, "메모", call("note_save", title=title, content=NOTE), LLMResult("저장했어요."))
+    else:
+        title = EXAM["title"]
+        say(clean, old, "시험지", call("show_card", **EXAM), LLMResult("시험지예요."))
+    db.q("update threads set tainted=:v where id=:t", v=tainted, t=old)
+    args = {"card_title": title} if selection == "title" else {"card_title": "다른 자료"} if selection == "miss" else {}
+    ctx = gateway.Ctx(now)
+    out, _ = gateway.call(ctx, "draft_export_pdf", args)
+    assert out["status"] == ("error" if selection == "miss" else "ok")
+    assert title in out["message"]
+    assert bool(out.get("untrusted")) is tainted
+    assert ctx.tainted is tainted
+    assert db.one("select tainted from threads where id=:t", t=now)["tainted"] is tainted
+    memory = gateway.REGISTRY["memory_remember"]
+    assert gateway.effective_tier(memory, ctx.tainted) == ("T2" if tainted else "T1")
+
+
 # ---------------------------------------------------------------- 인쇄용 화면
 
 def test_the_print_page_carries_every_word_of_the_card():
@@ -224,7 +251,42 @@ def test_answers_go_to_their_own_page_only_when_they_can_be_told_apart(clean):
     say(clean, tid, "시험지", call("show_card", **card(inline)["doc"]["card"]), LLMResult("시험지예요."))
     say(clean, tid, "PDF", call("draft_export_pdf"), LLMResult("네."))
     out = json.loads(next(i for i in db.one("select meta from messages where thread_id=:t order by id desc limit 1", t=tid)["meta"]["items"] if i["type"] == "function_call_output")["output"])
-    assert out["answers_on_their_own_page"] is False and "다른 쪽에 찍힌다" not in out["message"] and "화면에서 본 순서대로" in out["message"]
+    assert out["answers_on_their_own_page"] is False and "새 쪽에서 시작한다" not in out["message"] and "화면에서 본 순서대로" in out["message"]
+
+
+@pytest.mark.parametrize("question", [
+    {"type": "list", "items": [{"title": "정답을 고르시오", "text": "① 숲 ② 바다"}]},
+    {"type": "rows", "items": [{"title": "정답을 고르시오", "detail": [{"type": "note", "text": "① 숲 ② 바다"}]}]},
+    {"type": "note", "text": "정답을 고르시오.\n① 숲 ② 바다"},
+])
+def test_a_question_using_the_word_answer_is_not_an_answer_key(question):
+    card = {"title": "시험지", "blocks": [{"type": "note", "text": PASSAGE}, question]}
+    row = {"title": card["title"], "doc": {"kind": "card", "card": card}}
+    assert not draftfile.splits_answers(row)
+    assert " answers\"" not in draftfile.page_html(row)
+
+
+def test_a_separate_answer_section_does_not_hide_an_inline_answer(clean):
+    tid = new_thread()
+    card = {"title": "시험지", "blocks": [
+        {"type": "rows", "items": [
+            {"title": "옳은 것은?", "detail": [{"type": "note", "text": "① 숲 ② 바다\n정답 ②"}]},
+            {"title": "정답 및 해설", "detail": [{"type": "note", "text": "1번은 바다입니다."}]},
+        ]},
+    ]}
+    say(clean, tid, "시험지", call("show_card", **card), LLMResult("시험지예요."))
+    out, tool = gateway.call(gateway.Ctx(tid), "draft_export_pdf", {})
+    assert tool["status"] == "ok"
+    assert "row answers" in draftfile.page_html(draft(tool["card"]["draft_id"]))
+    assert out["answers_on_their_own_page"] is False
+    assert "새 쪽에서 시작한다" not in out["message"]
+
+
+def test_markdown_detects_only_the_separate_answer_key():
+    doc = {"kind": "note", "text": "# 시험지\n\n## 정답을 고르시오\n① 숲 ② 바다\n"}
+    assert not draftfile.splits_answers({"title": "시험지", "doc": doc})
+    doc["text"] += "\n정답은 ②\n\n## 정답 및 해설\n1번은 바다입니다."
+    assert not draftfile.splits_answers({"title": "시험지", "doc": doc})
 
 
 def test_markdown_is_laid_out_without_touching_the_words():
@@ -240,11 +302,43 @@ def test_markdown_is_laid_out_without_touching_the_words():
     assert "<h1>안내</h1><p>내일 9시까지 오세요.</p>" in plain and "<th>준비물</th>" in plain and "<td>물</td><td>1</td>" in plain and "<li>도시락</li><li>모자</li>" in plain
 
 
+PIPES = "# C#\n\n## F# ##\n\n| 연산자 | 값 |\n|---|---|\n| a \\| b | 1 |"
+
+
+def test_markdown_preserves_literal_hashes_and_escaped_pipes():
+    page = draftfile.page_html({"title": "연산자", "doc": {"kind": "note", "text": PIPES}})
+    assert "<h1>C#</h1>" in page and "<h2>F#</h2>" in page
+    assert "<tr><td>a | b</td><td>1</td></tr>" in page
+
+
 # ---------------------------------------------------------------- 받기 (화면이 부르는 주소)
 
 def stream(r) -> list[dict]:
     assert r.status_code == 200, r.text
     return [json.loads(line[6:]) for line in r.text.splitlines() if line.startswith("data: ")]
+
+
+def test_page_count_uses_the_upload_pdfium_lock(monkeypatch):
+    import pypdfium2
+
+    calls = []
+
+    class FakePdf:
+        def __init__(self, data):
+            calls.append(("open", materials._pdf_lock.locked()))
+
+        def __len__(self):
+            calls.append(("count", materials._pdf_lock.locked()))
+            return 2
+
+        def close(self):
+            calls.append(("close", materials._pdf_lock.locked()))
+
+    monkeypatch.setattr(pypdfium2, "PdfDocument", FakePdf)
+    assert materials._pdf_pages(b"upload", limit=0) == ([], 2)
+    assert draftfile._pages(b"download") == 2
+    assert calls == [("open", True), ("count", True), ("close", True)] * 2
+    assert not materials._pdf_lock.locked()
 
 
 def test_the_button_makes_the_file_and_hands_it_over(clean, monkeypatch):
@@ -279,8 +373,8 @@ def test_another_teacher_cannot_take_the_file(two, monkeypatch):  # noqa: F811
     assert a.get(url).status_code == 200
     assert b.post(f"/api/drafts/{did}/pdf").status_code == 404 and b.get(url).status_code == 404
     with db.acting_as(B.id):      # 다른 선생님의 대화에서는 그 카드를 찾지 못한다
-        found, titles = draftfile.find(None, card_title=EXAM["title"])
-        assert found is None and titles == []
+        found, titles, tainted = draftfile.find(None, card_title=EXAM["title"])
+        assert found is None and titles == [] and not tainted
 
 
 # ---------------------------------------------------------------- 진짜 브라우저로
@@ -296,6 +390,13 @@ def pdf_pages(data: bytes) -> list[str]:
         return [squash(pdf[i].get_textpage().get_text_range()) for i in range(len(pdf))]
     finally:
         pdf.close()
+
+
+@needs_chromium
+def test_real_pdf_preserves_literal_hashes_and_escaped_pipes():
+    page = draftfile.page_html({"title": "연산자", "doc": {"kind": "note", "text": PIPES}})
+    [printed] = pdf_pages(draftfile.render(page))
+    assert "C#" in printed and "F#" in printed and "a|b" in printed and "a\\|b" not in printed
 
 
 @needs_chromium
