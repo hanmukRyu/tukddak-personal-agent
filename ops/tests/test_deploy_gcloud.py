@@ -47,6 +47,12 @@ class DeployTests(unittest.TestCase):
             "DEPLOY_ENV": "staging",
             "SKIP_CHECKS": "",
             "ALLOW_DIRTY": "",
+            "DEPLOY_CHECK_SCRIPT": "",
+            "DEPLOY_CHECK_STATE": "",
+            "DEPLOY_CHECK_ENV": "",
+            "DEPLOY_OPEN_LOGIN": "",
+            "DEPLOY_ENV_FILE": "",
+            "DEPLOY_CANDIDATE_SHA": "",
         }
         self.stub(
             "gh",
@@ -88,12 +94,27 @@ if args[:2] == ["builds", "submit"]:
     (p / "build.json").write_text(json.dumps(info))
     if os.environ.get("MOCK_BUILD_FAILURE"):
         sys.exit(1)
-elif args[:2] == ["sql", "users"]:
-    print("agent")
+elif args[:3] == ["sql", "users", "list"]:
+    print(os.environ.get("MOCK_DB_USER", "agent"))
+elif args[:3] == ["sql", "users", "create"] and os.environ.get("MOCK_USER_RACE"):
+    sys.exit("user already exists")
+elif args[:3] == ["iam", "service-accounts", "create"]:
+    if os.environ.get("MOCK_SERVICE_ACCOUNT_EXISTS"):
+        sys.exit("service account already exists")
+    if os.environ.get("MOCK_CLAIM_ACCOUNT"):
+        try:
+            (p / "claimed-service-account").touch(exist_ok=False)
+        except FileExistsError:
+            sys.exit("service account already exists")
+elif args[:2] == ["secrets", "create"] and args[2] == os.environ.get("MOCK_EXISTING_SECRET"):
+    sys.exit("secret already exists")
+elif args[:3] == ["secrets", "versions", "add"]:
+    sys.stdin.buffer.read()  # Match --data-file=- without retaining fixture key material.
 elif args[:2] == ["projects", "describe"]:
     print("123")
 ''',
         )
+        self.stub("openssl", "print('offline-fixture-private-key')")
         self.runs(self.run_data())
         self.jobs(self.job("backend"), self.job("frontend"))
         (self.root / "legacy_checks.txt").write_text("backend\tcompleted\tsuccess\nfrontend\tcompleted\tsuccess\n")
@@ -226,3 +247,110 @@ elif args[:2] == ["projects", "describe"]:
         info = json.loads((self.root / "build.json").read_text())
         self.assertFalse(Path(info["source"]).exists())
         self.assertNotIn('"run", "deploy"', (self.root / "gcloud.log").read_text())
+
+    def approval(self, **overrides):
+        script = self.root / "approval.py"
+        script.write_text('''
+import json, os, sys
+from pathlib import Path
+p = Path(os.environ["MOCK_DIR"]) / "approval.log"
+previous = p.read_text().splitlines() if p.exists() else []
+with p.open("a") as out:
+    out.write(json.dumps(sys.argv[1:]) + "\\n")
+if str(len(previous) + 1) == os.environ.get("MOCK_APPROVAL_FAIL_AT"):
+    sys.exit("approved deployment state changed")
+''')
+        state = self.root / "approval.json"
+        state.write_text("{}")
+        return {"DEPLOY_CHECK_SCRIPT": str(script), "DEPLOY_CHECK_STATE": str(state),
+                "DEPLOY_CHECK_ENV": "prod", **overrides}
+
+    def cloud_calls(self):
+        log = self.root / "gcloud.log"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def test_setup_requires_bound_approval_before_cloud_mutations(self):
+        self.assert_blocks(self.deploy("setup"))
+
+    def test_incomplete_approval_configuration_fails_closed(self):
+        args = self.approval()
+        for key in ("DEPLOY_CHECK_SCRIPT", "DEPLOY_CHECK_STATE"):
+            with self.subTest(missing=key):
+                self.assert_blocks(self.deploy("deploy", **(args | {key: ""})))
+
+    def test_approval_change_blocks_before_build(self):
+        self.assert_blocks(self.deploy("deploy", **self.approval(MOCK_APPROVAL_FAIL_AT="1")))
+
+    def test_approval_change_during_build_blocks_cloud_run_update(self):
+        result = self.deploy("deploy", **self.approval(MOCK_APPROVAL_FAIL_AT="2"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.cloud_calls()
+        self.assertTrue(any(c[:2] == ["builds", "submit"] for c in calls))
+        self.assertFalse(any(c[:2] == ["run", "deploy"] for c in calls))
+        info = json.loads((self.root / "build.json").read_text())
+        self.assertFalse(Path(info["source"]).exists())
+
+    def test_setup_refuses_existing_database_user_without_rotating_credentials(self):
+        result = self.deploy("setup", **self.approval())
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual([c[:3] for c in self.cloud_calls()], [["sql", "users", "list"]])
+
+    def test_setup_user_creation_race_never_rotates_or_publishes_credentials(self):
+        result = self.deploy("setup", **self.approval(MOCK_DB_USER="", MOCK_USER_RACE="1"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.cloud_calls()
+        self.assertTrue(any(c[:3] == ["sql", "users", "create"] for c in calls))
+        self.assertFalse(any(c[:3] == ["sql", "users", "set-password"] for c in calls))
+        self.assertFalse(any(c[:2] == ["secrets", "versions"] for c in calls))
+        self.assertFalse(any(c[:2] == ["run", "deploy"] for c in calls))
+
+    def test_setup_propagates_environment_and_open_login_to_both_guards(self):
+        args = self.approval(MOCK_DB_USER="", DEPLOY_OPEN_LOGIN="1")
+        self.assert_pass(self.deploy("setup", **args))
+        checks = [json.loads(line) for line in (self.root / "approval.log").read_text().splitlines()]
+        self.assertEqual(len(checks), 2)
+        for check in checks:
+            self.assertEqual(check[:3], ["before", "--env", "prod"])
+            self.assertIn("--setup", check)
+            self.assertIn("--open-login", check)
+            self.assertEqual(check[check.index("--expect-state") + 1], args["DEPLOY_CHECK_STATE"])
+        self.assertFalse(any(c[:3] == ["sql", "users", "set-password"] for c in self.cloud_calls()))
+
+    def test_setup_claims_service_target_across_different_instances(self):
+        args = self.approval(MOCK_DB_USER="", MOCK_CLAIM_ACCOUNT="1")
+        self.assert_pass(self.deploy("setup", INSTANCE="first-db", **args))
+        (self.root / "gcloud.log").unlink()
+        result = self.deploy("setup", INSTANCE="second-db", **args)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.cloud_calls()
+        self.assertTrue(any(c[:3] == ["iam", "service-accounts", "create"] for c in calls))
+        self.assertFalse(any(c[:3] == ["sql", "users", "create"] for c in calls))
+        self.assertFalse(any(c[:2] == ["secrets", "versions"] for c in calls))
+
+    def test_setup_does_not_reuse_an_existing_service_account(self):
+        result = self.deploy("setup", **self.approval(MOCK_DB_USER="", MOCK_SERVICE_ACCOUNT_EXISTS="1"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(any(c[:2] == ["projects", "add-iam-policy-binding"] for c in self.cloud_calls()))
+
+    def test_setup_never_adds_a_version_to_an_orphaned_connection_secret(self):
+        result = self.deploy("setup", **self.approval(
+            MOCK_DB_USER="", MOCK_EXISTING_SECRET="tukddak-personal-agent-database-url"))
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.cloud_calls()
+        self.assertTrue(any(c[:2] == ["secrets", "create"] for c in calls))
+        self.assertFalse(any(c[:2] == ["secrets", "versions"] for c in calls))
+        self.assertFalse(any(c[:2] == ["run", "deploy"] for c in calls))
+
+    def test_setup_refuses_orphaned_session_token_and_seal_secrets(self):
+        for suffix in ("session-secret", "token-key", "login-seal-key"):
+            with self.subTest(secret=suffix):
+                existing = f"tukddak-personal-agent-{suffix}"
+                log = self.root / "gcloud.log"
+                if log.exists():
+                    log.unlink()
+                result = self.deploy("setup", **self.approval(MOCK_DB_USER="", MOCK_EXISTING_SECRET=existing))
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                calls = self.cloud_calls()
+                self.assertTrue(any(c[:3] == ["secrets", "create", existing] for c in calls))
+                self.assertFalse(any(c[:3] == ["secrets", "versions", "add"] and existing in c for c in calls))
+                self.assertFalse(any(c[:2] == ["run", "deploy"] for c in calls))
