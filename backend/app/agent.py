@@ -887,7 +887,7 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
     """구간 thread_id 에서 한 턴을 실행하며 화면 이벤트를 낸다: text / tool_start / tool / approval / done / error.
     routed 는 이 구간을 어떻게 골랐는지다(segments.route 의 how, ms). 선생님의 메시지에 함께 적어 둔다.
     received 는 서버가 그 말을 받은 때에 잡아 둔 자리다({id, at}. main.chat). 주면 그 번호와 시각으로 적는다."""
-    from . import materials, workflows
+    from . import materials, starter, workflows
 
     # 턴 기록의 시간은 서버가 이 말을 받은 때부터 잰다(구간 가리기, 아래의 기다림, 자료 읽기가 모두 선생님이 기다린 시간이다).
     waited = max(0.0, (db.now() - received["at"]).total_seconds()) if received else ((routed or {}).get("ms") or 0) / 1000
@@ -917,8 +917,9 @@ def run_turn(thread_id: int, user_text: str, attachment_ids: list[int] | None = 
         gateway.mark_tainted(thread_id)
         yield {"type": "attachments", "items": meta["attachments"]}
 
+    privacy_revision = starter.privacy_state()["starter_revision"]
     inp, cut = history_window(thread_id)
-    yield from _respond(thread_id, inp, user_text, cut, stat=stat)
+    yield from _respond(thread_id, inp, user_text, cut, stat=stat, privacy_revision=privacy_revision)
 
 
 AFTER_APPROVAL = ("선생님이 확인 카드를 승인해서 방금 실행된 결과다. 승인을 기다리느라 멈췄던 일을 이 결과로 이어서 한다"
@@ -933,7 +934,10 @@ def continue_after_approval(thread_id: int, approval_id: int, tool: str, args: d
     확인 카드를 거치는데, 예전에는 승인한 뒤에 결과만 알림으로 남고 대화 모델이 다시 돌지 않았다. 그래서 "확인해 주시면 이어서 할게요"라는
     말이 지켜지지 않고 대화가 거기서 끊겼다(2026-12-04, 찾아 드린 강연으로 변형문제를 만들던 대화).
     여기서는 그 결과를 모델이 방금 그 도구를 불러 받은 것처럼 입력 끝에 붙이고 한 턴을 돈다. 바로 실행됐을 때와 같은 길이다."""
+    from . import starter
+
     require_open_thread(thread_id)
+    privacy_revision = starter.privacy_state()["starter_revision"]
     spec = gateway.REGISTRY[tool]
     inp, cut = history_window(thread_id)
     call_id = f"approved_{approval_id}"
@@ -947,11 +951,12 @@ def continue_after_approval(thread_id: int, approval_id: int, tool: str, args: d
     inp += [call, {"type": "function_call_output", "call_id": call_id, "output": now}]
     kept = _saved_tool_output(tool, call_id, model_out, json.dumps(model_out, ensure_ascii=False, default=str))
     yield from _respond(thread_id, inp, "", cut, lead_items=[call, kept], lead_ui=[ui], meta={"followup": approval_id},
-                        stat=turnlog.Turn(thread_id, "followup"))
+                        stat=turnlog.Turn(thread_id, "followup"), privacy_revision=privacy_revision)
 
 
 def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: bool, lead_items: list[dict] | None = None,
-             lead_ui: list[dict] | None = None, meta: dict | None = None, stat: turnlog.Turn | None = None) -> Iterator[dict[str, Any]]:
+             lead_ui: list[dict] | None = None, meta: dict | None = None, stat: turnlog.Turn | None = None,
+             *, privacy_revision: int) -> Iterator[dict[str, Any]]:
     """모델과 도구를 번갈아 돌려 비서의 답 하나를 만들고 저장한다. lead_items 와 lead_ui 는 이 답에 앞서 이미 실행된 도구의 기록이다
     (확인 카드로 승인받아 실행한 것). 답의 맨 앞에 함께 남겨, 다음 턴이 그 결과를 이어 쓸 수 있게 한다.
     stat 은 이 답이 만들어지는 동안의 숫자를 모으는 자리다(모델 호출, 토큰, 시간, 도구 결과). 답을 적은 뒤 턴 기록 한 줄로 남긴다(app/turnlog.py)."""
@@ -962,7 +967,8 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
     context_note_ids: set[int] = set()
     instructions, situation, injected_ids = build_prompt(thread_id, user_text, cut, note_context_ids=context_note_ids)
     th = db.one("select tainted from threads where id=:t", t=thread_id)
-    ctx = gateway.Ctx(thread_id=thread_id, tainted=bool(th and th["tainted"]))
+    ctx = gateway.Ctx(thread_id=thread_id, tainted=bool(th and th["tainted"]),
+                      privacy_revision=privacy_revision, note_context_ids=context_note_ids)
     tools = tool_definitions()
     llm = get_llm()
     stat.model = llm.name
@@ -975,11 +981,20 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
     final_text = ""
     try:
         for _ in range(MAX_TOOL_ROUNDS):
+            if starter.privacy_state()["starter_revision"] != privacy_revision:
+                stopped = "기억 설정이 바뀌어 이 답을 멈췄어요. 새 이야기에서 다시 요청해 주세요."
+                prefix = "\n\n" if final_text else ""
+                final_text += prefix + stopped
+                parts.append({"text": stopped})
+                yield {"type": "text", "delta": prefix + stopped}
+                break
             result = None
             for attempt in range(4):
                 sent = False
                 stat.calling_model()
                 try:
+                    if starter.privacy_state()["starter_revision"] != privacy_revision:
+                        raise ClosedThread(thread_id)
                     for kind, payload in llm.stream(instructions=instructions, input=[situation_item(situation), *inp], tools=tools):
                         if kind == "text":
                             sent = True
@@ -1019,6 +1034,8 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                 display_batch_ok = display_batch_ok and model_out.get("status") == "ok"
                 stat.tool_done(ui, int((time.monotonic() - began) * 1000))
                 ui_events.append(ui)
+                if ui.get("status") == "ok" and (ui.get("card") or {}).get("kind") == "note":
+                    context_note_ids.add(ui["card"]["note_id"])
                 parts.append({"tool": len(ui_events) - 1})
                 yield ui
                 output = json.dumps(model_out, ensure_ascii=False, default=str)
@@ -1076,10 +1093,10 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                             if ui.get("status") == "ok" and (ui.get("card") or {}).get("kind") == "note")
     with db.transaction():
         # Serialize persistence with forget: whichever commits second observes the note dependency.
-        starter.privacy_state(lock=True)
+        privacy = starter.privacy_state(lock=True)
         visible_notes = {r["id"] for r in db.q("select id from notes where user_id=:u and id=any(:ids) and not context_hidden",
                                              u=db.uid(), ids=list(context_note_ids))} if context_note_ids else set()
-        if context_note_ids - visible_notes:
+        if context_note_ids - visible_notes or privacy["starter_revision"] != privacy_revision:
             db.q("update threads set private=true, closed=true where id=:t and user_id=:u", t=thread_id, u=db.uid())
             starter.revoke_personal()
         msg = db.one(
@@ -1097,6 +1114,7 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
     except Exception:  # noqa: BLE001
         pass
     try:
-        workflows.start_extract(thread_id, f"m{msg['id']}")
+        if db.one("select id from threads where id=:t and user_id=:u and not closed", t=thread_id, u=db.uid()):
+            workflows.start_extract(thread_id, f"m{msg['id']}")
     except Exception:  # noqa: BLE001
         pass

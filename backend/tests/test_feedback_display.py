@@ -1,11 +1,12 @@
 """A student draft shown to the teacher is the same Markdown saved to the note."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, gateway, main, memory, workflows
+from app import agent, db, gateway, main, memory, workflows
 from app.llm import LLMResult, ToolCall
 from tests.conftest import new_thread
 
@@ -281,3 +282,116 @@ def test_invalid_display_fields_cannot_create_a_note_and_the_model_can_explain(c
     assert tool["status"] == "error" and not tool.get("card")
     assert _notes(client) == []
     assert "".join(_deltas(events)) == done["text"] == msg["content"] == explanation
+
+
+@pytest.mark.parametrize("update", [False, True], ids=["create", "update"])
+@pytest.mark.parametrize("observed", ["index", "body"])
+def test_forget_while_model_is_using_note_context_blocks_a_derivative_save(client, clean, monkeypatch, update, observed):
+    source, reader, target = new_thread(), new_thread(), new_thread()
+    original = _save(title="잊기로 한 평가 기록", content="반론을 차분하게 들은 학생")
+    original_id = gateway.call(gateway.Ctx(thread_id=source, call_id="source-save"),
+                               original.name, original.arguments)[0]["note_id"]
+    target_id = _seed_note(target, "건드리지 말아야 할 기존 본문") if update else None
+    derivative = "상대 의견을 존중하는 모습이 인상 깊었어요."
+    if observed == "index":
+        evidence = original.arguments["title"]
+        script = []
+    else:
+        evidence = original.arguments["content"]
+        script = [LLMResult("", [ToolCall("", "note_get", {"note_id": original_id})])]
+    script += [LLMResult("", [_save(content=derivative, **({"note_id": target_id} if update else {}))]),
+               LLMResult(EXPLANATION)]
+    model = clean.stream
+    during_stream = []
+
+    def stream_after_forget(**kwargs):
+        if not during_stream and evidence in json.dumps(kwargs["input"], ensure_ascii=False):
+            # The model has its input, but its assistant receipt has not been written.
+            memory.forget([], "이 이야기를 다른 대화에서 참고하지 마", source)
+            reader_closed = db.one("select closed from threads where id=:i", i=reader)["closed"]
+            source_hidden = db.one("select context_hidden from notes where id=:i", i=original_id)["context_hidden"]
+            during_stream.append((source_hidden, reader_closed))
+        yield from model(**kwargs)
+
+    monkeypatch.setattr(clean, "stream", stream_after_forget)
+    events, done, _ = _turn(client, clean, reader, *script)
+
+    assert during_stream == [(True, False)]
+    # The text is a paraphrase, not a term the forget operation could match against a later write.
+    assert {n["id"]: n["content"] for n in _notes(client)} == {
+        original_id: original.arguments["content"],
+        **({target_id: "건드리지 말아야 할 기존 본문"} if update else {}),
+    }
+    save = next(e for e in events if e["type"] == "tool" and e["name"] == "note_save")
+    assert save["status"] == "error" and not save.get("card")
+    assert derivative not in "".join(_deltas(events)) and derivative not in done["text"]
+    assert sum(evidence in json.dumps(items, ensure_ascii=False) for items in clean.seen_inputs) == 1
+
+
+def test_reader_closed_during_its_turn_does_not_dispatch_memory_extraction(client, clean, monkeypatch):
+    source, reader = new_thread(), new_thread()
+    _seed_note(source, BODY)
+    model = clean.stream
+    dispatched = []
+
+    def stream_after_forget(**kwargs):
+        memory.forget([], "이 이야기를 다른 대화에서 참고하지 마", source)
+        yield from model(**kwargs)
+
+    monkeypatch.setattr(clean, "stream", stream_after_forget)
+    monkeypatch.setattr(workflows, "start_extract", lambda *args: dispatched.append(args))
+    _turn(client, clean, reader, LLMResult("확인했어요."))
+
+    assert db.one("select closed from threads where id=:i", i=reader)["closed"]
+    assert dispatched == []
+
+
+def test_forget_between_history_collection_and_model_start_keeps_stale_recent_notes_out_of_input(client, clean, monkeypatch):
+    source, reader = new_thread(), new_thread()
+    evidence = "근거를 들었어요."
+    _turn(client, clean, source, LLMResult("", [_save()]), LLMResult(REWRITE))
+    clean.seen_inputs.clear()
+    read_history = agent.history_window
+    collected_stale_input = []
+
+    def read_then_forget(thread_id):
+        items, cut = read_history(thread_id)
+        if thread_id == reader and not collected_stale_input:
+            collected_stale_input.append(any(evidence in str(item.get("content", "")) for item in items))
+            memory.forget([], "이 이야기를 다른 대화에서 참고하지 마", source)
+        return items, cut
+
+    monkeypatch.setattr(agent, "history_window", read_then_forget)
+    _turn(client, clean, reader, LLMResult("확인했어요."))
+
+    assert collected_stale_input == [True]
+    assert not any(evidence in str(item.get("content", "")) for items in clean.seen_inputs for item in items)
+
+
+def test_forget_during_model_backoff_does_not_retry_with_old_note_context(clean, monkeypatch):
+    source, reader = new_thread(), new_thread()
+    note_id = _seed_note(source, BODY)
+    model = clean.stream
+    attempts = []
+    hidden_during_backoff = []
+
+    def timeout_then_reply(**kwargs):
+        attempts.append(kwargs["input"])
+        if len(attempts) == 1:
+            raise TimeoutError("model timed out")
+        yield from model(**kwargs)
+
+    def forget_during_backoff(_seconds):
+        memory.forget([], "이 이야기는 다른 대화에서 참고하지 마", source)
+        hidden_during_backoff.append(db.one("select context_hidden from notes where id=:i", i=note_id)["context_hidden"])
+
+    clean.script = [LLMResult("확인했어요.")]
+    monkeypatch.setattr(clean, "stream", timeout_then_reply)
+    monkeypatch.setattr(agent, "time", SimpleNamespace(monotonic=agent.time.monotonic, sleep=forget_during_backoff))
+    monkeypatch.setattr(workflows, "start_extract", lambda *_: None)
+    monkeypatch.setattr(workflows, "start_previews", lambda *_: None)
+    list(agent.run_turn(reader, "지난 메모를 확인해 줘"))
+
+    assert TITLE in json.dumps(attempts[0], ensure_ascii=False)
+    assert hidden_during_backoff == [True]
+    assert len(attempts) == 1, "the model received the old prompt again after forget committed"

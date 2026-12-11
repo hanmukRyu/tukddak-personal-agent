@@ -224,6 +224,33 @@ def test_forget_fences_in_flight_answer_before_it_can_enter_recent_context(clean
     assert not segments.story(reader, dest)["found"]
 
 
+def test_forget_cascades_to_notes_saved_before_reader_replies():
+    source, first_writer, next_writer, dest = (new_thread() for _ in range(4))
+    original = _save(source, "feedback", "라온연쇄검증 피드백", "발표를 완주했어요.")
+
+    def derive(thread, from_note, title):
+        # The user message exists, but the assistant has not persisted a reply or tool card yet.
+        db.q("insert into messages (thread_id, role, content) values (:t,'user','이 내용으로 새 메모를 만들어 줘')", t=thread)
+        out, _ = gateway.call(gateway.Ctx(thread_id=thread, call_id="derive", note_context_ids={from_note}),
+                              "note_save", {"title": title, "content": "준비한 내용을 끝까지 전했어요."})
+        assert out["status"] == "ok"
+        return out["note_id"]
+
+    first = derive(first_writer, original, "발표 정리")
+    second = derive(next_writer, first, "나중에 참고할 기록")
+    kept = _save(first_writer, "independent", "장보기 목록", "우유, 두부")
+    assert "나중에 참고할 기록" in agent.build_prompt(dest)[1]
+
+    memory.forget([], "다른 이야기에서 참고하지 마", source)
+
+    for name, nid in (("source", original), ("first", first), ("second", second)):
+        assert _tool(dest, "note_get", f"get-{name}", note_id=nid)["status"] == "error"
+        assert f"[note:{nid}]" not in agent.build_prompt(dest)[1]
+    assert _tool(dest, "note_get", "get-independent", note_id=kept)["note"]["title"] == "장보기 목록"
+    assert {n["id"] for n in main.notes()} == {original, first, second, kept}
+    assert all(db.one("select closed from threads where id=:t", t=t)["closed"] for t in (first_writer, next_writer))
+
+
 def test_forget_matches_note_terms_literally_and_case_insensitively():
     source, request, dest = new_thread(), new_thread(), new_thread()
     matched = _save(source, "literal", "학생 기록", "검증 문자: Ra_on%77")

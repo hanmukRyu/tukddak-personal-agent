@@ -36,6 +36,8 @@ class Ctx:
     tainted: bool = False
     call_id: str = ""
     progress: Callable[[str], None] | None = None   # 오래 걸리는 도구가 지금 무엇을 하는지 화면에 한 줄씩 알린다
+    privacy_revision: int | None = None
+    note_context_ids: set[int] = field(default_factory=set)
 
 
 @dataclass

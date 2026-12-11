@@ -526,19 +526,31 @@ def _note_save(ctx: Ctx, a: dict) -> dict:
         if not content.strip():
             return {"status": "error", "message": "보여 드릴 본문이 비어 있어 메모를 저장하지 않았어요."}
     with db.transaction():
-        starter.privacy_state(lock=True)
+        privacy = starter.privacy_state(lock=True)
+        if ctx.privacy_revision is not None and privacy["starter_revision"] != ctx.privacy_revision:
+            return {"status": "error", "message": "기억 설정이 바뀌어 이전 맥락으로 메모를 저장하지 않았어요.", "ui_summary": "메모를 저장하지 못했어요"}
         if ctx.thread_id and not db.one("select id from threads where id=:t and user_id=:u and not closed",
                                         t=ctx.thread_id, u=db.uid()):
             return {"status": "error", "message": "닫힌 이야기에는 메모를 저장하지 않아요.", "ui_summary": "메모를 저장하지 못했어요"}
+        def record_dependencies(note_id: int) -> None:
+            if ctx.thread_id:
+                # Exact write provenance commits with the note, even before the assistant message exists.
+                pair = [{"note_id": note_id, "source_note_ids": sorted(ctx.note_context_ids - {note_id})}]
+                db.q("""update messages set meta=jsonb_set(coalesce(meta, '{}'::jsonb), '{note_writes}',
+                            coalesce(meta->'note_writes', '[]'::jsonb) || cast(:pairs as jsonb))
+                        where id=(select max(id) from messages where thread_id=:t)""",
+                     t=ctx.thread_id, pairs=db.jsonb(pair))
         if a.get("note_id"):
             row = db.one("update notes set title=:t, content=:c, source_thread_id=:th, updated_at=:n where id=:i and user_id=:u and not context_hidden returning id, title",
                          t=a["title"], c=content, th=ctx.thread_id, n=db.now(), i=int(a["note_id"]), u=db.uid())
             if not row:
                 return {"status": "error", "message": "그 메모를 찾지 못했어요.", "ui_summary": "그 메모를 찾지 못했어요"}
+            record_dependencies(row["id"])
             return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모를 고쳤어요 · {row['title']}",
                     "ui_card": {"kind": "note", "title": "메모를 고쳤어요", "note_id": row["id"], "name": row["title"]}}
         row = db.one("insert into notes (user_id, title, content, source_thread_id, created_at, updated_at) values (:u,:t,:c,:th,:n,:n) returning id, title",
                      u=db.uid(), t=a["title"], c=content, th=ctx.thread_id, n=db.now())
+        record_dependencies(row["id"])
         return {"status": "ok", "note_id": row["id"], "ui_summary": f"메모에 정리해 뒀어요 · {row['title']}",
                 "ui_card": {"kind": "note", "title": "메모에 정리해 뒀어요", "note_id": row["id"], "name": row["title"]},
                 "undo": {"kind": "note", "id": row["id"]}}
