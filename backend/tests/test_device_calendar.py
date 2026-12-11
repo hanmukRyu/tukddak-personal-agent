@@ -114,6 +114,25 @@ def test_a_period_outside_the_copy_is_asked_of_the_mac_when_it_is_on(mac):
     out, _ = call("calendar_list", {"start_date": "2031-07-14", "end_date": "2031-07-21"})
     assert [e["summary"] for e in out["events"]] == ["여름 방학식"]
     assert mac.seen[-1]["op"] == "calendar.list"
+    assert "partial" not in out                                                                      # 맥이 그 기간을 답했다. 일부만 읽었다고 하지 않는다
+
+
+def test_an_event_removed_on_the_mac_outside_the_copy_is_gone_on_the_next_read(mac):
+    mac.events.append(event("E9", "여름 방학식", "2031-07-18T10:00:00+09:00", "2031-07-18T11:00:00+09:00"))
+    mac.events.append(event("E10", "교직원 연수", "2031-07-19T09:00:00+09:00", "2031-07-19T12:00:00+09:00"))
+    week = {"start_date": "2031-07-14", "end_date": "2031-07-21"}
+    first = {e["summary"]: e["id"] for e in call("calendar_list", week)[0]["events"]}
+    assert set(first) == {"여름 방학식", "교직원 연수"}
+    mac.events[:] = [e for e in mac.events if e["eid"] != "E9"]                                      # 맥에서 방학식을 지웠다
+    again = call("calendar_list", week)[0]["events"]
+    assert [(e["summary"], e["id"]) for e in again] == [("교직원 연수", first["교직원 연수"])]          # 지운 일정은 사라지고, 남은 일정의 번호는 그대로다
+    assert [e["summary"] for e in listed()] == ["학년 회의", "치과"]                                  # 받아 둔 기간의 일정은 건드리지 않는다
+
+
+def test_a_period_outside_the_copy_that_the_mac_could_not_answer_is_said_to_be_partial(mac):
+    mac.answers["calendar.list"] = FakeMac.Error("failed")                                          # 맥이 켜져 있지만 그 기간을 읽지 못했다
+    out, _ = call("calendar_list", {"start_date": "2031-07-14", "end_date": "2031-07-21"})
+    assert out["events"] == [] and "전부가 아닐 수 있다" in out["partial"]
 
 
 def test_a_new_copy_keeps_the_numbers_and_follows_what_changed_on_the_mac(mac):

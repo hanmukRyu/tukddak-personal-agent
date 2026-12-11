@@ -306,35 +306,49 @@ def upsert_event(ev: dict, *, by_agent: bool = False, row_id: int | None = None)
                      returning *""", u=db.uid(), by=by_agent, **v)
 
 
-def replace_calendar(dev: dict, window: dict, events: list[dict]) -> int:
-    """맥이 보낸 그 기간의 일정으로 사본을 바꾼다. 이미 있는 일정은 줄 번호를 지킨다.
+def _replace_range(start: datetime, end: datetime, events: list[dict]) -> int:
+    """그 기간에 걸친 사본을 맥이 알려 준 일정으로 바꾼다: 온 것은 적고, 오지 않은 것은 지운다. 이미 있는 일정은 줄 번호를 지킨다.
     한 번뿐인 일정을 맥에서 옮기면 회차(원래 시작 시각)가 달라져 새 일정처럼 온다. 같은 번호의 사라진 줄이 하나뿐이면 그 줄을 옮긴 것으로 본다."""
+    old = db.q("select id, eid, occurrence from device_calendar_events where user_id=:u and start_at < :e and end_at > :s", u=db.uid(), s=start, e=end)
+    incoming = [(e, _event_values(e)) for e in events if e.get("eid") and e.get("start") and e.get("end")]
+    keys = {(v["eid"], v["occ"]) for _, v in incoming}
+    gone: dict[str, list[dict]] = {}
+    for r in old:
+        if (r["eid"], r["occurrence"]) not in keys:
+            gone.setdefault(r["eid"], []).append(r)
+    known = {(r["eid"], r["occurrence"]) for r in old}
+    new_by_eid: dict[str, int] = {}
+    for _, v in incoming:
+        if (v["eid"], v["occ"]) not in known:
+            new_by_eid[v["eid"]] = new_by_eid.get(v["eid"], 0) + 1
+    kept: set[int] = set()
+    for ev, v in incoming:
+        moved = gone.get(v["eid"]) if (v["eid"], v["occ"]) not in known and new_by_eid.get(v["eid"]) == 1 else None
+        row = upsert_event(ev, row_id=moved[0]["id"] if moved and len(moved) == 1 else None)
+        kept.add(row["id"])
+    drop = [r["id"] for r in old if r["id"] not in kept]
+    if drop:
+        db.q("delete from device_calendar_events where user_id=:u and id = any(:ids)", u=db.uid(), ids=drop)
+    return len(incoming)
+
+
+_COPY_SHAPE = "select eid, occurrence, summary, start_at, end_at, location from device_calendar_events where user_id=:u order by eid, occurrence"
+
+
+def replace_calendar(dev: dict, window: dict, events: list[dict]) -> int:
+    """맥이 보낸 그 기간의 일정으로 사본을 바꾸고, 받아 둔 기간을 그 기간으로 적는다."""
     start, end = _dt(window["start"]), _dt(window["end"])
-    shape = "select eid, occurrence, summary, start_at, end_at, location from device_calendar_events where user_id=:u order by eid, occurrence"
     with db.transaction():
-        before = db.q(shape, u=db.uid())
-        old = db.q("select id, eid, occurrence from device_calendar_events where user_id=:u and start_at < :e and end_at > :s", u=db.uid(), s=start, e=end)
-        incoming = [(e, _event_values(e)) for e in events if e.get("eid") and e.get("start") and e.get("end")]
-        keys = {(v["eid"], v["occ"]) for _, v in incoming}
-        gone: dict[str, list[dict]] = {}
-        for r in old:
-            if (r["eid"], r["occurrence"]) not in keys:
-                gone.setdefault(r["eid"], []).append(r)
-        known = {(r["eid"], r["occurrence"]) for r in old}
-        new_by_eid: dict[str, int] = {}
-        for _, v in incoming:
-            if (v["eid"], v["occ"]) not in known:
-                new_by_eid[v["eid"]] = new_by_eid.get(v["eid"], 0) + 1
-        kept: set[int] = set()
-        for ev, v in incoming:
-            moved = gone.get(v["eid"]) if (v["eid"], v["occ"]) not in known and new_by_eid.get(v["eid"]) == 1 else None
-            row = upsert_event(ev, row_id=moved[0]["id"] if moved and len(moved) == 1 else None)
-            kept.add(row["id"])
-        drop = [r["id"] for r in old if r["id"] not in kept]
-        if drop:
-            db.q("delete from device_calendar_events where user_id=:u and id = any(:ids)", u=db.uid(), ids=drop)
+        before = db.q(_COPY_SHAPE, u=db.uid())
+        count = _replace_range(start, end, events)
         db.q("update devices set calendar_from=:s, calendar_to=:e, calendar_synced_at=:now where user_id=:u", s=start, e=end, now=db.now(), u=db.uid())
-        changed = db.q(shape, u=db.uid()) != before
+        changed = db.q(_COPY_SHAPE, u=db.uid()) != before
     if changed:
         _calendar_changed()
-    return len(incoming)
+    return count
+
+
+def refresh_calendar_range(start: datetime, end: datetime, events: list[dict]) -> int:
+    """받아 둔 기간 밖을 맥에 직접 물어 받은 답으로 그 기간의 사본을 맞춘다. 맥에서 지운 일정이 사본에 남지 않게 한다. 받아 둔 기간은 바꾸지 않는다."""
+    with db.transaction():
+        return _replace_range(start, end, events)
