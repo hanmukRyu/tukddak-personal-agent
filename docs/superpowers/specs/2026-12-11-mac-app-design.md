@@ -87,8 +87,9 @@
 
 - 서버의 로그인을 그대로 쓴다. 이메일 로그인은 고칠 것 없이 된다.
 - 카카오·네이버는 창 안에서 다녀오는 것으로 될 것으로 본다. **구현의 첫 단계에서 실제로 해 보고 가린다.**
-- Google 은 앱 안의 웹 화면에서 로그인을 막는다. 앱이 그 이동을 가로채 시스템 로그인 창(ASWebAuthenticationSession)에서 하게 하고, 끝난 주소를 창에 다시 넘겨 화면이 평소처럼 마무리하게 한다.
-  이 길은 뚝딱 Supabase 의 허용 주소 설정에 달려 있다(코드로는 확인하지 못했다). 되지 않으면 1차에서는 "앱에서는 Google 로그인이 안 된다"로 두고 문서에 적는다. 화면 코드를 고쳐서 풀지는 않는다.
+- Google 은 앱 안의 웹 화면에서 로그인을 막는다. 1차에서는 창이 Google 로그인 주소로 가려 할 때 "앱에서는 Google 로그인을 쓸 수 없어요. 카카오·네이버·이메일로 로그인해 주세요"라고 알리고 가지 않는다.
+  시스템 로그인 창(ASWebAuthenticationSession)으로 돌리는 길은 서버에 돌아올 주소를 하나 더 두고 뚝딱 Supabase 의 허용 주소에 그것이 들어 있어야 한다. 그 설정을 우리가 볼 수 없어서 1차에서 빼고, 확인한 뒤의 일로 남긴다.
+- 내 컴퓨터의 서버는 로그인 없이 돈다(`REQUIRE_LOGIN` 이 꺼져 있다). 그때는 쿠키가 없어도 기기 담당이 돌아야 한다.
 
 ### 기기 담당
 
@@ -163,6 +164,8 @@
 | `mac_notes_search` | 메모 찾기 | 목록(번호, 제목, 폴더, 고친 때, 앞부분) |
 | `mac_note_read` | 메모 읽기 | 본문 |
 
+- `mac_file_read` 는 주소의 파일을 자료로 받는 기존 도구(`material_open_url`)와 같은 길을 간다: 받은 파일로 자료를 만들고(`materials.create`), 읽기가 끝나기를 기다리고, 대화와 선생님의 마지막 말에 붙인다.
+- 확인 카드를 거쳐 읽은 경우에는 승인한 뒤 그 결과로 대화가 이어져야 한다(`ToolSpec.resume`. `material_open_url` 이 이렇게 한다).
 - 도구는 시킬 일을 적고 결과를 기다린다(30초까지. 파일 올리기는 더 길게). 맥이 꺼져 있으면 기다리지 않고 바로 "맥 앱이 꺼져 있어요. 맥에서 뚝딱 조교를 켜 주세요"를 돌려준다.
 - **등급.** 평소에는 읽기(T0)라 묻지 않고 한다. 선생님이 폴더를 허락했는데 파일마다 또 물으면 쓸 수 없다. 화면에는 "맥에서 '3과 본문.pdf'를 읽었어요" 같은 한 줄이 남는다(`ui_summary`. 화면 코드는 고치지 않는다).
   **바깥 내용(웹에서 읽은 것, 선생님이 채팅에 보낸 자료)이 들어온 대화에서는 네 도구 모두 확인 카드(T2)를 거친다.** 숨은 지시가 맥의 파일을 읽게 시키는 길을 막으려는 것이다(`tier_fn`). (내 판단)
@@ -238,3 +241,35 @@
 - 카카오·네이버 로그인이 앱 안의 웹 화면에서 끝까지 되는지, Google 을 시스템 로그인 창으로 돌리는 길이 뚝딱 Supabase 의 허용 주소에서 되는지. 1단계에서 해 본다.
 - 토스 결제가 앱 안의 웹 화면에서 되는지. 진짜 결제는 돈이 드니 결제 창이 뜨는 데까지만 본다.
 - 메모가 수천 개일 때 찾기가 얼마나 걸리는지. 30초를 넘으면 찾는 범위를 줄이는 길을 찾는다.
+
+## 붙임: 맥 앱과 서버가 주고받는 것
+
+맥 앱과 서버를 따로 만들 수 있게 모양을 정해 둔다. 만들다 바꿔야 하면 양쪽과 이 절을 함께 고친다.
+
+**머리.** 로그인이 켜진 서버에는 세션 쿠키(`pa_session`)를 보낸다. `hello` 를 뺀 모든 요청에 `X-Device-Id`(UUID)와 `X-Device-Key`(앱이 만든 무작위 열쇠)를 싣는다.
+등록된 기기가 아니면 409(`{"detail": "replaced"}`: 다른 기기가 등록됐다) 또는 403(열쇠가 틀렸다)을 받는다. 401 은 로그인이 필요하다는 뜻이다.
+
+| 주소 | 보내는 것 | 받는 것 |
+|---|---|---|
+| `POST /api/device/hello` | `{device_id, key, name, app_version, paused, capabilities: {folders: ["문서", "다운로드"], notes: true, calendar: true}}` | `{ok, poll_seconds, idle_poll_seconds, calendar_window: {past_days, future_days}}` |
+| `GET /api/device/requests` | (머리만) | `{requests: [{id, op, args, created_at, expires_at}]}`. 묻는 것이 곧 "켜져 있다"는 신호다 |
+| `POST /api/device/requests/{id}/result` | `{ok: true, result: {…}}` 또는 `{ok: false, error: {code, message}}` | `{ok}` |
+| `POST /api/device/requests/{id}/file?name=…` | 파일의 바이트(본문이 곧 파일) | `{ok}`. `files.read` 의 결과는 이 길로만 보낸다 |
+| `PUT /api/device/calendar` | `{window: {start, end}, events: [일정…]}` | `{ok, count}`. 그 기간의 사본을 통째로 바꾼다 |
+| `DELETE /api/device` | (머리만) | `{ok}`. 연결을 끊고 사본을 지운다 |
+
+오류 코드: `not_allowed`(허락한 범위 밖이거나 꺼 둔 기능), `not_found`, `too_big`, `permission`(macOS 권한이 없다), `locked`(잠긴 메모), `unsupported`(모르는 일), `failed`.
+
+| 일(`op`) | 인자 | 결과 |
+|---|---|---|
+| `files.search` | `{query?, folder?, content?: bool, limit?: ≤20}` | `{files: [{path, name, size, modified}], truncated}`. `path` 는 `문서/시험지/3과 본문.pdf` 꼴 |
+| `files.read` | `{path}` | 파일 올리기로 답한다. 못 하면 `result` 에 오류 |
+| `notes.search` | `{query, limit?: ≤10}` | `{notes: [{id, title, folder, modified, snippet}]}` |
+| `notes.read` | `{id}` | `{id, title, folder, modified, text, truncated}` |
+| `calendar.list` | `{start, end}` | `{events: [일정…]}` |
+| `calendar.add` | `{summary, start, end, location?}` | `{event: 일정}` |
+| `calendar.update` | `{eid, occurrence, summary?, start?, end?, location?}` | `{event: 일정}` |
+| `calendar.delete` | `{eid, occurrence}` | `{deleted: true}` |
+
+일정 하나: `{eid, occurrence, summary, start, end, all_day, location, calendar, editable, from_others, attendees: [이름이나 주소…]}`.
+`eid` 는 맥의 일정 번호(글자), `occurrence` 는 그 회차의 원래 시작 시각이다(되풀이되는 일정에서 한 번을 가리는 데 쓴다). 시각은 시간대가 붙은 ISO 8601 이다.
