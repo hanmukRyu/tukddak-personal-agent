@@ -47,7 +47,7 @@
 
 - **먼저 저장된 결과를 읽는다**(`backend/evals/runs/`). 새로 돌려야만 가릴 수 있는 것만, 장면과 횟수를 줄여서 돌린다.
 - **무엇을 몇 번 돌렸는지 PR 에 적는다.** 모델을 부른 횟수도 적는다.
-- 회귀 평가 전체(`python -m evals.regress --label <이름> --runs 3 --jobs 5`)는 모델을 570번쯤 부르고 8분쯤 걸린다. 장면을 골라 돌리는 법과 장면 목록은 `python -m evals.regress --help`, `--list` 에 있다(이 둘은 모델을 부르지 않는다).
+- 회귀 평가 전체(`python -m evals.regress --label <이름> --runs 3 --jobs 5`)는 모델을 570번쯤 부르고 8분쯤 걸린다(2026-12-11 에 이슈 #66 의 장면 열한 개가 더해지기 전에 잰 값이다. 전체는 다시 재지 않았다). 장면을 골라 돌리는 법과 장면 목록은 `python -m evals.regress --help`, `--list` 에 있다(이 둘은 모델을 부르지 않는다).
 - 지시문의 앞머리나 모델에 보내는 모양(`app/llm.py` 의 `cache_layout`)을 고쳤으면 `python -m evals.cache_probe` 로 지시문과 도구 정의가 캐시에서 읽히는지 잰다(모델을 4번 부른다). 답마다 바뀌는 값은 지시문(`SYSTEM`)이 아니라 지금 상황(`SITUATION`)에 넣는다.
 - 자료 담당의 지시문(`app/materials.py` 의 `READER`, `LINE_READER`)에서 숨은 지시(`injected`)를 다루는 곳을 고쳤으면 `python -m evals.reader_injected_probe` 로 잰다(자료 담당을 70번 부른다. 옮겨 적는 길과 줄 번호로 고르는 길을 모두 잰다). 선생님이 지문과 함께 적은 부탁 줄은 숨은 지시로 세지 않고, 지문에 섞인 지시는 놓치지 않아야 한다.
 - `python -m evals.run` 은 **포트를 주지 않으면 8787 의 서버를 끝내고 데모 DB 를 비운다.** 반드시 `--port` 로 다른 포트를 준다.
