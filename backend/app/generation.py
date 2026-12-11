@@ -729,8 +729,9 @@ def plan(a: dict) -> dict:
             out["difficulty_guessed"] = SETUP_SOURCE
             if len(mixed) > 1:
                 out["difficulties"] = mixed
-        if SETUP_SOURCE in (out.get("types_guessed"), out.get("difficulty_guessed")) and setup.get("basis"):
+        if (SETUP_SOURCE in (out.get("types_guessed"), out.get("difficulty_guessed")) or a.get("_from_setup")) and setup.get("basis"):
             # 기출로 정해 둔 값을 썼다. 무엇을 근거로 한 값인지 카드와 답에서 밝힐 수 있게 함께 싣는다(app/examsetup.py 의 Profile)
+            # (_from_setup: 크레딧에 맞춰 줄인 계획은 유형을 적어서 다시 세운다(_fit). 그 유형이 기출 세팅에서 온 것이었으면 근거는 그대로 밝힌다)
             out["setup_basis"] = {k: setup[k] for k in ("setup_id", "basis", "weak", "edited", "analyzed_at", "updated_at", "line") if k in setup}
         slots = split(len(passages), counts, seed)
         charges = _variant_charges(passages, slots, owned)
@@ -794,7 +795,7 @@ def _fit(a: dict, out: dict, passages: list[dict], owned: set, balance: int) -> 
     rest 는 줄인 것을 만든 뒤 남는 부탁이다(충전한 뒤 이어서 만들 때 쓴다). 남는 것을 한 번의 부탁으로 적을 수 없으면 None.
     변형문제의 rest: 유형마다 부탁한 수에서 줄여 만든 수를 뺀 것. 지문마다 한 문항씩도 못 채운 부탁이면 줄인 구성이 쓰지 않은 지문만 남긴다."""
     keep = {k: a[k] for k in ("difficulty", "level", "folder", "_difficulties") if a.get(k)}
-    base = {"kind": out["kind"], "refs": out["refs"], **keep}
+    base = {"kind": out["kind"], "refs": out["refs"], **keep, **({"_from_setup": True} if out.get("setup_basis") else {})}
     if out["kind"] == "workbook":
         sections = [t["section"] for t in out["types"]]
         can = balance // RATE["workbook"]

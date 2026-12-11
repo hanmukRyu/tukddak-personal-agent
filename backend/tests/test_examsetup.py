@@ -296,6 +296,23 @@ def test_a_card_cut_down_for_credits_still_shows_the_basis(tk):  # noqa: F811
     assert "줄인 곳" in rows and rows["근거"].startswith("기출 1부 · 25문항 기준") and rows["난이도"] == "상\n기출로 정한 세팅"
 
 
+def test_a_cut_down_card_keeps_the_basis_when_only_the_types_came_from_the_setup(tk):  # noqa: F811
+    """리뷰(#84, 두 번째): 난이도는 선생님이 말하고 유형만 기출 세팅에서 온 부탁을 크레딧에 맞춰 줄이면, 줄인 계획은 유형을 적어서 다시 세운다.
+    그래서 '기출로 정한 세팅' 표시가 사라지고 근거 줄도 함께 빠졌다. 줄인 유형도 기출 세팅에서 온 것이다."""
+    from tests.test_credit_short import make, set_balance
+
+    run_setup(tk)
+    whole = plan(folder="한빛고등학교 2학년", difficulty="중")
+    assert whole["types_guessed"] == "기출로 정한 세팅" and "difficulty_guessed" not in whole and dict(generation.rows_of(whole))["근거"]
+    set_balance(tk, 100)
+    got = make(tk, kind="variant", refs=EXT, folder="한빛고등학교 2학년", difficulty="중")
+    rows = dict(got["card"]["rows"])
+    assert "줄인 곳" in rows and rows["난이도"] == "중" and rows["근거"].startswith("기출 1부 · 25문항 기준")
+    # 기출 세팅과 관계없는 부탁을 줄인 카드에는 근거 줄이 없다
+    plain = make(tk, kind="variant", refs=EXT, folder="한빛고등학교 2학년", types=[{"type_id": 12, "count": 20}], difficulty="중")
+    assert "줄인 곳" in dict(plain["card"]["rows"]) and "근거" not in dict(plain["card"]["rows"])
+
+
 def test_a_weak_setup_says_so_where_it_is_used(tk):  # noqa: F811
     """근거가 약한 세팅(유형이 모두 한두 문항뿐)을 기본값으로 쓰면 카드와 모델에게 주는 글에 그렇다고 적는다."""
     tk.world.exam_types = stub.EXAM_TYPES_SMALL
