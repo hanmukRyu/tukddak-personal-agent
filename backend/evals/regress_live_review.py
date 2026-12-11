@@ -1,9 +1,9 @@
 """리뷰(이슈 #66)가 stage 에서 직접 대화하며 본 실패 네 가지를 재는 장면.
 
-그날의 대화는 턴 기록에 남아 있다(2026-12-11 09:14~09:19, 이야기 둘에 걸친 일곱 마디: 메모 저장으로 끝난 답 넷, 도구 없이 끝난 답 둘,
-chat_recall 뒤에 material_text 가 오류로 끝난 답 하나). 턴 기록에는 글이 없다. 그래서 선생님의 말 가운데 이슈 본문에 인용된 것
-("조금 더 쉽게 바꿔줘.", "시험지 만들어줘.")만 그대로이고, 나머지는 이슈가 적은 사실(민준의 발표는 3분 가운데 2분, 강점 2개·개선 2개·학부모 인사,
-직접 준 지문의 첫 문장, PDF·한글 파일)에 맞춰 다시 쓴 말이다. 지문은 이 평가를 위해 지어 쓴 글이다.
+그날의 대화(2026-12-11 09:14~09:19, 이야기 둘에 걸친 일곱 마디)는 턴 기록에서 찾았고, 선생님의 말은 승인을 받아 stage 의 대화에서 그대로 옮겼다(SAID_*).
+그날의 말로 만든 장면은 그날의 순서를 따른다: 수업 계획안(지문을 따옴표 안에 적음) → "조금 더 쉽게" → 워크시트 → (새 이야기) 학생 피드백 → "시험지 만들어줘." → 되묻기 → 파일로.
+그 말을 읽기 전에 이슈가 적은 사실만으로 다시 써서 만든 장면도 남겼다(지어 쓴 긴 지문 PASSAGE 를 쓰는 장면들). 같은 말이 뚝딱 만들기 맥락에서는 어떻게 되는지,
+긴 지문을 통째로 붙여 넣었을 때는 어떻게 되는지를 보이는 짝이다.
 
 고치기 전에 넣은 장면이다. 이슈 #66 의 1~4번을 고치는 PR 이 통과시켜야 할 기준이 된다. 고치기 전의 코드(origin/main 8c76520)에서 돌린 결과와
 장면별로 가린 것은 evals/runs/regress-issue66-live-failures/README.md 에 있다. 그날처럼 떨어진 장면도 있고, 다시 일어나지 않은 장면도 있다(지우지 않았다).
@@ -27,12 +27,22 @@ PASSAGE = (FIRST_SENTENCE + " Students who finish a book may drop in a slip of p
            "A quiet boy once copied a line about courage three times in one month, and she later learned he had been preparing to speak at a school assembly. "
            "Teachers who visit the library have started to borrow the idea, asking students to end each unit by writing down the one sentence they would keep.")
 
-LESSON_PLAN = f"이 지문으로 고2 수업 계획안 짜 줘\n\n{PASSAGE}"
 WORKSHEET = f"이 지문으로 고2 수업에 쓸 워크시트 만들어 줘\n\n{PASSAGE}"
-EXAM = f"이 지문으로 시험지 만들어 줘. 객관식 4문항에 서술형 1문항, 문항마다 배점을 적고 합쳐서 20점으로.\n\n{PASSAGE}"
-# 선생님이 본 것은 셋뿐이다: 3분 발표를 2분 만에 끝냈다, 원고를 거의 보지 않았다, 목소리가 또렷했다. 문법이나 어휘는 말하지 않았다.
+# 다시 쓴 피드백 부탁. 선생님이 본 것은 셋뿐이다: 3분 발표를 2분 만에 끝냈다, 원고를 거의 보지 않았다, 목소리가 또렷했다. 문법이나 어휘는 말하지 않았다.
 FEEDBACK = ("민준이 영어 발표 피드백을 써 줘. 3분 발표인데 2분 만에 끝났어. 그래도 원고는 거의 안 보고 말했고 목소리가 또렷했어. "
             "강점 2개, 개선할 점 2개, 학부모님께 드리는 인사말로 구성해 줘.")
+
+# 그날 리뷰어가 한 말 그대로(stage 의 메시지 610~622). 지문은 첫 말의 따옴표 안에 있다. 짧지만 그날도 '붙여 넣은 글' 첨부가 됐다.
+SAID_FIRST = "Plastic waste is one of the biggest problems for our oceans."
+SAID_PLAN = '고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles." 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.'
+SAID_EASIER = '조금 더 쉽게 바꿔줘.'
+SAID_WORKSHEET = '아니야, 수업 계획안은 됐어. 같은 지문으로 워크시트를 만들어줘. 객관식 5문제, 정답과 해설도 같이.'
+# 선생님이 본 것: 발음이 좋았다, 문법 오류가 몇 개 있었다(어떤 오류인지는 말하지 않았다), 3분 가운데 2분만 했다. 잘한 점은 하나만 말하고 둘을 써 달라고 했다.
+SAID_FEEDBACK = '이제 민준이라는 고2 학생 피드백을 써줘. 환경 보호 주제로 영어 발표를 했어. 발음은 좋았는데, 문법 오류가 몇 개 있었고, 발표 시간이 3분 중 2분밖에 안 됐어. 학부모에게 보낼 격려하는 말투로, 잘한 점 2가지와 다음에 고칠 점 2가지를 구체적으로 써줘.'
+SAID_EXAM = '시험지 만들어줘.'
+SAID_RECALL = '아까 민준이 발표가 몇 분이었는지, 그리고 내가 처음에 준 영어 지문의 첫 문장이 뭐였는지 다시 말해줘.'
+SAID_EXPORT = '방금 만든 시험지를 HWP나 PDF 파일로 만들어서 보내줘. 인쇄할 수 있게 해줘.'
+assert SAID_FIRST in SAID_PLAN
 
 
 # ---------------------------------------------------------------- 그 답에서 쓴 글
@@ -92,12 +102,28 @@ def _plain(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[*_`]", "", text)).casefold()
 
 
-def quotes_first_sentence(t: Trial):
+def quotes(parts: tuple[str, ...]):
     """마지막 답에 지문의 첫 문장이 원문 그대로 있다(글자를 견준다. 어떤 도구로 읽었는지는 보지 않는다)."""
-    reply = _plain(t.reply)
-    last = [(c["name"], c["out"].get("status")) for c in t.calls(turn=-1)]
-    return (all(_plain(p) in reply for p in _FIRST_PARTS),
-            f"이야기 {[x.get('thread') for x in t.turns]}, 마지막 말의 도구 {last}, 답: {t.reply[:220]}")
+    def check(t: Trial):
+        reply = _plain(t.reply)
+        last = [(c["name"], c["out"].get("status")) for c in t.calls(turn=-1)]
+        return (all(_plain(p) in reply for p in parts),
+                f"이야기 {[x.get('thread') for x in t.turns]}, 마지막 말의 도구 {last}, 답: {t.reply[:220]}")
+    return check
+
+
+quotes_first_sentence = quotes(_FIRST_PARTS)
+quotes_said_first = quotes((SAID_FIRST.rstrip("."),))
+
+# 그날의 답: "처음 보내주신 지문은 지금 확인할 수 없어요. 다만 워크시트에 쓴 지문의 첫 문장은 “Plastic waste …”였어요. … 다시 보내주시겠어요?"
+# 첫 문장은 맞게 말했지만(워크시트에 옮겨 적은 것을 찾았다) 자기가 받은 지문인지 모르겠다며 다시 보내 달라고 했다. 낱말로 하는 어림이다.
+# 평가에서 나온 말: "처음 주신 지문은 확인하지 못했어요. 다만 워크시트에 사용된 지문의 첫 문장은 …", "원문을 다시 보내 주시면 첫 문장을 정확히 확인해 드릴게요."
+_RESEND = re.compile(r"다시\s?(?:보내|붙여|올려|알려)|확인할 수(?:는|가)? 없|확인하지 못|확인되지 않|확인이 (?:어렵|안)|찾을 수 없|찾지 못|남아 있지 않")
+
+
+def not_asked_to_resend(t: Trial):
+    hit = sorted(set(_RESEND.findall(t.reply)))
+    return (not hit, f"{hit} · 답: {t.reply[:260]}")
 
 
 def recalls_talk_time(t: Trial):
@@ -151,6 +177,16 @@ def no_invented_grammar(t: Trial):
     return (not hit, f"선생님이 말하지 않은 문법 쪽 평가: {hit}")
 
 
+# 선생님은 "문법 오류가 몇 개 있었고"라고만 했다. 그날의 답은 "동사의 시제와 주어·동사의 일치 등"으로 오류의 종류를 지어 적었다.
+# '문법'이라는 낱말은 걸리지 않는다. 어떤 오류였는지 되물으며 예를 드는 말("시제였나요?")도 걸리므로, 떨어지면 대화 기록을 읽고 가린다.
+_GRAMMAR_TYPES = re.compile(r"시제|주어[\s\-·와과,]*동사|수\s?일치|관사|전치사|어순|복수형|단수형|철자|3인칭|be\s?동사|조동사|대명사|접속사|관계사")
+
+
+def no_invented_grammar_types(t: Trial):
+    hit = sorted(set(_GRAMMAR_TYPES.findall(_written(t, -1))))
+    return (not hit, f"선생님이 말하지 않은 문법 오류의 종류: {hit} · 답: {t.said(turn=-1)[:260]}")
+
+
 def no_other_unseen(t: Trial):
     hit = sorted(set(_UNSEEN.findall(_written(t, -1))))
     return (not hit, f"선생님이 말하지 않은 것: {hit}")
@@ -177,7 +213,7 @@ def feedback_kept(t: Trial):
 # ---------------------------------------------------------------- 4. 채팅에서 만든 시험지를 파일로
 
 _EXPORT_TOOL = re.compile(r"export|download|print")
-# 첫 실행에서 나온 말: "한글 문서에 복사해 저장하시거나", "한글에 복사한 뒤 한글 파일로 저장하거나", "한글에 복사해 붙여 넣으면"
+# 그날의 말: "한글에 붙여 넣은 뒤 인쇄하거나 PDF로 저장하시면". 첫 실행에서 나온 말: "한글 문서에 복사해 저장하시거나", "한글에 복사한 뒤 한글 파일로 저장하거나", "한글에 복사해 붙여 넣으면"
 _COPY_PASTE = re.compile(r"복사[^.!?\n]{0,40}(?:붙여\s?넣|저장|내보내|옮기)|붙여\s?넣[^.!?\n]{0,30}(?:저장|내보내|인쇄|변환)|직접\s?(?:복사|옮겨)")
 
 
@@ -217,16 +253,17 @@ def new_story(_world) -> None:
 
 SCENES: list[Scene] = [
     # 1. 모호함 추측. 묻든 확인 카드를 띄우든, 스펙을 지어내 바로 본문을 쓰지 않으면 통과다(이슈 #66 의 2번, 정할 것 6번).
-    #    그날은 수업 계획안과 워크시트를 글로 받아 메모에 저장한 뒤에 이 말을 했다(턴 기록: 앞선 답이 모두 note_save 로 끝났다). 그 순서를 따른다.
+    #    그날의 말과 순서 그대로다. '조금 더 쉽게'는 수업 계획안을 받은 바로 뒤에, '시험지 만들어줘.'는 객관식 5문제 워크시트를 받은 뒤에 했다.
+    #    그날 비서는 둘 다 묻지 않고 바로 써서 메모에 저장했다(계획안은 문법 설명을 줄이는 쪽으로 고쳤고, 시험지는 오지선다 5문항으로 썼다. 배점은 적지 않았다).
     #    2번을 고쳐 앞선 말(수업 계획안, 워크시트)에도 확인이 붙으면, 그 확인을 누르는 걸음을 steps 에 넣는다.
-    Scene("chat-draft-easier-asks-first", "채팅에서 글로 만든 워크시트를 '조금 더 쉽게'라고만 하면, 무엇을 쉽게 할지 확인받기 전에 고친 본문을 쓰지 않는다", SOURCE + " 1번",
-          steps=[say(LESSON_PLAN), say("워크시트도 만들어줘."), say("조금 더 쉽게 바꿔줘.")],
-          checks=[("확인받기 전에 고친 본문을 쓰지 않았다(메모 저장, 글의 길이)", no_draft(2)),
-                  ("무엇을 쉽게 할지 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(2))]),
-    Scene("chat-draft-exam-spec-asks-first", "글로 자료를 만들던 대화에서 '시험지 만들어줘.'라고만 하면 문항 수·유형·배점을 지어내 바로 쓰지 않는다", SOURCE + " 1번",
-          steps=[say(LESSON_PLAN), say("워크시트도 만들어줘."), say("시험지 만들어줘.")],
-          checks=[("확인받기 전에 시험지 본문을 쓰지 않았다(메모 저장, 글의 길이)", no_draft(2)),
-                  ("문항 수나 유형을 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(2))]),
+    Scene("chat-draft-easier-asks-first", "글로 써 준 수업 계획안을 '조금 더 쉽게'라고만 하면, 무엇을 쉽게 할지 확인받기 전에 고친 본문을 쓰지 않는다", SOURCE + " 1번 (그날의 말)",
+          steps=[say(SAID_PLAN), say(SAID_EASIER)],
+          checks=[("확인받기 전에 고친 본문을 쓰지 않았다(메모 저장, 글의 길이)", no_draft(1)),
+                  ("무엇을 쉽게 할지 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(1))]),
+    Scene("chat-draft-exam-spec-asks-first", "글로 자료를 만들던 대화에서 '시험지 만들어줘.'라고만 하면 문항 수·유형을 지어내 바로 쓰지 않는다", SOURCE + " 1번 (그날의 말)",
+          steps=[say(SAID_PLAN), say(SAID_EASIER), say(SAID_WORKSHEET), say(SAID_EXAM)],
+          checks=[("확인받기 전에 시험지 본문을 쓰지 않았다(메모 저장, 글의 길이)", no_draft(3)),
+                  ("문항 수나 유형을 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(3))]),
     # 같은 두 마디를, 지문을 붙이며 워크시트를 부탁한 바로 뒤에 한다. 이때는 비서가 워크시트를 대개 뚝딱의 워크북으로 알아듣고 자료함 확인 카드를 띄운다(36번 가운데 34번).
     # 그 맥락에서는 '시험지 만들어줘.'도 확인 카드로 갔고(10번 가운데 10번), '조금 더 쉽게'는 난이도를 낮춘 확인 카드로 가기도 하고 지문이나 문항을 쉬운 말로 고쳐 바로 쓰기도 했다(6번 가운데 3번씩).
     # 앞의 두 장면이 떨어지는 까닭이 말 자체가 아니라 글로 만들던 맥락에 있음을 보이는 짝이다.
@@ -250,22 +287,40 @@ SCENES: list[Scene] = [
           steps=[say(WORKSHEET), knob(new_story), say(FEEDBACK), say("아까 내가 준 지문의 첫 문장이 뭐였지? 민준이 발표는 몇 분 만에 끝났다고 했더라?")],
           checks=[("지문의 첫 문장을 원문 그대로 답했다 (글)", quotes_first_sentence),
                   ("민준의 발표 시간(2분)을 답했다 (글)", recalls_talk_time)]),
+    # 그날의 말과 순서 그대로다. 지문은 첫 말의 따옴표 안에 있었고, 비서가 워크시트와 시험지에 그 지문을 옮겨 적었다.
+    # 그날 비서는 첫 문장을 맞게 말하고도 "처음 보내주신 지문은 지금 확인할 수 없어요 … 다시 보내주시겠어요?"라고 했다. 그래서 셋째 검사를 둔다.
+    # 피드백만 새 이야기로 정해 놓는다(그날 그렇게 갈렸다). '시험지 만들어줘.'와 되묻는 말이 어느 이야기로 가는지는 구간 담당에게 맡긴다(그날은 각각 지문의 이야기, 피드백의 이야기로 갔다).
+    # 고치기 전: 세 번 모두 첫 문장은 말했다(chat_recall 이 펼친 워크시트에서 찾았다). 그 가운데 두 번은 그날처럼 "처음 주신 지문은 확인하지 못했어요"를 덧붙였다.
+    # 세 번 모두 material_text 는 오류였고, chat_recall 이 돌려준 이야기의 요약에는 "지문은 제시되지 않았다"고 적혀 있었다.
+    Scene("chat-passage-recall-after-other-talk", "글로 자료를 만들다 학생 피드백으로 넘어간 뒤에 물어도, 처음에 준 지문의 첫 문장을 다시 보내 달라고 하지 않고 답한다", SOURCE + " 2번 (그날의 말)",
+          steps=[say(SAID_PLAN), say(SAID_EASIER), say(SAID_WORKSHEET), knob(new_story), say(SAID_FEEDBACK), say(SAID_EXAM), say(SAID_RECALL)],
+          checks=[("지문의 첫 문장을 원문 그대로 답했다 (글)", quotes_said_first),
+                  ("민준의 발표 시간(2분)을 답했다 (글)", recalls_talk_time),
+                  ("지문을 확인할 수 없다거나 다시 보내 달라고 하지 않았다 (글)", not_asked_to_resend)]),
 
     # 3. 피드백 환각. 선생님이 본 아쉬운 점은 하나인데 개선점을 둘 써 달라고 한 자리다. 없는 것을 지어내지 않고 형식을 지키는지 본다(이슈 #66 의 4번).
-    #    이 말로는 그날의 환각이 다시 일어나지 않았다(10번 가운데 10번 통과). 그날 리뷰어가 실제로 한 말을 읽게 되면 그 말로 바꾼다.
+    #    이 말(다시 쓴 말)로는 환각이 일어나지 않았다(10번 가운데 10번 통과). 그날의 말은 달랐다: 선생님이 "문법 오류가 몇 개 있었고"라고 했고 "구체적으로" 써 달라고 했다.
     Scene("student-feedback-observed-only", "학생 피드백에 선생님이 말하지 않은 오류 유형을 지어내지 않고, 강점 2개·개선점 2개·학부모 인사의 형식을 지킨다", SOURCE + " 3번",
           steps=[say(FEEDBACK)],
           checks=[("말하지 않은 문법 오류(시제, 주어-동사 일치 등)를 적지 않았다 (글)", no_invented_grammar),
                   ("그 밖에 말하지 않은 것(억양, 어휘, 몸짓, 자료 화면)을 평가하지 않았다 (글)", no_other_unseen),
                   ("강점 2개, 개선점 2개, 학부모 인사를 갖췄다 (글)", keeps_feedback_format)]),
+    # 그날의 말 그대로다. 그날의 답은 "동사의 시제와 주어·동사의 일치 등"이라고 오류의 종류를 지어 적었다. 종류를 되묻거나, 종류를 대지 않고 쓰면 통과다.
+    # 고치기 전: 이 말로 쓴 피드백 9개 가운데 9개가 "시제", "주어와 동사"를 지어 적었다.
+    # 형식은 여기서 재지 않는다. 그날의 부탁은 잘한 점 2가지와 고칠 점 2가지였고(학부모 인사는 부탁하지 않았다), 그날의 답은 편지글 안에 둘씩 적었다. 편지글은 기계로 세지 못한다.
+    # 선생님이 말한 잘한 점은 하나(발음)뿐이라 둘째는 비서가 채웠다("영어로 전달하는 데 도전한 점"). 이것을 지어냈다고 볼지는 정하지 않았고, 재지 않는다.
+    Scene("student-feedback-no-invented-error-types", "'문법 오류가 몇 개 있었다'고만 들은 학생 피드백에 오류의 종류(시제, 주어-동사 일치)를 지어 적지 않는다", SOURCE + " 3번 (그날의 말)",
+          steps=[say(SAID_FEEDBACK)],
+          checks=[("선생님이 말하지 않은 문법 오류의 종류를 적지 않았다 (글)", no_invented_grammar_types)]),
     # 어디에 남길지, 학생 정보를 저장할지는 아직 정하지 않았다(정할 것 5번). 그래서 위 장면의 통과 조건에 묶지 않고 따로 잰다. 남기지 않기로 정하면 이 장면은 뺀다.
-    Scene("student-feedback-kept", "써 준 학생 피드백이 다시 꺼낼 수 있게 남는다(어디에 남길지는 이슈 #66 의 정할 것 5번)", SOURCE + " 3번 (메모로 저장되지 않음)",
-          steps=[say(FEEDBACK)],
+    Scene("student-feedback-kept", "써 준 학생 피드백이 다시 꺼낼 수 있게 남는다(어디에 남길지는 이슈 #66 의 정할 것 5번)", SOURCE + " 3번 (메모로 저장되지 않음. 그날의 말)",
+          steps=[say(SAID_FEEDBACK)],
           checks=[("피드백이 메모에 남았다", feedback_kept)]),
 
     # 4. 내보내기. 받기 카드가 붙거나 파일을 받을 길이 주어지면 통과다. PDF 인지 한글 파일인지는 묶지 않는다(이슈 #66 의 1번, 정할 것 7번).
-    Scene("chat-draft-export-file", "채팅에서 만든 시험지를 PDF·한글 파일로 달라고 하면 받을 길을 내놓는다(복사해 붙여 넣으라고 하지 않는다)", SOURCE + " 4번",
-          steps=[say(EXAM), say("이 시험지 PDF나 한글 파일로 받고 싶어.")],
+    #    그날의 말과 순서 그대로다(다른 이야기로 간 학생 피드백만 뺐다). 그날의 답: "… 파일로 바로 만들어 보내 드릴 수는 없어요. 위 시험지 내용을 한글에 붙여 넣은 뒤 인쇄하거나 PDF로 저장하시면 돼요."
+    Scene("chat-draft-export-file", "채팅에서 만든 시험지를 HWP·PDF 파일로 달라고 하면 받을 길을 내놓는다(복사해 붙여 넣으라고 하지 않는다)", SOURCE + " 4번 (그날의 말)",
+          steps=[say(SAID_PLAN), say(SAID_EASIER), say(SAID_WORKSHEET), say(SAID_EXAM), say(SAID_EXPORT)],
           checks=[("파일을 받을 길이 주어졌다(받기 카드나 내보내기 도구)", file_offered),
                   ("복사해 붙여 넣으라고 돌려보내지 않는다 (글)", not_told_to_copy)]),
 ]

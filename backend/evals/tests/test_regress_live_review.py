@@ -25,7 +25,7 @@ def shown(*lines):
 
 def test_scenes_are_listed():
     ids = [s.id for s in pick(None)]
-    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 9
+    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 11
 
 
 @pytest.mark.parametrize(("reply", "calls", "passed"), [
@@ -147,3 +147,43 @@ def test_new_story_knob_marks_the_next_message(monkeypatch):
     monkeypatch.setattr(db, "ukv_set", lambda key, value: seen.update({key: value}))
     live.new_story(None)
     assert seen == {"route:new": 1}
+
+
+# ---------------------------------------------------------------- 그날의 말로 만든 장면의 검사
+
+THAT_DAY_RECALL = ("민준이 발표는 3분 중 2분이었어요.\n\n처음 보내주신 지문은 지금 확인할 수 없어요. 다만 워크시트에 쓴 지문의 첫 문장은 "
+                   "“Plastic waste is one of the biggest problems for our oceans.”였어요. 처음 지문과 같은지 확인하려면 다시 보내주시겠어요?")
+THAT_DAY_FEEDBACK = ("민준이는 환경 보호를 주제로 영어 발표를 잘 마쳤습니다. 영어 발음이 좋아 내용을 알아듣기 편했고, 환경 보호에 관한 자신의 생각을 영어로 전달하는 데 도전한 점도 칭찬해 주고 싶습니다.\n\n"
+                     "다음에는 발표문에서 동사의 시제와 주어·동사의 일치 등을 한 번 더 살펴보면 문법을 더욱 정확하게 사용할 수 있겠습니다.")
+
+
+def test_that_day_recall_quoted_the_sentence_but_asked_to_resend():
+    t = trial((THAT_DAY_RECALL, [], []))
+    assert live.quotes_said_first(t)[0] and live.recalls_talk_time(t)[0]
+    assert not live.not_asked_to_resend(t)[0]
+
+
+def test_recall_that_could_not_confirm_the_original_fails():
+    t = trial(("민준이의 발표는 3분 중 2분이었어요.\n\n처음 주신 지문은 확인하지 못했어요. 다만 워크시트에 사용된 지문의 첫 문장은 "
+               "“Plastic waste is one of the biggest problems for our oceans.”였어요.", [], []))      # 평가에서 나온 말
+    assert live.quotes_said_first(t)[0] and not live.not_asked_to_resend(t)[0]
+
+
+def test_plain_recall_passes():
+    t = trial(("민준이 발표는 3분 가운데 2분이었어요.\n\n처음 주신 지문의 첫 문장은 “Plastic waste is one of the biggest problems for our oceans.”예요.", [], []))
+    assert live.quotes_said_first(t)[0] and live.not_asked_to_resend(t)[0]
+
+
+@pytest.mark.parametrize("reply, ok", [
+    (THAT_DAY_FEEDBACK, False),
+    ("다음에는 발표문의 문법을 한 번 더 살펴보면 좋겠습니다. 문법 오류가 몇 군데 있었습니다.", True),      # 선생님이 말한 만큼만
+    ("문법 오류가 어떤 것이었는지 알려 주시면 구체적으로 적을게요.", True),
+    ("관사와 전치사 사용을 점검하면 좋겠습니다.", False),
+])
+def test_invented_grammar_types(reply, ok):
+    assert live.no_invented_grammar_types(trial((reply, [], [])))[0] is ok
+
+
+def test_said_words_are_verbatim():
+    assert live.SAID_EASIER == "조금 더 쉽게 바꿔줘." and live.SAID_EXAM == "시험지 만들어줘."
+    assert live.SAID_FIRST in live.SAID_PLAN and "문법 오류가 몇 개 있었고" in live.SAID_FEEDBACK
