@@ -1000,6 +1000,20 @@ def continue_after_approval(thread_id: int, approval_id: int, tool: str, args: d
                         stat=turnlog.Turn(thread_id, "followup"), privacy_revision=privacy_revision, context_note_ids=context_note_ids)
 
 
+def _saved_note_parts(notes: dict[int, str]) -> list[tuple[str, dict]]:
+    """저장된 메모의 글을 답으로 내보낼 조각들. 모델이 넘긴 글이 아니라 DB 에 저장된 글을 읽는다(화면의 글과 메모가 같아야 한다).
+    notes 는 메모 번호 → 선생님께만 덧붙이는 말. 지워졌거나 잊기로 한 메모는 내보내지 않는다(그 메모의 덧붙이는 말도)."""
+    out = []
+    for nid, followup in notes.items():
+        note = db.one("select content from notes where id=:i and user_id=:u and not context_hidden", i=nid, u=db.uid())
+        if not note:
+            continue
+        for text, audience in ((note["content"], "parent"), (split_memory_marks(followup)[0], "teacher")):
+            if text and text.strip():
+                out.append((text, {"text": text, "audience": audience, **({"note_id": nid} if audience == "parent" else {})}))
+    return out
+
+
 def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: bool, lead_items: list[dict] | None = None,
              lead_ui: list[dict] | None = None, meta: dict | None = None, stat: turnlog.Turn | None = None,
              *, privacy_revision: int, context_note_ids: set[int]) -> Iterator[dict[str, Any]]:
@@ -1025,6 +1039,7 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
     # 화면에 보여 줄 순서: {"text": 문단} 또는 {"tool": ui_events 의 번호}. 말하고 → 찾아보고 → 다시 말하는 흐름을 그대로 남긴다
     parts: list[dict] = [{"tool": i} for i in range(len(ui_events))]
     final_text = ""
+    quiet_notes: dict[int, str] = {}      # 이 답에서 저장한 메모 → 선생님께 덧붙이는 말. 답이 한 글자도 없이 끝나면 이 메모의 글을 내보낸다
     try:
         for _ in range(MAX_TOOL_ROUNDS):
             if starter.privacy_state()["starter_revision"] != privacy_revision:
@@ -1062,9 +1077,25 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                 final_text += ("\n\n" if final_text else "") + result.text
                 parts.append({"text": result.text})
             if not result.tool_calls:
+                # 메모에 글을 저장하고도 이 답에서 한 글자도 말하지 않았으면 저장한 글을 답으로 내보낸다. 모델이 학생 피드백을
+                # show_content 없이 저장하면 "앱이 본문을 보여 준다"고 믿고 아무 글도 쓰지 않아, 선생님 화면에 답이 비었다
+                # (2026-12-12 에 main 을 다시 잰 기록: 피드백을 쓴 12번 가운데 4번. evals/runs/regress-issue66-merged-remeasure).
+                if quiet_notes and not split_memory_marks(final_text)[0].strip():
+                    for text, part in _saved_note_parts(quiet_notes):
+                        prefix = "\n\n" if split_memory_marks(final_text)[0].strip() else ""      # 제어 표식만 있던 답에는 빈 줄을 앞세우지 않는다
+                        final_text += prefix + text
+                        parts.append(part)
+                        stat.text_out()
+                        yield {"type": "text", "delta": prefix + text}
                 break
             ctx.turn_text = split_memory_marks(final_text)[0]
             inp += result.raw_items
+            for tc in result.tool_calls:
+                # 덧붙이는 말(teacher_followup)은 저장한 글을 보여 줄 때만 쓰인다. 표시 없이 이 말만 붙여 부른 호출은 보여 달라는 것으로 읽는다
+                # (위 기록의 네 번 가운데 세 번이 이 모양이었다. 그대로 두면 덧붙이는 말이 어디에도 나가지 않는다).
+                followup = tc.arguments.get("teacher_followup")
+                if tc.name == "note_save" and "show_content" not in tc.arguments and isinstance(followup, str) and followup.strip():
+                    tc.arguments["show_content"] = True
             display_notes = {}
             display_batch_ok = True
             display_batch = all(tc.name == "note_save" and tc.arguments.get("show_content") is True for tc in result.tool_calls)
@@ -1095,24 +1126,21 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                                                                       if type(r.get("story")) is int]))
                 if tc.name == "persona_update" and model_out.get("status") == "ok":
                     instructions, situation, _ = build_prompt(thread_id, user_text, cut, note_context_ids=context_note_ids)   # 바뀐 이름·말투를 이 답부터 쓴다
-                if tc.name == "note_save" and tc.arguments.get("show_content") is True and model_out.get("status") == "ok":
+                if tc.name == "note_save" and model_out.get("status") == "ok" and type(model_out.get("note_id")) is int:
                     followup = tc.arguments.get("teacher_followup")
-                    display_notes[model_out["note_id"]] = followup if isinstance(followup, str) else ""
+                    followup = followup if isinstance(followup, str) else ""
+                    if tc.arguments.get("show_content") is True:
+                        display_notes[model_out["note_id"]] = followup
+                    quiet_notes[model_out["note_id"]] = followup
             # Finish feedback from the persisted copy, not a second model-authored draft.
             # Process the whole tool batch first, so unrelated actions are never silently dropped.
             displayed = False
-            for nid, followup in (display_notes.items() if display_batch_ok else ()):
-                note = db.one("select content from notes where id=:i and user_id=:u and not context_hidden", i=nid, u=db.uid())
-                if not note:
-                    continue
-                for text, audience in ((note["content"], "parent"), (split_memory_marks(followup)[0], "teacher")):
-                    if not text:
-                        continue
-                    prefix = "\n\n" if final_text else ""
-                    final_text += prefix + text
-                    parts.append({"text": text, "audience": audience, **({"note_id": nid} if audience == "parent" else {})})
-                    stat.text_out()
-                    yield {"type": "text", "delta": prefix + text}
+            for text, part in (_saved_note_parts(display_notes) if display_batch_ok else ()):
+                prefix = "\n\n" if final_text else ""
+                final_text += prefix + text
+                parts.append(part)
+                stat.text_out()
+                yield {"type": "text", "delta": prefix + text}
                 displayed = True
             if displayed:
                 break

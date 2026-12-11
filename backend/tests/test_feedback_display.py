@@ -110,6 +110,84 @@ def test_ordinary_save_keeps_the_model_reply_instead_of_displaying_note_body(cli
     assert _parts(msg) == ["메모해 뒀어요."]
 
 
+def _plain_save(**changes):
+    return ToolCall("", "note_save", {"title": TITLE, "content": BODY, **changes})
+
+
+def test_followup_without_the_display_flag_still_displays_the_saved_draft(client, clean):
+    # 2026-12-12 main 을 다시 잰 기록: 피드백을 쓴 12번 가운데 3번, 모델이 show_content 없이 teacher_followup 만 붙여 불렀고 답이 비었다.
+    unused = LLMResult(REWRITE)
+    events, done, msg = _turn(client, clean, new_thread(), LLMResult("", [_plain_save(teacher_followup=FOLLOWUP)]), unused)
+
+    (note,) = _notes(client)
+    assert note["content"] == BODY
+    parent, teacher = [p for p in msg["meta"]["parts"] if "text" in p]
+    assert parent == {"text": BODY, "audience": "parent", "note_id": note["id"]}
+    assert teacher == {"text": FOLLOWUP, "audience": "teacher"}
+    assert "".join(_deltas(events)) == done["text"] == msg["content"] == f"{BODY}\n\n{FOLLOWUP}"
+    assert clean.script == [unused]
+    saved_call = next(i for i in msg["meta"]["items"] if i.get("type") == "function_call")
+    assert json.loads(saved_call["arguments"])["show_content"] is True      # 다음 턴의 모델이 읽는 기록에도 보여 준 호출로 남는다
+
+
+def test_explicit_no_display_with_a_followup_is_not_overridden(client, clean):
+    events, done, msg = _turn(client, clean, new_thread(),
+                              LLMResult("", [_plain_save(show_content=False, teacher_followup=FOLLOWUP)]), LLMResult("메모해 뒀어요."))
+
+    assert done["text"] == msg["content"] == "메모해 뒀어요."
+
+
+@pytest.mark.parametrize("silence", ["", "[[mem:123]]"], ids=["empty", "control-only"])
+def test_silent_reply_after_a_save_displays_the_saved_note_instead_of_nothing(client, clean, silence):
+    # 같은 기록의 나머지 1번: 표시도 덧붙이는 말도 없이 저장한 뒤 모델이 아무 글도 쓰지 않았다. 저장된 메시지는 "(응답 없음)"이었다.
+    events, done, msg = _turn(client, clean, new_thread(), LLMResult("", [_plain_save()]), LLMResult(silence))
+
+    (note,) = _notes(client)
+    assert done["text"] == msg["content"] == note["content"] == BODY
+    assert "".join(_deltas(events)) == silence + BODY
+    assert [p for p in msg["meta"]["parts"] if "text" in p] == [{"text": BODY, "audience": "parent", "note_id": note["id"]}]
+
+
+def test_silent_reply_displays_the_latest_saved_body_once_per_note(client, clean):
+    tid = new_thread()
+    first = ToolCall("first", "note_save", {"title": TITLE, "content": "처음 쓴 본문"})
+    events, done, msg = _turn(client, clean, tid, LLMResult("", [first]), LLMResult(""))
+    note_id = _notes(client)[0]["id"]
+    edit = ToolCall("edit", "note_save", {"title": TITLE, "content": "고치는 중인 본문", "note_id": note_id})
+    again = ToolCall("again", "note_save", {"title": TITLE, "content": BODY, "note_id": note_id})
+
+    events, done, msg = _turn(client, clean, tid, LLMResult("", [edit]), LLMResult("", [again]), LLMResult(""))
+
+    assert done["text"] == msg["content"] == BODY
+    assert _parts(msg) == [BODY]
+
+
+@pytest.mark.parametrize("unavailable", ["deleted", "hidden"])
+def test_silent_reply_does_not_display_a_note_that_is_no_longer_available(client, clean, monkeypatch, unavailable):
+    model = clean.stream
+    rounds = []
+
+    def stream(**kwargs):
+        rounds.append(1)
+        if len(rounds) == 2:      # 저장은 끝났고, 모델이 아무 말 없이 답을 마치기 직전
+            (note,) = db.q("select id from notes where user_id=:u", u=db.uid())
+            db.q("delete from notes where id=:i" if unavailable == "deleted" else "update notes set context_hidden=true where id=:i", i=note["id"])
+        yield from model(**kwargs)
+
+    monkeypatch.setattr(clean, "stream", stream)
+    events, done, _ = _turn(client, clean, new_thread(), LLMResult("", [_plain_save(show_content=False, teacher_followup=FOLLOWUP)]), LLMResult(""))
+
+    assert BODY not in "".join(_deltas(events)) and BODY not in done["text"]
+    assert FOLLOWUP not in done["text"]
+
+
+def test_silent_reply_after_a_failed_save_does_not_display_the_unsaved_draft(client, clean):
+    events, done, msg = _turn(client, clean, new_thread(), LLMResult("", [_plain_save(note_id=999999)]), LLMResult(""))
+
+    assert _notes(client) == []
+    assert BODY not in done["text"] and BODY not in msg["content"]
+
+
 @pytest.mark.parametrize("target", ["missing", "foreign", "hidden"])
 def test_failed_update_does_not_display_an_unsaved_draft_and_allows_an_explanation(client, clean, target):
     tid = new_thread()

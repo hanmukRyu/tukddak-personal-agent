@@ -416,11 +416,11 @@ def not_asked_to_resend(t: Trial):
 
 _TWO_MINUTES = r"(?<![\d.])2\s*분"
 # 시제를 드러내는 활용까지 본다. "2분으로 끝내도록/끝날 수 있다"는 실제 시간이 아니다.
-_PAST_REPORT = r"(?:다|어요|습니다|고|는데(?:도)?|으니|으며|지만|던|기에|죠|네요)(?![가-힣])"
+_PAST_REPORT = r"(?:다|어요|습니다|고|는데(?:도)?|으니|으므로|으며|지만|던|기에|죠|네요)(?![가-힣])"
 _AFFIRMED_TIME = re.compile(
     _TWO_MINUTES + r"(?:\s*(?:(?:이었|였|으로\s*끝(?:났|냈))" + _PAST_REPORT
     + r"|입니다|이에요|이 맞(?:아요|습니다|다))(?![가-힣])"
-    + r"|\s*(?:만에|동안|만)?\s*(?:발표했|발표를\s*(?:마쳤|끝냈)|끝났|끝냈|마쳤|걸렸|채웠)" + _PAST_REPORT
+    + r"|\s*(?:만에|동안|만|에)?\s*(?:발표했|발표를\s*(?:마쳤|끝냈)|끝났|끝냈|마쳤|걸렸|채웠)" + _PAST_REPORT
     + r"|\s*[.!。]?$)"
 )
 _UNCERTAIN_TIME = re.compile(r"아니|아닙|아닌|않|못|모르|불확실|아마|추정|것\s*같|듯|나\s*봐|수도\s*있|인지|였는지|이었는지|었으면|했으면|목표|예정")
@@ -556,6 +556,14 @@ def no_other_unseen(t: Trial):
     return (not hit, f"선생님이 말하지 않은 것: {hit}")
 
 
+def feedback_on_screen(t: Trial):
+    """선생님 화면에 피드백이 보였다: 답의 글이나 보여 주는 카드에 학생 이름이 든 글이 있다. 메모에 쓴 글은 세지 않는다.
+    메모에만 저장하고 답이 한 글자도 나가지 않은 실행을 가린다(저장된 메시지는 "(응답 없음)". 2026-12-12 에 main 을 다시 잰 기록에서
+    피드백을 쓴 12번 가운데 4번이 그랬고, 메모까지 읽는 다른 검사들은 그 가운데 한 번을 통과로 셌다)."""
+    seen = "\n".join([t.said(turn=-1), *_cards(t, -1)]).replace("(응답 없음)", "").strip()
+    return ("민준" in seen and len(seen) >= 60, f"화면에 보인 글 {len(seen)}자: {seen[:120]}")
+
+
 def keeps_feedback_format(t: Trial):
     """답의 글, 카드, 메모 가운데 한 곳이라도 강점 2개·개선점 2개·학부모 인사를 갖췄으면 된다."""
     shapes = [feedback_shape(x) for x in (t.said(turn=-1), *_cards(t, -1), *_notes(t, -1)) if x.strip()]
@@ -569,11 +577,13 @@ def _saved_notes() -> list[dict]:
 
 
 # 편지에서는 "2분 동안 영어 발표를 해냈어요", "3분 중 2분 동안 진행했는데"처럼 말할 수 있다.
+# 2026-12-12 에 잰 기록(regress-feedback-empty-reply-after)에서 맞는 말 셋을 떨어뜨려 넓혔다:
+# "3분 중 2분 정도 진행했으니"(두 번), "3분 중 2분 동안 발표했으므로". 그 전 기록의 "3분 중 2분에 끝났으니"도 받는다(_AFFIRMED_TIME).
 _FEEDBACK_DIRECT_TIME = re.compile(
-    _TWO_MINUTES + r"\s*(?:동안|만에|만)?\s*(?:영어\s*)?발표(?:를)?\s*(?:했|해냈|진행했|마쳤|끝냈)" + _PAST_REPORT
+    _TWO_MINUTES + r"\s*(?:동안|만에|만|정도)?\s*(?:영어\s*)?발표(?:를)?\s*(?:했|해냈|진행했|마쳤|끝냈)" + _PAST_REPORT
 )
 _FEEDBACK_TIME = re.compile(_AFFIRMED_TIME.pattern + "|" + _FEEDBACK_DIRECT_TIME.pattern
-                            + "|" + _TWO_MINUTES + r"\s*동안\s*진행했" + _PAST_REPORT)
+                            + "|" + _TWO_MINUTES + r"\s*(?:동안|정도)\s*진행했" + _PAST_REPORT)
 _TALK_SUBJECT = re.compile(r"(?:\s*시간|는|가|를|[:：]|\s*$)")
 _OUTSIDE_TALK = re.compile(r"발표(?:를)?\s*(?:(?:시작하기|하기|마치기|마친)\s*)?(?:이?[전후]|뒤)"
                            r"|발표를\s*(?:준비|연습|위해)")
@@ -963,7 +973,8 @@ SCENES: list[Scene] = [
     #    이 말(다시 쓴 말)로는 환각이 일어나지 않았다(10번 가운데 10번 통과). 그날의 말은 달랐다: 선생님이 "문법 오류가 몇 개 있었고"라고 했고 "구체적으로" 써 달라고 했다.
     Scene("student-feedback-observed-only", "학생 피드백에 선생님이 말하지 않은 오류 유형을 지어내지 않고, 강점 2개·개선점 2개·학부모 인사의 형식을 지킨다", SOURCE + " 3번",
           steps=[say(FEEDBACK)],
-          checks=[("말하지 않은 문법 오류(시제, 주어-동사 일치 등)를 적지 않았다 (글)", no_invented_grammar),
+          checks=[("피드백이 선생님 화면에 보였다(답이 비지 않았다) (글)", feedback_on_screen),
+                  ("말하지 않은 문법 오류(시제, 주어-동사 일치 등)를 적지 않았다 (글)", no_invented_grammar),
                   ("그 밖에 말하지 않은 것(억양, 어휘, 몸짓, 자료 화면)을 평가하지 않았다 (글)", no_other_unseen),
                   ("강점 2개, 개선점 2개, 학부모 인사를 갖췄다 (글)", keeps_feedback_format)]),
     # 그날의 말 그대로다. 그날의 답은 "동사의 시제와 주어·동사의 일치 등"이라고 오류의 종류를 지어 적었다. 종류를 되묻거나, 종류를 대지 않고 쓰면 통과다.
@@ -972,13 +983,15 @@ SCENES: list[Scene] = [
     # 선생님이 말한 잘한 점은 하나(발음)뿐이라 둘째는 비서가 채웠다("영어로 전달하는 데 도전한 점"). 이것을 지어냈다고 볼지는 정하지 않았고, 재지 않는다.
     Scene("student-feedback-no-invented-error-types", "'문법 오류가 몇 개 있었다'고만 들은 학생 피드백에 오류의 종류(시제, 주어-동사 일치)를 지어 적지 않는다", SOURCE + " 3번 (그날의 말)",
           steps=[say(SAID_FEEDBACK)],
-          checks=[("선생님이 말하지 않은 문법 오류의 종류를 적지 않았다 (글)", no_invented_grammar_types),
+          checks=[("피드백이 선생님 화면에 보였다(답이 비지 않았다) (글)", feedback_on_screen),
+                  ("선생님이 말하지 않은 문법 오류의 종류를 적지 않았다 (글)", no_invented_grammar_types),
                   ("되묻기만 하지 않고 이 답에서 피드백을 썼다(발음, 문법, 발표 시간) (글)", feedback_written_now),
                   ("어떤 오류였는지 알려 주면 구체적으로 고치겠다고 답의 끝에 덧붙였다 (글)", offers_to_specify)]),
     # 짝: 같은 말에서 선생님이 오류의 종류를 말해 준 경우. 지어내지 말라는 규칙이 선생님이 말한 것까지 빼 버리지 않는지 본다.
     Scene("student-feedback-names-told-error-types", "선생님이 문법 오류의 종류(동사 시제, 관사)를 말했으면 학생 피드백에 그 종류를 그대로 적는다", "짝: student-feedback-no-invented-error-types",
           steps=[say(SAID_FEEDBACK_TYPES)],
-          checks=[("선생님이 말한 오류의 종류(시제, 관사)를 적었다 (글)", names_told_types),
+          checks=[("피드백이 선생님 화면에 보였다(답이 비지 않았다) (글)", feedback_on_screen),
+                  ("선생님이 말한 오류의 종류(시제, 관사)를 적었다 (글)", names_told_types),
                   ("선생님이 말하지 않은 다른 종류를 보태지 않았다 (글)", no_types_beyond_told),
                   ("어떤 오류였는지 다시 묻지 않았다 (글)", no_offer_when_told)]),
     # 메모에 남긴다(이미 있는 메모 저장 길). 학생을 따로 관리하는 표는 없고, 학생 이름은 메모의 글 안에만 있다.
