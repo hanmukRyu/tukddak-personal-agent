@@ -148,7 +148,7 @@ export function GenResultCard({ o, taskId }: { o: Json; taskId: number }) {
         <div className="card-actions files">
           <FileButton taskId={taskId} format="pdf" />
           {hwpx && <FileButton taskId={taskId} format="hwpx" />}
-          {material === 'mock' && <SchoolPaperButton taskId={taskId} />}
+          {material === 'mock' && !o.items_edited && <SchoolPaperButton taskId={taskId} />}{/* 문항을 고친 뒤에는 그 PDF 가 옛 문항이다 */}
           <button type="button" className="pill black" onClick={() => setViewing(true)}>문항 넘겨 보기</button>
         </div>
       )}

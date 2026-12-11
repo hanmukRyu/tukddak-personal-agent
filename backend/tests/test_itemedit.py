@@ -283,3 +283,64 @@ def test_the_school_format_pdf_is_not_offered_after_an_item_was_changed(tk, on):
     assert tk.c.get(f"/api/mock-exams/{task['id']}/school-paper").json()["status"] == "ready"      # 누르기 전에는 그대로다
     press(tk, card)
     assert tk.c.get(f"/api/mock-exams/{task['id']}/school-paper").json() == {"status": "none", "edited": True}
+
+
+def test_an_item_that_still_duplicates_another_stays_marked(monkeypatch):
+    """리뷰(#83, 두 번째): 다시 만든 문항이 해설만 달라졌으면 2번은 여전히 1번과 겹친다. 겹친다는 보류를 그냥 내리면 안 된다."""
+    from tests.test_itemcheck import q, solved_as
+
+    monkeypatch.setattr(itemcheck, "ENABLED", True)
+    items = [q(id="a", full_details="옛 해설"), q(id="b"), q(id="c", passage="Other passage.")]
+    solved_as(monkeypatch, {})
+    r = itemcheck.review(items, "variant")
+    assert [(h["no"], h["kind"]) for h in r["held"]] == [(2, "duplicate")] and (r["solved"], r["skipped"]) == (2, 0)
+
+    def after(number, row, **more):
+        old = items[number - 1]
+        a = {"item_id": old["id"], "number": number, "was_solvable": True, "was_question": itemedit.question_key(old), **more}
+        new = itemedit.review_after(r, a, row)
+        now = [row if it["id"] == old["id"] else it for it in items]
+        return new, [v.get("check", {}).get("state") for v in itemcheck.marks(new, [{} for _ in now], now)]
+
+    # 1번을 다시 만들었는데 해설만 달라졌다: 2번은 여전히 1번과 겹친다
+    new, shown = after(1, dict(items[0], full_details="새 해설"), check={"state": "ok"})
+    assert [(h["no"], h["kind"]) for h in new["held"]] == [(2, "duplicate")] and shown == ["ok", "held", "ok"] and new["solved"] == 2
+    # 2번(겹친다던 문항)을 다시 만들었는데 해설만 달라졌다: 여전히 겹친다
+    new, shown = after(2, dict(items[1], full_details="새 해설"), check={"state": "ok"})
+    assert [(h["no"], h["kind"]) for h in new["held"]] == [(2, "duplicate")] and shown == ["ok", "held", "ok"] and new["solved"] == 2
+    # 1번의 지문이 달라졌다: 2번은 더는 겹치지 않는다. 2번은 풀어 본 적이 없는 문항이다
+    new, shown = after(1, dict(items[0], passage="A new passage."), check={"state": "ok"})
+    assert new["held"] == [] and shown == ["ok", None, "ok"] and (new["solved"], new["skipped"]) == (2, 1)
+    # 2번의 지문이 달라졌다: 보류가 내려가고 새로 풀어 본 결과가 올라간다
+    new, shown = after(2, dict(items[1], passage="A new passage."), check={"state": "ok"})
+    assert new["held"] == [] and shown == ["ok", "ok", "ok"] and (new["solved"], new["skipped"]) == (3, 0)
+
+
+def test_two_changes_to_one_material_at_once_both_stay_in_the_result(tk, on, monkeypatch):  # noqa: F811
+    """리뷰(#83, 두 번째): 카드 두 장을 잇달아 누르면 두 일이 같은 결과를 읽고 서로를 덮어썼다(풀어 본 수가 3으로 남았다)."""
+    import threading
+
+    monkeypatch.setattr(itemcheck, "ENABLED", True)
+    task = made(tk)
+    rows = rows_of(tk, task)
+    both = threading.Barrier(2)
+    real = itemedit.review_after
+
+    def slow(r, a, row):      # 둘이 모두 결과를 읽은 뒤에 쓰게 한다. 줄을 서면 둘째는 여기에 오지 못하고 첫째가 기다리다 그냥 간다
+        try:
+            both.wait(timeout=1.5)
+        except threading.BrokenBarrierError:
+            pass
+        return real(r, a, row)
+    monkeypatch.setattr(itemedit, "review_after", slow)
+
+    def change(number):
+        with db.acting_as(TEACHER):
+            itemedit._refresh_outcome({"task_id": task["id"], "item_id": rows[number - 1]["id"], "number": number, "mode": "answer", "was_solvable": True},
+                                      dict(rows[number - 1], answer="4"))
+    threads = [threading.Thread(target=change, args=(n,)) for n in (2, 3)]
+    [t.start() for t in threads]
+    [t.join(timeout=20) for t in threads]
+    r = tk.c.get("/api/tasks").json()[0]["outcome"]["review"]
+    assert (r["solved"], r["skipped"]) == (2, 2) and len(r["ok"]) == 2
+    assert done_card(tk, task)["review"]["solved"] == 2

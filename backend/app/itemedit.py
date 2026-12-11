@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from datetime import datetime, timezone
@@ -117,7 +118,7 @@ def plan(thread_id: int | None, a: dict, emit: Callable[[str], None] | None = No
     item, total = _item(sheet_id, a.get("number"))
     no = int(a["number"])
     base = {"task_id": task["id"], "title": task["title"], "sheet_id": sheet_id, "item_id": item["id"], "number": no, "total": total,
-            "expected_updated_at": item.get("updated_at"), "material": task["input"].get("kind") or "variant", "was_solvable": itemcheck._solvable(item)}
+            "expected_updated_at": item.get("updated_at"), "material": task["input"].get("kind") or "variant", "was_solvable": itemcheck._solvable(item), "was_question": question_key(item)}
     if answer not in (None, "") and request:      # 정답만 바꿀지 문항을 다시 만들지는 선생님의 말이 정한다. 둘을 섞어 주면 어느 쪽인지 서버가 짐작하지 않는다
         raise Refused("request 와 answer 를 함께 주지 않는다. 정답만 바꾸려면 answer 만, 문항을 다시 만들려면 request 만 주어 다시 부른다.",
                       ui_summary="어떻게 고칠지 다시 볼게요", ui_asks=True)
@@ -144,6 +145,11 @@ def plan(thread_id: int | None, a: dict, emit: Callable[[str], None] | None = No
             "warnings": [str(w)[:200] for w in (data.get("warnings") or [])][:5],
             "before": {"answer": item.get("answer") or ""},
             **({"check": _check_of(checked)} if checked else {})}
+
+
+def question_key(item: dict) -> str:
+    """문항의 글과 정답을 줄인 값. 이것이 같으면 겹치는 문항을 가릴 때 같은 문항이다(해설만 달라진 것은 같은 문항이다)."""
+    return hashlib.sha1(itemcheck._question(item).encode()).hexdigest()[:12]
 
 
 def _check_of(checked: dict) -> dict | None:
@@ -266,8 +272,11 @@ SOLVED_KINDS = ("answer", "ambiguous", "no_basis")      # 풀어 보고 나온 �
 def review_after(r: dict, a: dict, row: dict) -> dict:
     """문항 하나를 바꾼 뒤의 확인 결과. 그 문항의 옛 결과를 내리고 새로 풀어 본 결과를 올린다. 풀어 본 수도 함께 맞춘다
     (정답만 바꿨으면 그 문항은 더는 풀어 본 문항이 아니다)."""
-    key = a["item_id"]
+    key, fp = a["item_id"], itemcheck.fingerprint(row)
+    same = bool(a.get("was_question")) and a["was_question"] == question_key(row)      # 글과 정답이 그대로다(해설만 달라졌다): 겹침은 그대로다
     was = next((h for h in r.get("held") or [] if h.get("id") == key), None)
+    if same and was and was.get("kind") == "duplicate":      # 여전히 앞의 문항과 겹친다. 지금의 내용으로 다시 적어 둔다(marks 가 내용이 같을 때만 보인다)
+        return {**r, "held": [{**h, "fp": fp} if h.get("id") == key else h for h in r["held"]]}
     was_ok = any(x.get("id") == key for x in r.get("ok") or [])
     solved, unsure, skipped = (int(r.get(k) or 0) for k in ("solved", "unsure", "skipped"))
     if was_ok or (was and was.get("kind") in SOLVED_KINDS):
@@ -282,8 +291,11 @@ def review_after(r: dict, a: dict, row: dict) -> dict:
     for h in r.get("held") or []:
         if h.get("id") == key:
             continue
-        if (h.get("twin") or {}).get("id") == key:      # 이 문항과 겹친다던 문항은 더는 겹치지 않는다. 풀어 본 적은 없다
-            freed += 1
+        if (h.get("twin") or {}).get("id") == key:
+            if same:      # 이 문항과 겹친다던 문항은 여전히 겹친다
+                held.append({**h, "twin": {"id": key, "fp": fp}})
+            else:         # 더는 겹치지 않는다. 풀어 본 적은 없는 문항이다
+                freed += 1
             continue
         held.append(h)
     ok = [x for x in r.get("ok") or [] if x.get("id") != key]
@@ -291,10 +303,10 @@ def review_after(r: dict, a: dict, row: dict) -> dict:
     state = check.get("state")
     if state == "held":
         kind = check.get("kind") or "answer"
-        held.append({"no": a["number"], "id": key, "fp": itemcheck.fingerprint(row), "kind": kind, "why": check["why"]})
+        held.append({"no": a["number"], "id": key, "fp": fp, "kind": kind, "why": check["why"]})
         solved += 1 if kind in SOLVED_KINDS else 0
     elif state == "ok":
-        ok.append({"id": key, "fp": itemcheck.fingerprint(row)})
+        ok.append({"id": key, "fp": fp})
         solved += 1
     elif state == "unsure":
         unsure += 1
@@ -306,7 +318,12 @@ def review_after(r: dict, a: dict, row: dict) -> dict:
 def _refresh_outcome(a: dict, row: dict) -> None:
     """결과 카드에 남은 것을 고친 문항에 맞춘다: 첫 문항 미리보기, 확인 결과('한 번 확인해 주세요'와 풀어 본 수), 머리말.
     결과 카드는 두 곳에 있다. 맡긴 일(tasks.outcome)과 대화에 남은 결과 메시지(그 메시지에 적힌 값으로 그린다). 둘 다 고친다."""
-    task = db.one("select outcome from tasks where id=:i and user_id=:u", i=a["task_id"], u=db.uid())
+    with db.transaction():      # 같은 자료의 카드 두 장을 잇달아 누르면 두 일이 같은 결과를 읽고 서로를 덮어쓴다. 읽을 때 그 줄을 잡아 둔다
+        _refresh_locked(a, row)
+
+
+def _refresh_locked(a: dict, row: dict) -> None:
+    task = db.one("select outcome from tasks where id=:i and user_id=:u for update", i=a["task_id"], u=db.uid())
     o = dict((task or {}).get("outcome") or {})
     if not o:
         return
