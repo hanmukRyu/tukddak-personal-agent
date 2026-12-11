@@ -9,6 +9,8 @@
   fail_next = n      다음 작업에서 n 문항이 실패한다(끝나면 그만큼 환불된다)
   wrong_key = (3,)   변형문제의 그 번호 문항은 정답표가 틀리게 나온다(지문에서 나오는 답과 다른 번호). 만든 문항 확인이 잡는지 볼 때 쓴다
   solvable = True    변형문제를 실제로 풀 수 있는 서로 다른 문항(SOLVABLE)으로 낸다. 실제 모델이 풀어 보는 평가에서 쓴다
+  regen_error = ("unsupported_instruction", "…")   한 문항 다시 만들기(material-item-regenerate)가 이 까닭으로 거절한다
+  regen_candidate = {...}   다시 만든 후보의 칸을 이 값으로 덮는다(기본은 같은 문항에 맞는 정답과 새 해설)
   item_sec = 0.2     문항 하나가 만들어지는 시간
   expire_tokens()    지금까지 내준 접근 토큰을 모두 만료시킨다(갱신 토큰으로 새로 받아야 한다)
   revoke_refresh()   갱신 토큰도 못 쓰게 한다(다시 로그인해야 한다)
@@ -118,6 +120,8 @@ class World:
         self.item_sec, self.fail_next, self.down = 0.15, 0, False
         self.wrong_key: tuple[int, ...] = ()      # 정답표가 틀리게 나오는 문항 번호(1부터)
         self.solvable = False                     # True 면 변형문제를 SOLVABLE 의 문항으로 낸다(실제 모델이 풀 수 있다)
+        self.regen_error: tuple[str, str] | None = None      # 한 문항 다시 만들기가 이 코드와 말로 거절한다
+        self.regen_candidate: dict = {}                      # 다시 만든 후보에 덮어쓸 칸
         self.lose_reply = False  # True 면 접수는 하고(차감, 작업 생성) 답은 500 으로 준다. 요청이 처리된 뒤 답이 끊긴 상황이다
         self.cancel_down = 0     # 이만큼의 cancel-task 요청에 500 을 준다
         self.exempt_until: dict[str, str] = {}      # 크레딧이 차감되지 않는 계정(user → 그때까지). 뚝딱의 credit-balance 가 exempt_until 로 알려 준다
@@ -638,6 +642,11 @@ def make_handler(world: World):
                 if world.slow:
                     time.sleep(world.slow)
                 rows = getattr(world, table, None)
+                if table == "worksheet_sheet_items":      # 진짜 표에는 고친 때(updated_at)와 편집기의 상태(edit_state)가 있다
+                    with world.lock:
+                        for r in rows:
+                            r.setdefault("updated_at", _now())
+                            r.setdefault("edit_state", None)
                 settings_read = table == "worksheet_sheets" and q.get("select") == "material_settings"
                 inheriting = settings_read and str(q.get("id")).startswith("neq.")
                 if settings_read:
@@ -687,6 +696,12 @@ def make_handler(world: World):
                     for t in hit:
                         t.update(body)
                     return self._send(200, [{k: v for k, v in t.items() if not k.startswith("_")} for t in hit])
+            if table == "worksheet_sheet_items" and not world.rest_down:      # 문항 한 줄 고치기. RLS 흉내: 자기 문제지의 문항만. 조건이 안 맞으면 빈 목록(뚝딱 웹의 조건부 갱신)
+                with world.lock:
+                    hit = [i for i in world.worksheet_sheet_items if self._mine(table, i, user) and all(_match(i, c, v) for c, v in q.items())]
+                    for i in hit:
+                        i.update({k: v for k, v in body.items() if k not in ("id", "sheet_id", "display_order")})
+                    return self._send(200, [dict(i) for i in hit])
             if table not in ("projects", "user_passages", "user_passage_sources") or world.rest_down:
                 return self._send(500 if world.rest_down else 404, {"code": "XX000", "message": "not available"})
             with world.lock:      # RLS 흉내: 자기 행만 고쳐진다(남의 행은 없는 것처럼 빈 목록)
@@ -912,7 +927,8 @@ def make_handler(world: World):
                     world.projects.append(row)
                 return self._send(201, [row])
             handler = {"credit-balance": self.fn_balance, "data-query": self.fn_query, "variant-generate-starter": self.fn_variant,
-                       "generate-starter": self.fn_workbook, "cancel-task": self.fn_cancel, "payment-confirm": self.fn_payment}.get(name)
+                       "generate-starter": self.fn_workbook, "cancel-task": self.fn_cancel, "payment-confirm": self.fn_payment,
+                       "material-item-regenerate": self.fn_item_regenerate}.get(name)
             if not handler or not u.path.startswith("/functions/v1/"):
                 return self._send(404, {"msg": "not found"})
             code, out = handler(user, body)
@@ -1077,6 +1093,29 @@ def make_handler(world: World):
                 return 400, {"success": False, "error": {"code": "INVALID_PARAMS", "message": "워크북 항목이 올바르지 않아요."}}
             kinds = ["webtoon" if it["section_type"].startswith("webtoon") else "workbook" for it in items]
             return self._start(user, body, "WORKBOOK", kinds, [True] * len(items))
+
+        def fn_item_regenerate(self, user: str, body: dict):
+            """한 문항 다시 만들기(뚝딱의 material-item-regenerate). 후보만 돌려주고 아무것도 쓰지 않는다. 크레딧도 들지 않는다.
+            진짜 함수처럼 실패도 200 에 {success:false, error} 로 준다. 요청은 진짜 함수의 validateRegenerationRequest 와 같은 조건으로 본다."""
+            def no(code: str, message: str):
+                return 200, {"success": False, "error": {"code": code, "message": message}}
+            text, spec, item = body.get("instructions"), body.get("spec"), body.get("item")
+            if not isinstance(text, str) or not text.strip() or len(text) > 8000:
+                return no("invalid_request", "수정 요청을 8,000자 이내로 입력해 주세요.")
+            if not isinstance(spec, dict) or spec.get("count") != 1 or not all(isinstance(spec.get(k), str) and spec[k].strip() for k in ("l1", "l2")):
+                return no("invalid_request", "한 문항의 유형을 지정해 주세요.")
+            if spec.get("grade") not in GRADES or spec.get("difficulty") not in DIFFS:
+                return no("invalid_request", "학년과 난이도를 확인해 주세요.")
+            if not isinstance(item, dict) or not str(item.get("passage") or "").strip() or not isinstance(body.get("context"), dict):
+                return no("invalid_request", "재생성할 문항을 확인해 주세요.")
+            if world.regen_error:
+                return no(*world.regen_error)
+            right = next((x["answer"] for x in SOLVABLE if x["passage"] == item["passage"] and x["instruction"] == item.get("instruction")), "2")
+            cand = {"instruction": item.get("instruction") or "", "passage": item["passage"], "passage_sub": item.get("passage_sub"),
+                    "choices": item.get("choices"), "answer": right, "answer_text": item.get("answer_text"), "condition_text": item.get("condition_text"),
+                    "word_bank": item.get("word_bank"), "answer_space": item.get("answer_space"),
+                    "full_details": f"(다시 만든 해설) 지문의 내용으로 보면 {right}번이 알맞다.", "difficulty": spec["difficulty"], **world.regen_candidate}
+            return 200, {"success": True, "model": "stub", "candidate": cand, "summary": "요청에 맞춰 정답과 해설을 다시 맞췄어요.", "warnings": []}
 
         def fn_cancel(self, user: str, body: dict):
             if world.cancel_down > 0:

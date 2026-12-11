@@ -4,7 +4,7 @@ import { fmtClock, fmtDay, fmtStamp, get, josa, sameDay, send, stripMem, type Fi
 import { forgetTypedGreetings, useTypedLines, welcomeAt } from './typed'
 import { Doing, Icon, Markdown, Rows, Spin } from './ui'
 import { UsageCard } from './UsageCard'
-import { FileCard, GenResultCard } from './Generation'
+import { FileCard, GenResultCard, Question } from './Generation'
 import { DESK } from './shell'
 import { AttachButton, AttachTray, ChoicesCard, SentFiles, useAttachments, WorkCard } from './Attachments'
 import { ExamSetupCard, SetupFixForm } from './ExamSetup'
@@ -840,7 +840,11 @@ export function ApprovalCard({ a, name, onChange, plain = false }: { a: Json; na
         <b>{a.title ?? '이대로 진행할까요?'}</b>
       </div>
       {a.rows?.length ? <Rows rows={a.rows} /> : <div className="card-body">{a.preview}</div>}
-      {a.detail && status === 'pending' && <ApprovalDetail a={a} />}
+      {a.detail?.kind === 'question' && status === 'pending' && (
+        /* 문항 하나를 바꾸는 카드: 새 문항을 통째로 보여 준다(발문, 지문, 선지, 정답, 해설). 읽어 보고 누를 수 있어야 한다 */
+        <div className="card-detail new-item"><Question q={a.detail.question} answer /></div>
+      )}
+      {a.detail && a.detail.kind !== 'question' && status === 'pending' && <ApprovalDetail a={a} />}
       {a.note && status === 'pending' && <small className="muted">{a.note}</small>}
       {a.tainted && status === 'pending' && <div className="warn-line">웹이나 보내 주신 자료에서 읽은 내용이 섞인 대화에서 나온 요청이에요. 부탁하신 일이 맞는지 봐 주세요.</div>}
       {status === 'pending' && fixing ? (
@@ -1062,11 +1066,14 @@ function EventMessage({ m, data, onChange, name, onPick }: { m: Msg; data: ChatD
   }
   if (kind === 'generation_lost') return <div className="msg assistant"><div className="bubble"><p>{m.content}</p></div></div>
   if (kind === 'generation_done') {
+    // 문항을 고친 자료는 맡긴 일의 지금 결과로 그린다. 이 메시지가 최근 것이 아니면 화면은 처음 읽은 값을 들고 있다(App 의 loadMsgs).
+    const now = data.tasks.find((t) => t.id === m.meta?.task_id)?.outcome
+    const o = now?.items_edited ? { ...m.meta, first: now.first, review: now.review, headline: now.headline, items_edited: true } : m.meta
     return (
       <div className="msg assistant">
         <div className={`line ${m.meta?.made ? 'green' : 'gray'}`}>{m.meta?.made ? <Icon name="check" size={14} /> : null}{m.meta?.status === 'cancelled' ? '그만뒀어요' : m.meta?.made ? '다 만들었어요' : '만들지 못했어요'}{at}</div>
-        <div className="bubble"><p>{m.meta?.headline}</p></div>
-        <div className="cards"><GenResultCard o={m.meta} taskId={m.meta?.task_id} /></div>
+        <div className="bubble"><p>{o?.headline}</p></div>
+        <div className="cards"><GenResultCard o={o} taskId={m.meta?.task_id} /></div>
       </div>
     )
   }

@@ -1026,6 +1026,8 @@ def school_paper(task_id: int) -> dict:
     o = (row or {}).get("outcome") or {}
     if not row or inp.get("kind") != "mock" or not o.get("made") or o.get("cancelled") or o.get("stalled"):
         return {"status": "none"}
+    if o.get("items_edited"):      # 문항을 고친 뒤다(app/itemedit.py). 그 PDF 는 고치기 전의 문항으로 만든 파일이라 내주면 옛 문항이 나간다
+        return {"status": "none", "edited": True}
     paper = tukddak.mock_school_paper(inp["mock_exam_id"])
     if not paper or paper.get("status") == "failed":
         return {"status": "none"}

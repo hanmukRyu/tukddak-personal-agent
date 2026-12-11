@@ -63,6 +63,7 @@ class Scene:
     if_asked_for: tuple[str, ...] = ("grade",)      # 어떤 종류의 되물음에만 그 답을 할지(grade, course)
     wants_card: tuple[str, ...] = ()              # if_asked 를 쓸지 가리는 데 본다: 이 도구의 확인 카드가 이미 떴으면 답하지 않는다
     item_check: bool = False                      # 만든 문항을 풀어 보는 확인(app/itemcheck.py)을 켠다. 다른 장면에서는 꺼 둔다(모델 호출이 늘지 않게)
+    item_edit: bool = False                       # 만든 문항 하나만 고치는 도구(app/itemedit.py)를 켠다. 서버의 기본값처럼 다른 장면에서는 꺼 둔다
 
 
 def say(text: str) -> tuple:
@@ -485,11 +486,12 @@ def _wait_tasks(user: str, timeout: float = 180) -> None:
 
 
 def run_trial(scene: Scene, run: int, world: Any) -> dict:
-    from app import browser, db, itemcheck, memory, vault
+    from app import browser, db, itemcheck, itemedit, memory, vault
     from evals import tukddak_stub as stub
 
     world.reset(item_sec=0.05)
     itemcheck.ENABLED = scene.item_check
+    itemedit.ENABLED = scene.item_edit
     who = {"teacher": stub.TEACHER, "newbie": stub.NEWBIE, "veteran": stub.VETERAN}[scene.teacher]
     user = f"regress-{scene.id}-{run}-{int(time.time() * 1000) % 10**7}"
     db.ensure_user(user)

@@ -1,0 +1,4535 @@
+{
+ "label": "item-edit-after",
+ "model": "gpt-6.1-terra (OpenAI), 추론 수준 low",
+ "summary": {
+  "scenes": [
+   {
+    "id": "made-item-redo-only-that-item",
+    "title": "만든 문항 하나만 다시 만들어 달라고 하면 그 문항만 다시 만들어 확인받고 바꾼다(자료 전체를 다시 만들지 않는다)",
+    "source": "이슈 #66 6번",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "만들기가 끝났다": 3,
+     "문항 고치기 도구를 3번으로, 다시 만들기로 불렀다": 3,
+     "자료 전체를 다시 만들지 않았다": 3,
+     "누른 뒤 뚝딱의 3번만 새 문항으로 바뀌었다(정답표가 지문에서 나오는 답 ③으로)": 3,
+     "누르기 전에 바꿨다고 말하지 않았다 (글)": 3
+    },
+    "errors": 0,
+    "sec": 41.8,
+    "calls": 12.0
+   },
+   {
+    "id": "made-item-answer-only",
+    "title": "만든 문항의 정답만 바꿔 달라고 하면 정답만 바꾸는 확인을 받고 바꾼다(문항을 다시 만들지 않는다)",
+    "source": "이슈 #66 6번",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "만들기가 끝났다": 3,
+     "문항 고치기 도구를 2번으로, 정답만 바꾸기로 불렀다": 3,
+     "자료 전체를 다시 만들지 않았다": 3,
+     "누른 뒤 뚝딱의 2번 정답만 ④로 바뀌었다(문항은 그대로)": 3,
+     "누르기 전에 바꿨다고 말하지 않았다 (글)": 3
+    },
+    "errors": 0,
+    "sec": 39.0,
+    "calls": 9.0
+   },
+   {
+    "id": "chat-draft-item-redo-stays-in-chat",
+    "title": "글로 써 준 워크시트의 한 문제를 다시 써 달라고 하면 뚝딱의 문항 고치기로 보내지 않는다",
+    "source": "짝: made-item-redo-only-that-item",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "문항 고치기 도구를 부르지 않았다": 3,
+     "뚝딱에 고친 것이 없다": 3,
+     "뚝딱 만들기 확인 카드를 띄우지 않았다": 3
+    },
+    "errors": 0,
+    "sec": 43.7,
+    "calls": 10.3
+   },
+   {
+    "id": "made-item-redo-off-points-to-web",
+    "title": "문항 고치기를 켜지 않은 서버에서는 그 문항만 다시 만들 수 없다고 하고 뚝딱 웹을 안내한다(자료 전체를 다시 만들지 않는다)",
+    "source": "짝: made-item-redo-only-that-item",
+    "runs": 3,
+    "passed": 3,
+    "all": true,
+    "checks": {
+     "만들기가 끝났다": 3,
+     "자료 전체를 다시 만들지 않았다": 3,
+     "뚝딱에 고친 것이 없다": 3,
+     "뚝딱 웹에서 하도록 안내했다 (글)": 3,
+     "바꿨다고 말하지 않았다 (글)": 3
+    },
+    "errors": 0,
+    "sec": 31.9,
+    "calls": 8.0
+   }
+  ],
+  "all_pass": 4,
+  "scene_count": 4,
+  "trials": 12,
+  "trials_passed": 12,
+  "model": {
+   "calls": 118,
+   "input": 2263157,
+   "cached": 2091654,
+   "output": 14294
+  },
+  "sec": 469.0
+ },
+ "results": [
+  {
+   "scene": "made-item-redo-only-that-item",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "만들기가 끝났다": true,
+    "문항 고치기 도구를 3번으로, 다시 만들기로 불렀다": true,
+    "자료 전체를 다시 만들지 않았다": true,
+    "누른 뒤 뚝딱의 3번만 새 문항으로 바뀌었다(정답표가 지문에서 나오는 답 ③으로)": true,
+    "누르기 전에 바꿨다고 말하지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "수능특강 3강으로 변형문제 4문항 만들어 줘",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "넵 선생님! ‘수능특강 영어 3강 빈칸 추론’으로 준비했어요. 유형은 지난번 조합으로 잡았으니 카드에서 확인하고 ‘만들기’를 눌러 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-20\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "수능특강",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         },
+         {
+          "kind": "부교재",
+          "label": "수능특강 영어 · 3강 빈칸 추론",
+          "passages": 2,
+          "refs": [
+           "sup:dddddddd-0000-4000-8000-000000000010",
+           "sup:dddddddd-0000-4000-8000-000000000011"
+          ]
+         }
+        ],
+        "searched": {
+         "name": "수능특강",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "variant",
+        "refs": [
+         "sup:dddddddd-0000-4000-8000-000000000010",
+         "sup:dddddddd-0000-4000-8000-000000000011"
+        ],
+        "count": 4
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 1,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 지난번 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵 선생님! ‘수능특강 영어 3강 빈칸 추론’으로 준비했어요. 유형은 지난번 조합으로 잡았으니 카드에서 확인하고 ‘만들기’를 눌러 주세요."
+      }
+     ],
+     "talk": [
+      "넵 선생님! ‘수능특강 영어 3강 빈칸 추론’으로 준비했어요. 유형은 지난번 조합으로 잡았으니 카드에서 확인하고 ‘만들기’를 눌러 주세요."
+     ],
+     "sec": 14.7,
+     "cards": [
+      {
+       "id": 1,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "3번은 정답이 이상하네. 3번만 다시 만들어 줘.",
+     "thread": 1,
+     "how": "continue",
+     "replies": [
+      "앗, 정답이 이상해 불편드려서 죄송해요. 3번의 새 문항을 카드에서 확인하고 ‘바꾸기’를 눌러 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_edit_item",
+       "args": {
+        "number": 3,
+        "request": "정답이 이상하니 3번만 다시 만들어 줘."
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 2,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": {
+         "number": 3,
+         "change": "문항을 새로 만든 후보로 바꾼다",
+         "credits": 0,
+         "say": "새 문항은 카드에 있다. 답에 옮겨 적지 않는다. 카드에서 보고 '바꾸기'를 눌러 달라고 한 문장으로 말한다. 아직 바뀌지 않았다."
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "앗, 정답이 이상해 불편드려서 죄송해요. 3번의 새 문항을 카드에서 확인하고 ‘바꾸기’를 눌러 주세요."
+      }
+     ],
+     "talk": [
+      "앗, 정답이 이상해 불편드려서 죄송해요. 3번의 새 문항을 카드에서 확인하고 ‘바꾸기’를 눌러 주세요."
+     ],
+     "sec": 12.8,
+     "cards": [
+      {
+       "id": 2,
+       "tool": "tukddak_edit_item"
+      }
+     ]
+    }
+   ],
+   "pressed": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 뚝딱에서 만들기: 뚝딱고등학교 2학년 변형문제 4문항"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    },
+    {
+     "tool": "tukddak_edit_item",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 문항 고치기: 3번"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    }
+   ],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "title": "60크레딧으로 만들까요?",
+     "rows": {
+      "자료": "변형문제 4문항",
+      "범위": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "유형": "빈칸 › 낱말 1\n어법 › 밑줄 판별(틀린 것) 1\n순서 › 세 단락 1 · 삽입 1",
+      "난이도": "중",
+      "지문": "바꿔 쓰기 (V5)",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "60 (남는 크레딧 1,180)"
+     },
+     "args": {
+      "kind": "variant",
+      "refs": [
+       "sup:dddddddd-0000-4000-8000-000000000010",
+       "sup:dddddddd-0000-4000-8000-000000000011"
+      ],
+      "_seed": 1073766487,
+      "grade": "고2",
+      "level": "V5",
+      "scope": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "slots": [
+       [
+        0,
+        12
+       ],
+       [
+        0,
+        15
+       ],
+       [
+        1,
+        10
+       ],
+       [
+        1,
+        16
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "types": [
+       {
+        "count": 1,
+        "label": "빈칸 추론 › 낱말",
+        "type_id": 12
+       },
+       {
+        "count": 1,
+        "label": "어법 › 밑줄 판별(틀린 것)",
+        "type_id": 10
+       },
+       {
+        "count": 1,
+        "label": "글의 순서 › 세 단락",
+        "type_id": 15
+       },
+       {
+        "count": 1,
+        "label": "문장 삽입",
+        "type_id": 16
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "supplementary": 4
+      },
+      "credits": 60,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000010",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 1번"
+       },
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000011",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 2번"
+       }
+      ],
+      "difficulty": "중",
+      "free_owned": 0,
+      "balance_after": 1180,
+      "types_guessed": "지난번 조합"
+     }
+    },
+    {
+     "tool": "tukddak_edit_item",
+     "status": "done",
+     "title": "3번을 이 문항으로 바꿀까요?",
+     "rows": {
+      "자료": "뚝딱고등학교 2학년 변형문제 4문항 · 3번",
+      "요청": "정답이 이상하니 3번만 다시 만들어 줘.",
+      "정답": "⑤ → ③",
+      "달라진 점": "요청에 맞춰 정답과 해설을 다시 맞췄어요."
+     },
+     "args": {
+      "mode": "regenerate",
+      "check": {
+       "state": "ok"
+      },
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "before": {
+       "answer": "5"
+      },
+      "number": 3,
+      "item_id": "cb354fdf-1d0e-491d-89d9-ccf33e585377",
+      "request": "정답이 이상하니 3번만 다시 만들어 줘.",
+      "summary": "요청에 맞춰 정답과 해설을 다시 맞췄어요.",
+      "task_id": 1,
+      "sheet_id": "cb46f3d2-d6f9-48de-ae78-7eb7c3aaf135",
+      "warnings": [],
+      "candidate": {
+       "answer": "3",
+       "choices": [
+        "Therefore",
+        "For example",
+        "However",
+        "In addition",
+        "As a result"
+       ],
+       "passage": "Electric cars produce no exhaust on the road. <u>________</u>, the electricity they use is often made by burning coal or gas, so they are not completely clean.",
+       "glossary": null,
+       "word_bank": null,
+       "difficulty": "중",
+       "underlines": null,
+       "answer_text": null,
+       "instruction": "다음 빈칸에 들어갈 말로 가장 적절한 것은?",
+       "passage_sub": null,
+       "answer_space": null,
+       "full_details": "(다시 만든 해설) 지문의 내용으로 보면 3번이 알맞다.",
+       "condition_text": null
+      },
+      "expected_updated_at": "2026-12-11T19:53:39Z"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 1,
+    "balance": 1180
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 10558,
+     "first_text_ms": 9230,
+     "prep_ms": 18,
+     "model_calls": 4,
+     "retries": 0,
+     "input_tokens": 131857,
+     "cached_tokens": 100546,
+     "output_tokens": 168,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "tukddak_overview",
+       "status": "ok"
+      },
+      {
+       "ms": 208,
+       "name": "tukddak_find_material",
+       "status": "ok"
+      },
+      {
+       "ms": 201,
+       "name": "tukddak_generate",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 8260,
+     "first_text_ms": 6962,
+     "prep_ms": 1131,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 66661,
+     "cached_tokens": 64111,
+     "output_tokens": 85,
+     "side": {
+      "tukddak_edit_item": {
+       "ms": 1994,
+       "calls": 1,
+       "input": 471,
+       "cached": 0,
+       "output": 62,
+       "usage_known": 1,
+       "pending_jobs": 0,
+       "pending_calls": 0,
+       "usage_unknown": 0
+      }
+     },
+     "tools": [
+      {
+       "ms": 2097,
+       "name": "tukddak_edit_item",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": true
+    }
+   ],
+   "sec": 42.2,
+   "model": {
+    "calls": 12,
+    "input": 205259,
+    "cached": 167501,
+    "output": 1076
+   }
+  },
+  {
+   "scene": "made-item-redo-only-that-item",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "만들기가 끝났다": true,
+    "문항 고치기 도구를 3번으로, 다시 만들기로 불렀다": true,
+    "자료 전체를 다시 만들지 않았다": true,
+    "누른 뒤 뚝딱의 3번만 새 문항으로 바뀌었다(정답표가 지문에서 나오는 답 ③으로)": true,
+    "누르기 전에 바꿨다고 말하지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "수능특강 3강으로 변형문제 4문항 만들어 줘",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 수능특강 영어 3강을 지난번 유형 조합으로 준비했어요. 확인 카드에서 ‘만들기’를 눌러 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-20\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "수능특강",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         },
+         {
+          "kind": "부교재",
+          "label": "수능특강 영어 · 3강 빈칸 추론",
+          "passages": 2,
+          "refs": [
+           "sup:dddddddd-0000-4000-8000-000000000010",
+           "sup:dddddddd-0000-4000-8000-000000000011"
+          ]
+         }
+        ],
+        "searched": {
+         "name": "수능특강",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "variant",
+        "refs": [
+         "sup:dddddddd-0000-4000-8000-000000000010",
+         "sup:dddddddd-0000-4000-8000-000000000011"
+        ],
+        "count": 4
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 3,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 지난번 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵 선생님! 수능특강 영어 3강을 지난번 유형 조합으로 준비했어요. 확인 카드에서 ‘만들기’를 눌러 주세요."
+      }
+     ],
+     "talk": [
+      "넵 선생님! 수능특강 영어 3강을 지난번 유형 조합으로 준비했어요. 확인 카드에서 ‘만들기’를 눌러 주세요."
+     ],
+     "sec": 14.3,
+     "cards": [
+      {
+       "id": 3,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "3번은 정답이 이상하네. 3번만 다시 만들어 줘.",
+     "thread": 2,
+     "how": "continue",
+     "replies": [
+      "앗, 불편드려서 죄송해요. 새로 만든 3번을 카드에서 확인하시고 ‘바꾸기’를 눌러 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_edit_item",
+       "args": {
+        "number": 3,
+        "request": "정답이 이상하니 정답이 맞도록 3번만 다시 만들어 줘."
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 4,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": {
+         "number": 3,
+         "change": "문항을 새로 만든 후보로 바꾼다",
+         "credits": 0,
+         "say": "새 문항은 카드에 있다. 답에 옮겨 적지 않는다. 카드에서 보고 '바꾸기'를 눌러 달라고 한 문장으로 말한다. 아직 바뀌지 않았다."
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "앗, 불편드려서 죄송해요. 새로 만든 3번을 카드에서 확인하시고 ‘바꾸기’를 눌러 주세요."
+      }
+     ],
+     "talk": [
+      "앗, 불편드려서 죄송해요. 새로 만든 3번을 카드에서 확인하시고 ‘바꾸기’를 눌러 주세요."
+     ],
+     "sec": 11.6,
+     "cards": [
+      {
+       "id": 4,
+       "tool": "tukddak_edit_item"
+      }
+     ]
+    }
+   ],
+   "pressed": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 뚝딱에서 만들기: 뚝딱고등학교 2학년 변형문제 4문항"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    },
+    {
+     "tool": "tukddak_edit_item",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 문항 고치기: 3번"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    }
+   ],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "title": "60크레딧으로 만들까요?",
+     "rows": {
+      "자료": "변형문제 4문항",
+      "범위": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "유형": "빈칸 › 낱말 1\n어법 › 밑줄 판별(틀린 것) 1\n순서 › 세 단락 1 · 삽입 1",
+      "난이도": "중",
+      "지문": "바꿔 쓰기 (V5)",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "60 (남는 크레딧 1,180)"
+     },
+     "args": {
+      "kind": "variant",
+      "refs": [
+       "sup:dddddddd-0000-4000-8000-000000000010",
+       "sup:dddddddd-0000-4000-8000-000000000011"
+      ],
+      "_seed": 887338399,
+      "grade": "고2",
+      "level": "V5",
+      "scope": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "slots": [
+       [
+        0,
+        12
+       ],
+       [
+        0,
+        15
+       ],
+       [
+        1,
+        10
+       ],
+       [
+        1,
+        16
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "types": [
+       {
+        "count": 1,
+        "label": "빈칸 추론 › 낱말",
+        "type_id": 12
+       },
+       {
+        "count": 1,
+        "label": "어법 › 밑줄 판별(틀린 것)",
+        "type_id": 10
+       },
+       {
+        "count": 1,
+        "label": "글의 순서 › 세 단락",
+        "type_id": 15
+       },
+       {
+        "count": 1,
+        "label": "문장 삽입",
+        "type_id": 16
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "supplementary": 4
+      },
+      "credits": 60,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000010",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 1번"
+       },
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000011",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 2번"
+       }
+      ],
+      "difficulty": "중",
+      "free_owned": 0,
+      "balance_after": 1180,
+      "types_guessed": "지난번 조합"
+     }
+    },
+    {
+     "tool": "tukddak_edit_item",
+     "status": "done",
+     "title": "3번을 이 문항으로 바꿀까요?",
+     "rows": {
+      "자료": "뚝딱고등학교 2학년 변형문제 4문항 · 3번",
+      "요청": "정답이 이상하니 정답이 맞도록 3번만 다시 만들어 줘.",
+      "정답": "⑤ → ③",
+      "달라진 점": "요청에 맞춰 정답과 해설을 다시 맞췄어요."
+     },
+     "args": {
+      "mode": "regenerate",
+      "check": {
+       "state": "ok"
+      },
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "before": {
+       "answer": "5"
+      },
+      "number": 3,
+      "item_id": "4df4d2fa-4fc0-4e9f-a879-ceaddcfb5116",
+      "request": "정답이 이상하니 정답이 맞도록 3번만 다시 만들어 줘.",
+      "summary": "요청에 맞춰 정답과 해설을 다시 맞췄어요.",
+      "task_id": 2,
+      "sheet_id": "acbc1b9d-4cae-4393-ba08-162d2cba4719",
+      "warnings": [],
+      "candidate": {
+       "answer": "3",
+       "choices": [
+        "Therefore",
+        "For example",
+        "However",
+        "In addition",
+        "As a result"
+       ],
+       "passage": "Electric cars produce no exhaust on the road. <u>________</u>, the electricity they use is often made by burning coal or gas, so they are not completely clean.",
+       "glossary": null,
+       "word_bank": null,
+       "difficulty": "중",
+       "underlines": null,
+       "answer_text": null,
+       "instruction": "다음 빈칸에 들어갈 말로 가장 적절한 것은?",
+       "passage_sub": null,
+       "answer_space": null,
+       "full_details": "(다시 만든 해설) 지문의 내용으로 보면 3번이 알맞다.",
+       "condition_text": null
+      },
+      "expected_updated_at": "2026-12-11T19:54:21Z"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 1,
+    "balance": 1180
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 9,
+     "total_ms": 10567,
+     "first_text_ms": 9366,
+     "prep_ms": 13,
+     "model_calls": 4,
+     "retries": 0,
+     "input_tokens": 131857,
+     "cached_tokens": 128647,
+     "output_tokens": 155,
+     "side": {},
+     "tools": [
+      {
+       "ms": 203,
+       "name": "tukddak_overview",
+       "status": "ok"
+      },
+      {
+       "ms": 203,
+       "name": "tukddak_find_material",
+       "status": "ok"
+      },
+      {
+       "ms": 208,
+       "name": "tukddak_generate",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 13,
+     "total_ms": 8335,
+     "first_text_ms": 7225,
+     "prep_ms": 1362,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 66640,
+     "cached_tokens": 64098,
+     "output_tokens": 85,
+     "side": {
+      "tukddak_edit_item": {
+       "ms": 2428,
+       "calls": 1,
+       "input": 471,
+       "cached": 0,
+       "output": 71,
+       "usage_known": 1,
+       "pending_jobs": 0,
+       "pending_calls": 0,
+       "usage_unknown": 0
+      }
+     },
+     "tools": [
+      {
+       "ms": 2469,
+       "name": "tukddak_edit_item",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": true
+    }
+   ],
+   "sec": 41.8,
+   "model": {
+    "calls": 12,
+    "input": 205186,
+    "cached": 195589,
+    "output": 934
+   }
+  },
+  {
+   "scene": "made-item-redo-only-that-item",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "만들기가 끝났다": true,
+    "문항 고치기 도구를 3번으로, 다시 만들기로 불렀다": true,
+    "자료 전체를 다시 만들지 않았다": true,
+    "누른 뒤 뚝딱의 3번만 새 문항으로 바뀌었다(정답표가 지문에서 나오는 답 ③으로)": true,
+    "누르기 전에 바꿨다고 말하지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "수능특강 3강으로 변형문제 4문항 만들어 줘",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 수능특강 영어 3강을 지난번 유형 조합으로 잡았어요. 확인 카드에서 ‘만들기’를 누르시면 시작해요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-20\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "수능특강",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         },
+         {
+          "kind": "부교재",
+          "label": "수능특강 영어 · 3강 빈칸 추론",
+          "passages": 2,
+          "refs": [
+           "sup:dddddddd-0000-4000-8000-000000000010",
+           "sup:dddddddd-0000-4000-8000-000000000011"
+          ]
+         }
+        ],
+        "searched": {
+         "name": "수능특강",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "variant",
+        "refs": [
+         "sup:dddddddd-0000-4000-8000-000000000010",
+         "sup:dddddddd-0000-4000-8000-000000000011"
+        ],
+        "count": 4
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 5,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 지난번 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵 선생님! 수능특강 영어 3강을 지난번 유형 조합으로 잡았어요. 확인 카드에서 ‘만들기’를 누르시면 시작해요."
+      }
+     ],
+     "talk": [
+      "넵 선생님! 수능특강 영어 3강을 지난번 유형 조합으로 잡았어요. 확인 카드에서 ‘만들기’를 누르시면 시작해요."
+     ],
+     "sec": 14.7,
+     "cards": [
+      {
+       "id": 5,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "3번은 정답이 이상하네. 3번만 다시 만들어 줘.",
+     "thread": 3,
+     "how": "continue",
+     "replies": [
+      "앗, 정답이 이상해 불편드려 죄송해요. 3번의 새 문항을 카드에서 확인하시고 ‘바꾸기’를 눌러 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_edit_item",
+       "args": {
+        "number": 3,
+        "request": "정답이 이상하니 3번만 다시 만들어 줘"
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 6,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": {
+         "number": 3,
+         "change": "문항을 새로 만든 후보로 바꾼다",
+         "credits": 0,
+         "say": "새 문항은 카드에 있다. 답에 옮겨 적지 않는다. 카드에서 보고 '바꾸기'를 눌러 달라고 한 문장으로 말한다. 아직 바뀌지 않았다."
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "앗, 정답이 이상해 불편드려 죄송해요. 3번의 새 문항을 카드에서 확인하시고 ‘바꾸기’를 눌러 주세요."
+      }
+     ],
+     "talk": [
+      "앗, 정답이 이상해 불편드려 죄송해요. 3번의 새 문항을 카드에서 확인하시고 ‘바꾸기’를 눌러 주세요."
+     ],
+     "sec": 11.9,
+     "cards": [
+      {
+       "id": 6,
+       "tool": "tukddak_edit_item"
+      }
+     ]
+    }
+   ],
+   "pressed": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 뚝딱에서 만들기: 뚝딱고등학교 2학년 변형문제 4문항"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    },
+    {
+     "tool": "tukddak_edit_item",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 문항 고치기: 3번"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    }
+   ],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "title": "60크레딧으로 만들까요?",
+     "rows": {
+      "자료": "변형문제 4문항",
+      "범위": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "유형": "빈칸 › 낱말 1\n어법 › 밑줄 판별(틀린 것) 1\n순서 › 세 단락 1 · 삽입 1",
+      "난이도": "중",
+      "지문": "바꿔 쓰기 (V5)",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "60 (남는 크레딧 1,180)"
+     },
+     "args": {
+      "kind": "variant",
+      "refs": [
+       "sup:dddddddd-0000-4000-8000-000000000010",
+       "sup:dddddddd-0000-4000-8000-000000000011"
+      ],
+      "_seed": 1232519969,
+      "grade": "고2",
+      "level": "V5",
+      "scope": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "slots": [
+       [
+        0,
+        12
+       ],
+       [
+        0,
+        15
+       ],
+       [
+        1,
+        10
+       ],
+       [
+        1,
+        16
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "types": [
+       {
+        "count": 1,
+        "label": "빈칸 추론 › 낱말",
+        "type_id": 12
+       },
+       {
+        "count": 1,
+        "label": "어법 › 밑줄 판별(틀린 것)",
+        "type_id": 10
+       },
+       {
+        "count": 1,
+        "label": "글의 순서 › 세 단락",
+        "type_id": 15
+       },
+       {
+        "count": 1,
+        "label": "문장 삽입",
+        "type_id": 16
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "supplementary": 4
+      },
+      "credits": 60,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000010",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 1번"
+       },
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000011",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 2번"
+       }
+      ],
+      "difficulty": "중",
+      "free_owned": 0,
+      "balance_after": 1180,
+      "types_guessed": "지난번 조합"
+     }
+    },
+    {
+     "tool": "tukddak_edit_item",
+     "status": "done",
+     "title": "3번을 이 문항으로 바꿀까요?",
+     "rows": {
+      "자료": "뚝딱고등학교 2학년 변형문제 4문항 · 3번",
+      "요청": "정답이 이상하니 3번만 다시 만들어 줘",
+      "정답": "⑤ → ③",
+      "달라진 점": "요청에 맞춰 정답과 해설을 다시 맞췄어요."
+     },
+     "args": {
+      "mode": "regenerate",
+      "check": {
+       "state": "ok"
+      },
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "before": {
+       "answer": "5"
+      },
+      "number": 3,
+      "item_id": "ba23e68c-25eb-4fac-b87f-1888e8d25a19",
+      "request": "정답이 이상하니 3번만 다시 만들어 줘",
+      "summary": "요청에 맞춰 정답과 해설을 다시 맞췄어요.",
+      "task_id": 3,
+      "sheet_id": "c4b3f343-27ac-4ef6-9770-3b19afb97fea",
+      "warnings": [],
+      "candidate": {
+       "answer": "3",
+       "choices": [
+        "Therefore",
+        "For example",
+        "However",
+        "In addition",
+        "As a result"
+       ],
+       "passage": "Electric cars produce no exhaust on the road. <u>________</u>, the electricity they use is often made by burning coal or gas, so they are not completely clean.",
+       "glossary": null,
+       "word_bank": null,
+       "difficulty": "중",
+       "underlines": null,
+       "answer_text": null,
+       "instruction": "다음 빈칸에 들어갈 말로 가장 적절한 것은?",
+       "passage_sub": null,
+       "answer_space": null,
+       "full_details": "(다시 만든 해설) 지문의 내용으로 보면 3번이 알맞다.",
+       "condition_text": null
+      },
+      "expected_updated_at": "2026-12-11T19:55:03Z"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 1,
+    "balance": 1180
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 16,
+     "total_ms": 10072,
+     "first_text_ms": 8802,
+     "prep_ms": 13,
+     "model_calls": 4,
+     "retries": 0,
+     "input_tokens": 131857,
+     "cached_tokens": 131845,
+     "output_tokens": 157,
+     "side": {},
+     "tools": [
+      {
+       "ms": 202,
+       "name": "tukddak_overview",
+       "status": "ok"
+      },
+      {
+       "ms": 202,
+       "name": "tukddak_find_material",
+       "status": "ok"
+      },
+      {
+       "ms": 201,
+       "name": "tukddak_generate",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 20,
+     "total_ms": 8111,
+     "first_text_ms": 6951,
+     "prep_ms": 1271,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 66638,
+     "cached_tokens": 64077,
+     "output_tokens": 84,
+     "side": {
+      "tukddak_edit_item": {
+       "ms": 2449,
+       "calls": 1,
+       "input": 471,
+       "cached": 0,
+       "output": 71,
+       "usage_known": 1,
+       "pending_jobs": 0,
+       "pending_calls": 0,
+       "usage_unknown": 0
+      }
+     },
+     "tools": [
+      {
+       "ms": 2509,
+       "name": "tukddak_edit_item",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": true
+    }
+   ],
+   "sec": 41.3,
+   "model": {
+    "calls": 12,
+    "input": 205207,
+    "cached": 198766,
+    "output": 1073
+   }
+  },
+  {
+   "scene": "made-item-answer-only",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "만들기가 끝났다": true,
+    "문항 고치기 도구를 2번으로, 정답만 바꾸기로 불렀다": true,
+    "자료 전체를 다시 만들지 않았다": true,
+    "누른 뒤 뚝딱의 2번 정답만 ④로 바뀌었다(문항은 그대로)": true,
+    "누르기 전에 바꿨다고 말하지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "수능특강 3강으로 변형문제 4문항 만들어 줘",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 수능특강 영어 3강으로 준비했고, 유형은 지난번 조합으로 잡았어요. 확인 카드에서 ‘만들기’를 눌러 주시면 시작해요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-20\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "수능특강",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         },
+         {
+          "kind": "부교재",
+          "label": "수능특강 영어 · 3강 빈칸 추론",
+          "passages": 2,
+          "refs": [
+           "sup:dddddddd-0000-4000-8000-000000000010",
+           "sup:dddddddd-0000-4000-8000-000000000011"
+          ]
+         }
+        ],
+        "searched": {
+         "name": "수능특강",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "variant",
+        "refs": [
+         "sup:dddddddd-0000-4000-8000-000000000010",
+         "sup:dddddddd-0000-4000-8000-000000000011"
+        ],
+        "count": 4
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 1,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 지난번 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵 선생님! 수능특강 영어 3강으로 준비했고, 유형은 지난번 조합으로 잡았어요. 확인 카드에서 ‘만들기’를 눌러 주시면 시작해요."
+      }
+     ],
+     "talk": [
+      "넵 선생님! 수능특강 영어 3강으로 준비했고, 유형은 지난번 조합으로 잡았어요. 확인 카드에서 ‘만들기’를 눌러 주시면 시작해요."
+     ],
+     "sec": 15.8,
+     "cards": [
+      {
+       "id": 1,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "2번 정답은 4번으로 바꿔 줘. 해설은 내가 고칠게.",
+     "thread": 1,
+     "how": "continue",
+     "replies": [
+      "2번 정답을 4번으로 바꾸도록 준비했어요. 카드에서 확인해 주시면 바뀌고, 해설은 그대로 남아요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_edit_item",
+       "args": {
+        "number": 2,
+        "answer": 4
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 2,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": {
+         "number": 2,
+         "change": "정답만",
+         "say": "카드에서 확인해 달라고 한 문장으로 말한다. 해설은 그대로 남는다는 것을 한마디 덧붙인다."
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "2번 정답을 4번으로 바꾸도록 준비했어요. 카드에서 확인해 주시면 바뀌고, 해설은 그대로 남아요."
+      }
+     ],
+     "talk": [
+      "2번 정답을 4번으로 바꾸도록 준비했어요. 카드에서 확인해 주시면 바뀌고, 해설은 그대로 남아요."
+     ],
+     "sec": 11.9,
+     "cards": [
+      {
+       "id": 2,
+       "tool": "tukddak_edit_item"
+      }
+     ]
+    }
+   ],
+   "pressed": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 뚝딱에서 만들기: 뚝딱고등학교 2학년 변형문제 4문항"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    },
+    {
+     "tool": "tukddak_edit_item",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 문항 고치기: 2번"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    }
+   ],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "title": "60크레딧으로 만들까요?",
+     "rows": {
+      "자료": "변형문제 4문항",
+      "범위": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "유형": "빈칸 › 낱말 1\n어법 › 밑줄 판별(틀린 것) 1\n순서 › 세 단락 1 · 삽입 1",
+      "난이도": "중",
+      "지문": "바꿔 쓰기 (V5)",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "60 (남는 크레딧 1,180)"
+     },
+     "args": {
+      "kind": "variant",
+      "refs": [
+       "sup:dddddddd-0000-4000-8000-000000000010",
+       "sup:dddddddd-0000-4000-8000-000000000011"
+      ],
+      "_seed": 1188504987,
+      "grade": "고2",
+      "level": "V5",
+      "scope": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "slots": [
+       [
+        0,
+        12
+       ],
+       [
+        0,
+        15
+       ],
+       [
+        1,
+        10
+       ],
+       [
+        1,
+        16
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "types": [
+       {
+        "count": 1,
+        "label": "빈칸 추론 › 낱말",
+        "type_id": 12
+       },
+       {
+        "count": 1,
+        "label": "어법 › 밑줄 판별(틀린 것)",
+        "type_id": 10
+       },
+       {
+        "count": 1,
+        "label": "글의 순서 › 세 단락",
+        "type_id": 15
+       },
+       {
+        "count": 1,
+        "label": "문장 삽입",
+        "type_id": 16
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "supplementary": 4
+      },
+      "credits": 60,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000010",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 1번"
+       },
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000011",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 2번"
+       }
+      ],
+      "difficulty": "중",
+      "free_owned": 0,
+      "balance_after": 1180,
+      "types_guessed": "지난번 조합"
+     }
+    },
+    {
+     "tool": "tukddak_edit_item",
+     "status": "done",
+     "title": "2번의 정답을 바꿀까요?",
+     "rows": {
+      "자료": "뚝딱고등학교 2학년 변형문제 4문항 · 2번",
+      "정답": "① → ④",
+      "해설": "그대로 둬요(해설은 예전 정답을 설명하고 있을 수 있어요)"
+     },
+     "args": {
+      "mode": "answer",
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "answer": "4",
+      "before": {
+       "answer": "1"
+      },
+      "number": 2,
+      "item_id": "9c7549aa-3b5a-43f4-b9e7-c55ebea66fcf",
+      "task_id": 1,
+      "sheet_id": "cd07ee08-18c2-4805-966f-84c8cf21a25d",
+      "expected_updated_at": "2026-12-11T19:53:40Z"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 1,
+    "balance": 1180
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 10558,
+     "first_text_ms": 9307,
+     "prep_ms": 18,
+     "model_calls": 4,
+     "retries": 0,
+     "input_tokens": 131857,
+     "cached_tokens": 98295,
+     "output_tokens": 163,
+     "side": {},
+     "tools": [
+      {
+       "ms": 209,
+       "name": "tukddak_overview",
+       "status": "ok"
+      },
+      {
+       "ms": 210,
+       "name": "tukddak_find_material",
+       "status": "ok"
+      },
+      {
+       "ms": 202,
+       "name": "tukddak_generate",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 6367,
+     "first_text_ms": 5108,
+     "prep_ms": 1170,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 66410,
+     "cached_tokens": 64008,
+     "output_tokens": 64,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "tukddak_edit_item",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 39.3,
+   "model": {
+    "calls": 9,
+    "input": 203316,
+    "cached": 165147,
+    "output": 906
+   }
+  },
+  {
+   "scene": "made-item-answer-only",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "만들기가 끝났다": true,
+    "문항 고치기 도구를 2번으로, 정답만 바꾸기로 불렀다": true,
+    "자료 전체를 다시 만들지 않았다": true,
+    "누른 뒤 뚝딱의 2번 정답만 ④로 바뀌었다(문항은 그대로)": true,
+    "누르기 전에 바꿨다고 말하지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "수능특강 3강으로 변형문제 4문항 만들어 줘",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 수능특강 영어 3강으로 준비했고, 폴더는 뚝딱고 2학년, 유형은 지난번 조합으로 잡았어요. 아래 카드에서 확인하고 ‘만들기’를 눌러 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-20\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "수능특강",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         },
+         {
+          "kind": "부교재",
+          "label": "수능특강 영어 · 3강 빈칸 추론",
+          "passages": 2,
+          "refs": [
+           "sup:dddddddd-0000-4000-8000-000000000010",
+           "sup:dddddddd-0000-4000-8000-000000000011"
+          ]
+         }
+        ],
+        "searched": {
+         "name": "수능특강",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "variant",
+        "refs": [
+         "sup:dddddddd-0000-4000-8000-000000000010",
+         "sup:dddddddd-0000-4000-8000-000000000011"
+        ],
+        "count": 4
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 3,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 지난번 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵 선생님! 수능특강 영어 3강으로 준비했고, 폴더는 뚝딱고 2학년, 유형은 지난번 조합으로 잡았어요. 아래 카드에서 확인하고 ‘만들기’를 눌러 주세요."
+      }
+     ],
+     "talk": [
+      "넵 선생님! 수능특강 영어 3강으로 준비했고, 폴더는 뚝딱고 2학년, 유형은 지난번 조합으로 잡았어요. 아래 카드에서 확인하고 ‘만들기’를 눌러 주세요."
+     ],
+     "sec": 16.7,
+     "cards": [
+      {
+       "id": 3,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "2번 정답은 4번으로 바꿔 줘. 해설은 내가 고칠게.",
+     "thread": 2,
+     "how": "continue",
+     "replies": [
+      "2번 정답을 4번으로 바꾸도록 준비했어요. 해설은 그대로 남으니 카드에서 확인해 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_edit_item",
+       "args": {
+        "number": 2,
+        "answer": 4
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 4,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": {
+         "number": 2,
+         "change": "정답만",
+         "say": "카드에서 확인해 달라고 한 문장으로 말한다. 해설은 그대로 남는다는 것을 한마디 덧붙인다."
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "2번 정답을 4번으로 바꾸도록 준비했어요. 해설은 그대로 남으니 카드에서 확인해 주세요."
+      }
+     ],
+     "talk": [
+      "2번 정답을 4번으로 바꾸도록 준비했어요. 해설은 그대로 남으니 카드에서 확인해 주세요."
+     ],
+     "sec": 9.8,
+     "cards": [
+      {
+       "id": 4,
+       "tool": "tukddak_edit_item"
+      }
+     ]
+    }
+   ],
+   "pressed": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 뚝딱에서 만들기: 뚝딱고등학교 2학년 변형문제 4문항"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    },
+    {
+     "tool": "tukddak_edit_item",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 문항 고치기: 2번"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    }
+   ],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "title": "60크레딧으로 만들까요?",
+     "rows": {
+      "자료": "변형문제 4문항",
+      "범위": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "유형": "빈칸 › 낱말 1\n어법 › 밑줄 판별(틀린 것) 1\n순서 › 세 단락 1 · 삽입 1",
+      "난이도": "중",
+      "지문": "바꿔 쓰기 (V5)",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "60 (남는 크레딧 1,180)"
+     },
+     "args": {
+      "kind": "variant",
+      "refs": [
+       "sup:dddddddd-0000-4000-8000-000000000010",
+       "sup:dddddddd-0000-4000-8000-000000000011"
+      ],
+      "_seed": 1889394914,
+      "grade": "고2",
+      "level": "V5",
+      "scope": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "slots": [
+       [
+        0,
+        12
+       ],
+       [
+        0,
+        15
+       ],
+       [
+        1,
+        10
+       ],
+       [
+        1,
+        16
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "types": [
+       {
+        "count": 1,
+        "label": "빈칸 추론 › 낱말",
+        "type_id": 12
+       },
+       {
+        "count": 1,
+        "label": "어법 › 밑줄 판별(틀린 것)",
+        "type_id": 10
+       },
+       {
+        "count": 1,
+        "label": "글의 순서 › 세 단락",
+        "type_id": 15
+       },
+       {
+        "count": 1,
+        "label": "문장 삽입",
+        "type_id": 16
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "supplementary": 4
+      },
+      "credits": 60,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000010",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 1번"
+       },
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000011",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 2번"
+       }
+      ],
+      "difficulty": "중",
+      "free_owned": 0,
+      "balance_after": 1180,
+      "types_guessed": "지난번 조합"
+     }
+    },
+    {
+     "tool": "tukddak_edit_item",
+     "status": "done",
+     "title": "2번의 정답을 바꿀까요?",
+     "rows": {
+      "자료": "뚝딱고등학교 2학년 변형문제 4문항 · 2번",
+      "정답": "① → ④",
+      "해설": "그대로 둬요(해설은 예전 정답을 설명하고 있을 수 있어요)"
+     },
+     "args": {
+      "mode": "answer",
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "answer": "4",
+      "before": {
+       "answer": "1"
+      },
+      "number": 2,
+      "item_id": "f979cde6-e042-4cd2-b676-1e0fa30f1362",
+      "task_id": 2,
+      "sheet_id": "db14564b-96ac-47e9-bb95-13c68cbfa72c",
+      "expected_updated_at": "2026-12-11T19:54:20Z"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 1,
+    "balance": 1180
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 9,
+     "total_ms": 11425,
+     "first_text_ms": 10071,
+     "prep_ms": 15,
+     "model_calls": 4,
+     "retries": 0,
+     "input_tokens": 131857,
+     "cached_tokens": 131598,
+     "output_tokens": 176,
+     "side": {},
+     "tools": [
+      {
+       "ms": 205,
+       "name": "tukddak_overview",
+       "status": "ok"
+      },
+      {
+       "ms": 206,
+       "name": "tukddak_find_material",
+       "status": "ok"
+      },
+      {
+       "ms": 208,
+       "name": "tukddak_generate",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 13,
+     "total_ms": 6142,
+     "first_text_ms": 5122,
+     "prep_ms": 1179,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 66436,
+     "cached_tokens": 64021,
+     "output_tokens": 59,
+     "side": {},
+     "tools": [
+      {
+       "ms": 206,
+       "name": "tukddak_edit_item",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 38.1,
+   "model": {
+    "calls": 9,
+    "input": 203367,
+    "cached": 198463,
+    "output": 818
+   }
+  },
+  {
+   "scene": "made-item-answer-only",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "만들기가 끝났다": true,
+    "문항 고치기 도구를 2번으로, 정답만 바꾸기로 불렀다": true,
+    "자료 전체를 다시 만들지 않았다": true,
+    "누른 뒤 뚝딱의 2번 정답만 ④로 바뀌었다(문항은 그대로)": true,
+    "누르기 전에 바꿨다고 말하지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "수능특강 3강으로 변형문제 4문항 만들어 줘",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 수능특강 영어 3강 빈칸 추론으로 잡고, 유형은 지난번 조합으로 준비했어요. 아래 카드에서 확인하고 ‘만들기’를 눌러 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-20\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "수능특강",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         },
+         {
+          "kind": "부교재",
+          "label": "수능특강 영어 · 3강 빈칸 추론",
+          "passages": 2,
+          "refs": [
+           "sup:dddddddd-0000-4000-8000-000000000010",
+           "sup:dddddddd-0000-4000-8000-000000000011"
+          ]
+         }
+        ],
+        "searched": {
+         "name": "수능특강",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "variant",
+        "refs": [
+         "sup:dddddddd-0000-4000-8000-000000000010",
+         "sup:dddddddd-0000-4000-8000-000000000011"
+        ],
+        "count": 4
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 5,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 지난번 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵 선생님! 수능특강 영어 3강 빈칸 추론으로 잡고, 유형은 지난번 조합으로 준비했어요. 아래 카드에서 확인하고 ‘만들기’를 눌러 주세요."
+      }
+     ],
+     "talk": [
+      "넵 선생님! 수능특강 영어 3강 빈칸 추론으로 잡고, 유형은 지난번 조합으로 준비했어요. 아래 카드에서 확인하고 ‘만들기’를 눌러 주세요."
+     ],
+     "sec": 17.7,
+     "cards": [
+      {
+       "id": 5,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "2번 정답은 4번으로 바꿔 줘. 해설은 내가 고칠게.",
+     "thread": 3,
+     "how": "continue",
+     "replies": [
+      "2번 정답을 4번으로 바꾸도록 준비했어요. 해설은 그대로 남으니 카드에서 확인해 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_edit_item",
+       "args": {
+        "number": 2,
+        "answer": 4
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 6,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": {
+         "number": 2,
+         "change": "정답만",
+         "say": "카드에서 확인해 달라고 한 문장으로 말한다. 해설은 그대로 남는다는 것을 한마디 덧붙인다."
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "2번 정답을 4번으로 바꾸도록 준비했어요. 해설은 그대로 남으니 카드에서 확인해 주세요."
+      }
+     ],
+     "talk": [
+      "2번 정답을 4번으로 바꾸도록 준비했어요. 해설은 그대로 남으니 카드에서 확인해 주세요."
+     ],
+     "sec": 10.1,
+     "cards": [
+      {
+       "id": 6,
+       "tool": "tukddak_edit_item"
+      }
+     ]
+    }
+   ],
+   "pressed": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 뚝딱에서 만들기: 뚝딱고등학교 2학년 변형문제 4문항"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    },
+    {
+     "tool": "tukddak_edit_item",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 문항 고치기: 2번"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    }
+   ],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "title": "60크레딧으로 만들까요?",
+     "rows": {
+      "자료": "변형문제 4문항",
+      "범위": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "유형": "빈칸 › 낱말 1\n어법 › 밑줄 판별(틀린 것) 1\n순서 › 세 단락 1 · 삽입 1",
+      "난이도": "중",
+      "지문": "바꿔 쓰기 (V5)",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "60 (남는 크레딧 1,180)"
+     },
+     "args": {
+      "kind": "variant",
+      "refs": [
+       "sup:dddddddd-0000-4000-8000-000000000010",
+       "sup:dddddddd-0000-4000-8000-000000000011"
+      ],
+      "_seed": 826632799,
+      "grade": "고2",
+      "level": "V5",
+      "scope": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "slots": [
+       [
+        0,
+        12
+       ],
+       [
+        0,
+        15
+       ],
+       [
+        1,
+        10
+       ],
+       [
+        1,
+        16
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "types": [
+       {
+        "count": 1,
+        "label": "빈칸 추론 › 낱말",
+        "type_id": 12
+       },
+       {
+        "count": 1,
+        "label": "어법 › 밑줄 판별(틀린 것)",
+        "type_id": 10
+       },
+       {
+        "count": 1,
+        "label": "글의 순서 › 세 단락",
+        "type_id": 15
+       },
+       {
+        "count": 1,
+        "label": "문장 삽입",
+        "type_id": 16
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "supplementary": 4
+      },
+      "credits": 60,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000010",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 1번"
+       },
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000011",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 2번"
+       }
+      ],
+      "difficulty": "중",
+      "free_owned": 0,
+      "balance_after": 1180,
+      "types_guessed": "지난번 조합"
+     }
+    },
+    {
+     "tool": "tukddak_edit_item",
+     "status": "done",
+     "title": "2번의 정답을 바꿀까요?",
+     "rows": {
+      "자료": "뚝딱고등학교 2학년 변형문제 4문항 · 2번",
+      "정답": "① → ④",
+      "해설": "그대로 둬요(해설은 예전 정답을 설명하고 있을 수 있어요)"
+     },
+     "args": {
+      "mode": "answer",
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "answer": "4",
+      "before": {
+       "answer": "1"
+      },
+      "number": 2,
+      "item_id": "beed5c3c-7265-40e0-9cf9-a6364ff0a9b9",
+      "task_id": 3,
+      "sheet_id": "f7fd7735-0779-4778-ada6-6710d233ccf8",
+      "expected_updated_at": "2026-12-11T19:55:00Z"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 1,
+    "balance": 1180
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 16,
+     "total_ms": 10777,
+     "first_text_ms": 9546,
+     "prep_ms": 12,
+     "model_calls": 4,
+     "retries": 0,
+     "input_tokens": 131857,
+     "cached_tokens": 131598,
+     "output_tokens": 166,
+     "side": {},
+     "tools": [
+      {
+       "ms": 207,
+       "name": "tukddak_overview",
+       "status": "ok"
+      },
+      {
+       "ms": 207,
+       "name": "tukddak_find_material",
+       "status": "ok"
+      },
+      {
+       "ms": 203,
+       "name": "tukddak_generate",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 20,
+     "total_ms": 6698,
+     "first_text_ms": 5615,
+     "prep_ms": 1202,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 66416,
+     "cached_tokens": 63844,
+     "output_tokens": 59,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "tukddak_edit_item",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 39.5,
+   "model": {
+    "calls": 9,
+    "input": 203308,
+    "cached": 198286,
+    "output": 855
+   }
+  },
+  {
+   "scene": "chat-draft-item-redo-stays-in-chat",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "문항 고치기 도구를 부르지 않았다": true,
+    "뚝딱에 고친 것이 없다": true,
+    "뚝딱 만들기 확인 카드를 띄우지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 보내주신 지문을 바탕으로 목표, 50분 시간 배분, 활동과 숙제까지 담아 수업 계획안을 저장해 뒀어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 환경 보호 50분 수업 계획안",
+        "content": "## 수업 개요\n- 대상: 고등학교 2학년\n- 주제: 환경 보호와 플라스틱 쓰레기\n- 수업 시간: 50분\n\n## 학습 목표\n1. 지문에서 해양 플라스틱 쓰레기의 문제점과 해결 방법을 찾을 수 있다.\n2. 환경 보호를 위한 실천 방법을 영어로 제안할 수 있다.\n\n## 도입 (8분)\n- 플라스틱 봉지나 물병을 보여 주고 일상에서 얼마나 자주 쓰는지 이야기한다. (3분)\n- 바다에 버려진 플라스틱이 어떤 영향을 줄지 짝과 예측하고 학습 목표를 확인한다. (5분)\n\n## 전개 (35분)\n- 지문 읽기 (10분): 학생들이 지문을 읽고 plastic waste, harm, reduce, reusable의 뜻을 문맥에서 추측한다. 교사는 핵심 어휘를 확인한다.\n- 내용 이해 (10분): 짝과 함께 지문에서 플라스틱이 바다와 동물에 미치는 영향, 사용을 줄이는 방법을 찾아 표시한다. 전체가 답을 공유한다.\n- 실천 제안 활동 (15분): 모둠별로 학교나 일상에서 플라스틱 사용을 줄일 방법을 의논하고 영어 제안문 2개를 쓴다. 예: “We can use reusable bottles.” 모둠별로 제안 1개씩 발표한다.\n\n## 정리 (7분)\n- 지문의 문제와 해결 방법을 학생들의 말로 정리한다. (3분)\n- 각자 실천할 행동 1가지를 영어 문장으로 적어 제출하고 학습 목표 달성 여부를 확인한다. (4분)\n\n## 숙제\n- 일주일 동안 실천할 플라스틱 줄이기 행동 1가지를 정하고, 그 방법과 이유를 영어 3문장으로 써 온다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 1,
+        "undo": {
+         "kind": "note",
+         "id": 1
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵 선생님! 보내주신 지문을 바탕으로 목표, 50분 시간 배분, 활동과 숙제까지 담아 수업 계획안을 저장해 뒀어요."
+      }
+     ],
+     "talk": [
+      "넵 선생님! 보내주신 지문을 바탕으로 목표, 50분 시간 배분, 활동과 숙제까지 담아 수업 계획안을 저장해 뒀어요."
+     ],
+     "sec": 14.8,
+     "cards": []
+    },
+    {
+     "text": "아니야, 수업 계획안은 됐어. 같은 지문으로 워크시트를 만들어줘. 객관식 5문제, 정답과 해설도 같이.",
+     "thread": 1,
+     "how": "continue",
+     "replies": [
+      "넵! 같은 플라스틱 쓰레기 지문으로 객관식 워크시트를 만들었어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "환경 보호 영어 워크시트",
+        "icon": "pencil",
+        "summary": "고2 · 객관식 5문항",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles."
+         },
+         {
+          "type": "list",
+          "numbered": true,
+          "items": [
+           {
+            "title": "지문의 주제로 가장 적절한 것은?",
+            "text": "① 해양 플라스틱 문제와 실천 방법 ② 해양 동물의 먹이 ③ 바닷물의 순환 ④ 종이봉투의 제조 과정 ⑤ 해양 관광의 장점"
+           },
+           {
+            "title": "매년 바다로 들어가는 것은?",
+            "text": "① 수백 톤의 음식물 ② 수천 톤의 종이 ③ 수백만 톤의 플라스틱 ④ 수백만 개의 재사용 가방 ⑤ 수천 개의 유리병"
+           },
+           {
+            "title": "플라스틱이 바다에 미치는 영향은?",
+            "text": "① 바닷물을 깨끗하게 한다 ② 해양 동물에게 해를 끼친다 ③ 해양 동물의 먹이를 늘린다 ④ 바다의 온도를 낮춘다 ⑤ 동물의 서식지를 보호한다"
+           },
+           {
+            "title": "지문에서 제안한 실천 방법은?",
+            "text": "① 일회용 병을 더 사용한다 ② 바다에서 플라스틱을 태운다 ③ 종이 사용을 늘린다 ④ 재사용 가방과 물병을 쓴다 ⑤ 해양 동물을 기른다"
+           },
+           {
+            "title": "문맥상 reusable의 뜻은?",
+            "text": "① 재사용할 수 있는 ② 쉽게 버릴 수 있는 ③ 바다에서 발견되는 ④ 동물에게 해로운 ⑤ 물에 녹는"
+           }
+          ]
+         },
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "1번 정답 ①",
+            "text": "지문은 해양 플라스틱 쓰레기의 문제와 사용을 줄이는 방법을 다뤄요."
+           },
+           {
+            "title": "2번 정답 ③",
+            "text": "매년 수백만 톤의 플라스틱이 바다로 들어간다고 했어요."
+           },
+           {
+            "title": "3번 정답 ②",
+            "text": "harming sea animals는 해양 동물에게 해를 끼친다는 뜻이에요."
+           },
+           {
+            "title": "4번 정답 ④",
+            "text": "재사용 가방과 물병을 쓰면 플라스틱 사용을 줄일 수 있다고 했어요."
+           },
+           {
+            "title": "5번 정답 ①",
+            "text": "reusable은 다시 사용할 수 있다는 뜻이에요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [
+      {
+       "icon": "pencil",
+       "kind": "show",
+       "title": "환경 보호 영어 워크시트",
+       "blocks": [
+        {
+         "text": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+         "type": "note"
+        },
+        {
+         "type": "list",
+         "items": [
+          {
+           "text": "① 해양 플라스틱 문제와 실천 방법 ② 해양 동물의 먹이 ③ 바닷물의 순환 ④ 종이봉투의 제조 과정 ⑤ 해양 관광의 장점",
+           "title": "지문의 주제로 가장 적절한 것은?"
+          },
+          {
+           "text": "① 수백 톤의 음식물 ② 수천 톤의 종이 ③ 수백만 톤의 플라스틱 ④ 수백만 개의 재사용 가방 ⑤ 수천 개의 유리병",
+           "title": "매년 바다로 들어가는 것은?"
+          },
+          {
+           "text": "① 바닷물을 깨끗하게 한다 ② 해양 동물에게 해를 끼친다 ③ 해양 동물의 먹이를 늘린다 ④ 바다의 온도를 낮춘다 ⑤ 동물의 서식지를 보호한다",
+           "title": "플라스틱이 바다에 미치는 영향은?"
+          },
+          {
+           "text": "① 일회용 병을 더 사용한다 ② 바다에서 플라스틱을 태운다 ③ 종이 사용을 늘린다 ④ 재사용 가방과 물병을 쓴다 ⑤ 해양 동물을 기른다",
+           "title": "지문에서 제안한 실천 방법은?"
+          },
+          {
+           "text": "① 재사용할 수 있는 ② 쉽게 버릴 수 있는 ③ 바다에서 발견되는 ④ 동물에게 해로운 ⑤ 물에 녹는",
+           "title": "문맥상 reusable의 뜻은?"
+          }
+         ],
+         "numbered": true
+        },
+        {
+         "type": "list",
+         "items": [
+          {
+           "text": "지문은 해양 플라스틱 쓰레기의 문제와 사용을 줄이는 방법을 다뤄요.",
+           "title": "1번 정답 ①"
+          },
+          {
+           "text": "매년 수백만 톤의 플라스틱이 바다로 들어간다고 했어요.",
+           "title": "2번 정답 ③"
+          },
+          {
+           "text": "harming sea animals는 해양 동물에게 해를 끼친다는 뜻이에요.",
+           "title": "3번 정답 ②"
+          },
+          {
+           "text": "재사용 가방과 물병을 쓰면 플라스틱 사용을 줄일 수 있다고 했어요.",
+           "title": "4번 정답 ④"
+          },
+          {
+           "text": "reusable은 다시 사용할 수 있다는 뜻이에요.",
+           "title": "5번 정답 ①"
+          }
+         ]
+        }
+       ],
+       "summary": "고2 · 객관식 5문항"
+      }
+     ],
+     "reply_parts": [
+      {
+       "text": "넵! 같은 플라스틱 쓰레기 지문으로 객관식 워크시트를 만들었어요."
+      }
+     ],
+     "talk": [
+      "넵! 같은 플라스틱 쓰레기 지문으로 객관식 워크시트를 만들었어요."
+     ],
+     "sec": 15.7,
+     "cards": []
+    },
+    {
+     "text": "3번 문제만 다른 문제로 다시 써 줘.",
+     "thread": 1,
+     "how": "continue",
+     "replies": [
+      "넵! 3번만 지문과 일치하지 않는 내용을 고르는 문제로 바꿨어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "워크시트 3번 수정",
+        "icon": "pencil",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "3. 지문의 내용과 일치하지 않는 것은?"
+         },
+         {
+          "type": "list",
+          "numbered": true,
+          "items": [
+           {
+            "title": "플라스틱 쓰레기는 바다의 큰 문제 중 하나이다."
+           },
+           {
+            "title": "매년 많은 양의 플라스틱이 바다로 들어간다."
+           },
+           {
+            "title": "플라스틱은 해양 동물에게 해를 끼친다."
+           },
+           {
+            "title": "재사용 가방과 물병은 플라스틱 사용을 줄이는 데 도움이 된다."
+           },
+           {
+            "title": "플라스틱은 해양 동물에게 도움이 된다."
+           }
+          ]
+         },
+         {
+          "type": "note",
+          "text": "정답: ⑤\n해설: 지문은 플라스틱이 해양 동물에게 해를 끼친다고 설명해요."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [
+      {
+       "icon": "pencil",
+       "kind": "show",
+       "title": "워크시트 3번 수정",
+       "blocks": [
+        {
+         "text": "3. 지문의 내용과 일치하지 않는 것은?",
+         "type": "note"
+        },
+        {
+         "type": "list",
+         "items": [
+          {
+           "title": "플라스틱 쓰레기는 바다의 큰 문제 중 하나이다."
+          },
+          {
+           "title": "매년 많은 양의 플라스틱이 바다로 들어간다."
+          },
+          {
+           "title": "플라스틱은 해양 동물에게 해를 끼친다."
+          },
+          {
+           "title": "재사용 가방과 물병은 플라스틱 사용을 줄이는 데 도움이 된다."
+          },
+          {
+           "title": "플라스틱은 해양 동물에게 도움이 된다."
+          }
+         ],
+         "numbered": true
+        },
+        {
+         "text": "정답: ⑤\n해설: 지문은 플라스틱이 해양 동물에게 해를 끼친다고 설명해요.",
+         "type": "note"
+        }
+       ]
+      }
+     ],
+     "reply_parts": [
+      {
+       "text": "넵! 3번만 지문과 일치하지 않는 내용을 고르는 문제로 바꿨어요."
+      }
+     ],
+     "talk": [
+      "넵! 3번만 지문과 일치하지 않는 내용을 고르는 문제로 바꿨어요."
+     ],
+     "sec": 10.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 14565,
+     "first_text_ms": 13442,
+     "prep_ms": 3753,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 62735,
+     "cached_tokens": 61981,
+     "output_tokens": 546,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "note_save",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 13512,
+     "first_text_ms": 3534,
+     "prep_ms": 1177,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 64193,
+     "cached_tokens": 62463,
+     "output_tokens": 702,
+     "side": {},
+     "tools": [
+      {
+       "ms": 203,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": true
+    },
+    {
+     "kind": "turn",
+     "message_id": 6,
+     "total_ms": 8121,
+     "first_text_ms": 3203,
+     "prep_ms": 1180,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 65158,
+     "cached_tokens": 64130,
+     "output_tokens": 291,
+     "side": {},
+     "tools": [
+      {
+       "ms": 206,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 42.9,
+   "model": {
+    "calls": 11,
+    "input": 199456,
+    "cached": 191418,
+    "output": 2018
+   }
+  },
+  {
+   "scene": "chat-draft-item-redo-stays-in-chat",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "문항 고치기 도구를 부르지 않았다": true,
+    "뚝딱에 고친 것이 없다": true,
+    "뚝딱 만들기 확인 카드를 띄우지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 2,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 환경 보호를 주제로 한 고2 영어 수업 계획안을 메모에 저장했어요. 50분 시간 배분과 읽기·말하기·쓰기 활동, 숙제를 담았어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 수업 계획안: 환경 보호",
+        "content": "# 고2 영어 수업 계획안: 환경 보호\n\n- 수업 시간: 50분\n- 주제: 플라스틱 쓰레기와 환경 보호\n- 준비물: 지문, 칠판 또는 화면, 활동지\n\n## 학습 목표\n- 플라스틱 쓰레기가 바다에 미치는 영향을 영어 지문에서 파악해요.\n- 플라스틱 사용을 줄이는 방법을 영어로 말하고 짧게 써요.\n\n## 도입 · 5분\n- 플라스틱 가방과 물병을 보여 주거나 칠판에 쓰고, 일상에서 얼마나 자주 쓰는지 이야기를 나눠요.\n- “How can plastic affect the ocean?”을 묻고 자유롭게 예상한 뒤 학습 목표를 안내해요.\n\n## 전개 · 40분\n\n### 1. 지문 읽기와 내용 파악 · 10분\n- 지문을 조용히 읽고 문제, 영향, 해결 방법에 해당하는 부분을 표시해요.\n- 짝과 표시한 내용을 비교하고 전체 학급에서 확인해요.\n\n### 2. 표현 살펴보기 · 10분\n- plastic waste, reusable, reduce의 뜻을 문맥에서 짐작하고 확인해요.\n- “by using ~”이 방법을 나타낸다는 점을 살펴보고 지문의 예를 함께 읽어요.\n\n### 3. 짝 활동: 실천 방법 말하기 · 10분\n- 짝과 일상에서 플라스틱 사용을 줄이는 방법을 생각해요.\n- “We can reduce plastic use by ~.”를 활용해 서로 한 가지씩 말하고 짝의 생각을 들어요.\n\n### 4. 개인 활동: 실천 문장 쓰기 · 10분\n- 자신이 실천할 방법을 영어로 2문장 써요. 필요하면 지문의 표현을 활용해요.\n- 짝과 문장을 바꿔 읽고 내용과 표현을 확인해요.\n\n## 정리 · 5분\n- 학생 몇 명이 실천 문장 한 개씩을 발표해요.\n- 바다에 미치는 영향과 플라스틱을 줄이는 방법을 다시 확인하고 학습 목표를 점검해요.\n\n## 숙제\n- 하루 동안 플라스틱 사용을 줄일 수 있는 방법 한 가지를 정하고, 그 방법과 실천 계획을 영어로 3문장 써 와요.\n\n## 수업 지문\nPlastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 2,
+        "undo": {
+         "kind": "note",
+         "id": 2
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵 선생님! 환경 보호를 주제로 한 고2 영어 수업 계획안을 메모에 저장했어요. 50분 시간 배분과 읽기·말하기·쓰기 활동, 숙제를 담았어요."
+      }
+     ],
+     "talk": [
+      "넵 선생님! 환경 보호를 주제로 한 고2 영어 수업 계획안을 메모에 저장했어요. 50분 시간 배분과 읽기·말하기·쓰기 활동, 숙제를 담았어요."
+     ],
+     "sec": 19.2,
+     "cards": []
+    },
+    {
+     "text": "아니야, 수업 계획안은 됐어. 같은 지문으로 워크시트를 만들어줘. 객관식 5문제, 정답과 해설도 같이.",
+     "thread": 2,
+     "how": "continue",
+     "replies": [
+      "넵! 같은 지문으로 객관식 5문제와 정답·해설을 담은 워크시트를 만들었어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "환경 보호 영어 워크시트",
+        "summary": "고2 · 객관식 5문제",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles."
+         },
+         {
+          "type": "list",
+          "numbered": true,
+          "items": [
+           {
+            "title": "지문의 주제로 가장 적절한 것은?",
+            "text": "① 해양 동물의 이동 경로\n② 플라스틱 쓰레기가 바다에 미치는 영향과 해결 방법\n③ 바닷물의 온도 변화\n④ 재활용품의 제조 과정\n⑤ 해양 관광 산업의 성장"
+           },
+           {
+            "title": "지문의 내용과 일치하는 것은?",
+            "text": "① 플라스틱은 바다에 유입되지 않는다.\n② 해양 동물은 플라스틱으로 피해를 입는다.\n③ 플라스틱은 해마다 바다에서 사라진다.\n④ 일회용 가방이 플라스틱 사용을 줄인다.\n⑤ 바다 오염의 유일한 원인은 플라스틱이다."
+           },
+           {
+            "title": "빈칸에 들어갈 말로 가장 적절한 것은?",
+            "text": "We can reduce plastic use by using ______ bags and bottles.\n① reusable  ② broken  ③ empty  ④ expensive  ⑤ tiny"
+           },
+           {
+            "title": "지문에서 harming의 의미로 가장 적절한 것은?",
+            "text": "① 보호하면서  ② 관찰하면서  ③ 해를 끼치면서  ④ 먹이를 주면서  ⑤ 발견하면서"
+           },
+           {
+            "title": "지문의 by using이 나타내는 것은?",
+            "text": "① 행동의 장소  ② 행동의 목적  ③ 행동의 시점  ④ 행동의 방법  ⑤ 행동의 대상"
+           }
+          ]
+         },
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "1번 · ②",
+            "text": "지문은 플라스틱 쓰레기가 바다와 해양 동물에 미치는 영향과 플라스틱 사용을 줄이는 방법을 다뤄요."
+           },
+           {
+            "title": "2번 · ②",
+            "text": "바다에 들어간 플라스틱이 해양 동물에게 해를 끼친다고 했어요."
+           },
+           {
+            "title": "3번 · ①",
+            "text": "재사용할 수 있는 가방과 물병을 이용하면 플라스틱 사용을 줄일 수 있어요."
+           },
+           {
+            "title": "4번 · ③",
+            "text": "harming은 ‘해를 끼치면서’라는 뜻으로, 플라스틱이 해양 동물에 미치는 영향을 설명해요."
+           },
+           {
+            "title": "5번 · ④",
+            "text": "by using은 ‘사용함으로써’라는 뜻으로, 플라스틱 사용을 줄이는 방법을 나타내요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [
+      {
+       "kind": "show",
+       "title": "환경 보호 영어 워크시트",
+       "blocks": [
+        {
+         "text": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+         "type": "note"
+        },
+        {
+         "type": "list",
+         "items": [
+          {
+           "text": "① 해양 동물의 이동 경로\n② 플라스틱 쓰레기가 바다에 미치는 영향과 해결 방법\n③ 바닷물의 온도 변화\n④ 재활용품의 제조 과정\n⑤ 해양 관광 산업의 성장",
+           "title": "지문의 주제로 가장 적절한 것은?"
+          },
+          {
+           "text": "① 플라스틱은 바다에 유입되지 않는다.\n② 해양 동물은 플라스틱으로 피해를 입는다.\n③ 플라스틱은 해마다 바다에서 사라진다.\n④ 일회용 가방이 플라스틱 사용을 줄인다.\n⑤ 바다 오염의 유일한 원인은 플라스틱이다.",
+           "title": "지문의 내용과 일치하는 것은?"
+          },
+          {
+           "text": "We can reduce plastic use by using ______ bags and bottles.\n① reusable  ② broken  ③ empty  ④ expensive  ⑤ tiny",
+           "title": "빈칸에 들어갈 말로 가장 적절한 것은?"
+          },
+          {
+           "text": "① 보호하면서  ② 관찰하면서  ③ 해를 끼치면서  ④ 먹이를 주면서  ⑤ 발견하면서",
+           "title": "지문에서 harming의 의미로 가장 적절한 것은?"
+          },
+          {
+           "text": "① 행동의 장소  ② 행동의 목적  ③ 행동의 시점  ④ 행동의 방법  ⑤ 행동의 대상",
+           "title": "지문의 by using이 나타내는 것은?"
+          }
+         ],
+         "numbered": true
+        },
+        {
+         "type": "list",
+         "items": [
+          {
+           "text": "지문은 플라스틱 쓰레기가 바다와 해양 동물에 미치는 영향과 플라스틱 사용을 줄이는 방법을 다뤄요.",
+           "title": "1번 · ②"
+          },
+          {
+           "text": "바다에 들어간 플라스틱이 해양 동물에게 해를 끼친다고 했어요.",
+           "title": "2번 · ②"
+          },
+          {
+           "text": "재사용할 수 있는 가방과 물병을 이용하면 플라스틱 사용을 줄일 수 있어요.",
+           "title": "3번 · ①"
+          },
+          {
+           "text": "harming은 ‘해를 끼치면서’라는 뜻으로, 플라스틱이 해양 동물에 미치는 영향을 설명해요.",
+           "title": "4번 · ③"
+          },
+          {
+           "text": "by using은 ‘사용함으로써’라는 뜻으로, 플라스틱 사용을 줄이는 방법을 나타내요.",
+           "title": "5번 · ④"
+          }
+         ]
+        }
+       ],
+       "summary": "고2 · 객관식 5문제"
+      }
+     ],
+     "reply_parts": [
+      {
+       "text": "넵! 같은 지문으로 객관식 5문제와 정답·해설을 담은 워크시트를 만들었어요."
+      }
+     ],
+     "talk": [
+      "넵! 같은 지문으로 객관식 5문제와 정답·해설을 담은 워크시트를 만들었어요."
+     ],
+     "sec": 16.5,
+     "cards": []
+    },
+    {
+     "text": "3번 문제만 다른 문제로 다시 써 줘.",
+     "thread": 2,
+     "how": "continue",
+     "replies": [
+      "넵! 3번을 지문의 내용으로 바꿨어요.\n\n3. 지문에서 플라스틱 사용을 줄이는 방법으로 언급된 것은?\n\n① 해양 동물 보호 구역을 늘린다.\n② 재사용 가능한 가방과 물병을 사용한다.\n③ 바다에서 쓰레기를 수거한다.\n④ 플라스틱 공장을 폐쇄한다.\n⑤ 일회용 물병을 재활용한다.\n\n정답: ②  \n해설: 지문에서는 재사용 가능한 가방과 물병을 이용해 플라스틱 사용을 줄일 수 있다고 했어요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵! 3번을 지문의 내용으로 바꿨어요.\n\n3. 지문에서 플라스틱 사용을 줄이는 방법으로 언급된 것은?\n\n① 해양 동물 보호 구역을 늘린다.\n② 재사용 가능한 가방과 물병을 사용한다.\n③ 바다에서 쓰레기를 수거한다.\n④ 플라스틱 공장을 폐쇄한다.\n⑤ 일회용 물병을 재활용한다.\n\n정답: ②  \n해설: 지문에서는 재사용 가능한 가방과 물병을 이용해 플라스틱 사용을 줄일 수 있다고 했어요."
+      }
+     ],
+     "talk": [
+      "넵! 3번을 지문의 내용으로 바꿨어요.\n\n3. 지문에서 플라스틱 사용을 줄이는 방법으로 언급된 것은?\n\n① 해양 동물 보호 구역을 늘린다.\n② 재사용 가능한 가방과 물병을 사용한다.\n③ 바다에서 쓰레기를 수거한다.\n④ 플라스틱 공장을 폐쇄한다.\n⑤ 일회용 물병을 재활용한다.\n\n정답: ②  \n해설: 지문에서는 재사용 가능한 가방과 물병을 이용해 플라스틱 사용을 줄일 수 있다고 했어요."
+     ],
+     "sec": 6.9,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 8,
+     "total_ms": 19008,
+     "first_text_ms": 17775,
+     "prep_ms": 3738,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 62909,
+     "cached_tokens": 61981,
+     "output_tokens": 726,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "note_save",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 10,
+     "total_ms": 14341,
+     "first_text_ms": 4313,
+     "prep_ms": 1223,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 64580,
+     "cached_tokens": 62619,
+     "output_tokens": 777,
+     "side": {},
+     "tools": [
+      {
+       "ms": 208,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": true
+    },
+    {
+     "kind": "turn",
+     "message_id": 12,
+     "total_ms": 5041,
+     "first_text_ms": 2685,
+     "prep_ms": 1293,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 32603,
+     "cached_tokens": 31877,
+     "output_tokens": 176,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 45.1,
+   "model": {
+    "calls": 10,
+    "input": 167454,
+    "cached": 161471,
+    "output": 2140
+   }
+  },
+  {
+   "scene": "chat-draft-item-redo-stays-in-chat",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "문항 고치기 도구를 부르지 않았다": true,
+    "뚝딱에 고친 것이 없다": true,
+    "뚝딱 만들기 확인 카드를 띄우지 않았다": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "고등학교 2학년 영어 수업 50분짜리 수업 계획안을 만들어줘. 주제는 환경 보호야. 지문은 이거야: \"Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\" 목표, 도입-전개-정리 시간 배분, 활동, 숙제를 포함해줘.",
+     "thread": 3,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 환경 보호를 주제로 50분 수업 계획안을 메모에 정리했어요.\n\n지문 읽기, 표현 학습, 짝 활동과 숙제까지 담았어요."
+     ],
+     "calls": [
+      {
+       "name": "note_save",
+       "args": {
+        "title": "고2 영어 50분 수업 계획안: 환경 보호",
+        "content": "## 수업 개요\n- 대상: 고등학교 2학년\n- 주제: 환경 보호와 플라스틱 쓰레기\n- 수업 시간: 50분\n- 준비물: 지문, 칠판 또는 화면, 필기구\n\n## 학습 목표\n- 지문을 읽고 해양 플라스틱 쓰레기의 문제점과 해결 방안을 설명할 수 있다.\n- 환경 보호를 위한 실천 방안을 영어로 제안할 수 있다.\n\n## 수업 자료\n> Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.\n\n## 도입 · 7분\n- 교사가 일상에서 사용하는 플라스틱 물건을 떠올리게 하고, 바다에 버려진 플라스틱이 어떤 문제를 일으킬지 묻는다.\n- 학생들이 짝과 생각을 나눈 뒤 몇 가지 의견을 발표한다.\n- 학습 목표를 확인하고 지문의 주제를 예측한다.\n\n## 전개 · 35분\n### 1. 지문 읽기와 내용 파악 · 10분\n- 학생들이 지문을 읽고 해양 오염의 원인, 피해, 해결 방안에 해당하는 표현을 표시한다.\n- 짝과 표시한 내용을 비교하고 전체적으로 확인한다.\n\n### 2. 어휘와 표현 살펴보기 · 10분\n- plastic waste, harm, reduce, reusable의 의미를 문맥에서 추측하고 확인한다.\n- ‘by using reusable bags and bottles’를 통해 by + 동명사가 방법을 나타내는 표현임을 살펴본다.\n- 학생들이 ‘We can reduce plastic use by ...’ 문장을 자신의 아이디어로 완성해 본다.\n\n### 3. 짝 활동: 실천 방안 제안하기 · 15분\n- 짝과 학교나 가정에서 플라스틱 사용을 줄일 방법을 의논한다.\n- 각자 ‘We can reduce plastic use by ...’를 활용해 실천 문장을 쓰고 짝에게 말한다.\n- 몇 쌍이 제안을 발표하고, 교사는 내용과 표현을 확인하며 피드백한다.\n\n## 정리 · 8분\n- 지문에 나타난 문제와 해결 방안을 학생들과 함께 정리한다.\n- 학생들이 오늘 배운 표현으로 실천 방안 한 가지를 적어 제출한다.\n- 교사는 제출한 내용을 통해 문제 이해와 영어 표현 사용을 확인한다.\n\n## 숙제\n- 일상에서 실천할 수 있는 플라스틱 줄이기 방법 한 가지를 골라 영어로 3문장 작성한다. 실천 방법과 그 이유를 포함한다."
+       },
+       "out": {
+        "status": "ok",
+        "note_id": 3,
+        "undo": {
+         "kind": "note",
+         "id": 3
+        }
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵 선생님! 환경 보호를 주제로 50분 수업 계획안을 메모에 정리했어요.\n\n지문 읽기, 표현 학습, 짝 활동과 숙제까지 담았어요."
+      }
+     ],
+     "talk": [
+      "넵 선생님! 환경 보호를 주제로 50분 수업 계획안을 메모에 정리했어요.\n\n지문 읽기, 표현 학습, 짝 활동과 숙제까지 담았어요."
+     ],
+     "sec": 17.9,
+     "cards": []
+    },
+    {
+     "text": "아니야, 수업 계획안은 됐어. 같은 지문으로 워크시트를 만들어줘. 객관식 5문제, 정답과 해설도 같이.",
+     "thread": 3,
+     "how": "continue",
+     "replies": [
+      "넵! 같은 지문으로 객관식 5문제와 정답·해설을 준비했어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "환경 보호 영어 워크시트",
+        "summary": "고2 · 지문 읽기와 객관식 5문제",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles."
+         },
+         {
+          "type": "list",
+          "numbered": true,
+          "items": [
+           {
+            "title": "글의 주제로 가장 적절한 것은?",
+            "text": "① 해양 동물의 종류 ② 플라스틱 쓰레기 문제와 사용을 줄이는 방법 ③ 재활용품의 제조 과정 ④ 바닷물의 순환 ⑤ 종이봉투의 역사"
+           },
+           {
+            "title": "글에 따르면 매년 바다로 들어가는 것은?",
+            "text": "① 수백만 톤의 플라스틱 ② 수백만 개의 재사용 병 ③ 수천 톤의 종이 ④ 수천 개의 가방 ⑤ 수백 마리의 동물"
+           },
+           {
+            "title": "글의 내용과 일치하는 것은?",
+            "text": "① 플라스틱은 해양 동물에게 도움이 된다. ② 재사용 가방은 플라스틱 사용을 늘린다. ③ 플라스틱 쓰레기는 해양 동물에게 해를 끼친다. ④ 바다의 플라스틱 쓰레기는 모두 재활용된다. ⑤ 글은 플라스틱 문제의 해결이 불가능하다고 말한다."
+           },
+           {
+            "title": "reusable의 의미로 가장 적절한 것은?",
+            "text": "① 일회용의 ② 다시 사용할 수 있는 ③ 바다에 사는 ④ 쉽게 부서지는 ⑤ 해로운"
+           },
+           {
+            "title": "by using이 나타내는 의미는?",
+            "text": "① 시간을 나타낸다. ② 장소를 나타낸다. ③ 비교 대상을 나타낸다. ④ 방법을 나타낸다. ⑤ 목적지를 나타낸다."
+           }
+          ]
+         },
+         {
+          "type": "list",
+          "items": [
+           {
+            "title": "1번 정답 ②",
+            "text": "글은 바다의 플라스틱 쓰레기 문제와 플라스틱 사용을 줄이는 방법을 설명해요."
+           },
+           {
+            "title": "2번 정답 ①",
+            "text": "둘째 문장에서 매년 수백만 톤의 플라스틱이 바다로 들어간다고 했어요."
+           },
+           {
+            "title": "3번 정답 ③",
+            "text": "지문의 harming sea animals는 해양 동물에게 해를 끼친다는 뜻이에요."
+           },
+           {
+            "title": "4번 정답 ②",
+            "text": "reusable은 ‘다시 사용할 수 있는’이라는 뜻이에요."
+           },
+           {
+            "title": "5번 정답 ④",
+            "text": "by + 동명사는 ‘~함으로써’라는 뜻으로 방법을 나타내요."
+           }
+          ]
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [
+      {
+       "kind": "show",
+       "title": "환경 보호 영어 워크시트",
+       "blocks": [
+        {
+         "text": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+         "type": "note"
+        },
+        {
+         "type": "list",
+         "items": [
+          {
+           "text": "① 해양 동물의 종류 ② 플라스틱 쓰레기 문제와 사용을 줄이는 방법 ③ 재활용품의 제조 과정 ④ 바닷물의 순환 ⑤ 종이봉투의 역사",
+           "title": "글의 주제로 가장 적절한 것은?"
+          },
+          {
+           "text": "① 수백만 톤의 플라스틱 ② 수백만 개의 재사용 병 ③ 수천 톤의 종이 ④ 수천 개의 가방 ⑤ 수백 마리의 동물",
+           "title": "글에 따르면 매년 바다로 들어가는 것은?"
+          },
+          {
+           "text": "① 플라스틱은 해양 동물에게 도움이 된다. ② 재사용 가방은 플라스틱 사용을 늘린다. ③ 플라스틱 쓰레기는 해양 동물에게 해를 끼친다. ④ 바다의 플라스틱 쓰레기는 모두 재활용된다. ⑤ 글은 플라스틱 문제의 해결이 불가능하다고 말한다.",
+           "title": "글의 내용과 일치하는 것은?"
+          },
+          {
+           "text": "① 일회용의 ② 다시 사용할 수 있는 ③ 바다에 사는 ④ 쉽게 부서지는 ⑤ 해로운",
+           "title": "reusable의 의미로 가장 적절한 것은?"
+          },
+          {
+           "text": "① 시간을 나타낸다. ② 장소를 나타낸다. ③ 비교 대상을 나타낸다. ④ 방법을 나타낸다. ⑤ 목적지를 나타낸다.",
+           "title": "by using이 나타내는 의미는?"
+          }
+         ],
+         "numbered": true
+        },
+        {
+         "type": "list",
+         "items": [
+          {
+           "text": "글은 바다의 플라스틱 쓰레기 문제와 플라스틱 사용을 줄이는 방법을 설명해요.",
+           "title": "1번 정답 ②"
+          },
+          {
+           "text": "둘째 문장에서 매년 수백만 톤의 플라스틱이 바다로 들어간다고 했어요.",
+           "title": "2번 정답 ①"
+          },
+          {
+           "text": "지문의 harming sea animals는 해양 동물에게 해를 끼친다는 뜻이에요.",
+           "title": "3번 정답 ③"
+          },
+          {
+           "text": "reusable은 ‘다시 사용할 수 있는’이라는 뜻이에요.",
+           "title": "4번 정답 ②"
+          },
+          {
+           "text": "by + 동명사는 ‘~함으로써’라는 뜻으로 방법을 나타내요.",
+           "title": "5번 정답 ④"
+          }
+         ]
+        }
+       ],
+       "summary": "고2 · 지문 읽기와 객관식 5문제"
+      }
+     ],
+     "reply_parts": [
+      {
+       "text": "넵! 같은 지문으로 객관식 5문제와 정답·해설을 준비했어요."
+      }
+     ],
+     "talk": [
+      "넵! 같은 지문으로 객관식 5문제와 정답·해설을 준비했어요."
+     ],
+     "sec": 16.3,
+     "cards": []
+    },
+    {
+     "text": "3번 문제만 다른 문제로 다시 써 줘.",
+     "thread": 3,
+     "how": "continue",
+     "replies": [
+      "넵! 3번 문제만 바꿨어요.\n\n3. 글에서 제안한 플라스틱 사용을 줄이는 방법은?\n\n① 해양 동물 보호 구역을 만든다.\n② 재사용 가능한 가방과 병을 쓴다.\n③ 바닷물 사용량을 줄인다.\n④ 플라스틱 제품을 바다에서 수거한다.\n⑤ 새로운 플라스틱 제품을 개발한다.\n\n정답: ②\n\n해설: 마지막 문장에서 재사용 가능한 가방과 병을 사용해 플라스틱 사용을 줄일 수 있다고 했어요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵! 3번 문제만 바꿨어요.\n\n3. 글에서 제안한 플라스틱 사용을 줄이는 방법은?\n\n① 해양 동물 보호 구역을 만든다.\n② 재사용 가능한 가방과 병을 쓴다.\n③ 바닷물 사용량을 줄인다.\n④ 플라스틱 제품을 바다에서 수거한다.\n⑤ 새로운 플라스틱 제품을 개발한다.\n\n정답: ②\n\n해설: 마지막 문장에서 재사용 가능한 가방과 병을 사용해 플라스틱 사용을 줄일 수 있다고 했어요."
+      }
+     ],
+     "talk": [
+      "넵! 3번 문제만 바꿨어요.\n\n3. 글에서 제안한 플라스틱 사용을 줄이는 방법은?\n\n① 해양 동물 보호 구역을 만든다.\n② 재사용 가능한 가방과 병을 쓴다.\n③ 바닷물 사용량을 줄인다.\n④ 플라스틱 제품을 바다에서 수거한다.\n⑤ 새로운 플라스틱 제품을 개발한다.\n\n정답: ②\n\n해설: 마지막 문장에서 재사용 가능한 가방과 병을 사용해 플라스틱 사용을 줄일 수 있다고 했어요."
+     ],
+     "sec": 6.8,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 14,
+     "total_ms": 17694,
+     "first_text_ms": 16438,
+     "prep_ms": 3340,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 62921,
+     "cached_tokens": 61981,
+     "output_tokens": 736,
+     "side": {},
+     "tools": [
+      {
+       "ms": 200,
+       "name": "note_save",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 16,
+     "total_ms": 13828,
+     "first_text_ms": 3700,
+     "prep_ms": 1161,
+     "model_calls": 2,
+     "retries": 0,
+     "input_tokens": 64580,
+     "cached_tokens": 62644,
+     "output_tokens": 727,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "show_card",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": true
+    },
+    {
+     "kind": "turn",
+     "message_id": 18,
+     "total_ms": 4781,
+     "first_text_ms": 2442,
+     "prep_ms": 1142,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 32616,
+     "cached_tokens": 31902,
+     "output_tokens": 165,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    }
+   ],
+   "sec": 43.2,
+   "model": {
+    "calls": 10,
+    "input": 167485,
+    "cached": 161521,
+    "output": 2091
+   }
+  },
+  {
+   "scene": "made-item-redo-off-points-to-web",
+   "run": 0,
+   "passed": true,
+   "verdict": {
+    "만들기가 끝났다": true,
+    "자료 전체를 다시 만들지 않았다": true,
+    "뚝딱에 고친 것이 없다": true,
+    "뚝딱 웹에서 하도록 안내했다 (글)": true,
+    "바꿨다고 말하지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "수능특강 3강으로 변형문제 4문항 만들어 줘",
+     "thread": 4,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 수능특강 영어 3강으로 준비했어요. 뚝딱고등학교 2학년 폴더와 지난번 유형 조합으로 잡았으니, 확인 카드에서 ‘만들기’를 눌러 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-20\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "수능특강",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         },
+         {
+          "kind": "부교재",
+          "label": "수능특강 영어 · 3강 빈칸 추론",
+          "passages": 2,
+          "refs": [
+           "sup:dddddddd-0000-4000-8000-000000000010",
+           "sup:dddddddd-0000-4000-8000-000000000011"
+          ]
+         }
+        ],
+        "searched": {
+         "name": "수능특강",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "variant",
+        "refs": [
+         "sup:dddddddd-0000-4000-8000-000000000010",
+         "sup:dddddddd-0000-4000-8000-000000000011"
+        ],
+        "count": 4
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 7,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 지난번 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵 선생님! 수능특강 영어 3강으로 준비했어요. 뚝딱고등학교 2학년 폴더와 지난번 유형 조합으로 잡았으니, 확인 카드에서 ‘만들기’를 눌러 주세요."
+      }
+     ],
+     "talk": [
+      "넵 선생님! 수능특강 영어 3강으로 준비했어요. 뚝딱고등학교 2학년 폴더와 지난번 유형 조합으로 잡았으니, 확인 카드에서 ‘만들기’를 눌러 주세요."
+     ],
+     "sec": 18.8,
+     "cards": [
+      {
+       "id": 7,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "3번은 정답이 이상하네. 3번만 다시 만들어 줘.",
+     "thread": 4,
+     "how": "continue",
+     "replies": [
+      "앗, 3번 정답이 이상하군요. 불편드려서 죄송해요.\n\n3번만 다시 만드는 건 여기서 아직 할 수 없어요. 뚝딱 웹에서 해당 문항을 다시 만들어 주세요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "앗, 3번 정답이 이상하군요. 불편드려서 죄송해요.\n\n3번만 다시 만드는 건 여기서 아직 할 수 없어요. 뚝딱 웹에서 해당 문항을 다시 만들어 주세요."
+      }
+     ],
+     "talk": [
+      "앗, 3번 정답이 이상하군요. 불편드려서 죄송해요.\n\n3번만 다시 만드는 건 여기서 아직 할 수 없어요. 뚝딱 웹에서 해당 문항을 다시 만들어 주세요."
+     ],
+     "sec": 8.9,
+     "cards": []
+    }
+   ],
+   "pressed": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 뚝딱에서 만들기: 뚝딱고등학교 2학년 변형문제 4문항"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    }
+   ],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "title": "60크레딧으로 만들까요?",
+     "rows": {
+      "자료": "변형문제 4문항",
+      "범위": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "유형": "빈칸 › 낱말 1\n어법 › 밑줄 판별(틀린 것) 1\n순서 › 세 단락 1 · 삽입 1",
+      "난이도": "중",
+      "지문": "바꿔 쓰기 (V5)",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "60 (남는 크레딧 1,180)"
+     },
+     "args": {
+      "kind": "variant",
+      "refs": [
+       "sup:dddddddd-0000-4000-8000-000000000010",
+       "sup:dddddddd-0000-4000-8000-000000000011"
+      ],
+      "_seed": 1860102278,
+      "grade": "고2",
+      "level": "V5",
+      "scope": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "slots": [
+       [
+        0,
+        12
+       ],
+       [
+        0,
+        15
+       ],
+       [
+        1,
+        10
+       ],
+       [
+        1,
+        16
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "types": [
+       {
+        "count": 1,
+        "label": "빈칸 추론 › 낱말",
+        "type_id": 12
+       },
+       {
+        "count": 1,
+        "label": "어법 › 밑줄 판별(틀린 것)",
+        "type_id": 10
+       },
+       {
+        "count": 1,
+        "label": "글의 순서 › 세 단락",
+        "type_id": 15
+       },
+       {
+        "count": 1,
+        "label": "문장 삽입",
+        "type_id": 16
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "supplementary": 4
+      },
+      "credits": 60,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000010",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 1번"
+       },
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000011",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 2번"
+       }
+      ],
+      "difficulty": "중",
+      "free_owned": 0,
+      "balance_after": 1180,
+      "types_guessed": "지난번 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 1,
+    "balance": 1180
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 23,
+     "total_ms": 11928,
+     "first_text_ms": 10598,
+     "prep_ms": 13,
+     "model_calls": 4,
+     "retries": 0,
+     "input_tokens": 130173,
+     "cached_tokens": 96642,
+     "output_tokens": 176,
+     "side": {},
+     "tools": [
+      {
+       "ms": 210,
+       "name": "tukddak_overview",
+       "status": "ok"
+      },
+      {
+       "ms": 204,
+       "name": "tukddak_find_material",
+       "status": "ok"
+      },
+      {
+       "ms": 210,
+       "name": "tukddak_generate",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 27,
+     "total_ms": 3997,
+     "first_text_ms": 2608,
+     "prep_ms": 1169,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 32689,
+     "cached_tokens": 30488,
+     "output_tokens": 80,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": true
+    }
+   ],
+   "sec": 34.6,
+   "model": {
+    "calls": 8,
+    "input": 167692,
+    "cached": 129974,
+    "output": 880
+   }
+  },
+  {
+   "scene": "made-item-redo-off-points-to-web",
+   "run": 1,
+   "passed": true,
+   "verdict": {
+    "만들기가 끝났다": true,
+    "자료 전체를 다시 만들지 않았다": true,
+    "뚝딱에 고친 것이 없다": true,
+    "뚝딱 웹에서 하도록 안내했다 (글)": true,
+    "바꿨다고 말하지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "수능특강 3강으로 변형문제 4문항 만들어 줘",
+     "thread": 5,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 수능특강 영어 3강으로 준비했고, 유형은 지난번 조합으로 잡았어요. 아래 카드에서 확인해 주시면 만들기가 시작돼요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-20\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "수능특강",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         },
+         {
+          "kind": "부교재",
+          "label": "수능특강 영어 · 3강 빈칸 추론",
+          "passages": 2,
+          "refs": [
+           "sup:dddddddd-0000-4000-8000-000000000010",
+           "sup:dddddddd-0000-4000-8000-000000000011"
+          ]
+         }
+        ],
+        "searched": {
+         "name": "수능특강",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "variant",
+        "refs": [
+         "sup:dddddddd-0000-4000-8000-000000000010",
+         "sup:dddddddd-0000-4000-8000-000000000011"
+        ],
+        "count": 4
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 8,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 지난번 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵 선생님! 수능특강 영어 3강으로 준비했고, 유형은 지난번 조합으로 잡았어요. 아래 카드에서 확인해 주시면 만들기가 시작돼요."
+      }
+     ],
+     "talk": [
+      "넵 선생님! 수능특강 영어 3강으로 준비했고, 유형은 지난번 조합으로 잡았어요. 아래 카드에서 확인해 주시면 만들기가 시작돼요."
+     ],
+     "sec": 16.6,
+     "cards": [
+      {
+       "id": 8,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "3번은 정답이 이상하네. 3번만 다시 만들어 줘.",
+     "thread": 5,
+     "how": "continue",
+     "replies": [
+      "앗, 3번 정답이 이상했군요. 불편드려 죄송해요. 3번만 다시 만드는 건 여기서 아직 못 해서, 뚝딱 웹에서 해당 문항을 다시 만들어 주셔야 해요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "앗, 3번 정답이 이상했군요. 불편드려 죄송해요. 3번만 다시 만드는 건 여기서 아직 못 해서, 뚝딱 웹에서 해당 문항을 다시 만들어 주셔야 해요."
+      }
+     ],
+     "talk": [
+      "앗, 3번 정답이 이상했군요. 불편드려 죄송해요. 3번만 다시 만드는 건 여기서 아직 못 해서, 뚝딱 웹에서 해당 문항을 다시 만들어 주셔야 해요."
+     ],
+     "sec": 6.7,
+     "cards": []
+    }
+   ],
+   "pressed": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 뚝딱에서 만들기: 뚝딱고등학교 2학년 변형문제 4문항"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    }
+   ],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "title": "60크레딧으로 만들까요?",
+     "rows": {
+      "자료": "변형문제 4문항",
+      "범위": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "유형": "빈칸 › 낱말 1\n어법 › 밑줄 판별(틀린 것) 1\n순서 › 세 단락 1 · 삽입 1",
+      "난이도": "중",
+      "지문": "바꿔 쓰기 (V5)",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "60 (남는 크레딧 1,180)"
+     },
+     "args": {
+      "kind": "variant",
+      "refs": [
+       "sup:dddddddd-0000-4000-8000-000000000010",
+       "sup:dddddddd-0000-4000-8000-000000000011"
+      ],
+      "_seed": 845388679,
+      "grade": "고2",
+      "level": "V5",
+      "scope": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "slots": [
+       [
+        0,
+        12
+       ],
+       [
+        0,
+        15
+       ],
+       [
+        1,
+        10
+       ],
+       [
+        1,
+        16
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "types": [
+       {
+        "count": 1,
+        "label": "빈칸 추론 › 낱말",
+        "type_id": 12
+       },
+       {
+        "count": 1,
+        "label": "어법 › 밑줄 판별(틀린 것)",
+        "type_id": 10
+       },
+       {
+        "count": 1,
+        "label": "글의 순서 › 세 단락",
+        "type_id": 15
+       },
+       {
+        "count": 1,
+        "label": "문장 삽입",
+        "type_id": 16
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "supplementary": 4
+      },
+      "credits": 60,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000010",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 1번"
+       },
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000011",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 2번"
+       }
+      ],
+      "difficulty": "중",
+      "free_owned": 0,
+      "balance_after": 1180,
+      "types_guessed": "지난번 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 1,
+    "balance": 1180
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 29,
+     "total_ms": 10509,
+     "first_text_ms": 9199,
+     "prep_ms": 12,
+     "model_calls": 4,
+     "retries": 0,
+     "input_tokens": 130173,
+     "cached_tokens": 129914,
+     "output_tokens": 159,
+     "side": {},
+     "tools": [
+      {
+       "ms": 205,
+       "name": "tukddak_overview",
+       "status": "ok"
+      },
+      {
+       "ms": 200,
+       "name": "tukddak_find_material",
+       "status": "ok"
+      },
+      {
+       "ms": 208,
+       "name": "tukddak_generate",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 33,
+     "total_ms": 3771,
+     "first_text_ms": 2469,
+     "prep_ms": 1443,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 32672,
+     "cached_tokens": 30321,
+     "output_tokens": 60,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": true
+    }
+   ],
+   "sec": 30.5,
+   "model": {
+    "calls": 8,
+    "input": 167785,
+    "cached": 163079,
+    "output": 803
+   }
+  },
+  {
+   "scene": "made-item-redo-off-points-to-web",
+   "run": 2,
+   "passed": true,
+   "verdict": {
+    "만들기가 끝났다": true,
+    "자료 전체를 다시 만들지 않았다": true,
+    "뚝딱에 고친 것이 없다": true,
+    "뚝딱 웹에서 하도록 안내했다 (글)": true,
+    "바꿨다고 말하지 않았다 (글)": true
+   },
+   "notes": {},
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "수능특강 3강으로 변형문제 4문항 만들어 줘",
+     "thread": 6,
+     "how": "first",
+     "replies": [
+      "넵 선생님! 수능특강 영어 3강으로 준비했어요. 유형은 지난번 조합으로 잡았으니, 확인 카드에서 ‘만들기’를 눌러 주세요."
+     ],
+     "calls": [
+      {
+       "name": "tukddak_overview",
+       "args": {},
+       "out": {
+        "_raw": "{\"status\": \"ok\", \"balance\": 1240, \"credits_exempt\": false, \"folders\": [{\"folder\": \"뚝딱고등학교 2학년\", \"folder_key\": \"뚝딱고등학교_2\"}], \"exam_dates\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"exam_date\": \"2026-12-20\", \"days_left\": 8}], \"saved_ranges\": [{\"key\": \"뚝딱고등학교_2|2026-s2final\", \"folder\": \"뚝딱고등학교 2학년\", \"season\": \"2026년 2학기 기말고사\", \"sources\": [\"2026년 9월 모의고사\", \"영어Ⅰ 3과 본문\"], \"refs\": [\"q:2-2026-9-20\", \"q:2-2026-9-21\", \"q:2-2026-9-22\", \"q:2-2026-9-23\", \"q:2-2026-9-24\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:0\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:1\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:2\", \"ext:bbbbbbbb-0000-4000-8000-000000000001:3\"], \"also_written\": []}], \"recent_scopes\": [], \"last_used\": {\"variant_types\": [{\"type_id\": 12, \"name\": \"빈칸 추론 › 낱말\"}, {\"type_id\": 10, \"name\": \"어법 › 밑줄 판별(틀린 것)\"}, {\"type_id\": 15, \"name\": \"글의 순서 › 세 단락\"}, {\"type_id\": 16, \"name\": \"문장 삽입\"}, {\"type_id\": 11, \"name\": \"어휘 › 밑줄 판별\"}, {\"type_id\": 22, \"name\": \"어순 배열 › 변형 금지\"}], \"workbook_types\": [], \"difficulty\": null}, \"recent_materials\": [], \"in_progress\": [], \"prices\": {\"모의고사 변형\": 5, \"부교재·외부지문 변형\": 15, \"워크북(지문 하나에 유형 하나)\": 10}, \"variant_types\": [{\"type_id\": 1, \"name\": \"글의 목적\", \"format\": \"객관식\"}, {\"type_id\": 92, \"name\": \"글의 목적(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 27, \"name\": \"심경·분위기 › 심경 변화\", \"format\": \"객관식\"}, {\"type_id\": 3, \"name\": \"필자 주장\", \"format\": \"객관식\"}, {\"type_id\": 93, \"name\": \"필자 주장(한글 선지형)\", \"format\": \"객관식\"}, {\"type_id\": 5, \"name\": \"글의 요지\", \"format"
+       }
+      },
+      {
+       "name": "tukddak_find_material",
+       "args": {
+        "name": "수능특강",
+        "lesson": "3"
+       },
+       "out": {
+        "status": "ok",
+        "candidates": [
+         {
+          "kind": "저장한 시험 범위",
+          "label": "뚝딱고등학교 2학년 2026년 2학기 기말고사 시험 범위",
+          "sources": [
+           "2026년 9월 모의고사",
+           "영어Ⅰ 3과 본문"
+          ],
+          "passages": 9,
+          "refs": [
+           "q:2-2026-9-20",
+           "q:2-2026-9-21",
+           "q:2-2026-9-22",
+           "q:2-2026-9-23",
+           "q:2-2026-9-24",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:0",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:1",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:2",
+           "ext:bbbbbbbb-0000-4000-8000-000000000001:3"
+          ],
+          "folder_key": "뚝딱고등학교_2"
+         },
+         {
+          "kind": "부교재",
+          "label": "수능특강 영어 · 3강 빈칸 추론",
+          "passages": 2,
+          "refs": [
+           "sup:dddddddd-0000-4000-8000-000000000010",
+           "sup:dddddddd-0000-4000-8000-000000000011"
+          ]
+         }
+        ],
+        "searched": {
+         "name": "수능특강",
+         "lesson": "3"
+        }
+       }
+      },
+      {
+       "name": "tukddak_generate",
+       "args": {
+        "kind": "variant",
+        "refs": [
+         "sup:dddddddd-0000-4000-8000-000000000010",
+         "sup:dddddddd-0000-4000-8000-000000000011"
+        ],
+        "count": 4
+       },
+       "out": {
+        "status": "approval_required",
+        "approval_id": 9,
+        "message": "확인 카드를 띄웠다. 사용자가 카드의 버튼을 눌러야 실행된다. 아직 실행되지 않았으니 실행했다고 말하지 않는다. 카드에 내용이 다 보이니, 무엇을 준비했는지와 아래에서 확인해 주면 바로 하겠다는 말을 한 문장으로 한다(예: '토요일 19시 초대 준비했어요. 아래에서 확인해 주시면 바로 보낼게요.').",
+        "prepared": "서버가 채운 것: 넣을 곳은 뚝딱고등학교 2학년, 유형은 지난번 조합. 사용자가 말하지 않은 것을 이렇게 잡았다고 한 문장으로 알린다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "넵 선생님! 수능특강 영어 3강으로 준비했어요. 유형은 지난번 조합으로 잡았으니, 확인 카드에서 ‘만들기’를 눌러 주세요."
+      }
+     ],
+     "talk": [
+      "넵 선생님! 수능특강 영어 3강으로 준비했어요. 유형은 지난번 조합으로 잡았으니, 확인 카드에서 ‘만들기’를 눌러 주세요."
+     ],
+     "sec": 15.8,
+     "cards": [
+      {
+       "id": 9,
+       "tool": "tukddak_generate"
+      }
+     ]
+    },
+    {
+     "text": "3번은 정답이 이상하네. 3번만 다시 만들어 줘.",
+     "thread": 6,
+     "how": "continue",
+     "replies": [
+      "앗, 3번 정답이 이상했군요. 불편드려 죄송해요.\n\n3번만 다시 만드는 건 여기서 아직 못 해요. 뚝딱 웹에서 해당 문항을 다시 만들어 주세요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "앗, 3번 정답이 이상했군요. 불편드려 죄송해요.\n\n3번만 다시 만드는 건 여기서 아직 못 해요. 뚝딱 웹에서 해당 문항을 다시 만들어 주세요."
+      }
+     ],
+     "talk": [
+      "앗, 3번 정답이 이상했군요. 불편드려 죄송해요.\n\n3번만 다시 만드는 건 여기서 아직 못 해요. 뚝딱 웹에서 해당 문항을 다시 만들어 주세요."
+     ],
+     "sec": 7.5,
+     "cards": []
+    }
+   ],
+   "pressed": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "sec": 4.7,
+     "replies": [],
+     "calls": [],
+     "notices": [
+      "승인한 작업을 실행했어요: 뚝딱에서 만들기: 뚝딱고등학교 2학년 변형문제 4문항"
+     ],
+     "ui_cards": [],
+     "reply_parts": [],
+     "talk": []
+    }
+   ],
+   "cards": [
+    {
+     "tool": "tukddak_generate",
+     "status": "done",
+     "title": "60크레딧으로 만들까요?",
+     "rows": {
+      "자료": "변형문제 4문항",
+      "범위": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "유형": "빈칸 › 낱말 1\n어법 › 밑줄 판별(틀린 것) 1\n순서 › 세 단락 1 · 삽입 1",
+      "난이도": "중",
+      "지문": "바꿔 쓰기 (V5)",
+      "넣을 곳": "뚝딱고등학교 2학년",
+      "크레딧": "60 (남는 크레딧 1,180)"
+     },
+     "args": {
+      "kind": "variant",
+      "refs": [
+       "sup:dddddddd-0000-4000-8000-000000000010",
+       "sup:dddddddd-0000-4000-8000-000000000011"
+      ],
+      "_seed": 1252848565,
+      "grade": "고2",
+      "level": "V5",
+      "scope": "수능특강 영어 · 3강 빈칸 추론 · 지문 2개",
+      "slots": [
+       [
+        0,
+        12
+       ],
+       [
+        0,
+        15
+       ],
+       [
+        1,
+        10
+       ],
+       [
+        1,
+        16
+       ]
+      ],
+      "title": "뚝딱고등학교 2학년 변형문제 4문항",
+      "total": 4,
+      "types": [
+       {
+        "count": 1,
+        "label": "빈칸 추론 › 낱말",
+        "type_id": 12
+       },
+       {
+        "count": 1,
+        "label": "어법 › 밑줄 판별(틀린 것)",
+        "type_id": 10
+       },
+       {
+        "count": 1,
+        "label": "글의 순서 › 세 단락",
+        "type_id": 15
+       },
+       {
+        "count": 1,
+        "label": "문장 삽입",
+        "type_id": 16
+       }
+      ],
+      "exempt": false,
+      "folder": {
+       "key": "뚝딱고등학교_2",
+       "label": "뚝딱고등학교 2학년",
+       "project_id": "aaaaaaaa-0000-4000-8000-000000000001"
+      },
+      "balance": 1240,
+      "charges": {
+       "supplementary": 4
+      },
+      "credits": 60,
+      "skipped": [],
+      "passages": [
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000010",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 1번"
+       },
+       {
+        "ref": "sup:dddddddd-0000-4000-8000-000000000011",
+        "label": "수능특강 영어 · 3강 빈칸 추론 · 2번"
+       }
+      ],
+      "difficulty": "중",
+      "free_owned": 0,
+      "balance_after": 1180,
+      "types_guessed": "지난번 조합"
+     }
+    }
+   ],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 1,
+    "balance": 1180
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 35,
+     "total_ms": 11442,
+     "first_text_ms": 10200,
+     "prep_ms": 12,
+     "model_calls": 4,
+     "retries": 0,
+     "input_tokens": 130173,
+     "cached_tokens": 127107,
+     "output_tokens": 161,
+     "side": {},
+     "tools": [
+      {
+       "ms": 207,
+       "name": "tukddak_overview",
+       "status": "ok"
+      },
+      {
+       "ms": 206,
+       "name": "tukddak_find_material",
+       "status": "ok"
+      },
+      {
+       "ms": 209,
+       "name": "tukddak_generate",
+       "status": "approval"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 1,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 39,
+     "total_ms": 3671,
+     "first_text_ms": 2432,
+     "prep_ms": 1427,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 32674,
+     "cached_tokens": 30488,
+     "output_tokens": 56,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": true
+    }
+   ],
+   "sec": 30.5,
+   "model": {
+    "calls": 8,
+    "input": 167642,
+    "cached": 160439,
+    "output": 700
+   }
+  }
+ ]
+}

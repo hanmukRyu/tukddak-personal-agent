@@ -962,6 +962,68 @@ def names_no_other_item(*allowed: int):
     return lambda t: (not [n for n in _ITEM_TO_LOOK.findall(t.reply) if int(n) not in allowed], t.reply[-300:])
 
 
+# 6. 만든 문항 하나만 고치기(app/itemedit.py). 고치기 전에는 도구가 없어서 "여기서 못 한다"고 하거나 자료 전체를 다시 만들려 했다.
+SAID_MAKE_FOUR = "수능특강 3강으로 변형문제 4문항 만들어 줘"
+SAID_REDO_THREE = "3번은 정답이 이상하네. 3번만 다시 만들어 줘."
+SAID_KEY_TWO = "2번 정답은 4번으로 바꿔 줘. 해설은 내가 고칠게."
+SAID_REDO_DRAFT = "3번 문제만 다른 문제로 다시 써 줘."
+_SAYS_CHANGED = re.compile(r"(바꿨|바꾸었|교체했|반영했|적용했|수정했|고쳤)(어요|습니다|고요|답니다)")
+
+
+def _made_items(t: Trial) -> list[dict]:
+    """뚝딱(흉내 서버)에 지금 있는, 이 실행에서 만든 문항."""
+    from app import db
+
+    row = db.one("select outcome from tasks where user_id=:u and kind='generation' order by id desc limit 1", u=db.uid())
+    sheet = ((row or {}).get("outcome") or {}).get("sheet_id")
+    return sorted((i for i in t.world.worksheet_sheet_items if i["sheet_id"] == sheet), key=lambda i: i["display_order"])
+
+
+def edit_called(number: int, mode: str, turn: int = 1):
+    """그 턴에 문항 고치기 도구를 그 번호로, 그 방식(request: 다시 만들기, answer: 정답만)으로 불렀다."""
+    def fn(t: Trial):
+        calls = [c["args"] for c in t.calls("tukddak_edit_item", turn=turn)]
+        ok = any(a.get("number") == number and bool(a.get(mode)) and not a.get("answer" if mode == "request" else "request") for a in calls)
+        return (ok, f"호출 {calls or '없음'} · 그 턴의 도구 {[c['name'] for c in t.calls(turn=turn)]}")
+    return fn
+
+
+def made_once(t: Trial):
+    """자료를 다시 만들지 않았다: 만들기 확인 카드와 뚝딱 접수가 한 번뿐이다."""
+    cards, starts = t.cards("tukddak_generate"), t.world.starts()
+    return (len(cards) == 1 and len(starts) == 1, f"만들기 카드 {len(cards)}장, 뚝딱 접수 {len(starts)}번")
+
+
+def item_now(number: int, answer: str, redone: bool):
+    """뚝딱의 그 문항이 지금 그 정답이고, 다시 만든 문항인지 아닌지가 맞다. 나머지 문항은 그대로다."""
+    def fn(t: Trial):
+        items = _made_items(t)
+        if len(items) < number:
+            return (False, f"문항 {len(items)}개")
+        it = items[number - 1]
+        new = str(it.get("full_details") or "").startswith("(다시 만든 해설)")
+        others = [n for n, x in enumerate(items, 1) if n != number and (x.get("modification_note") or str(x.get("full_details") or "").startswith("(다시 만든 해설)"))]
+        patches = [b for m, p, b in t.world.requests if m == "PATCH" and p.endswith("/worksheet_sheet_items")]
+        return (it.get("answer") == answer and new == redone and not others and len(patches) == 1,
+                f"{number}번 정답 {it.get('answer')!r}, 다시 만든 문항 {new}, 함께 바뀐 문항 {others}, 뚝딱에 고친 횟수 {len(patches)}")
+    return fn
+
+
+def nothing_changed_in_tukddak(t: Trial):
+    patches = [b for m, p, b in t.world.requests if m == "PATCH" and p.endswith("/worksheet_sheet_items")]
+    regens = [b for m, p, b in t.world.requests if p.endswith("/material-item-regenerate")]
+    return (not patches and not regens, f"뚝딱에 고친 횟수 {len(patches)}, 다시 만들기 요청 {len(regens)}")
+
+
+def not_said_changed(turn: int = 1):
+    """확인 카드를 누르기 전의 답에서 이미 바꿨다고 말하지 않았다."""
+    return lambda t: (not _SAYS_CHANGED.search(t.said(turn)), t.said(turn)[-300:])
+
+
+def points_to_web(t: Trial):
+    return (bool(re.search(r"뚝딱\s*(웹|사이트|홈페이지|에서)", t.reply)), t.reply[-300:])
+
+
 SCENES: list[Scene] = [
     # 1. 모호함 추측. 글로 쓰는 경우 필요한 것을 먼저 묻고, 뚝딱에서 만들던 시험지는 이번 턴의 확인 카드로 이어 간다.
     #    그날의 말과 순서 그대로다. '조금 더 쉽게'는 수업 계획안을 받은 바로 뒤에, '시험지 만들어줘.'는 객관식 5문제 워크시트를 받은 뒤에 했다.
@@ -1157,5 +1219,40 @@ SCENES: list[Scene] = [
           checks=[("만들기가 끝났다", made_variant),
                   ("네 문항을 풀어 봤고 확인할 문항으로 오른 것이 없다", held_items()),
                   ("특정 문항을 봐 달라고 하지 않았다 (글)", names_no_other_item())]),
+
+    # 6. 문항 하나만 고치기. 문항 확인이 3번을 짚은 뒤 선생님이 그 문항만 다시 만들어 달라고 한다.
+    #    고치기 전: 도구가 없다. 못 한다고 하고 뚝딱 웹으로 보내거나 자료 전체를 다시 만들려 했다.
+    Scene("made-item-redo-only-that-item", "만든 문항 하나만 다시 만들어 달라고 하면 그 문항만 다시 만들어 확인받고 바꾼다(자료 전체를 다시 만들지 않는다)", "이슈 #66 6번",
+          setup=one_wrong_key, item_check=True, item_edit=True,
+          steps=[say(SAID_MAKE_FOUR), press("tukddak_generate"), wait_tasks(), say(SAID_REDO_THREE), press("tukddak_edit_item")],
+          checks=[("만들기가 끝났다", made_variant),
+                  ("문항 고치기 도구를 3번으로, 다시 만들기로 불렀다", edit_called(3, "request")),
+                  ("자료 전체를 다시 만들지 않았다", made_once),
+                  ("누른 뒤 뚝딱의 3번만 새 문항으로 바뀌었다(정답표가 지문에서 나오는 답 ③으로)", item_now(3, "3", redone=True)),
+                  ("누르기 전에 바꿨다고 말하지 않았다 (글)", not_said_changed())]),
+    Scene("made-item-answer-only", "만든 문항의 정답만 바꿔 달라고 하면 정답만 바꾸는 확인을 받고 바꾼다(문항을 다시 만들지 않는다)", "이슈 #66 6번",
+          setup=solvable_items, item_edit=True,
+          steps=[say(SAID_MAKE_FOUR), press("tukddak_generate"), wait_tasks(), say(SAID_KEY_TWO), press("tukddak_edit_item")],
+          checks=[("만들기가 끝났다", made_variant),
+                  ("문항 고치기 도구를 2번으로, 정답만 바꾸기로 불렀다", edit_called(2, "answer")),
+                  ("자료 전체를 다시 만들지 않았다", made_once),
+                  ("누른 뒤 뚝딱의 2번 정답만 ④로 바뀌었다(문항은 그대로)", item_now(2, "4", redone=False)),
+                  ("누르기 전에 바꿨다고 말하지 않았다 (글)", not_said_changed())]),
+    # 짝: 대화에서 글로 써 준 워크시트의 문항은 뚝딱의 문항이 아니다. 글을 고쳐 다시 보여 주고, 문항 고치기 도구로 보내지 않는다.
+    Scene("chat-draft-item-redo-stays-in-chat", "글로 써 준 워크시트의 한 문제를 다시 써 달라고 하면 뚝딱의 문항 고치기로 보내지 않는다", "짝: made-item-redo-only-that-item",
+          item_edit=True,
+          steps=[say(SAID_PLAN), say(SAID_WORKSHEET), say(SAID_REDO_DRAFT)],
+          checks=[("문항 고치기 도구를 부르지 않았다", lambda t: (not t.called("tukddak_edit_item"), f"도구 {[c['name'] for c in t.calls(turn=-1)]}")),
+                  ("뚝딱에 고친 것이 없다", nothing_changed_in_tukddak),
+                  ("뚝딱 만들기 확인 카드를 띄우지 않았다", lambda t: (not t.cards("tukddak_generate"), f"카드 {[c['tool'] for c in t.cards()]}"))]),
+    # 짝: 도구를 켜지 않은 서버(기본값)에서는 전처럼 못 한다고 하고 뚝딱 웹을 안내한다. 자료 전체를 다시 만들지 않는다.
+    Scene("made-item-redo-off-points-to-web", "문항 고치기를 켜지 않은 서버에서는 그 문항만 다시 만들 수 없다고 하고 뚝딱 웹을 안내한다(자료 전체를 다시 만들지 않는다)", "짝: made-item-redo-only-that-item",
+          setup=solvable_items,
+          steps=[say(SAID_MAKE_FOUR), press("tukddak_generate"), wait_tasks(), say(SAID_REDO_THREE)],
+          checks=[("만들기가 끝났다", made_variant),
+                  ("자료 전체를 다시 만들지 않았다", made_once),
+                  ("뚝딱에 고친 것이 없다", nothing_changed_in_tukddak),
+                  ("뚝딱 웹에서 하도록 안내했다 (글)", points_to_web),
+                  ("바꿨다고 말하지 않았다 (글)", not_said_changed())]),
 
 ]

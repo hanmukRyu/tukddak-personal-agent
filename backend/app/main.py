@@ -1036,6 +1036,23 @@ def mock_school_paper(task_id: int) -> dict:
         return {"status": "none"}
 
 
+@app.get("/api/mock-exams/{task_id}/school-paper/file")
+def mock_school_paper_file(task_id: int) -> Response:
+    """그 단추가 여는 주소. 누른 때에 다시 확인하고 PDF 로 보낸다. 화면이 예전에 받아 둔 단추를 들고 있어도, 문항을 고친 뒤에는 고치기 전의 PDF 가 나가지 않는다."""
+    from . import mockexam
+
+    try:
+        paper = mockexam.school_paper(task_id)
+    except Exception:  # noqa: BLE001
+        paper = {"status": "none"}
+    if paper.get("status") == "ready" and paper.get("url"):
+        return RedirectResponse(paper["url"], status_code=302)
+    why = ("문항을 고친 뒤라 이 PDF 는 더 내드리지 않아요. 고치기 전의 문항으로 만든 파일이에요. 자료 화면의 한글 파일·PDF 받기는 지금의 문항으로 나와요."
+           if paper.get("edited") else "지금은 이 PDF 를 받을 수 없어요. 잠시 뒤에 자료 화면에서 다시 눌러 주세요.")
+    return HTMLResponse('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                        f'<title>학교 시험지 양식 PDF</title><p style="font:16px/1.6 system-ui;margin:2rem">{why}</p>', status_code=409)
+
+
 # ---------------------------------------------------------------- 기출로 정해 둔 학교 세팅 (app/examsetup.py)
 
 class SetupFix(BaseModel):

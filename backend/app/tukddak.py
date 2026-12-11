@@ -95,6 +95,17 @@ def update(table: str, row_id: str, changes: dict) -> dict:
     return out[0]
 
 
+def update_if(table: str, row_id: str, expect: dict[str, Any], changes: dict) -> dict | None:
+    """한 행을, 읽었을 때의 값이 그대로일 때만 고친다(뚝딱 웹의 조건부 갱신과 같다: id 와 expect 의 칸이 모두 같아야 한다).
+    그 사이 행이 바뀌었거나 없어졌으면 아무것도 고치지 않고 None 을 준다."""
+    params = {"id": f"eq.{row_id}", **{k: ("is.null" if v is None else f"eq.{v}") for k, v in expect.items()}}
+    r = _send("PATCH", f"/rest/v1/{table}", json=changes, params=params, headers={"prefer": "return=representation"})
+    out = _body(r)
+    if r.status_code >= 300 or not isinstance(out, list):
+        raise TukddakError(str((out or {}).get("code") if isinstance(out, dict) else r.status_code), f"뚝딱의 {table} 을(를) 고치지 못했어요", r.status_code)
+    return out[0] if out else None
+
+
 def upsert_pref(key: str, value: Any) -> dict:
     """뚝딱 웹이 저장해 두는 사용자 설정 한 줄을 쓴다(뚝딱 웹과 같은 길: user_id 와 key 가 같으면 값을 바꾼다). 값은 통째로 바뀌므로 읽어서 합친 것을 준다."""
     r = _send("POST", "/rest/v1/user_preferences", json={"user_id": _subject(), "key": key, "value": value}, params={"on_conflict": "user_id,key"},

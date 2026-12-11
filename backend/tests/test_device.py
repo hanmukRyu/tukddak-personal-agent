@@ -37,7 +37,8 @@ def mac_tools() -> list[str]:
 # ---------------------------------------------------------------- 맥을 연결하지 않은 계정은 전과 같다
 
 def test_an_account_without_a_mac_sees_nothing_new():
-    everything = [s.openai_tool() for s in gateway.REGISTRY.values() if not s.internal and not s.name.startswith("mac_")]
+    # 문항 하나만 고치기(tukddak_edit_item)는 켜 둔 서버에서만 보인다(tests/test_itemedit.py). 맥과 관계없이 여기서는 꺼져 있다
+    everything = [s.openai_tool() for s in gateway.REGISTRY.values() if not s.internal and not s.name.startswith("mac_") and s.name != "tukddak_edit_item"]
     assert json.dumps(tools.tool_definitions(), ensure_ascii=False) == json.dumps(everything, ensure_ascii=False)      # 모델에게 주는 목록
     shown = [t["name"] for t in TestClient(main.app).get("/api/status").json()["tools"]]
     assert not [n for n in shown if n.startswith("mac_")]                                                                # 화면에 주는 목록
