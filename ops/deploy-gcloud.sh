@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 개인 비서(뚝딱)를 Cloud Run 에 올린다. 여러 번 돌려도 되고, 이미 있는 것은 그대로 둔다.
+# 개인 비서(뚝딱)를 Cloud Run 에 올린다. setup 은 새 DB 사용자만 만들고 기존 사용자는 바꾸지 않는다.
 #   ops/deploy-gcloud.sh             # 이미지 빌드 → 배포
 #   ops/deploy-gcloud.sh setup       # 처음 한 번: DB 사용자·데이터베이스, 서비스 계정, 비밀값을 만들고 이어서 배포
 #   ops/deploy-gcloud.sh secrets     # 모델 키(뚝딱 에이전트의 비밀값)를 이 서비스 계정이 읽게 한다. 토큰 보관 키와 맡긴 비밀번호를 여는 키가 아직 없으면 이때 만든다
@@ -7,6 +7,8 @@
 #
 # 배포 전 확인: 작업 트리 변경과 이 커밋의 checks.yml 성공을 확인한다(main 푸시 또는 수동 실행).
 # ALLOW_DIRTY=1 은 작업 트리 검사만, SKIP_CHECKS=1 은 CI 검사만 건너뛴다. 빌드는 항상 커밋 스냅샷으로 한다.
+# 스킬의 승인 상태: DEPLOY_CHECK_SCRIPT, DEPLOY_CHECK_STATE, DEPLOY_CHECK_ENV.
+# setup 은 승인 상태가 필수다. 일반 배포도 두 경로를 주면 빌드 전후에 상태 변화를 검사한다.
 #
 # 어디에: 뚝딱 에이전트와 같은 프로젝트·리전의 새 서비스 하나. 기존 서비스는 건드리지 않는다.
 # 무엇이 필요한가: gcloud 로그인, 이 폴더의 .env (LLM_MODEL, LLM_SMALL_MODEL, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY),
@@ -54,6 +56,13 @@ put_secret() {   # put_secret <이름>  (값은 표준 입력으로)
 }
 
 setup() {
+  # 이미 설치됐거나 다른 세션이 설치 중이면 중단한다. 부분 설치 복구는 별도로 판단한다.
+  local users
+  users="$(G sql users list --instance="$INSTANCE" --format='value(name)')"
+  if printf '%s\n' "$users" | grep -qx "$DB_USER"; then
+    echo "DB 사용자 ${DB_USER} 가 이미 있어요. setup 은 암호를 바꾸지 않아요. 부분 설치 복구는 따로 확인해 주세요."
+    exit 1
+  fi
   echo "== 서비스 계정"
   G iam service-accounts describe "$SA" >/dev/null 2>&1 || G iam service-accounts create "$SERVICE" --display-name="뚝딱 개인 비서 (Cloud Run)" >/dev/null
   G projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:${SA}" --role=roles/cloudsql.client --condition=None >/dev/null
@@ -63,11 +72,8 @@ setup() {
   done
   # DB 암호는 새로 만들어 곧바로 Secret Manager 로 보낸다(화면과 파일에 남기지 않는다).
   local pw; pw="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24), end="")')"
-  if G sql users list --instance="$INSTANCE" --format='value(name)' | grep -qx "$DB_USER"; then
-    G sql users set-password "$DB_USER" --instance="$INSTANCE" --password="$pw" >/dev/null
-  else
-    G sql users create "$DB_USER" --instance="$INSTANCE" --password="$pw" >/dev/null
-  fi
+  # 조회 뒤 다른 세션이 먼저 만들었어도 create 가 실패한다. 기존 사용자의 암호는 절대 바꾸지 않는다.
+  G sql users create "$DB_USER" --instance="$INSTANCE" --password="$pw" >/dev/null
   echo "== 비밀값"
   printf 'postgresql+psycopg://%s:%s@/agent?host=/cloudsql/%s' "$DB_USER" "$pw" "$CONN" | put_secret "$S_DB"
   printf 'postgresql://%s:%s@/agent_dbos_sys?host=/cloudsql/%s' "$DB_USER" "$pw" "$CONN" | put_secret "$S_DBOS"
@@ -122,8 +128,27 @@ preflight() {
   python3 ops/check-deploy-ci.py "$repo" "$sha"
 }
 
+check_approved_state() {
+  if [ -z "${DEPLOY_CHECK_SCRIPT:-}${DEPLOY_CHECK_STATE:-}" ]; then
+    if [ "$deploy_mode" = setup ]; then
+      echo "setup 은 DEPLOY_CHECK_SCRIPT 와 DEPLOY_CHECK_STATE 로 첫 설치 승인을 확인해야 해요."
+      exit 1
+    fi
+    return 0
+  fi
+  if [ ! -f "${DEPLOY_CHECK_SCRIPT:-}" ] || [ ! -f "${DEPLOY_CHECK_STATE:-}" ]; then
+    echo "DEPLOY_CHECK_SCRIPT 와 DEPLOY_CHECK_STATE 의 파일을 모두 주어야 해요."
+    exit 1
+  fi
+  local args=(before --env "${DEPLOY_CHECK_ENV:-staging}" --expect-state "$DEPLOY_CHECK_STATE")
+  if [ "$deploy_mode" = setup ]; then args+=(--setup); fi
+  if [ "${DEPLOY_OPEN_LOGIN:-}" = 1 ]; then args+=(--open-login); fi
+  python3 "$DEPLOY_CHECK_SCRIPT" "${args[@]}"
+}
+
 prepare_deployment() {
   preflight
+  check_approved_state
   # 작업 폴더, ignored 파일(.env, .local 등), 이후의 HEAD 변경이 빌드에 섞이지 않게 한다.
   snapshot="$(mktemp -d "${TMPDIR:-/tmp}/tukddak-deploy.XXXXXXXX")"
   trap 'rm -rf -- "$snapshot"' EXIT
@@ -134,6 +159,11 @@ deploy() {
   local tag="$sha" number url secrets envs toss=""
   G secrets describe "$S_TOKEN" >/dev/null 2>&1 || { echo "토큰 보관 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
   G secrets describe "$S_SEAL" >/dev/null 2>&1 || { echo "맡긴 비밀번호를 여는 키가 없어요. 먼저 ops/deploy-gcloud.sh secrets 를 한 번 돌려 주세요."; exit 1; }
+  echo "== 이미지 빌드 (${tag}) · 모델 키: ${DEPLOY_ENV} (${S_OPENAI}, ${S_GEMINI})"
+  G builds submit --tag "${IMAGE}:${tag}" --timeout=1800 "$snapshot" >/dev/null
+  # 빌드하는 동안 다른 세션이 배포했거나 설정 파일이 바뀌었으면 Cloud Run 을 덮지 않는다.
+  check_approved_state
+  # 긴 빌드가 끝나고 재검증한 뒤에 값을 읽는다. 이전에 읽은 값을 재검증 결과와 섞지 않는다.
   # 크레딧 충전(app/credits.py): .env 에 TOSS_CLIENT_KEY 가 없으면 꺼진 채로 올라간다. 테스트 열쇠(test_…)면 비밀 열쇠도 있어야 켜진다.
   # (.env 에 그 줄이 아예 없으면 env_of 의 grep 이 실패한다. set -e 아래에서 스크립트가 말없이 멈추지 않게 || true 를 붙인다.)
   case "$(env_of TOSS_CLIENT_KEY || true)" in
@@ -147,8 +177,6 @@ deploy() {
   # OpenGateway 는 잠시 꺼 둔다. 다시 켜려면 아래 두 줄의 주석을 푼다(주소가 들어가면 앱은 모든 모델을 게이트웨이로 보낸다).
   # secrets="${secrets},LLM_API_KEY=${S_LLM}:latest"
   # envs="${envs}|LLM_BASE_URL=$(env_of LLM_BASE_URL)"
-  echo "== 이미지 빌드 (${tag}) · 모델 키: ${DEPLOY_ENV} (${S_OPENAI}, ${S_GEMINI})"
-  G builds submit --tag "${IMAGE}:${tag}" --timeout=1800 "$snapshot" >/dev/null
   echo "== 배포"
   # --no-cpu-throttling: 답을 보낸 뒤에도 도는 일(기억 정리, 조사 카드, 아침 브리핑)이 멈추지 않게 인스턴스가 떠 있는 동안 CPU 를 준다.
   # --min-instances=0: 아무도 안 쓰면 내려가 비용이 나가지 않는다. --max-instances=1: 스케줄러가 둘이 돌지 않게.
@@ -164,7 +192,8 @@ deploy() {
   echo "소셜 로그인이 돌아오려면 뚝딱 Supabase 의 Redirect URLs 에 위 주소가 들어 있어야 해요."
 }
 
-case "${1:-deploy}" in
+deploy_mode="${1:-deploy}"
+case "$deploy_mode" in
   setup) sha="$(git rev-parse --verify HEAD)"; prepare_deployment; setup; deploy ;;
   secrets) secrets_only ;;
   deploy) sha="$(git rev-parse --verify HEAD)"; prepare_deployment; deploy ;;
