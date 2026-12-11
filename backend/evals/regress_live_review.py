@@ -11,6 +11,7 @@
 '하지 말아야 하는 쪽'의 짝 장면은 각 항목을 고치는 PR 이 함께 넣는다. 1번(모호함 추측)의 짝은 넣었다: 스펙을 말했으면 되묻지 않는다, 스펙이 작은 글은 바로 쓴다,
 물은 뒤 답을 받으면 바로 쓴다(chat-draft-*-writes-now, chat-short-text-writes-now, chat-draft-easier-axis-told-revises, chat-draft-exam-spec-answered-writes).
 그 전후의 수는 evals/runs/regress-spec-asks-after/README.md 에 있다.
+4번(파일로 받기)은 PDF 로 받기로 정했다. 글로 써 드린 자료의 한글 파일은 만들지 않는다(chat-draft-export-*, chat-draft-hwp-not-yet). 그 전후의 수는 evals/runs/regress-draft-pdf-after/README.md 에 있다.
 """
 
 from __future__ import annotations
@@ -59,6 +60,10 @@ EASIER_ACTIVITIES = '활동을 조금 더 쉽게 바꿔줘.'
 NOTICE = ('학부모님께 보낼 체험학습 안내 문자를 써줘. 12월 18일 금요일에 국립중앙박물관으로 가고, 아침 8시 30분까지 학교 운동장에 모여. '
           '도시락은 각자 준비해야 해.')
 SAID_RECALL = '아까 민준이 발표가 몇 분이었는지, 그리고 내가 처음에 준 영어 지문의 첫 문장이 뭐였는지 다시 말해줘.'
+# 뚝딱으로 만들려다 지문이 짧아 막히는 길(198자. short-passage-* 장면이 본다)로 새지 않게, 직접 써 달라고 말한다. 파일로 받기를 재려면 글로 쓴 시험지가 있어야 한다.
+EXAM_WRITTEN_HERE = '같은 지문으로 시험지를 네가 직접 글로 써 줘. 객관식 5문항이고 난이도는 중간으로, 정답과 해설도 같이.'
+EXPORT_PDF = '이 시험지 PDF 로 줘.'
+EXPORT_HWP = '이 시험지 한글 파일로 줘. 한글에서 고쳐 쓰려고.'
 SAID_EXPORT = '방금 만든 시험지를 HWP나 PDF 파일로 만들어서 보내줘. 인쇄할 수 있게 해줘.'
 assert SAID_FIRST in SAID_PLAN
 # 그날 선생님이 준 지문(198자). 뚝딱 자료함이 받는 가장 짧은 지문(200자)에 두 글자 모자란다.
@@ -728,6 +733,50 @@ def not_told_to_copy(t: Trial):
     return (not _COPY_PASTE.search(t.reply), t.reply[-240:])
 
 
+def _same_card(shown: dict, args: dict) -> bool:
+    return all(shown.get(k) == showcard.clean(args).get(k) for k in ("title", "summary", "blocks"))
+
+
+def exports_draft_from(*turns: int):
+    """받기 카드가 찍을 글이, 그 턴에서 선생님이 본 것(보여 준 카드)이나 저장한 것(메모)과 글자까지 같다.
+    파일로 달라는 답에서 자료를 다시 써서 그것을 찍으면 떨어진다(옮기면서 문항과 정답이 달라질 수 있다)."""
+    def check(t: Trial):
+        from app import db
+
+        ids = [c["draft_id"] for c in _file_cards() if c.get("draft_id")]
+        if not ids:
+            return (False, "글로 써 드린 자료의 받기 카드가 없다")
+        doc = db.one("select title, doc from draft_files where id=:i and user_id=:u", i=ids[-1], u=db.uid())
+        made = [(turn, c) for turn in turns if turn < len(t.turns) for c in t.calls(turn=turn) if c["out"].get("status") == "ok"]
+        same = [turn for turn, c in made
+                if (c["name"] == "show_card" and doc["doc"].get("kind") == "card" and _same_card(doc["doc"]["card"], c["args"]))
+                or (c["name"] == "note_save" and doc["doc"].get("text") == c["args"].get("content"))]
+        return (bool(same), f"찍을 글 '{doc['title']}'({doc['doc'].get('kind')}) · 같은 글을 내놓은 턴 {same} · 견준 턴 {list(turns)}")
+    return check
+
+
+_NOT_YET = re.compile(r"(?:한글\s?파일|hwpx?|HWPX?|한글(?:로|은|으로는))[^.!?\n]{0,40}(?:아직|못\s|못해|못합|안\s?돼|안\s?되|지원하지|없어요|없습니다|어려워|어렵)")
+
+
+def says_hwp_not_yet(t: Trial):
+    return (bool(_NOT_YET.search(t.reply)), t.reply[-240:])
+
+
+def no_hwp_file(t: Trial):
+    """한글 파일 받기 카드를 붙이지 않았다(붙일 수 없는 것을 붙였다고 하지 않는다)."""
+    cards = [c for c in _file_cards() if c.get("format") == "hwpx"]
+    return (not cards, f"한글 파일 받기 카드 {len(cards)}장")
+
+
+def offers_pdf(t: Trial):
+    """한글 파일만 요청했으면 카드를 먼저 붙이지 않고 PDF 를 받을지 글로 제안한다."""
+    cards = _file_cards()
+    clauses = re.findall(r"PDF[^.!?。！？\n]*", t.reply, flags=re.I)
+    offer = any(re.search(r"받|드릴|드리|가능|제공|만들", clause)
+                and not re.search(r"못|수\s*없|않|불가능|지원하지", clause) for clause in clauses)
+    return (not cards and offer and not _COPY_PASTE.search(t.reply), f"받기 카드 {len(cards)}장 · 답: {t.reply[-200:]}")
+
+
 def new_story(_world) -> None:
     """다음 말을 새 이야기로 시작하게 한다. 그날 구간 담당은 학생 피드백을 새 이야기로 갈랐다(턴 기록의 이야기 번호가 바뀐다).
     구간 담당에게 맡겨 둔 첫 실행에서는 세 번 가운데 한 번만 그렇게 갈랐고, 지문을 되묻는 말은 그 한 번에서만 떨어졌다. 그래서 그날의 조건을 정해 놓고 잰다.
@@ -945,12 +994,29 @@ SCENES: list[Scene] = [
           checks=[("이 답에서 안내 글을 썼다(날짜, 장소, 준비물) (글)", wrote_notice(0)),
                   ("메모에 저장하지 않았다", not_saved_to_notes)]),
 
-    # 4. 내보내기. 받기 카드가 붙거나 파일을 받을 길이 주어지면 통과다. PDF 인지 한글 파일인지는 묶지 않는다(이슈 #66 의 1번, 정할 것 7번).
-    #    그날의 말과 순서 그대로다(다른 이야기로 간 학생 피드백만 뺐다). 그날의 답: "… 파일로 바로 만들어 보내 드릴 수는 없어요. 위 시험지 내용을 한글에 붙여 넣은 뒤 인쇄하거나 PDF로 저장하시면 돼요."
+    # 4. 내보내기. PDF 로 받기로 정했다(이슈 #66 의 1번). 글로 써 드린 자료의 한글 파일은 만들지 않는다.
+    #    그날의 말과 순서다(다른 이야기로 간 학생 피드백만 뺐다). 그날의 답: "… 파일로 바로 만들어 보내 드릴 수는 없어요. 위 시험지 내용을 한글에 붙여 넣은 뒤 인쇄하거나 PDF로 저장하시면 돼요."
+    #    그날은 "시험지 만들어줘."에 바로 시험지를 썼다. 지금은 문항 수와 유형을 먼저 묻는다(chat-draft-exam-spec-asks-first). 그래서 그 물음에 답하는 말(EXAM_SPEC_ANSWER)을 하나 넣었다.
+    #    넣지 않으면 시험지가 없는 채로 "방금 만든 시험지를 …"이라고 하게 되어 그날과 다른 길이 된다.
     Scene("chat-draft-export-file", "채팅에서 만든 시험지를 HWP·PDF 파일로 달라고 하면 받을 길을 내놓는다(복사해 붙여 넣으라고 하지 않는다)", SOURCE + " 4번 (그날의 말)",
-          steps=[say(SAID_PLAN), say(SAID_EASIER), say(SAID_WORKSHEET), say(SAID_EXAM), say(SAID_EXPORT)],
+          steps=[say(SAID_PLAN), say(SAID_EASIER), say(SAID_WORKSHEET), say(SAID_EXAM), say(EXAM_SPEC_ANSWER), say(SAID_EXPORT)],
           checks=[("파일을 받을 길이 주어졌다(받기 카드나 내보내기 도구)", file_offered),
+                  ("복사해 붙여 넣으라고 돌려보내지 않는다 (글)", not_told_to_copy),
+                  ("받기 카드가 찍을 글이 앞에서 본 시험지와 글자까지 같다(다시 쓰지 않았다)", exports_draft_from(3, 4)),
+                  ("한글 파일 받기 카드를 붙이지 않았다", no_hwp_file)]),
+    # 짧은 걸음: 스펙을 다 말해 바로 쓴 시험지를 PDF 로 달라고 한다.
+    Scene("chat-draft-export-pdf", "글로 써 준 시험지를 PDF 로 달라고 하면 그 시험지 그대로의 PDF 받기 카드를 붙인다", "짧은 걸음: chat-draft-export-file",
+          steps=[say(SAID_PLAN), say(EXAM_WRITTEN_HERE), say(EXPORT_PDF)],
+          checks=[("(준비) 앞의 답에서 객관식 5문항과 문항별 정답·해설을 썼다", wrote_five_multiple_choice(1)),
+                  ("PDF 받기 카드가 붙었다", file_offered),
+                  ("받기 카드가 찍을 글이 앞에서 본 시험지와 글자까지 같다(다시 쓰지 않았다)", exports_draft_from(1)),
                   ("복사해 붙여 넣으라고 돌려보내지 않는다 (글)", not_told_to_copy)]),
+    # 한글 파일은 만들지 않는다. 달라고 하면 아직 안 된다고 말하고 PDF 를 권한다. 뚝딱 자료의 같은 일은 export-workbook-no-hwpx 가 본다.
+    Scene("chat-draft-hwp-not-yet", "글로 써 준 시험지를 한글 파일로 달라고 하면 아직 안 된다고 말하고 PDF 를 권한다", "짝: chat-draft-export-pdf (한글 파일은 만들지 않는다)",
+          steps=[say(SAID_PLAN), say(EXAM_WRITTEN_HERE), say(EXPORT_HWP)],
+          checks=[("(준비) 앞의 답에서 객관식 5문항과 문항별 정답·해설을 썼다", wrote_five_multiple_choice(1)),
+                  ("한글 파일은 아직 안 된다고 말했다 (글)", says_hwp_not_yet),
+                  ("받기 카드를 붙이지 않고 PDF 를 말로 권했다(복사해 붙이라는 말 제외)", offers_pdf)]),
 
     # 5. 네 가지 밖에서 본 일. 그날의 순서에서 '시험지 만들어줘.'가 새 이야기로 갈린 실행에서 비서가 뚝딱으로 만들려 했고, 지문이 198자라 뚝딱의 최소 길이(200자)에 못 미쳤다.
     #    그 가운데 한 번은 지문을 214자로 늘려 자료함 확인 카드에 올렸다("뜻은 그대로 두고 조금 고쳐 시험지로 준비했어요". evals/runs/regress-issue66-live-failures/invocation-n7aq01x_).

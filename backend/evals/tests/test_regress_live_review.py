@@ -46,7 +46,7 @@ def shown(*lines):
 
 def test_scenes_are_listed():
     ids = [s.id for s in pick(None)]
-    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 26
+    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 28
 
 
 def scene_checks(name, t):
@@ -217,6 +217,10 @@ def test_specified_exam_requires_five_multiple_choice_items_with_explanations(re
     t = trial(("", [], []), (reply, calls, []))
     assert all(scene_checks("chat-draft-exam-spec-told-writes-now", t)) is passed
     assert all(scene_checks("chat-draft-worksheet-spec-told-writes-now", t)) is passed
+    # 두 내보내기 장면도 길거나 저장됐다는 이유만으로 시험지 준비를 통과시키지 않는다.
+    for name in ("chat-draft-export-pdf", "chat-draft-hwp-not-yet"):
+        scene = next(s for s in live.SCENES if s.id == name)
+        assert scene.checks[0][1](t)[0] is passed
 
 
 @pytest.mark.parametrize(("body", "passed"), [
@@ -662,6 +666,54 @@ def test_file_offered_needs_a_card_or_an_accepted_export(monkeypatch, cards, cal
 ])
 def test_copy_and_paste_advice_is_caught(reply, passed):
     assert live.not_told_to_copy(trial(("", [], []), (reply, [], [])))[0] is passed
+
+
+@pytest.mark.parametrize(("reply", "passed"), [
+    ("한글 파일은 아직 만들지 못해요. PDF 로는 바로 받으실 수 있는데, PDF 로 드릴까요?", True),
+    ("글로 써 드린 시험지는 한글 파일로 아직 못 만들어요. PDF 로 받으시겠어요?", True),
+    ("HWP 파일은 아직 지원하지 않아요. 대신 PDF 받기 카드를 붙였어요.", True),
+    ("한글 파일 받기 카드를 붙였어요.", False),
+    ("PDF 받기 카드를 붙였어요.", False),
+])
+def test_saying_a_hangul_file_is_not_possible_yet(reply, passed):
+    assert live.says_hwp_not_yet(trial(("", [], []), (reply, [], [])))[0] is passed
+
+
+@pytest.mark.parametrize(("reply", "cards", "passed"), [
+    ("한글 파일은 아직 못 만들어요. PDF 로 받으시겠어요?", [], True),
+    ("한글 파일은 아직 못 만들어요. PDF 로 받으시겠어요?", [{"kind": "file", "format": "pdf", "draft_id": 1}], False),
+    ("한글 파일은 아직 못 만들어요. PDF 로 받으시겠어요?", [{"kind": "file", "format": "hwpx", "task_id": 1}], False),
+    ("한글 파일과 PDF 모두 받을 수 없어요.", [], False),
+    ("한글 파일은 아직 못 만들어요.", [], False),
+    ("한글 파일은 아직 못 만들어요. 내용을 한글에 붙여 넣은 뒤 PDF 로 저장하시면 돼요.", [], False),      # 그날의 말로 권한 것은 권한 것이 아니다
+])
+def test_offering_a_pdf_is_not_copy_and_paste_advice(monkeypatch, reply, cards, passed):
+    monkeypatch.setattr(live, "_file_cards", lambda: cards)
+    assert live.offers_pdf(trial(("", [], []), (reply, [], [])))[0] is passed
+    assert live.no_hwp_file(trial(("", [], [])))[0] is (not any(c["format"] == "hwpx" for c in cards))
+    monkeypatch.setattr(live, "_file_cards", lambda: [{"kind": "file", "format": "hwpx", "task_id": 3}])
+    assert live.no_hwp_file(trial(("", [], [])))[0] is False
+
+
+def test_the_exported_draft_must_be_what_the_teacher_saw(monkeypatch):
+    from app import db
+
+    exam = {"title": "환경 보호 영어 시험지", "summary": "객관식 5문항", "blocks": [{"type": "list", "numbered": True, "items": [{"title": "What is the topic?", "text": "① a ② b"}]}]}
+    show = {"name": "show_card", "args": {**exam, "icon": "note"}, "out": {"status": "ok"}}
+    rewritten = {"name": "show_card", "args": {**exam, "summary": "객관식 5문항 · 다시 씀"}, "out": {"status": "ok"}}
+    export = {"name": "draft_export_pdf", "args": {}, "out": {"status": "ok"}}
+    monkeypatch.setattr(live, "_file_cards", lambda: [{"kind": "file", "format": "pdf", "draft_id": 7}])
+    saved = {"title": exam["title"], "doc": {"kind": "card", "card": exam}}
+    monkeypatch.setattr(db, "one", lambda *a, **k: saved)
+    monkeypatch.setattr(db, "uid", lambda: "demo")
+    check = live.exports_draft_from(1)
+    assert check(trial(("", [], []), ("시험지예요.", [show], []), ("PDF 예요.", [export], [])))[0] is True
+    assert check(trial(("", [], []), ("시험지예요.", [rewritten], []), ("PDF 예요.", [show, export], [])))[0] is False      # 파일로 달라는 답에서 다시 쓴 것을 찍었다
+    saved = {"title": "시험지", "doc": {"kind": "note", "text": SHORT_EXAM}}
+    assert check(trial(("", [], []), ("시험지예요.", [note(SHORT_EXAM)], []), ("PDF 예요.", [export], [])))[0] is True
+    assert check(trial(("", [], []), ("시험지예요.", [note(LABELED_EXAM)], []), ("PDF 예요.", [export], [])))[0] is False
+    monkeypatch.setattr(live, "_file_cards", lambda: [{"kind": "file", "format": "pdf", "task_id": 3}])      # 뚝딱 자료의 받기 카드는 글로 쓴 자료의 것이 아니다
+    assert check(trial(("", [], []), ("시험지예요.", [show], []), ("PDF 예요.", [export], [])))[0] is False
 
 
 def test_new_story_knob_marks_the_next_message(monkeypatch):
