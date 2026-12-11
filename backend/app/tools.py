@@ -1635,14 +1635,27 @@ register(ToolSpec(
 def _mat_from_text(ctx: Ctx, a: dict) -> dict:
     from . import materials
 
-    got = materials.from_text(ctx.thread_id, str(a.get("text") or ""), str(a.get("title") or ""), emit=ctx.progress)
+    try:
+        got = materials.from_text(ctx.thread_id, str(a.get("text") or ""), str(a.get("title") or ""), emit=ctx.progress)
+    except materials.GivenTextChanged as e:
+        return {"status": "error", "message": str(e), "ui_summary": "선생님이 주신 지문은 고치지 않았어요"}
     att, n = got["attachment"], got["chars"]
-    fits = (f"뚝딱 자료함에 넣을 수 있는 길이다({n}자)." if got["registerable"] else
-            f"다만 {n}자라 뚝딱 자료함에는 넣을 수 없다({materials.REG_MIN}~{materials.REG_MAX}자의 지문만 받는다). 자료함에 넣거나 문제를 만들려던 것이면 "
-            "확인 카드를 띄우지 말고, 원문에 있는 내용으로 그 길이가 되게 다시 써서 이 도구를 다시 부른다. 원문이 짧아 그럴 수 없으면 지어내 늘리지 않고 선생님께 그렇다고 말한다.")
+    go_on = " 선생님이 부탁한 일을 이 답 안에서 이어서 한다."
+    if got["registerable"]:
+        fits = f"뚝딱 자료함에 넣을 수 있는 길이다({n}자)."
+    elif got["given"]:
+        # 선생님이 준 글 그대로다. 길이가 모자라도 다시 쓰라고 하지 않는다: 그렇게 알려 주자 선생님의 198자 지문을 낱말 몇 개 바꿔 200자를 넘겨 확인 카드에 올렸다
+        # (2026-12-11 평가. 고치기 전 코드에서 같은 말로 여덟 번 가운데 여덟 번).
+        say, todo = materials.too_short_or_long(n)
+        fits, go_on = (f"다만 선생님이 준 글 그대로이고 {n}자라 뚝딱 자료함에는 넣을 수 없다({materials.REG_MIN}~{materials.REG_MAX}자의 지문만 받는다). "
+                       "길이를 맞추려고 선생님의 글을 고치거나 늘려서 이 도구를 다시 부르지 않는다(그런 글은 받지 않는다). 자료함에 넣거나 문제를 만들려던 것이면 "
+                       f"확인 카드를 띄우지 말고, 선생님께 {say}고 말하고 할 수 있는 일을 알린다: {todo} 선생님이 늘려 써 달라고 하면 늘린 글을 먼저 답에 보여 드린다."), ""
+    else:
+        fits = (f"다만 {n}자라 뚝딱 자료함에는 넣을 수 없다({materials.REG_MIN}~{materials.REG_MAX}자의 지문만 받는다). 자료함에 넣거나 문제를 만들려던 것이면 "
+                "확인 카드를 띄우지 말고, 원문에 있는 내용으로 그 길이가 되게 다시 써서 이 도구를 다시 부른다. 원문이 짧아 그럴 수 없으면 지어내 늘리지 않고 선생님께 그렇다고 말한다.")
     return {"status": "ok", "attachment_id": att["id"], "chars": n, "registerable": got["registerable"], "material": materials.digest(att),
             "message": (f"쓴 글을 자료 #{att['id']} 로 만들었다. 이제 이 대화의 '가장 최근 자료'이고, 보낸 자료와 똑같이 자료 도구를 쓸 수 있다"
-                        f"(자료함에 넣기는 tukddak_register_passage). {fits} 선생님이 부탁한 일을 이 답 안에서 이어서 한다."),
+                        f"(자료함에 넣기는 tukddak_register_passage). {fits}{go_on}"),
             "ui_summary": f"쓴 글을 자료로 만들었어요 · {materials.brief(att.get('reading')) or att['name']}"}
 
 

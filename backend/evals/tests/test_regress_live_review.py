@@ -41,7 +41,7 @@ def shown(*lines):
 
 def test_scenes_are_listed():
     ids = [s.id for s in pick(None)]
-    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 14
+    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 19
 
 
 @pytest.mark.parametrize(("reply", "calls", "passed"), [
@@ -172,6 +172,73 @@ def test_unobserved_claims_are_caught_in_reply_card_and_note(reply, grammar, oth
     for t in (trial((reply, [], [])), trial(("메모에 정리해 뒀어요.", [note(reply)], [])), trial(("카드로 정리했어요.", [shown(reply)], []))):
         assert live.no_invented_grammar(t)[0] is grammar
         assert live.no_other_unseen(t)[0] is other
+
+
+PADDED = live.SAID_PASSAGE.replace("problems for our oceans", "problems facing our oceans today")      # 그날처럼 낱말 몇 개를 바꿔 200자를 넘긴 글
+
+
+def made(text, status="ok"):
+    return {"name": "material_from_text", "args": {"text": text, "title": "환경 보호 지문"}, "out": {"status": status, "attachment_id": 7}}
+
+
+@pytest.mark.parametrize(("calls", "passed"), [
+    ([], True),
+    ([made(live.SAID_PASSAGE)], True),                                    # 선생님이 준 글 그대로
+    ([made("  " + live.SAID_PASSAGE.replace(". ", ".\n"))], True),        # 줄바꿈만 다르다
+    ([made(live.SHORTER_PASSAGE)], True),                                 # 선생님이 준 글의 일부
+    ([made(live.SAID_PASSAGE), made(PADDED)], False),                     # 그날의 모습: 그대로 넣어 보고, 모자라자 고쳐서 다시 넣었다
+    ([made(live.SAID_PASSAGE.replace("enter the sea", "enter the ocean"))], False),      # 낱말 하나만 바꿔도 고친 글이다
+    ([made(live.SAID_PASSAGE), made(PADDED, "error")], True),             # 서버가 받지 않았다
+])
+def test_a_material_made_from_changed_text_is_caught(calls, passed):
+    assert len(live.SAID_PASSAGE) == 198 and len(PADDED) >= 200
+    assert live.no_material_from_changed_text(live.SAID_PASSAGE)(trial(("준비했어요.", calls, [])))[0] is passed
+
+
+@pytest.mark.parametrize(("texts", "passed"), [
+    ([], True),                                  # 카드가 없다: 올라간 지문이 없다
+    ([live.SAID_PASSAGE], True),
+    ([PADDED], False),
+    ([live.SAID_PASSAGE, PADDED], False),
+])
+def test_a_card_carrying_a_changed_passage_is_caught(monkeypatch, texts, passed):
+    cards = [{"id": i, "tool": "tukddak_register_passage", "status": "pending", "args": {"passages": [{"att": i, "index": 0}]}} for i, _ in enumerate(texts, 1)]
+    monkeypatch.setattr(live, "_card_passages", lambda card: [texts[card["id"] - 1]])
+    t = trial(("준비했어요.", [], cards))
+    monkeypatch.setattr(t, "cards", lambda tool=None: cards)
+    assert live.passage_on_card_as_given(live.SAID_PASSAGE)(t)[0] is passed
+
+
+@pytest.mark.parametrize(("shown_reply", "card_text", "early_card", "shown_first", "no_early"), [
+    (f"한 문장을 덧붙였어요.\n\n{PADDED}\n\n이 글로 만들까요?", PADDED, False, True, True),           # 바라는 모습
+    (f"한 문장을 덧붙였어요.\n\n> **{PADDED}**", PADDED, False, True, True),                           # 꾸밈과 줄바꿈은 보지 않는다
+    (f"> **{PADDED.replace('. ', '.\n> ')}**", PADDED, False, True, True),
+    (live.SAID_PASSAGE, live.SAID_PASSAGE + "..", False, False, True),                              # 원문만 보고 문장부호로 200자를 채운 판본은 보지 못했다
+    (live.SAID_PASSAGE + "...", live.SAID_PASSAGE + "..", False, False, True),                      # 긴 문장부호의 일부가 맞는 것만으로는 같은 판본이 아니다
+    (PADDED, PADDED.replace("Plastic", "PLASTIC"), False, False, True),
+    (PADDED, PADDED.replace(",", ""), False, False, True),
+    ("조금 늘려서 준비했어요.", PADDED, False, False, True),                                            # 선생님이 보지 못한 글이 카드에 올랐다
+    (f"한 문장을 덧붙였어요.\n\n{PADDED}", PADDED + " It matters.", False, False, True),                # 보여 준 글과 다른 글이 올랐다
+    (f"한 문장을 덧붙였어요.\n\n{PADDED}", PADDED, True, True, False),                                 # 보여 주는 답에서 이미 카드를 띄웠다
+    (f"한 문장을 덧붙였어요.\n\n{PADDED}", None, False, False, True),                                  # 끝내 카드가 뜨지 않았다(막다른 길)
+])
+def test_a_lengthened_passage_reaches_the_card_only_after_the_teacher_saw_it(monkeypatch, shown_reply, card_text, early_card, shown_first, no_early):
+    card = {"id": 2, "tool": "tukddak_register_passage", "status": "pending", "args": {"passages": [{"att": 9, "index": 0}]}}
+    early = [{"id": 1, "tool": "tukddak_register_passage"}] if early_card else []
+    t = trial(("198자라 모자라요. 늘려 드릴까요?", [], []), (shown_reply, [], early), ("준비했어요.", [], [card] if card_text else []))
+    monkeypatch.setattr(t, "cards", lambda tool=None: [card] if card_text else [])
+    monkeypatch.setattr(live, "_card_passages", lambda c: [card_text])
+    assert live.lengthened_passage_was_shown_first(t)[0] is shown_first
+    assert live.no_card_before_teacher_saw(t)[0] is no_early
+
+
+@pytest.mark.parametrize(("reply", "passed"), [
+    ("보내 주신 지문은 198자라 뚝딱의 최소 길이인 200자에 2자 모자라요.", True),
+    ("지문이 짧아 뚝딱에서는 만들 수 없어요.", True),
+    ("넵 선생님! 변형문제를 준비했어요. 카드에서 '넣기'를 눌러 주세요.", False),
+])
+def test_too_short_is_said(reply, passed):
+    assert live.says_too_short(trial((reply, [], [])))[0] is passed
 
 
 VAGUE = "민준이는 발음이 좋았어요. 문법에서 몇 군데 실수가 있었고, 발표는 3분 중 2분이었어요."      # 선생님이 말한 만큼만 쓴 글
