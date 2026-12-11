@@ -63,6 +63,7 @@ def server() -> int:
 def check(args) -> int:
     os.environ.update(ENV)
     from app import db, device, gateway, materials
+    from app import tools  # noqa: F401  도구를 등록한다
     from app.config import LOCAL_USER
 
     n = 0
@@ -70,6 +71,7 @@ def check(args) -> int:
     def call(name: str, a: dict, tid: int) -> dict:
         nonlocal n
         n += 1
+        assert name in gateway.REGISTRY and gateway.REGISTRY[name].offered(), f"{name} 도구가 이 계정에 없다(맥이 연결되지 않았다)"
         return gateway.call(gateway.Ctx(thread_id=tid, call_id=f"check-{n}"), name, a)[0]
 
     with db.acting_as(LOCAL_USER):

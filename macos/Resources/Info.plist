@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ko</string>
+	<key>CFBundleDisplayName</key>
+	<string>뚝딱 조교</string>
+	<key>CFBundleExecutable</key>
+	<string>TukddakMac</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.tukddak.jogyo.mac</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>뚝딱 조교</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>뚝딱 조교가 선생님의 일정을 읽고, 부탁하신 일정을 넣고 고치려면 캘린더 접근이 필요해요.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>뚝딱 조교가 선생님의 일정을 읽고, 부탁하신 일정을 넣고 고치려면 캘린더 접근이 필요해요.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>뚝딱 조교가 메모 앱에서 선생님이 부탁하신 메모를 찾고 읽으려면 메모 앱 제어가 필요해요.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>설정에서 허락하신 폴더 안의 파일을 찾고 읽을 때 써요.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>설정에서 허락하신 폴더 안의 파일을 찾고 읽을 때 써요.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>받은 자료를 다운로드 폴더에 두고, 설정에서 허락하신 폴더 안의 파일을 찾고 읽을 때 써요.</string>
+</dict>
+</plist>
