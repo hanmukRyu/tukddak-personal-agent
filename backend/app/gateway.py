@@ -39,6 +39,7 @@ class Ctx:
     turn_ui: list[dict] = field(default_factory=list)   # 이번 답에서 앞서 부른 도구의 화면 이벤트(아직 메시지로 적히지 않았다). 같은 답에서 보여 준 카드를 파일로 줄 때 읽는다
     privacy_revision: int | None = None
     note_context_ids: set[int] = field(default_factory=set)
+    turn_text: str = ""      # 파일 도구가 실행되기 전에 이 답에서 이미 보여 준 본문
 
 
 @dataclass

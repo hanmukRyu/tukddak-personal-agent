@@ -12,7 +12,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from app import agent, db, draftfile, export, gateway, main, materials
+from app import agent, db, draftfile, export, gateway, main, materials, memory, starter
 from app.llm import LLMResult, ToolCall
 from tests.conftest import new_thread
 from tests.test_export import chromium
@@ -117,6 +117,20 @@ def test_the_title_picks_the_card_even_when_another_was_shown_later(clean):
     assert draft(tool["card"]["draft_id"])["doc"]["card"]["title"] == "환경 보호 워크시트"
 
 
+@pytest.mark.parametrize("selector", ["", "  ", "환경 보호 영어"])
+def test_an_empty_or_ambiguous_title_does_not_select_a_card(clean, selector):
+    tid = new_thread()
+    say(clean, tid, "시험지", call("show_card", **EXAM), LLMResult("시험지예요."))
+    worksheet = {**WORKSHEET, "title": "환경 보호 영어 워크시트"}
+    say(clean, tid, "워크시트", call("show_card", **worksheet), LLMResult("워크시트예요."))
+    out, result = gateway.call(gateway.Ctx(tid), "draft_export_pdf", {"card_title": selector})
+    assert out["status"] == "error" and not result.get("card")
+    assert EXAM["title"] in out["message"] and worksheet["title"] in out["message"]
+    assert not db.one("select id from draft_files")
+    result, _ = gateway.call(gateway.Ctx(tid), "draft_export_pdf", {"card_title": "영어 시험지"})
+    assert result["status"] == "ok" and result["title"] == EXAM["title"]
+
+
 def test_a_card_shown_in_the_same_answer_can_be_exported(clean):
     """"시험지 만들어서 PDF 로 줘": 카드가 아직 메시지로 적히지 않았을 때다."""
     tid = new_thread()
@@ -149,6 +163,18 @@ def test_a_pdf_prefers_the_latest_long_answer_to_an_older_card(clean):
     [tool] = tool_events(say(clean, tid, "PDF 로", call("draft_export_pdf"), LLMResult("네.")))
     row = draft(tool["card"]["draft_id"])
     assert row["doc"] == {"kind": "note", "text": letter} and row["title"] == "체험학습 안내"
+
+
+def test_an_already_displayed_answer_in_this_turn_can_be_exported(clean):
+    tid = new_thread()
+    say(clean, tid, "시험지", call("show_card", **EXAM), LLMResult("시험지예요."))
+    latest = "# 체험학습 안내\n\n" + PASSAGE * 3
+    events = say(clean, tid, "안내문을 써서 PDF 로 줘",
+                 LLMResult(latest + "\n[[mem:123]]", [ToolCall("", "draft_export_pdf", {})]), LLMResult("네."))
+    [tool] = tool_events(events)
+    saved = draft(tool["card"]["draft_id"])
+    assert saved["doc"] == {"kind": "note", "text": latest}
+    assert saved["source"] == {} and saved["title"] == "체험학습 안내"
 
 
 def test_nothing_to_export_and_wrong_titles_come_back_as_things_to_fix(clean):
@@ -195,21 +221,24 @@ def test_a_closed_or_private_story_is_not_searched_from_another_story(clean):
     assert tool["status"] == "ok"      # 그 이야기 안에서는 받는다
 
 
-@pytest.mark.parametrize("selection", ["title", "default", "miss", "body", "note"])
+@pytest.mark.parametrize("selection", ["title", "default", "miss", "body", "note", "note_id"])
 @pytest.mark.parametrize("tainted", [False, True])
 def test_a_draft_export_keeps_the_title_sources_trust_mark(clean, selection, tainted):
     old, now = new_thread(), new_thread()
     if selection == "body":
         title = "체험학습 안내"
         say(clean, old, "안내문", LLMResult(f"# {title}\n\n" + PASSAGE * 3))
-    elif selection == "note":
+    elif selection in ("note", "note_id"):
         title = "메모 제목"
-        say(clean, old, "메모", call("note_save", title=title, content=NOTE), LLMResult("저장했어요."))
+        [tool] = tool_events(say(clean, old, "메모", call("note_save", title=title, content=NOTE), LLMResult("저장했어요.")))
+        note_id = tool["card"]["note_id"]
     else:
         title = EXAM["title"]
         say(clean, old, "시험지", call("show_card", **EXAM), LLMResult("시험지예요."))
     db.q("update threads set tainted=:v where id=:t", v=tainted, t=old)
     args = {"card_title": title} if selection == "title" else {"card_title": "다른 자료"} if selection == "miss" else {}
+    if selection == "note_id":
+        args = {"note_id": note_id}
     ctx = gateway.Ctx(now)
     out, _ = gateway.call(ctx, "draft_export_pdf", args)
     assert out["status"] == ("error" if selection == "miss" else "ok")
@@ -219,6 +248,81 @@ def test_a_draft_export_keeps_the_title_sources_trust_mark(clean, selection, tai
     assert db.one("select tainted from threads where id=:t", t=now)["tainted"] is tainted
     memory = gateway.REGISTRY["memory_remember"]
     assert gateway.effective_tier(memory, ctx.tainted) == ("T2" if tainted else "T1")
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_forgotten_notes_cannot_be_exported(clean, explicit):
+    source, reader = new_thread(), new_thread()
+    [tool] = tool_events(say(clean, source, "메모", call("note_save", title="개별 기록", content=NOTE), LLMResult("저장했어요.")))
+    note_id = tool["card"]["note_id"]
+    memory.forget([], "이 이야기에서 저장한 내용을 다른 이야기에서 참고하지 마", source)
+    assert db.one("select context_hidden from notes where id=:i", i=note_id)["context_hidden"]
+    out, tool = gateway.call(gateway.Ctx(reader), "draft_export_pdf", {"note_id": note_id} if explicit else {})
+    assert out["status"] == "error" and "개별 기록" not in out["message"] and not tool.get("card")
+    assert not db.one("select id from draft_files")
+
+
+@pytest.mark.parametrize("reason", ["stale_revision", "closed_thread", "hidden_context"])
+def test_do_not_snapshot_from_a_context_that_lost_visibility(clean, reason):
+    source, reader, noted = new_thread(), new_thread(), new_thread()
+    say(clean, source, "시험지", call("show_card", **EXAM), LLMResult("시험지예요."))
+    ctx = gateway.Ctx(reader, privacy_revision=starter.privacy_state()["starter_revision"])
+    if reason == "closed_thread":
+        db.q("update threads set closed=true where id=:t", t=reader)
+    else:
+        [saved] = tool_events(say(clean, noted, "메모", call("note_save", title="개별 기록", content=NOTE), LLMResult("저장했어요.")))
+        memory.forget([], "이 이야기를 다른 대화에서 참고하지 마", noted)
+        if reason == "hidden_context":
+            ctx.privacy_revision = starter.privacy_state()["starter_revision"]
+            ctx.note_context_ids.add(saved["card"]["note_id"])
+    out, _ = gateway.call(ctx, "draft_export_pdf", {"card_title": EXAM["title"]})
+    assert out["status"] == "error" and EXAM["title"] not in out["message"]
+    assert not db.one("select id from draft_files")
+
+
+@pytest.mark.parametrize("selection", ["title", "body", "miss"])
+def test_model_output_inherits_only_the_note_ancestry_it_reads(clean, selection):
+    source, reader = new_thread(), new_thread()
+    note_ids = []
+    for i, card in enumerate((EXAM, WORKSHEET)):
+        row = db.one("insert into notes (user_id,title,content) values ('demo',:title,'본문') returning id", title=f"메모 {i}")
+        note_ids.append(row["id"])
+        body = f"# {card['title']}\n\n" + PASSAGE * 3 if selection == "body" else "자료예요."
+        cards = [] if selection == "body" else [{"status": "ok", "card": {"kind": "show", **card}}]
+        db.q("insert into messages (thread_id,role,content,meta) values (:t,'assistant',:c,cast(:m as jsonb))",
+             t=source, c=body, m=db.jsonb({"note_context_ids": [row["id"]], "tools": cards}))
+    ctx = gateway.Ctx(reader)
+    args = {"card_title": EXAM["title"]} if selection == "title" else {"card_title": "다른 자료"} if selection == "miss" else {}
+    out, _ = gateway.call(ctx, "draft_export_pdf", args)
+    assert out["status"] == ("error" if selection == "miss" else "ok")
+    expected = set(note_ids) if selection == "miss" else {note_ids[0] if selection == "title" else note_ids[1]}
+    assert ctx.note_context_ids == expected
+
+
+def test_a_historical_card_whose_note_is_hidden_is_not_a_candidate(clean):
+    source, reader = new_thread(), new_thread()
+    note_id = db.one("insert into notes (user_id,title,content,context_hidden) values ('demo','개별 기록','본문',true) returning id")["id"]
+    db.q("insert into messages (thread_id,role,content,meta) values (:t,'assistant','시험지예요.',cast(:m as jsonb))",
+         t=source, m=db.jsonb({"note_context_ids": [note_id], "tools": [{"status": "ok", "card": {"kind": "show", **EXAM}}]}))
+    ctx = gateway.Ctx(reader)
+    for title in (EXAM["title"], "다른 자료"):
+        out, _ = gateway.call(ctx, "draft_export_pdf", {"card_title": title})
+        assert out["status"] == "error" and EXAM["title"] not in out["message"]
+    assert not ctx.note_context_ids and not db.one("select id from draft_files")
+
+
+def test_the_note_uses_the_taint_of_its_last_editor(clean):
+    source, editor, reader = new_thread(), new_thread(), new_thread()
+    [tool] = tool_events(say(clean, source, "메모", call("note_save", title="개별 기록", content=NOTE), LLMResult("저장했어요.")))
+    note_id = tool["card"]["note_id"]
+    db.q("update threads set tainted=true where id=:t", t=source)
+    # 아직 편집한 턴의 새 저장 카드가 남지 않았다. 원래 카드가 가리켜도 새 제목은 깨끗하다.
+    edited, _ = gateway.call(gateway.Ctx(editor, call_id="edit"), "note_save", {"note_id": note_id, "title": "수정한 기록", "content": NOTE})
+    assert edited["status"] == "ok"
+    ctx = gateway.Ctx(reader)
+    out, _ = gateway.call(ctx, "draft_export_pdf", {})
+    assert out["status"] == "ok" and out["title"] == "수정한 기록"
+    assert not ctx.tainted and not out.get("untrusted") and ctx.note_context_ids == {note_id}
 
 
 # ---------------------------------------------------------------- 인쇄용 화면
@@ -302,13 +406,14 @@ def test_markdown_is_laid_out_without_touching_the_words():
     assert "<h1>안내</h1><p>내일 9시까지 오세요.</p>" in plain and "<th>준비물</th>" in plain and "<td>물</td><td>1</td>" in plain and "<li>도시락</li><li>모자</li>" in plain
 
 
-PIPES = "# C#\n\n## F# ##\n\n| 연산자 | 값 |\n|---|---|\n| a \\| b | 1 |"
+PIPES = "# C#\n\n## F# ##\n\n| 연산자 | 값 |\n|---|---|\n| a \\| b | 1 |\n\n**예제**: `2 ** 3 ** 4`"
 
 
 def test_markdown_preserves_literal_hashes_and_escaped_pipes():
     page = draftfile.page_html({"title": "연산자", "doc": {"kind": "note", "text": PIPES}})
     assert "<h1>C#</h1>" in page and "<h2>F#</h2>" in page
     assert "<tr><td>a | b</td><td>1</td></tr>" in page
+    assert "<strong>예제</strong>: <code>2 ** 3 ** 4</code>" in page
 
 
 # ---------------------------------------------------------------- 받기 (화면이 부르는 주소)
@@ -373,8 +478,8 @@ def test_another_teacher_cannot_take_the_file(two, monkeypatch):  # noqa: F811
     assert a.get(url).status_code == 200
     assert b.post(f"/api/drafts/{did}/pdf").status_code == 404 and b.get(url).status_code == 404
     with db.acting_as(B.id):      # 다른 선생님의 대화에서는 그 카드를 찾지 못한다
-        found, titles, tainted = draftfile.find(None, card_title=EXAM["title"])
-        assert found is None and titles == [] and not tainted
+        found, titles, tainted, note_ids = draftfile.find(None, card_title=EXAM["title"])
+        assert found is None and titles == [] and not tainted and not note_ids
 
 
 # ---------------------------------------------------------------- 진짜 브라우저로
@@ -397,6 +502,7 @@ def test_real_pdf_preserves_literal_hashes_and_escaped_pipes():
     page = draftfile.page_html({"title": "연산자", "doc": {"kind": "note", "text": PIPES}})
     [printed] = pdf_pages(draftfile.render(page))
     assert "C#" in printed and "F#" in printed and "a|b" in printed and "a\\|b" not in printed
+    assert "2**3**4" in printed
 
 
 @needs_chromium

@@ -47,9 +47,13 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", "", s or "").lower()
 
 
-def _note(note_id: int) -> dict | None:
-    row = db.one("select id, title, content from notes where id=:i and user_id=:u", i=int(note_id), u=db.uid())
-    return {"kind": "note", "title": row["title"], "text": row["content"], "source": {"note_id": row["id"]}} if row else None
+def _note(note_id: int) -> tuple[dict | None, bool]:
+    row = db.one("""select n.id, n.title, n.content, coalesce(t.tainted, false) as tainted
+                    from notes n left join threads t on t.id=n.source_thread_id and t.user_id=n.user_id
+                    where n.id=:i and n.user_id=:u and not n.context_hidden""", i=int(note_id), u=db.uid())
+    if not row:
+        return None, False
+    return {"kind": "note", "title": row["title"], "text": row["content"], "source": {"note_id": row["id"]}}, row["tainted"]
 
 
 def _from_card(card: dict, message_id: int | None) -> dict:
@@ -57,48 +61,73 @@ def _from_card(card: dict, message_id: int | None) -> dict:
     return {"kind": "card", "title": card["title"], "card": body, "source": {"message_id": message_id} if message_id else {}}
 
 
-def _answers(thread_id: int | None, turn_ui: list[dict]) -> list[dict]:
+def _answers(thread_id: int | None, turn_ui: list[dict], turn_text: str) -> list[dict]:
     """초안이 있을 만한 답을 최근 것부터. 지금 쓰고 있는 답(아직 적히지 않았다)이 맨 앞이다.
-    다른 이야기의 답도 본다(파일로 달라는 말이 새 이야기로 갈릴 수 있다). 잊기로 닫히거나 참고하지 않기로 한 이야기는 지금 이야기일 때만 본다."""
-    rows = db.q("""select m.id, m.content, m.meta->'tools' as tools, t.tainted from messages m join threads t on t.id=m.thread_id
-                   where t.user_id=:u and m.role='assistant' and (t.id = cast(:t as bigint) or (not t.private and not t.closed))
+    다른 이야기의 답도 본다(파일로 달라는 말이 새 이야기로 갈릴 수 있다). 닫힌 이야기는 보지 않고, 비공개 이야기는 지금 이야기 안에서만 본다."""
+    from .agent import _note_dependencies
+
+    rows = db.q("""select m.id, m.content, m.meta->'tools' as tools, m.meta->'note_context_ids' as note_context_ids,
+                          m.meta->'note_writes' as note_writes, t.tainted
+                   from messages m join threads t on t.id=m.thread_id
+                   where t.user_id=:u and m.role='assistant' and not t.closed and (t.id = cast(:t as bigint) or not t.private)
                    order by m.id desc limit :n""", u=db.uid(), t=thread_id, n=LOOK_BACK)
-    return [{"id": None, "tools": turn_ui, "text": "", "tainted": False}] + [
-        {"id": r["id"], "tools": r["tools"] or [], "text": r["content"] or "", "tainted": r["tainted"]} for r in rows
+    historical = [
+        {"id": r["id"], "tools": r["tools"] or [], "text": r["content"] or "", "tainted": r["tainted"],
+         "note_ids": _note_dependencies([{"meta": {k: r[k] or [] for k in ("tools", "note_context_ids", "note_writes")}}])}
+        for r in rows
+    ]
+    ids = set().union(*(a["note_ids"] for a in historical))
+    visible = {r["id"] for r in db.q("select id from notes where user_id=:u and id=any(:ids) and not context_hidden",
+                                    u=db.uid(), ids=list(ids))} if ids else set()
+    return [{"id": None, "tools": turn_ui, "text": turn_text, "tainted": False, "note_ids": set()}] + [
+        a for a in historical if a["note_ids"] <= visible
     ]
 
 
-def find(thread_id: int | None, note_id: int | None = None, card_title: str | None = None, turn_ui: list[dict] | None = None) -> tuple[dict | None, list[str], bool]:
-    """(초안, 못 찾았을 때 제시할 제목, 모델에 넘길 제목의 신뢰 표시).
+def find(thread_id: int | None, note_id: int | None = None, card_title: str | None = None,
+         turn_ui: list[dict] | None = None, turn_text: str = "") -> tuple[dict | None, list[str], bool, set[int]]:
+    """(초안, 못 찾았을 때 제시할 제목, 제목의 신뢰 표시, 모델에 넘긴 제목이 의존하는 메모).
     note_id 면 그 메모, card_title 이면 그 제목의 가장 최근 카드, 둘 다 없으면 가장 최근 답의 카드·메모·긴 본문을 고른다."""
     if note_id:
-        return _note(note_id), [], False
-    answers = _answers(thread_id, turn_ui or [])
-    if card_title:
+        note, tainted = _note(note_id)
+        return note, [], tainted, {note["source"]["note_id"]} if note else set()
+    answers = _answers(thread_id, turn_ui or [], turn_text)
+    if card_title is not None:
         shown = [(a, t["card"]) for a in answers for t in reversed(a["tools"]) if (t.get("card") or {}).get("kind") == "show"]
         want = _norm(card_title)
-        for same in (lambda title: _norm(title) == want, lambda title: want in _norm(title) or _norm(title) in want):
+        exact = next(((a, card) for a, card in shown if want and _norm(card["title"]) == want), None)
+        if want and not exact:
+            partial = {}
             for a, card in shown:
-                if same(card["title"]):
-                    return _from_card(card, a["id"]), [], a["tainted"]
-        candidates = {}
+                title = _norm(card["title"])
+                if title and (want in title or title in want):
+                    partial.setdefault(title, (a, card))
+            if len(partial) == 1:
+                exact = next(iter(partial.values()))
+        if exact:
+            a, card = exact
+            return _from_card(card, a["id"]), [], a["tainted"], a["note_ids"]
+        candidates: dict[str, dict] = {}
         for a, card in shown:
-            candidates.setdefault(card["title"], a["tainted"])
+            candidates.setdefault(card["title"], a)
             if len(candidates) == 8:
                 break
-        return None, list(candidates), any(candidates.values())
+        return None, list(candidates), any(a["tainted"] for a in candidates.values()), set().union(*(a["note_ids"] for a in candidates.values()))
     for a in answers:      # 답 사이에는 최신순, 같은 답 안에서는 카드 → 메모 → 긴 본문
         cards = [t["card"] for t in reversed(a["tools"]) if t.get("card")]
         for card in cards:
             if card.get("kind") == "show":
-                return _from_card(card, a["id"]), [], a["tainted"]
+                return _from_card(card, a["id"]), [], a["tainted"], a["note_ids"]
         for card in cards:
-            if card.get("kind") == "note" and card.get("note_id") and (note := _note(card["note_id"])):
-                return note, [], a["tainted"]
+            if card.get("kind") == "note" and card.get("note_id"):
+                note, tainted = _note(card["note_id"])
+                if note:
+                    return note, [], tainted, a["note_ids"] | {note["source"]["note_id"]}
         if len(text := a["text"].strip()) >= LONG_REPLY:
             title = text.splitlines()[0].lstrip("# ").strip()[:40] or "써 드린 글"
-            return {"kind": "note", "title": title, "text": a["text"], "source": {"message_id": a["id"]}}, [], a["tainted"]
-    return None, [], False
+            source = {"message_id": a["id"]} if a["id"] else {}
+            return {"kind": "note", "title": title, "text": a["text"], "source": source}, [], a["tainted"], a["note_ids"]
+    return None, [], False, set()
 
 
 def save(thread_id: int | None, found: dict) -> int:
@@ -187,8 +216,15 @@ _TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 
 def _inline(s: str) -> str:
     s = html.escape(s)
-    s = _CODE.sub(lambda m: f"<code>{m.group(1)}</code>", s)
-    return _BOLD.sub(lambda m: f"<strong>{m.group(1)}</strong>", s)
+    spans = []
+
+    def protect(m: re.Match) -> str:
+        spans.append(m.group(1))
+        return f"<code>{len(spans) - 1}</code>"
+
+    # HTML 이스케이프 뒤 넣은 표지는 사용자 문자열과 겹치지 않는다. 코드 안쪽에는 강조를 적용하지 않는다.
+    s = _BOLD.sub(lambda m: f"<strong>{m.group(1)}</strong>", _CODE.sub(protect, s))
+    return re.sub(r"<code>(\d+)</code>", lambda m: f"<code>{spans[int(m.group(1))]}</code>", s)
 
 
 def _cells(line: str) -> list[str]:

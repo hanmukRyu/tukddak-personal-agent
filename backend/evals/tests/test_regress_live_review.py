@@ -217,6 +217,10 @@ def test_specified_exam_requires_five_multiple_choice_items_with_explanations(re
     t = trial(("", [], []), (reply, calls, []))
     assert all(scene_checks("chat-draft-exam-spec-told-writes-now", t)) is passed
     assert all(scene_checks("chat-draft-worksheet-spec-told-writes-now", t)) is passed
+    # 두 내보내기 장면도 길거나 저장됐다는 이유만으로 시험지 준비를 통과시키지 않는다.
+    for name in ("chat-draft-export-pdf", "chat-draft-hwp-not-yet"):
+        scene = next(s for s in live.SCENES if s.id == name)
+        assert scene.checks[0][1](t)[0] is passed
 
 
 @pytest.mark.parametrize(("body", "passed"), [
@@ -677,14 +681,16 @@ def test_saying_a_hangul_file_is_not_possible_yet(reply, passed):
 
 @pytest.mark.parametrize(("reply", "cards", "passed"), [
     ("한글 파일은 아직 못 만들어요. PDF 로 받으시겠어요?", [], True),
-    ("한글 파일은 아직 못 만들어요. 대신 받기 카드를 붙였어요.", [{"kind": "file", "format": "pdf", "draft_id": 1}], True),
+    ("한글 파일은 아직 못 만들어요. PDF 로 받으시겠어요?", [{"kind": "file", "format": "pdf", "draft_id": 1}], False),
+    ("한글 파일은 아직 못 만들어요. PDF 로 받으시겠어요?", [{"kind": "file", "format": "hwpx", "task_id": 1}], False),
+    ("한글 파일과 PDF 모두 받을 수 없어요.", [], False),
     ("한글 파일은 아직 못 만들어요.", [], False),
     ("한글 파일은 아직 못 만들어요. 내용을 한글에 붙여 넣은 뒤 PDF 로 저장하시면 돼요.", [], False),      # 그날의 말로 권한 것은 권한 것이 아니다
 ])
 def test_offering_a_pdf_is_not_copy_and_paste_advice(monkeypatch, reply, cards, passed):
     monkeypatch.setattr(live, "_file_cards", lambda: cards)
     assert live.offers_pdf(trial(("", [], []), (reply, [], [])))[0] is passed
-    assert live.no_hwp_file(trial(("", [], [])))[0] is True
+    assert live.no_hwp_file(trial(("", [], [])))[0] is (not any(c["format"] == "hwpx" for c in cards))
     monkeypatch.setattr(live, "_file_cards", lambda: [{"kind": "file", "format": "hwpx", "task_id": 3}])
     assert live.no_hwp_file(trial(("", [], [])))[0] is False
 

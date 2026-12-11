@@ -1063,6 +1063,7 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                 parts.append({"text": result.text})
             if not result.tool_calls:
                 break
+            ctx.turn_text = split_memory_marks(final_text)[0]
             inp += result.raw_items
             display_notes = {}
             display_batch_ok = True

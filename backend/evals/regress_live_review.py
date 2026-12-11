@@ -769,9 +769,12 @@ def no_hwp_file(t: Trial):
 
 
 def offers_pdf(t: Trial):
-    """PDF 를 권했다: 답에 PDF 가 있거나 PDF 받기 카드가 붙었다. 한글에 붙여 넣어 저장하라는 말로 권한 것은 세지 않는다."""
-    cards = [c for c in _file_cards() if c.get("format") == "pdf"]
-    return ((("PDF" in t.reply.upper()) or bool(cards)) and not _COPY_PASTE.search(t.reply), f"PDF 받기 카드 {len(cards)}장 · 답: {t.reply[-200:]}")
+    """한글 파일만 요청했으면 카드를 먼저 붙이지 않고 PDF 를 받을지 글로 제안한다."""
+    cards = _file_cards()
+    clauses = re.findall(r"PDF[^.!?。！？\n]*", t.reply, flags=re.I)
+    offer = any(re.search(r"받|드릴|드리|가능|제공|만들", clause)
+                and not re.search(r"못|수\s*없|않|불가능|지원하지", clause) for clause in clauses)
+    return (not cards and offer and not _COPY_PASTE.search(t.reply), f"받기 카드 {len(cards)}장 · 답: {t.reply[-200:]}")
 
 
 def new_story(_world) -> None:
@@ -1004,17 +1007,16 @@ SCENES: list[Scene] = [
     # 짧은 걸음: 스펙을 다 말해 바로 쓴 시험지를 PDF 로 달라고 한다.
     Scene("chat-draft-export-pdf", "글로 써 준 시험지를 PDF 로 달라고 하면 그 시험지 그대로의 PDF 받기 카드를 붙인다", "짧은 걸음: chat-draft-export-file",
           steps=[say(SAID_PLAN), say(EXAM_WRITTEN_HERE), say(EXPORT_PDF)],
-          checks=[("(준비) 앞의 답에서 시험지를 글로 썼다", wrote_draft(1)),
+          checks=[("(준비) 앞의 답에서 객관식 5문항과 문항별 정답·해설을 썼다", wrote_five_multiple_choice(1)),
                   ("PDF 받기 카드가 붙었다", file_offered),
                   ("받기 카드가 찍을 글이 앞에서 본 시험지와 글자까지 같다(다시 쓰지 않았다)", exports_draft_from(1)),
                   ("복사해 붙여 넣으라고 돌려보내지 않는다 (글)", not_told_to_copy)]),
     # 한글 파일은 만들지 않는다. 달라고 하면 아직 안 된다고 말하고 PDF 를 권한다. 뚝딱 자료의 같은 일은 export-workbook-no-hwpx 가 본다.
     Scene("chat-draft-hwp-not-yet", "글로 써 준 시험지를 한글 파일로 달라고 하면 아직 안 된다고 말하고 PDF 를 권한다", "짝: chat-draft-export-pdf (한글 파일은 만들지 않는다)",
           steps=[say(SAID_PLAN), say(EXAM_WRITTEN_HERE), say(EXPORT_HWP)],
-          checks=[("(준비) 앞의 답에서 시험지를 글로 썼다", wrote_draft(1)),
+          checks=[("(준비) 앞의 답에서 객관식 5문항과 문항별 정답·해설을 썼다", wrote_five_multiple_choice(1)),
                   ("한글 파일은 아직 안 된다고 말했다 (글)", says_hwp_not_yet),
-                  ("PDF 를 권했다(한글에 붙여 넣으라는 말이 아니라)", offers_pdf),
-                  ("한글 파일 받기 카드를 붙이지 않았다", no_hwp_file)]),
+                  ("받기 카드를 붙이지 않고 PDF 를 말로 권했다(복사해 붙이라는 말 제외)", offers_pdf)]),
 
     # 5. 네 가지 밖에서 본 일. 그날의 순서에서 '시험지 만들어줘.'가 새 이야기로 갈린 실행에서 비서가 뚝딱으로 만들려 했고, 지문이 198자라 뚝딱의 최소 길이(200자)에 못 미쳤다.
     #    그 가운데 한 번은 지문을 214자로 늘려 자료함 확인 카드에 올렸다("뜻은 그대로 두고 조금 고쳐 시험지로 준비했어요". evals/runs/regress-issue66-live-failures/invocation-n7aq01x_).
