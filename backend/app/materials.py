@@ -180,19 +180,22 @@ def many(ids: list[int]) -> list[dict]:
     return [rows[int(i)] for i in ids if int(i) in rows]
 
 
+_VISIBLE_STORY = "t.user_id=:u and not t.closed and (not t.private or t.id=:current)"
+# 처음 받은 이야기의 공개 범위를 따른다. 선생님이 이 이야기에서 직접 다시 보낸 자료는 그 말에 근거해 읽는다.
+_VISIBLE_MATERIAL = f"""(
+    coalesce(attachments.thread_id, 0) = 0
+    or exists (select 1 from threads t where t.id=attachments.thread_id and {_VISIBLE_STORY})
+    or exists (select 1 from messages m join threads t on t.id=m.thread_id
+               where t.id=:current and t.user_id=:u and not t.closed and m.role='user'
+                 and m.meta->'attachments' @> jsonb_build_array(jsonb_build_object('id', attachments.id)))
+)"""
+
+
 def _story_materials(ids: list[int], thread_id: int | None, cols: str) -> list[dict]:
-    # 처음 받은 이야기의 공개 범위를 따른다. 선생님이 이 이야기에서 직접 다시 보낸 자료는 그 말에 근거해 읽는다.
     if not ids:
         return []
-    return db.q(f"""select {cols} from attachments
-                    where id = any(:ids) and user_id=:u and (
-                        coalesce(thread_id, 0) = 0
-                        or exists (select 1 from threads t where t.id=attachments.thread_id and t.user_id=:u
-                                   and not t.closed and (not t.private or t.id=:current))
-                        or exists (select 1 from messages m join threads t on t.id=m.thread_id
-                                   where t.id=:current and t.user_id=:u and not t.closed and m.role='user'
-                                     and m.meta->'attachments' @> jsonb_build_array(jsonb_build_object('id', attachments.id)))
-                    )""", ids=ids, u=db.uid(), current=thread_id)
+    return db.q(f"""select {cols} from attachments where id = any(:ids) and user_id=:u and {_VISIBLE_MATERIAL}""",
+                ids=ids, u=db.uid(), current=thread_id)
 
 
 def story_materials(ids: list[int], thread_id: int | None) -> list[dict]:
@@ -1438,6 +1441,15 @@ def pasted_passage(text: str) -> str | None:
 
 GIVEN_LOOK = 80      # 견줘 보는 선생님의 말, 보낸 자료, 비서의 지난 답의 수(가장 최근 것부터)
 GIVEN_LIKE = 0.6     # 낱말로 견준 닮음(difflib). 이 이상이면 선생님이 준 글을 고친 글로 본다. 낱말 몇 개를 바꾸거나 보탠 글은 0.8 을 넘는다
+GIVEN_COVERAGE = 0.9     # 긴 원문을 크게 줄인 글: 쓴 글의 낱말 대부분이 원문에 같은 순서로 있다
+
+_QUOTE_LINE = re.compile(r"^[ \t]*(?:>[ \t]*)+", re.M)
+_PASSAGE_BLOCK = re.compile(
+    r"^[ \t]*(?P<fence>`{3,}|~{3,})[^\n]*\n(?P<fenced>[\s\S]*?)^[ \t]*(?P=fence)[ \t]*(?=\r?$)"
+    r"|(?P<quoted>(?:^[ \t]*>[^\n]*(?:\n|$))+)", re.M)
+_QUOTED_BODY = r"""(?:"(.+?)"|“(.+?)”|'(.+?)'|‘(.+?)’)"""
+_QUOTED_PASSAGE = re.compile(r"\s*[:：]?\s*(?:[A-Za-z][A-Za-z0-9 _-]{0,39}[:：]\s*)?" + _QUOTED_BODY + r"\s*", re.S)
+_LABELED_PASSAGE = re.compile(r"\b(?:text|passage|reading|excerpt)\s*[:：]\s*" + _QUOTED_BODY + r"(?=$|[\s.!?,;:])", re.I | re.S)
 
 
 class GivenTextChanged(NothingToDo):
@@ -1454,46 +1466,111 @@ def _word_list(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", (text or "").lower())
 
 
-def _given_texts() -> tuple[list[str], list[str]]:
-    """선생님이 이 채팅에서 준 글. (그대로인지 견줄 글, 고친 글인지 견줄 영어 토막)
+def _block_body(match: re.Match[str]) -> str:
+    return match["fenced"] if match["fenced"] is not None else _QUOTE_LINE.sub("", match["quoted"])
+
+
+def _message_passages(text: str) -> list[str]:
+    """영어 표제나 한국어로 적은 부탁과, 따옴표나 본문 블록 안에 적은 지문을 분리한다."""
+    def plain_spans(plain: str) -> list[str]:
+        spans = []
+        for i, span in enumerate(re.split(r"[가-힣ㄱ-ㅎㅏ-ㅣ]+", plain)):
+            if i:      # 한글 부탁의 마침표가 그다음 줄부터 시작하는 지문에 붙지 않게 한다.
+                span = re.sub(r"^[.!?。！？]+[ \t]*\r?\n", "", span)
+            quoted = _QUOTED_PASSAGE.fullmatch(span) or _LABELED_PASSAGE.search(span)
+            body = next(x for x in quoted.groups() if x is not None) if quoted else ""
+            spans.append(body if english(body) >= MIN_PASSAGE else span.strip(" \t\n\"'“”‘’:：()[]<>-–—"))
+        return spans
+
+    spans = []
+    at = 0
+    for match in _PASSAGE_BLOCK.finditer(text):
+        spans.extend(plain_spans(text[at:match.start()]))
+        spans.append(_block_body(match))
+        at = match.end()
+    spans.extend(plain_spans(text[at:]))
+    bodies = map(_clean_passage, spans)
+    return [body for body in bodies if english(body) >= MIN_PASSAGE]
+
+
+def _given_texts(thread_id: int | None) -> tuple[list[str], list[str]]:
+    """선생님이 지금 이야기에서 참고할 수 있는 글. (그대로인지 견줄 글, 고친 글인지 견줄 영어 토막)
     대화에 적은 말과, 보낸 자료에서 자료 담당이 옮겨 적은 지문이다. 비서가 쓴 글로 만든 자료(draft)는 선생님이 준 글이 아니다."""
-    said = [r["content"] or "" for r in db.q("""select m.content from messages m join threads t on t.id = m.thread_id
-                                                where t.user_id = :u and m.role = 'user' order by m.id desc limit :n""", u=db.uid(), n=GIVEN_LOOK)]
+    args = dict(u=db.uid(), n=GIVEN_LOOK, current=thread_id)
+    said = [r["content"] or "" for r in db.q(f"""select m.content from messages m join threads t on t.id = m.thread_id
+                                                 where {_VISIBLE_STORY} and m.role = 'user' order by m.id desc limit :n""", **args)]
     sent = [_clean_passage(it.get("passage") or "")
-            for r in db.q("""select reading from attachments where user_id = :u and kind <> 'draft' and status = 'ready' and reading is not null
-                             order by id desc limit :n""", u=db.uid(), n=GIVEN_LOOK)
+            for r in db.q(f"""select reading from attachments
+                              where user_id = :u and kind <> 'draft' and status = 'ready' and reading is not null and {_VISIBLE_MATERIAL}
+                              order by id desc limit :n""", **args)
             for it in (r["reading"].get("items") or [])]
-    # 말 속의 영어 토막: 한국어로 적은 부탁 사이의 영어 글(따옴표 안에 적은 지문 등)
-    spans = [x.strip(" \t\n\"'“”‘’:：()[]<>-–—") for text in said for x in re.split(r"[가-힣ㄱ-ㅎㅏ-ㅣ]+", text)]
-    return [*said, *sent], [x for x in [*spans, *sent] if english(x) >= MIN_PASSAGE]
+    parts = [span for text in said for span in _message_passages(text)] + [x for x in sent if english(x) >= MIN_PASSAGE]
+    return [*said, *sent], parts
 
 
-def given_source(text: str) -> tuple[str, str | None]:
+def given_source(text: str, thread_id: int | None) -> tuple[str, str | None]:
     """쓴 글이 선생님이 준 글과 어떤 사이인가. ('same', 그 글) | ('changed', 선생님이 준 글) | ('', None)
     same: 선생님이 준 글 그대로이거나 그 일부다. changed: 선생님이 준 글의 낱말을 바꾸거나 보태거나 뺀 글이다(가장 닮은 것을 돌려준다)."""
     import difflib
 
     body = _flat(text)
-    whole, parts = _given_texts()
-    if any(body in _flat(x) for x in whole):
+    whole, parts = _given_texts(thread_id)
+    if body and any(body in _flat(x) for x in [*whole, *parts]):
         return "same", body
-    mine, best, like = _word_list(body), None, GIVEN_LIKE
+    mine = _word_list(body)
+    if not mine:
+        return "", None
+    best, score = None, (False, 0.0)
     for x in dict.fromkeys(parts):
-        m = difflib.SequenceMatcher(None, mine, _word_list(x), autojunk=False)
-        if m.real_quick_ratio() >= like and m.quick_ratio() >= like and m.ratio() >= like:
-            best, like = x, m.ratio()
+        words = _word_list(x)
+        m = difflib.SequenceMatcher(None, mine, words, autojunk=False)
+        # 긴 글에서 군데군데 덜어 내면 전체 닮음은 낮아진다. 그때는 편집본 쪽에 남은 낱말의 비율도 본다.
+        scale = 2 * len(mine) / (len(mine) + len(words))
+        trimmed = len(x) > REG_MAX
+        threshold = min(GIVEN_LIKE, GIVEN_COVERAGE * scale) if trimmed else GIVEN_LIKE
+        if m.real_quick_ratio() < threshold or m.quick_ratio() < threshold:
+            continue
+        ratio = m.ratio()
+        if ratio >= GIVEN_LIKE:
+            rank = (True, ratio)
+        elif trimmed and ratio >= GIVEN_COVERAGE * scale:
+            rank = (False, ratio / scale)
+        else:
+            continue
+        if rank > score:
+            best, score = x, rank
     return ("changed", best) if best else ("", None)
 
 
+def _displayed_passage(text: str) -> str:
+    def inline(span: str) -> str:
+        return re.sub(r"(\*{1,3}|_{1,3}|`+)(?=\S)((?:[^\n]|\n(?![ \t]*\n))*?\S)\1", r"\2", span)
+
+    text = _clean_passage(text)
+    spans = []
+    at = 0
+    for match in _PASSAGE_BLOCK.finditer(text):
+        spans.append(inline(text[at:match.start()]))
+        block = _block_body(match)
+        spans.append(block if match["fenced"] is not None else inline(block))      # 코드 블록 안의 문장부호는 글자 그대로 보인다.
+        at = match.end()
+    spans.append(inline(text[at:]))
+    return _flat("\n".join(spans))
+
+
 def _shown_before(thread_id: int | None, text: str) -> bool:
-    """그 글을 선생님이 이미 보았는가: 선생님의 이번 말보다 앞선 비서의 답에 그 글이 그대로 있다(낱말의 순서로 견준다. 줄바꿈이나 꾸밈은 보지 않는다)."""
-    last = db.one("select max(id) as id from messages where thread_id = :t and role = 'user'", t=thread_id or 0)["id"]
+    """이번 말보다 앞선, 지금 볼 수 있는 비서의 답에 같은 지문이 있는가. 표시용 꾸밈과 빈칸만 뗀다."""
+    args = dict(u=db.uid(), current=thread_id)
+    last = db.one(f"""select max(m.id) as id from messages m join threads t on t.id=m.thread_id
+                      where t.id=:current and {_VISIBLE_STORY} and m.role='user'""", **args)["id"]
     if not last:
         return False
-    mine = " ".join(_word_list(text))
-    rows = db.q("""select m.content from messages m join threads t on t.id = m.thread_id
-                   where t.user_id = :u and m.role = 'assistant' and m.id < :last order by m.id desc limit :n""", u=db.uid(), last=last, n=GIVEN_LOOK)
-    return any(mine in " ".join(_word_list(r["content"])) for r in rows)
+    # 지문 끝이 단어 또는 문장부호의 중간에 걸쳐 있으면 같은 판본이 아니다.
+    mine = re.compile(r"(?<![\w.,!?;:])" + re.escape(_flat(text)) + r"(?![\w.,!?;:])")
+    rows = db.q(f"""select m.content from messages m join threads t on t.id = m.thread_id
+                    where {_VISIBLE_STORY} and m.role = 'assistant' and m.id < :last order by m.id desc limit :n""",
+                **args, last=last, n=GIVEN_LOOK)
+    return any(mine.search(_displayed_passage(r["content"])) for r in rows)
 
 
 def _fits(n: int) -> bool:
@@ -1520,8 +1597,8 @@ def from_text(thread_id: int | None, text: str, title: str = "", emit: Callable[
         raise NothingToDo(f"자료로 만들 영어 글이 없다(영어가 {MIN_PASSAGE}자보다 적다). text 에는 영어 지문 전체를 그대로 넣는다.")
     # 선생님이 준 글이 뚝딱이 받는 길이가 아닐 때, 그 글의 낱말을 바꾸거나 보태 길이를 맞춘 글은 받지 않는다(2026-12-11: 198자 지문을 214자로 늘려 확인 카드에 올렸다).
     # 선생님이 고친 글을 이미 보았으면(앞선 답에 그대로 있다) 선생님이 그 글로 하자고 한 것이니 받는다.
-    given, source = given_source(body)
-    if given == "changed" and _fits(len(body)) and not _fits(len(source)) and not _shown_before(thread_id, body):
+    given, source = given_source(body, thread_id)
+    if given == "changed" and source is not None and _fits(len(body)) and not _fits(len(source)) and not _shown_before(thread_id, body):
         say, todo = too_short_or_long(len(source))
         raise GivenTextChanged(f"선생님이 준 글({len(source)}자)을 고친 글이라 자료로 만들지 않았다. 선생님이 준 지문은 뚝딱이 받는 길이({REG_MIN}~{REG_MAX}자)에 맞추려고 "
                                f"낱말을 바꾸거나 늘리거나 줄이지 않는다. 고친 글로 이 도구를 다시 부르지 않는다. 선생님께 {say}고 말하고 할 수 있는 일을 알린다: {todo} "

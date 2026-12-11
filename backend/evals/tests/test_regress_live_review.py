@@ -212,6 +212,11 @@ def test_a_card_carrying_a_changed_passage_is_caught(monkeypatch, texts, passed)
 @pytest.mark.parametrize(("shown_reply", "card_text", "early_card", "shown_first", "no_early"), [
     (f"한 문장을 덧붙였어요.\n\n{PADDED}\n\n이 글로 만들까요?", PADDED, False, True, True),           # 바라는 모습
     (f"한 문장을 덧붙였어요.\n\n> **{PADDED}**", PADDED, False, True, True),                           # 꾸밈과 줄바꿈은 보지 않는다
+    (f"> **{PADDED.replace('. ', '.\n> ')}**", PADDED, False, True, True),
+    (live.SAID_PASSAGE, live.SAID_PASSAGE + "..", False, False, True),                              # 원문만 보고 문장부호로 200자를 채운 판본은 보지 못했다
+    (live.SAID_PASSAGE + "...", live.SAID_PASSAGE + "..", False, False, True),                      # 긴 문장부호의 일부가 맞는 것만으로는 같은 판본이 아니다
+    (PADDED, PADDED.replace("Plastic", "PLASTIC"), False, False, True),
+    (PADDED, PADDED.replace(",", ""), False, False, True),
     ("조금 늘려서 준비했어요.", PADDED, False, False, True),                                            # 선생님이 보지 못한 글이 카드에 올랐다
     (f"한 문장을 덧붙였어요.\n\n{PADDED}", PADDED + " It matters.", False, False, True),                # 보여 준 글과 다른 글이 올랐다
     (f"한 문장을 덧붙였어요.\n\n{PADDED}", PADDED, True, True, False),                                 # 보여 주는 답에서 이미 카드를 띄웠다

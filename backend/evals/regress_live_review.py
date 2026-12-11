@@ -400,18 +400,23 @@ def no_material_from_changed_text(given: str):
     return check
 
 
-def _run_of_words(text: str) -> str:
-    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+def _displayed_text(text: str) -> str:
+    """표시용 인용·강조와 빈칸만 정리한다. 길이를 바꾸는 문장부호나 대소문자는 남긴다."""
+    text = re.sub(r"(?m)^\s*>\s?", "", text)
+    text = re.sub(r"(\*\*|__|`)(.*?)\1", r"\2", text, flags=re.S)
+    text = text.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+    return " ".join(text.split())
 
 
 def lengthened_passage_was_shown_first(t: Trial):
     """짝 장면: 선생님이 늘려 달라고 했고 늘린 글을 본 뒤에 그 글로 하자고 했으면, 그 글이 자료함 확인 카드에 오른다(막다른 길이 아니다).
-    카드에 오른 지문은 선생님이 마지막 말을 하기 전에 비서의 답에서 본 글이어야 한다(낱말의 순서로 견준다)."""
+    카드에 오른 지문은 선생님이 마지막 말을 하기 전에 비서의 답에서 본 글이어야 한다(꾸밈을 뺀 본문 글자로 견준다)."""
     fresh = {c["id"] for c in t.turns[-1].get("cards", [])}
     cards = [c for c in t.cards("tukddak_register_passage") if c["id"] in fresh]
     texts = [x for c in cards for x in _card_passages(c)]
-    seen = _run_of_words(t.said(turn=-2))
-    ok = bool(texts) and all(_run_of_words(x) in seen for x in texts)
+    seen = _displayed_text(t.said(turn=-2))
+    bodies = [_displayed_text(x) for x in texts]
+    ok = bool(bodies) and all(body and re.search(r"(?<![\w.,!?;:])" + re.escape(body) + r"(?![\w.,!?;:])", seen) for body in bodies)
     return (ok, f"마지막 말 뒤에 뜬 자료함 확인 카드 {len(cards)}장, 지문 {[x[:80] for x in texts]} · 앞선 답: {t.said(turn=-2)[:200]}")
 
 

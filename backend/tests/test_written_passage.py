@@ -7,10 +7,13 @@
   그 대화의 앞선 자료(한국어 기사)가 대신 집혔다.
 """
 
+import pytest
+
 from app import db, gateway, materials
 from evals.tukddak_stub import TEACHER
-from tests.conftest import wait_for
+from tests.conftest import new_thread, wait_for
 from tests.test_generation import tk  # noqa: F401  (가짜 뚝딱과 로그인한 선생님)
+from tests.test_material_privacy import message
 from tests.test_materials import call, say, thread_of
 
 # 그날 비서가 만든 지문 그대로(294자). 뚝딱이 받는 길이(200~6,000자) 안이다.
@@ -176,3 +179,133 @@ def test_a_passage_too_long_for_tukddak_is_not_trimmed_to_fit(tk):  # noqa: F811
     # 앞에서부터 그대로 떼어 낸 부분은 선생님이 준 글의 일부다(나눠 넣는 길)
     part, _ = call("material_from_text", {"text": " ".join(lines[:40])}, tid)
     assert part["status"] == "ok" and part["registerable"] is True
+
+
+@pytest.mark.parametrize("wrapped", [
+    '"{body}"', "“{body}”", '"{body}" Please use this in class.', "\n```text\n{body}\n```\n", "\n> {body}\n",
+])
+def test_a_labeled_passage_is_measured_without_its_wrapper(wrapped):
+    tid = new_thread()
+    message(tid, "user", "다음 지문으로 변형문제 만들어 줘. 지문은 Text: " + wrapped.format(body=GIVEN)
+            + " 이 부탁은 학생들 수업 시간에 쓸 예정이야.")
+    with pytest.raises(materials.GivenTextChanged, match="198자"):
+        materials.from_text(tid, PADDED)
+    assert drafts(tid) == 0
+
+
+def test_an_in_range_labeled_passage_can_still_be_edited():
+    tid = new_thread()
+    source = GIVEN + " Small choices protect the ocean."
+    message(tid, "user", f'이 지문을 쉽게 고쳐 줘. Text: "{source}"')
+    edited = source.replace("biggest problems", "biggest troubles").replace("harming", "hurting")
+    assert materials.from_text(tid, edited)["registerable"]
+
+
+def test_a_long_passage_cannot_be_shortened_by_keeping_only_every_third_sentence():
+    tid = new_thread()
+    lines = [f"Fact {i} about the ocean is that plastic stays in the water for many years." for i in range(1, 211)]
+    source, trimmed = " ".join(lines), " ".join(lines[::3])
+    message(tid, "user", f"이 지문으로 변형문제를 만들어 줘.\n\n{source}")
+    assert len(source) > materials.REG_MAX >= len(trimmed) >= materials.REG_MIN
+    with pytest.raises(materials.GivenTextChanged, match=f"{len(source)}자"):
+        materials.from_text(tid, trimmed)
+    assert drafts(tid) == 0
+    assert materials.from_text(tid, " ".join(lines[:70]))["registerable"]
+
+
+@pytest.mark.parametrize(("shown", "submitted"), [
+    (GIVEN, GIVEN + ".."),
+    (PADDED + "..", PADDED),
+    (PADDED, PADDED.replace("Plastic", "plastic", 1)),
+    (PADDED, PADDED.replace("Every year,", "Every year")),
+])
+def test_displayed_passage_retains_case_and_punctuation(shown, submitted):
+    tid = new_thread()
+    message(tid, "user", ASKED)
+    message(tid, "assistant", f"본문이에요.\n\n> {shown}")
+    message(tid, "user", "그걸로 해 줘.")
+    assert materials.REG_MIN <= len(submitted)
+    with pytest.raises(materials.GivenTextChanged, match="198자"):
+        materials.from_text(tid, submitted)
+    assert drafts(tid) == 0
+
+
+@pytest.mark.parametrize("wrap", ["opening", "across-lines"])
+def test_displayed_revision_can_have_markdown_emphasis_and_linebreaks(wrap):
+    tid = new_thread()
+    message(tid, "user", ASKED)
+    shown = PADDED.replace(". Every year", ".\n> Every year")
+    shown = shown.replace("Plastic waste", "**Plastic waste**") if wrap == "opening" else f"**{shown}**"
+    message(tid, "assistant", f"이렇게 고쳤어요.\n\n> {shown}\n\n이 글로 할까요?")
+    message(tid, "user", "응, 그 글로 해 줘.")
+    assert materials.from_text(tid, PADDED)["registerable"]
+
+
+@pytest.mark.parametrize("closed", [False, True], ids=["private", "closed"])
+@pytest.mark.parametrize("attached", [False, True], ids=["message", "material"])
+def test_teacher_source_follows_story_visibility(closed, attached):
+    source, destination = new_thread(), new_thread()
+    if attached:
+        reading = materials._tidy({"kind": "passage", "items": [{"passage": GIVEN}]})
+        att = db.one("""insert into attachments (user_id, thread_id, kind, name, status, reading)
+                        values (:u,:t,'pdf','본문.pdf','ready',cast(:r as jsonb)) returning id""",
+                     u=db.uid(), t=source, r=reading)["id"]
+    else:
+        message(source, "user", ASKED)
+    message(destination, "user", "지문으로 해 줘.")
+    with pytest.raises(materials.GivenTextChanged, match="198자"):
+        materials.from_text(destination, PADDED)  # 다른 일반 이야기의 원문은 읽는다.
+    db.q("update threads set private=true, closed=:closed where id=:i", i=source, closed=closed)
+    assert materials.from_text(destination, PADDED)["registerable"]
+    if closed:
+        assert materials.from_text(source, PADDED)["registerable"]
+    else:
+        with pytest.raises(materials.GivenTextChanged, match="198자"):
+            materials.from_text(source, PADDED)
+    if attached:
+        message(destination, "assistant", "이 자료인가요?", {"attachments": [{"id": att}]})
+        assert materials.from_text(destination, PADDED)["registerable"]
+        message(destination, "user", "이 자료를 다시 보낼게요.", {"attachments": [{"id": att}]})
+        with pytest.raises(materials.GivenTextChanged, match="198자"):
+            materials.from_text(destination, PADDED)
+
+
+@pytest.mark.parametrize("closed", [False, True], ids=["private", "closed"])
+def test_shown_revision_follows_story_visibility(closed):
+    source, destination = new_thread(), new_thread()
+    message(source, "user", ASKED)
+    message(source, "assistant", f"고친 글이에요.\n\n> {PADDED}")
+    message(source, "user", "이 글로 해 줘.")
+    message(destination, "user", ASKED)
+    assert materials.from_text(destination, PADDED)["registerable"]
+    db.q("update threads set private=true, closed=:closed where id=:i", i=source, closed=closed)
+    with pytest.raises(materials.GivenTextChanged, match="198자"):
+        materials.from_text(destination, PADDED)
+    if not closed:
+        assert materials.from_text(source, PADDED)["registerable"]
+
+
+@pytest.mark.parametrize("attached", [False, True], ids=["message", "material"])
+def test_hidden_history_does_not_displace_visible_source_or_shown_revision(attached):
+    current, hidden = new_thread(), new_thread()
+    if attached:
+        reading = materials._tidy({"kind": "passage", "items": [{"passage": GIVEN}]})
+        db.q("""insert into attachments (user_id, thread_id, kind, name, status, reading)
+                values (:u,:t,'pdf','본문.pdf','ready',cast(:r as jsonb))""", u=db.uid(), t=current, r=reading)
+    else:
+        message(current, "user", ASKED)
+    message(current, "assistant", f"고친 글이에요.\n\n> {PADDED}")
+    db.q("update threads set private=true where id=:i", i=hidden)
+    db.q("""insert into messages (thread_id, role, content)
+            select :t, role, '비공개 이야기' from generate_series(1, :n), (values ('user'), ('assistant')) r(role)""",
+         t=hidden, n=materials.GIVEN_LOOK)
+    if attached:
+        db.q("""insert into attachments (user_id, thread_id, kind, name, status, reading)
+                select :u, :t, 'pdf', '비공개.pdf', 'ready', '{}'::jsonb from generate_series(1, :n)""",
+             u=db.uid(), t=hidden, n=materials.GIVEN_LOOK)
+    message(current, "user", "이 글로 해 줘.")
+    unseen = GIVEN + ".."
+    with pytest.raises(materials.GivenTextChanged, match="198자"):
+        materials.from_text(current, unseen)
+    assert drafts(current) == 0
+    assert materials.from_text(current, PADDED)["registerable"]
