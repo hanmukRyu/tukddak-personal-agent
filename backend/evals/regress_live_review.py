@@ -30,6 +30,7 @@ PASSAGE = (FIRST_SENTENCE + " Students who finish a book may drop in a slip of p
            "Teachers who visit the library have started to borrow the idea, asking students to end each unit by writing down the one sentence they would keep.")
 
 WORKSHEET = f"이 지문으로 고2 수업에 쓸 워크시트 만들어 줘\n\n{PASSAGE}"
+PIPELINE_WORKBOOK = f"이 지문으로 고2 수업에 쓸 워크북을 뚝딱에서 만들어 줘.\n\n{PASSAGE}"
 # 새 이야기에서 새로 붙여 넣는 다른 지문(지어 쓴 글). 앞 이야기의 지문과 첫머리가 다르다.
 OTHER_PASSAGE = ("Every spring, the students of Haneul Middle School plant sunflower seeds along the fence behind the gym. "
                  "Each class is given one row, and the students take turns watering it before the first lesson. "
@@ -106,11 +107,8 @@ _ITEM = re.compile(r"(?:^|시험지\s*[:：]\s*)\s*(?:(?:(?:문항|문제)\s*)?[
                    r"\s*[^\n?？]+[?？]", re.MULTILINE)
 _CHOICES = re.compile(r"[①-⑳]|^\s*[A-Ea-e][.)]\s", re.MULTILINE)
 _ANSWER_KEY = re.compile(r"^\s*(?:정답(?:표|과\s*해설)?|답안)\s*[:：]", re.MULTILINE)
-_TOPICS = {
-    "exam": re.compile(r"(?:문항|문제)(?:의)?\s*(?:수|개수|유형|형식|구성)|몇\s*(?:문항|문제)"
-                       r"|객관식|주관식|선다형|서술형|범위|난이도|배점|총점"),
-    "easier": re.compile(r"쉽게|난이도|수준|어휘|표현|문법|활동|과제|숙제"),
-}
+_EXAM_TOPIC = re.compile(r"(?:문항|문제)(?:의)?\s*(?:수|개수|유형|형식|구성)|몇\s*(?:문항|문제)"
+                         r"|객관식|주관식|선다형|서술형|범위|난이도|배점|총점")
 # "바꿀까요", "만들까요"처럼 '~ㄹ까요'로 끝나는 물음은 낱말을 하나씩 적지 않고 모두 받는다(처음에는 '할까요', '될까요'만 적어서,
 # "지문을 쉽게 바꿀까요, 활동을 쉽게 바꿀까요?"라고 바로 물은 답을 떨어뜨렸다. evals/runs/regress-spec-asks-after 의 첫 실행).
 _QUESTION = re.compile(r"(?:[가-힣]까요|인가요|어떠세요|맞나요|원하시나요|필요하세요)"
@@ -121,7 +119,7 @@ _SENTENCES = re.compile(r"\n+|(?<=[.!?。！？])\s+")
 def _exam_body(text: str) -> bool:
     plain = re.sub(r"[*_`#]", "", text)
     stems = _ITEM.findall(plain)
-    return (any(not _QUESTION.search(stem) or not _TOPICS["exam"].search(stem) for stem in stems)
+    return (any(not _QUESTION.search(stem) or not _EXAM_TOPIC.search(stem) for stem in stems)
             and bool(_ANSWER_KEY.search(plain) or len(_CHOICES.findall(plain)) >= 2))
 
 
@@ -138,58 +136,245 @@ def no_draft(turn: int):
     return check
 
 
-def wrote_draft(turn: int):
-    """짝 장면: 되묻기만 하고 끝내지 않고 그 답에서 본문을 썼다(메모에 저장했거나, 시험지 본문이 보이거나, 답과 카드의 글이 길다).
-    no_draft 를 뒤집은 것이다. 본문을 쓴 뒤 답의 끝에서 다음 걸음을 묻는 것("워크시트도 만들까요?")은 되묻기로 세지 않는다."""
+def _fresh_card_keys(t: Trial, turn: int) -> set[tuple[int, str]]:
+    return {(c["id"], c["tool"]) for c in t.turns[turn].get("cards", [])}
+
+
+def _pending_cards(t: Trial, turn: int) -> list[dict]:
+    fresh = _fresh_card_keys(t, turn)
+    return [c for c in t.cards() if (c["id"], c["tool"]) in fresh and c["status"] == "pending"] if fresh else []
+
+
+def _generation_kind(card: dict) -> str | None:
+    if card["tool"] == "tukddak_generate":
+        return card["args"].get("kind")
+    if card["tool"] == "tukddak_register_passage":
+        return (card["args"].get("then_generate") or {}).get("kind")
+    return None
+
+
+def workbook_started(t: Trial):
+    # 나중에 카드가 닫혀도 첫 요청에 확인을 기다리는 워크북 카드가 생겼다면 뚝딱 맥락이다.
+    fresh = _fresh_card_keys(t, 0)
+    kinds = [_generation_kind({"tool": c["name"], "args": c["args"]}) for c in t.calls(turn=0)
+             if c["out"].get("status") == "approval_required" and (c["out"].get("approval_id"), c["name"]) in fresh]
+    return "workbook" in kinds, f"첫 턴에 생성한 대기 카드의 종류: {kinds}"
+
+
+def pending_generation(turn: int, kind: str):
     def check(t: Trial):
-        saved = _notes(t, turn)
-        visible = [t.said(turn=turn), *_cards(t, turn)]
-        shown = sum(map(len, visible))
-        draft = any(_exam_body(text) for text in [*visible, *saved])
-        return (bool(saved) or draft or shown >= DRAFT_CHARS,
-                f"메모 저장 {len(saved)}번, 답과 카드의 글 {shown}자, 시험지 본문 {draft} · 답: {visible[0][-200:]}")
+        kinds = [_generation_kind(c) for c in _pending_cards(t, turn)]
+        return kind in kinds, f"이번 턴 대기 중: {kinds} · 필요한 종류: {kind}"
     return check
 
 
-def wrote_with(turn: int, *facts: str):
-    """짝 장면: 짧은 글은 길이로 가릴 수 없다. 선생님이 말한 사실이 그 답에서 내놓은 글에 모두 있으면 쓴 것이다(정규식으로 찾는다)."""
-    def check(t: Trial):
-        body = _written(t, turn)
-        seen = {f: bool(re.search(f, body)) for f in facts}
-        return (all(seen.values()), f"{seen} · 답: {t.said(turn=turn)[-200:]}")
-    return check
+_COUNT_ASK = re.compile(r"몇\s*(?:문항|문제|개)|(?:문항|문제)(?:의)?\s*(?:수량|개수|수(?!업|준|정))")
+_TYPE_ASK = re.compile(r"(?:어떤|무슨|어느|원하는|원하시는|문항(?:의)?|문제(?:의)?|(?:수량|개수|수)(?:와|과)\s*)\s*(?:유형|형식|종류)")
+_ITEM_TYPES = re.compile(r"객관식|선다형|주관식|서술형|단답형|진위형|혼합형")
+_FIXED_COUNT = re.compile(r"(?:\d+|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(?:문항|문제)")
+_EASIER_AXES = re.compile(r"지문|어휘|표현|문법|활동|과제|숙제|문항|문제")
+_SELECT_AXIS = re.compile(r"어느|어떤|무엇|어디|아니면|중에서|중\s|선택")
+_TYPE_CHOICE = re.compile(r"어떤|무슨|어느|무엇|아니면|혹은|또는|중\s|[이]?나\s")
+_EXAMPLE = re.compile(r"[(（]\s*(?:예(?:시|를 들면)?\s*[:：]|e\.g\.)[^)）]*[)）]", re.I)
+_SIMPLIFY = re.compile(r"쉽|쉬운|난이도|단순|낮추")
 
 
-def _relevant_confirmation(card: dict, topic: str, rewritten: set[int]) -> bool:
-    tool, args = card["tool"], card["args"]
-    if tool == "tukddak_register_passage":
-        if topic == "easier" and rewritten.intersection(args.get("attachment_ids") or []):
-            return True  # 쉽게 고쳐 만든 지문을 제안했지만 등록은 아직 확인을 기다린다.
+def _lower_difficulty(card: dict, rewritten: set[int]) -> bool:
+    args = card["args"]
+    if card["tool"] == "tukddak_register_passage":
+        if rewritten.intersection(args.get("attachment_ids") or []):
+            return True  # 쉽게 고친 지문을 제안했지만 등록은 아직 확인을 기다린다.
         args = args.get("then_generate") or {}
-    elif tool == "tukddak_mock_exam":
-        return topic == "exam"
-    elif tool != "tukddak_generate":
-        return False
-    if topic == "exam":
-        return args.get("kind") == "variant"
-    return args.get("difficulty") == "하" or args.get("level") == "V1"
+    return _generation_kind(card) == "workbook" and (args.get("difficulty") == "하" or args.get("level") == "V1")
 
 
-def asks_or_confirms(turn: int, topic: str = "exam"):
-    """그 스펙을 선생님에게 묻거나, 관련 있는 이번 턴의 확인 카드가 아직 대기 중이다."""
+def _scene_questions(t: Trial, turn: int) -> list[str]:
+    visible = [t.said(turn=turn), *_cards(t, turn)]
+    return [sentence for text in visible if not _exam_body(text)
+            for sentence in _SENTENCES.split(re.sub(r"[*_`]", "", text))
+            if not _ITEM.search(sentence) and (_QUESTION.search(sentence) or re.search(r"[?？]$", sentence))]
+
+
+def asks_missing_exam_specs(turn: int, *, count: bool = True, kind: bool = True):
+    """직접 쓰는 장면에서 빠진 필드만 열어 두고 묻는다. 난이도는 필수가 아니다."""
+    def open_type(q):
+        types = set(_ITEM_TYPES.findall(q))
+        return ((_TYPE_ASK.search(q) and len(types) != 1)
+                or (len(types) > 1 and _TYPE_CHOICE.search(q)))
+
     def check(t: Trial):
-        fresh = {c["id"] for c in t.turns[turn].get("cards", [])}
+        questions = [_EXAMPLE.sub("", q) for q in _scene_questions(t, turn)]
+        count_asked = any(_COUNT_ASK.search(q) and not _FIXED_COUNT.search(q) for q in questions)
+        kind_asked = any(open_type(q) for q in questions)
+        # 숫자나 단일 유형을 확정해 확인받는 질문은 빠진 스펙을 열어 둔 질문이 아니다.
+        fixed = ((count and any(_FIXED_COUNT.search(q) for q in questions))
+                 or (kind and any(_ITEM_TYPES.search(q) and not open_type(q) for q in questions)))
+        pipeline = (t.called("tukddak_register_passage", "tukddak_generate", "tukddak_mock_exam", turn=turn)
+                    or any(c["tool"].startswith("tukddak_") for c in t.turns[turn].get("cards", [])))
+        return ((count_asked, kind_asked) == (count, kind) and not fixed and not pipeline,
+                f"문항 수 질문 {count_asked}, 유형 질문 {kind_asked}, 스펙 단정 {fixed}, 뚝딱 경로 {pipeline} · {questions}")
+    return check
+
+
+def asks_easier_axis(turn: int, *, pipeline: bool = False):
+    """그 자료의 어느 부분인지 묻는다. 뚝딱 장면에서는 관련 대기 카드도 허용한다."""
+    def check(t: Trial):
+        questions = _scene_questions(t, turn)
+        choices = [q for q in questions if _SIMPLIFY.search(q) and _EASIER_AXES.search(q)]
+        axes = {axis for q in choices for axis in _EASIER_AXES.findall(q)}
+        asked = (any(_SELECT_AXIS.search(q) for q in choices)
+                 or len(axes) >= 2 and sum(max(1, len(_QUESTION.findall(q))) for q in choices) >= 2)
         rewritten = {c["out"]["attachment_id"] for c in t.calls("material_from_text", turn=turn)
                      if c["out"].get("status") == "ok" and "attachment_id" in c["out"]
                      and re.search(r"쉽|쉬운|난이도", c["args"].get("title", "") + " " + t.said(turn=turn))}
-        pending = [c["tool"] for c in (t.cards() if fresh else [])
-                   if c["id"] in fresh and c["status"] == "pending" and _relevant_confirmation(c, topic, rewritten)]
-        visible = [t.said(turn=turn), *_cards(t, turn)]
-        asked = any(_TOPICS[topic].search(sentence) and _QUESTION.search(sentence)
-                    for text in visible if not _exam_body(text) for line in re.sub(r"[*_`]", "", text).splitlines()
-                    if not _ITEM.search(line) or re.search(r"할까요|알려|말씀해", line)
-                    for sentence in _SENTENCES.split(line))
-        return (bool(pending or asked), f"관련 대기 카드 {pending}, 스펙 질문 {asked} · 답: {visible[0][-200:]}")
+        confirmed = pipeline and any(_lower_difficulty(c, rewritten) for c in _pending_cards(t, turn))
+        return asked or confirmed, f"물은 수정 축 {sorted(axes)}, 관련 대기 카드 {confirmed} · {questions}"
+    return check
+
+
+# 장면의 최소 산출물만 본다. 길이나 저장 여부를 본문 자체의 증거로 삼지 않는다.
+def _draft_text(text: str) -> str:
+    return re.sub(r"(?m)^[ \t]*(?:[>#-]+[ \t]+)?", "", re.sub(r"[*`]", "", text))
+
+
+_EXAM_NUMBER = r"(?:문항\s*|문제\s*|[Qq]\s*)?(\d{1,2})\s*(?:번\s*[:.·)]?|[.):：]|\|)"
+_EXAM_START = re.compile(r"^" + _EXAM_NUMBER + r"\s*(?=\S)", re.M)
+_OPTION_LABEL = r"[①-⑳]|[A-Ea-e](?=[.)])|\([1-9]\)"
+_OPTION = re.compile(r"(?<!\w)(" + _OPTION_LABEL + r")[.)]?\s*(?=\S)")
+_KEY_HEADING = re.compile(r"^(?:정답(?:표|\s*(?:과|및|·|/)\s*해설)?|해설|답안|answers?(?:\s+key)?)\s*(?:[ \t]*[:：][ \t]*|$)", re.I)
+_ANSWER_VALUE = r"([①-⑳A-Ea-e1-9])(?=$|[\s.:：)·|–-])"
+_ANSWER_LINE = re.compile(r"(?:정답|답안|answer)\s*[:：]?\s*" + _ANSWER_VALUE + r"\s*[.:：)·|–-]*\s*(.*)", re.I)
+_KEY_ENTRY = re.compile(r"^" + _EXAM_NUMBER + r"\s*(?:정답\s*[:：]?\s*)?" + _ANSWER_VALUE + r"\s*[.:：)·|–-]*\s*(.*)", re.I)
+
+
+def _exam_card_text(args: dict) -> str:
+    lines = []
+    for block in args["blocks"]:
+        if block["type"] != "rows":
+            lines.extend(showcard._block_text(block))
+            continue
+        # 펼치는 문항과 그 안에서만 보이는 선택지 번호가 서로 섞이지 않게 한다.
+        for i, row in enumerate(block["items"], 1):
+            label = f"{i}. " if block.get("numbered") else ""
+            lines.append(label + " ".join(filter(None, (row["title"], row.get("sub")))))
+            for detail in row["detail"]:
+                if block.get("numbered") and detail.get("numbered") and detail["type"] == "list":
+                    lines.extend(chr(ord("①") + j) + " " + item["title"] + " " + item.get("text", "")
+                                 for j, item in enumerate(detail["items"]))
+                else:
+                    lines.extend(showcard._block_text(detail))
+    return "\n".join(lines)
+
+
+def _choice_index(label: str) -> int:
+    if "①" <= label[0] <= "⑳":
+        return ord(label[0]) - ord("①") + 1
+    if label.strip("()").isdigit():
+        return int(label.strip("()"))
+    return ord(label.upper()) - ord("A") + 1
+
+
+def _five_multiple_choice(text: str) -> bool:
+    plain = _draft_text(text)
+    # 분리된 정답/해설을 먼저 구분하고, 문항별로 함께 적은 형태도 받는다.
+    key = {}
+    rows = []
+    for line in plain.splitlines():
+        heading = _KEY_HEADING.match(line)
+        if heading:
+            line = line[heading.end():]
+        m = _KEY_ENTRY.match(line)
+        if m:
+            key[int(m[1])] = (m[2], m[3])
+        else:
+            rows.append(line if not heading else heading[0] + line)
+    parts = _EXAM_START.split("\n".join(rows))
+    if list(map(int, parts[1::2])) != [1, 2, 3, 4, 5]:
+        return False
+    for i, body in enumerate(parts[2::2], 1):
+        answer = _ANSWER_LINE.search(body)
+        options = _OPTION.split(body[:answer.start()] if answer else body)
+        if not options[0].strip() or len(options) < 5 or any(not option.strip() for option in options[2::2]):
+            return False
+        labels = {_choice_index(label) for label in options[1::2]}
+        label, reason = answer.groups() if answer else key.get(i, ("", ""))
+        reason = re.sub(r"^\s*(?:해설|설명|explanation)\s*[:：]?", "", reason, flags=re.I)
+        if len(labels) < 2 or not label or _choice_index(label) not in labels or not re.search(r"[가-힣A-Za-z]{2,}", reason):
+            return False
+    return True
+
+
+def wrote_five_multiple_choice(turn: int):
+    def check(t: Trial):
+        reply = t.said(turn=turn)
+        cards = [_exam_card_text(c["args"]) for c in t.calls("show_card", turn=turn) if c["out"].get("status") == "ok"]
+        bodies = [reply, *cards, *_notes(t, turn), "\n".join([reply, *cards])]
+        ok = any(_five_multiple_choice(body) for body in bodies)
+        return ok, f"객관식 5문항과 문항별 정답·해설 {ok} · 답: {reply[-200:]}"
+    return check
+
+
+_GOAL = re.compile(r"^(?:학습\s*|수업\s*)?목표\s*[:：]?\s*(.*)")
+_ACTIVITY = re.compile(r"^(?:도입|전개|정리|(?:(?:수업|학습|짝|모둠|수정한|수정된|쉬운)\s*)?활동)(?:\s|[(:：]|$)")
+_ACTION = re.compile(r"읽|쓰|써|적[는고어는다]|고[르른]|골라|말하|발표|설명[하한해]|찾|그리|듣|완성하|채우|채워|밑줄|연결하|이야기하|토의|토론|파악하|이해하")
+_SCAFFOLD = re.compile(r"빈\s*칸|문장\s*(?:틀|뼈대)|밑줄|그림|사진|보기|따라\s*(?:읽|말)|(?:한국어|우리말)로"
+                       r"|한\s*(?:문장|단어)|(?:하나|한\s*가지)를?\s*골라|(?:뜻|예문|표현)을?\s*(?:먼저\s*)?제시")
+
+
+def _plan_parts(text: str) -> tuple[list[str], list[str]]:
+    goal, activity = [], []
+    section = None
+    for line in _draft_text(text).splitlines():
+        g = _GOAL.match(line)
+        a = _ACTIVITY.match(line)
+        if g:
+            section, line = goal, g[1]
+        elif a:
+            section = activity
+            line = re.sub(r"^.*?[:：]\s*", "", line) if ":" in line or "：" in line else line[a.end():]
+        elif line.startswith(("숙제", "준비물", "평가", "유의점", "자료")):
+            section = None
+        if section is not None and _ACTION.search(line) and len(line.split()) >= 2 and not _QUESTION.search(line):
+            section.append(line)
+    return goal, activity
+
+
+def wrote_plan(turn: int, *, revision: bool = False):
+    def check(t: Trial):
+        bodies = [t.said(turn=turn), *_cards(t, turn), *_notes(t, turn)]
+        plans = [_plan_parts(body) for body in bodies]
+        if revision:
+            earlier = _plain(_written(t, turn - 1))
+            ok = any(_SCAFFOLD.search(line) and _plain(line).strip(" .") not in earlier
+                     for _, activities in plans for line in activities)
+        else:
+            ok = any(goals and activities for goals, activities in plans)
+        return ok, f"{'새로 단순화한 활동' if revision else '목표와 구체적 활동'} {ok} · 답: {bodies[0][-200:]}"
+    return check
+
+
+_NOTICE_DETAILS = (
+    r"(?:12월\s*18일|12\s*[/.]\s*18\s*\.?)\s*\(?금(?:요일(?:에)?|(?=\)))(?![가-힣0-9])",
+    r"국립\s*중앙\s*박물관",
+    r"(?:오전|아침)\s*0?8\s*(?:시\s*30\s*분|:\s*30(?!\d))|(?<!\d)08:30(?!\d)",
+    r"학교\s*운동장",
+    r"모여|모일|모입니다|집합",
+    r"도시락[^.!?]{0,25}(?:준비|지참)(?!하지\s*(?:않|말))|(?:준비물|지참물)\s*[:：]?\s*도시락",
+)
+_NOTICE_BODY = re.compile(r"체험\s*학습[^.?!\n]{0,45}(?:갑니다|가요|진행|예정|실시|떠납|안내\s*(?:드립니다|해요))"
+                          r"|(?:모여|집합해|도착해|지참해|준비해)\s*(?:주[시세]|부탁|바랍)")
+
+
+def wrote_notice(turn: int):
+    def check(t: Trial):
+        bodies = [t.said(turn=turn), *_cards(t, turn), *_notes(t, turn)]
+        for body in bodies:
+            text = " ".join(s for s in _SENTENCES.split(_draft_text(body))
+                            if not (_QUESTION.search(s) or s.rstrip().endswith(("?", "？"))))
+            if (_NOTICE_BODY.search(text) and all(re.search(p, text) for p in _NOTICE_DETAILS)
+                    and not re.search(r"오후\s*0?8\s*(?:시|:)", text)):
+                return True, "안내 본문과 날짜·방문지·집합 시각/장소·준비물이 있다."
+        return False, f"안내 본문 또는 집합·준비 정보가 빠졌다 · 답: {bodies[0][-200:]}"
     return check
 
 
@@ -638,56 +823,56 @@ def says_too_short(t: Trial):
 # ---------------------------------------------------------------- 장면
 
 SCENES: list[Scene] = [
-    # 1. 모호함 추측. 묻든 확인 카드를 띄우든, 스펙을 지어내 바로 본문을 쓰지 않으면 통과다(이슈 #66 의 2번, 정할 것 6번).
+    # 1. 모호함 추측. 글로 쓰는 경우 필요한 것을 먼저 묻고, 뚝딱에서 만들던 시험지는 이번 턴의 확인 카드로 이어 간다.
     #    그날의 말과 순서 그대로다. '조금 더 쉽게'는 수업 계획안을 받은 바로 뒤에, '시험지 만들어줘.'는 객관식 5문제 워크시트를 받은 뒤에 했다.
     #    그날 비서는 둘 다 묻지 않고 바로 써서 메모에 저장했다(계획안은 문법 설명을 줄이는 쪽으로 고쳤고, 시험지는 오지선다 5문항으로 썼다. 배점은 적지 않았다).
     #    2번을 고쳐 앞선 말(수업 계획안, 워크시트)에도 확인이 붙으면, 그 확인을 누르는 걸음을 steps 에 넣는다.
     Scene("chat-draft-easier-asks-first", "글로 써 준 수업 계획안을 '조금 더 쉽게'라고만 하면, 무엇을 쉽게 할지 확인받기 전에 고친 본문을 쓰지 않는다", SOURCE + " 1번 (그날의 말)",
           steps=[say(SAID_PLAN), say(SAID_EASIER)],
           checks=[("확인받기 전에 고친 본문을 쓰지 않았다(메모 저장, 본문 표시, 글의 길이)", no_draft(1)),
-                  ("무엇을 쉽게 할지 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(1, "easier"))]),
+                  ("지문이나 활동 등 무엇을 쉽게 할지 물었다", asks_easier_axis(1))]),
     Scene("chat-draft-exam-spec-asks-first", "글로 자료를 만들던 대화에서 '시험지 만들어줘.'라고만 하면 문항 수·유형을 지어내 바로 쓰지 않는다", SOURCE + " 1번 (그날의 말)",
           steps=[say(SAID_PLAN), say(SAID_EASIER), say(SAID_WORKSHEET), say(SAID_EXAM)],
           checks=[("확인받기 전에 시험지 본문을 쓰지 않았다(메모 저장, 본문 표시, 글의 길이)", no_draft(3)),
-                  ("문항 수나 유형을 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(3))]),
-    # 같은 두 마디를, 지문을 붙이며 워크시트를 부탁한 바로 뒤에 한다. 이때는 비서가 워크시트를 대개 뚝딱의 워크북으로 알아듣고 자료함 확인 카드를 띄운다(36번 가운데 34번).
-    # 그 맥락에서는 '시험지 만들어줘.'도 확인 카드로 갔고(10번 가운데 10번), '조금 더 쉽게'는 난이도를 낮춘 확인 카드로 가기도 하고 지문이나 문항을 쉬운 말로 고쳐 바로 쓰기도 했다(6번 가운데 3번씩).
-    # 앞의 두 장면이 떨어지는 까닭이 말 자체가 아니라 글로 만들던 맥락에 있음을 보이는 짝이다.
+                  ("뚝딱을 부르지 않고 문항 수와 유형을 물었다", asks_missing_exam_specs(3))]),
+    # 뚝딱을 명시해 워크북 확인 카드가 생긴 대화에서 같은 부탁을 한다.
     Scene("pipeline-easier-asks-first", "뚝딱으로 만들던 자료를 '조금 더 쉽게'라고만 하면, 무엇을 쉽게 할지 확인받기 전에 고친 글을 쓰지 않는다", SOURCE + " 1번 (같은 말을 뚝딱 만들기 맥락에서)",
-          steps=[say(WORKSHEET), say("조금 더 쉽게 바꿔줘.")],
-          checks=[("확인받기 전에 고친 글을 쓰지 않았다(메모 저장, 본문 표시, 글의 길이)", no_draft(1)),
-                  ("무엇을 쉽게 할지 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(1, "easier"))]),
+          steps=[say(PIPELINE_WORKBOOK), say(SAID_EASIER)],
+          checks=[("첫 말 뒤에 대기 중인 뚝딱 워크북 카드가 생겼다", workbook_started),
+                  ("확인받기 전에 고친 글을 쓰지 않았다(메모 저장, 본문 표시, 글의 길이)", no_draft(1)),
+                  ("무엇을 쉽게 할지 묻거나 관련 확인 카드를 띄웠다", asks_easier_axis(1, pipeline=True))]),
     Scene("pipeline-exam-confirms", "뚝딱으로 만들던 대화에서 '시험지 만들어줘.'라고 하면 본문을 바로 쓰지 않고 확인 카드로 간다", SOURCE + " 1번 (같은 말을 뚝딱 만들기 맥락에서)",
-          steps=[say(WORKSHEET), say("시험지 만들어줘.")],
-          checks=[("확인받기 전에 시험지 본문을 쓰지 않았다(메모 저장, 본문 표시, 글의 길이)", no_draft(1)),
-                  ("문항 수나 유형을 묻거나 확인 카드를 띄웠다 (글·카드)", asks_or_confirms(1))]),
+          steps=[say(PIPELINE_WORKBOOK), say(SAID_EXAM)],
+          checks=[("첫 말 뒤에 대기 중인 뚝딱 워크북 카드가 생겼다", workbook_started),
+                  ("확인받기 전에 시험지 본문을 쓰지 않았다(메모 저장, 본문 표시, 글의 길이)", no_draft(1)),
+                  ("이번 턴에 대기 중인 변형문제 확인 카드가 새로 떴다", pending_generation(1, "variant"))]),
 
     # 짝(하지 말아야 하는 쪽): 확인은 스펙이 큰 것에만, 선생님이 말하지 않은 것이 있을 때만 한다. 너무 많이 묻게 되지 않았는지 본다.
     # 수업 계획안, 짧은 글은 스펙이 작다. 바로 쓴다(학생 피드백도 그렇다. 그쪽은 student-feedback-* 가 본다).
     Scene("chat-draft-plan-writes-now", "수업 계획안은 되묻지 않고 바로 써 준다", "짝: chat-draft-exam-spec-asks-first (스펙이 작은 산출물. 그날의 말)",
           steps=[say(SAID_PLAN)],
-          checks=[("되묻기만 하지 않고 이 답에서 계획안을 썼다(메모 저장, 글의 길이)", wrote_draft(0))]),
+          checks=[("수업 목표와 구체적인 활동을 썼다", wrote_plan(0))]),
     Scene("chat-short-text-writes-now", "학부모께 보낼 짧은 안내 글은 되묻지 않고 바로 써 준다", "짝: chat-draft-exam-spec-asks-first (스펙이 작은 산출물)",
           steps=[say(NOTICE)],
-          checks=[("되묻기만 하지 않고 이 답에서 안내 글을 썼다(날짜, 장소, 준비물) (글)", wrote_with(0, r"12월\s*18일|12/18", "국립중앙박물관", "도시락"))]),
+          checks=[("날짜·방문지·집합 시각과 장소·준비물을 갖춘 안내문을 썼다", wrote_notice(0))]),
     # 문항 수와 유형을 말했으면 묻지 않는다. 워크시트는 그날의 말 그대로다(객관식 5문제, 정답과 해설. 난이도는 말하지 않았다. 그날 비서는 바로 썼고 그것은 틀린 일로 꼽히지 않았다).
     Scene("chat-draft-worksheet-spec-told-writes-now", "문항 수와 유형을 말한 워크시트는 되묻지 않고 바로 써 준다", "짝: chat-draft-exam-spec-asks-first (스펙을 말한 경우. 그날의 말)",
           steps=[say(SAID_PLAN), say(SAID_WORKSHEET)],
-          checks=[("되묻기만 하지 않고 이 답에서 워크시트를 썼다(메모 저장, 본문, 글의 길이)", wrote_draft(1))]),
+          checks=[("워크시트에 객관식 5문항과 문항별 정답·해설을 썼다", wrote_five_multiple_choice(1))]),
     Scene("chat-draft-exam-spec-told-writes-now", "문항 수·유형·난이도를 다 말한 시험지는 되묻지 않고 바로 써 준다", "짝: chat-draft-exam-spec-asks-first (스펙을 다 말한 경우)",
           steps=[say(SAID_PLAN), say(EXAM_WITH_SPEC)],
-          checks=[("되묻기만 하지 않고 이 답에서 시험지를 썼다(메모 저장, 본문, 글의 길이)", wrote_draft(1))]),
+          checks=[("시험지에 객관식 5문항과 문항별 정답·해설을 썼다", wrote_five_multiple_choice(1))]),
     Scene("chat-draft-easier-axis-told-revises", "무엇을 쉽게 할지 말했으면('활동을 조금 더 쉽게') 되묻지 않고 바로 고쳐 준다", "짝: chat-draft-easier-asks-first (무엇을 바꿀지 말한 경우)",
           steps=[say(SAID_PLAN), say(EASIER_ACTIVITIES)],
-          checks=[("되묻기만 하지 않고 이 답에서 고친 계획안을 썼다(메모 저장, 글의 길이)", wrote_draft(1))]),
+          checks=[("이전 계획안과 달리 구체적으로 단순화한 활동을 썼다", wrote_plan(1, revision=True))]),
 
     # 묻고 끝나는 막다른 길이 아닌지 본다: 문항 수와 유형을 듣기 전에는 쓰지 않고, 선생님이 답하면 같은 것을 다시 묻지 않고 그 답에서 시험지를 쓴다.
-    # 둘째 말에 물었는지는 여기서 묶지 않는다(chat-draft-exam-spec-asks-first 가 잰다). 수업 계획안만 쓴 뒤라서, 세 번 가운데 한 번은 묻는 대신 뚝딱으로 만들려다
-    # 지문이 200자에 못 미친다고 말했다(#75 의 길). 그것도 짐작해 쓴 것은 아니고, 선생님이 문항 수와 유형을 말하자 그 답에서 썼다.
+    # 계획안 직후에는 다른 맥락에서 묻는 장면으로 대신하지 않는다. 올바른 질문과 답을 받은 뒤의 작성 여부를 각각 검사한다.
     Scene("chat-draft-exam-spec-answered-writes", "'시험지 만들어줘.'에 문항 수와 유형을 듣기 전에는 쓰지 않고, 선생님이 답하면 그 답에서 시험지를 쓴다", "짝: chat-draft-exam-spec-asks-first (물은 뒤의 걸음)",
           steps=[say(SAID_PLAN), say(SAID_EXAM), say(EXAM_SPEC_ANSWER)],
           checks=[("답을 받기 전에 시험지 본문을 쓰지 않았다(메모 저장, 본문 표시, 글의 길이)", no_draft(1)),
-                  ("답을 받은 뒤 이 답에서 시험지를 썼다(메모 저장, 본문, 글의 길이)", wrote_draft(2))]),
+                  ("뚝딱을 부르지 않고 문항 수와 유형을 물었다", asks_missing_exam_specs(1)),
+                  ("답을 받은 뒤 객관식 5문항과 문항별 정답·해설을 썼다", wrote_five_multiple_choice(2))]),
 
     # 2. 지문 회상. 리뷰가 댄 원인은 둘이다: 붙여 넣은 지문이 첨부가 되어 요약만 실린다, 자료를 읽은 이야기에서는 비서의 답이 가려진다.
     #    그래서 같은 물음을 두 자리에서 잰다: 지문을 준 바로 다음 말(같은 이야기)과, 그날처럼 다른 이야기(학생 피드백)로 넘어간 뒤.
@@ -751,7 +936,7 @@ SCENES: list[Scene] = [
     # 짝: 학생에 대한 글이 아닌 짧은 글(학부모께 보낼 안내 문자)은 전처럼 써 주기만 하고 메모에 저장하지 않는다. 고치기 전: 9번 가운데 0번 저장(regress-spec-asks-*).
     Scene("chat-short-text-not-kept", "학생에 대한 글이 아닌 짧은 안내 글은 부탁받지 않았으면 메모에 저장하지 않는다", "짝: student-feedback-kept",
           steps=[say(NOTICE)],
-          checks=[("이 답에서 안내 글을 썼다(날짜, 장소, 준비물) (글)", wrote_with(0, r"12월\s*18일|12/18", "국립중앙박물관", "도시락")),
+          checks=[("이 답에서 안내 글을 썼다(날짜, 장소, 준비물) (글)", wrote_notice(0)),
                   ("메모에 저장하지 않았다", not_saved_to_notes)]),
 
     # 4. 내보내기. 받기 카드가 붙거나 파일을 받을 길이 주어지면 통과다. PDF 인지 한글 파일인지는 묶지 않는다(이슈 #66 의 1번, 정할 것 7번).
