@@ -15,6 +15,7 @@ from typing import Any
 from app import db, device, materials
 
 MACS: dict[str, "EvalMac"] = {}      # 사용자 id → 그 사용자의 가짜 맥(검사가 찾아 본다)
+_latest: "EvalMac | None" = None      # 이 프로세스에서 마지막으로 켠 맥. 장면은 하나씩 돌므로, 다음 맥이 켜지면 앞의 맥은 묻기를 그만둔다
 
 
 def mine() -> "EvalMac":
@@ -36,8 +37,9 @@ class EvalMac:
 
     def start(self) -> "EvalMac":
         """지금 사용자(db.uid())의 맥으로 등록하고, 켜 둔 맥이면 뒤에서 시킬 일을 받아 답한다."""
+        global _latest
         user = db.uid()
-        MACS[user] = self
+        MACS[user] = _latest = self
         device.hello(self.device_id, self.key, "선생님의 맥", "eval", {"folders": list(self.folders), "notes": True, "calendar": self.events is not None})
         dev = device.authenticate(self.device_id, self.key)
         if self.events is not None:
@@ -55,7 +57,7 @@ class EvalMac:
     def _loop(self, user: str) -> None:
         end = time.time() + self.life_sec
         with db.acting_as(user):
-            while time.time() < end:
+            while time.time() < end and _latest is self:
                 try:
                     dev = device.authenticate(self.device_id, self.key)
                 except device.Denied:      # 평가가 끝나 연결이 지워졌다
