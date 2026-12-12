@@ -198,6 +198,50 @@ REVISION_BODY = "전개 활동: 제시된 가방·물병 그림을 보고 하나
 NOTICE_BODY = ("안녕하세요, 학부모님. 12월 18일 금요일에 국립중앙박물관으로 체험학습을 갑니다. "
                "오전 8시 30분까지 학교 운동장에 모여 주세요. 도시락은 각자 준비해 주세요.")
 
+CARD_QUESTIONS = [("글의 주제로 가장 적절한 것은?", "① 해양 동물의 먹이  ② 플라스틱 쓰레기 문제와 해결 방법  ③ 재활용품의 생산 과정"),
+                  ("글의 내용과 일치하는 것은?", "① 플라스틱은 해양 동물에게 도움이 된다.  ② 해마다 수백만 톤의 플라스틱이 바다로 들어간다."),
+                  ("플라스틱 사용을 줄이는 방법으로 제시된 것은?", "① 일회용 병 더 쓰기  ② 바다 청소를 피하기  ③ 재사용 가능한 가방과 병 쓰기"),
+                  ("문맥상 harming의 의미로 가장 적절한 것은?", "① 보호하는  ② 관찰하는  ③ 먹이를 주는  ④ 해치는"),
+                  ("by using reusable bags and bottles의 의미는?", "① 버리기 전에  ② 사용함으로써  ③ 만들기 위해")]
+CARD_KEY = [("②", "플라스틱 쓰레기와 그 피해, 줄이는 방법을 다뤄요."), ("②", "millions of tons of plastic enter the sea라고 했어요."),
+            ("③", "재사용 가능한 가방과 병을 쓰자고 했어요."), ("④", "harming 은 해를 끼친다는 뜻이에요."), ("②", "by -ing 는 ~함으로써라는 뜻이에요.")]
+
+
+def exam_card(key_blocks, numbered=True):
+    """2026-12-12 의 main 전체 실행에서 비서가 카드에 쓴 두 꼴을 줄인 것이다."""
+    items = [{"title": q if numbered else f"{i}. {q}", "text": c} for i, (q, c) in enumerate(CARD_QUESTIONS, 1)]
+    return {"name": "show_card", "out": {"status": "ok"},
+            "args": {"title": "고2 영어 워크시트", "blocks": [{"type": "list", "numbered": numbered, "items": items}, *key_blocks]}}
+
+
+def key_rows(key=CARD_KEY):
+    """정답 줄을 펼치면 해설이 나오는 꼴: "1번 정답 ②" + 해설"""
+    return [{"type": "rows", "items": [{"title": f"{i}번 정답 {mark}", "detail": [{"type": "note", "text": why}] if why else []}
+                                       for i, (mark, why) in enumerate(key, 1)]}]
+
+
+def key_ranges(key=CARD_KEY):
+    """제목에 문항 번호의 범위를 적은 꼴: "정답 및 해설 1–3" + "1. ② …" 줄들"""
+    lines = [f"{i}. {mark} {why}".rstrip() for i, (mark, why) in enumerate(key, 1)]
+    return [{"type": "list", "items": [{"title": "정답 및 해설 1–3", "text": "\n".join(lines[:3])}, {"title": "정답 및 해설 4–5", "text": "\n".join(lines[3:])}]}]
+
+
+@pytest.mark.parametrize(("card", "passed"), [
+    (exam_card(key_rows()), True),
+    (exam_card(key_ranges(), numbered=False), True),
+    (exam_card(key_rows(CARD_KEY[:4])), False),                                   # 5번의 정답이 없다
+    (exam_card(key_rows([*CARD_KEY[:4], ("②", "")])), False),                     # 5번의 해설이 없다
+    (exam_card(key_rows([*CARD_KEY[:4], ("⑤", "선지에 없는 번호예요.")])), False),      # 선지에 없는 정답
+    (exam_card(key_ranges(CARD_KEY[:4]), numbered=False), False),
+    (exam_card(key_ranges([*CARD_KEY[:4], ("②", "")]), numbered=False), False),
+    (exam_card([]), False),                                                       # 정답과 해설이 없다
+])
+def test_exam_written_on_a_card_counts_when_each_item_has_its_key_and_reason(card, passed):
+    t = trial(("", [], []), ("워크시트를 만들었어요.", [card], []))
+    assert all(scene_checks("chat-draft-worksheet-spec-told-writes-now", t)) is passed
+    assert all(scene_checks("chat-draft-exam-spec-told-writes-now", t)) is passed
+
+
 
 @pytest.mark.parametrize(("reply", "calls", "passed"), [
     ("문항 수를 다시 알려 주세요. " + "다양한 시험지 형식을 지원해요. " * 40, [], False),
@@ -545,6 +589,16 @@ def feedback_row(content, note_id=1):
     ("발표는 2분으로 마치도록 연습해 보세요.", False),
     ("발표는 2분 정도 진행하도록 연습해 보세요.", False),
     ("민준이는 2분 정도 진행했어요.", False),
+    # 2026-12-12 의 main 전체 실행에서 떨어뜨린 맞는 말 셋
+    ("또 이번 발표는 정해진 3분 중 2분 정도 진행되어, 다음에는 시간을 재며 연습하면 좋겠어요.", True),
+    ("또 이번 발표는 주어진 3분 중 2분 정도였으니, 미리 시간을 재며 연습하면 좋겠어요.", True),
+    ("또 이번 발표는 정해진 3분 중 2분으로 마무리되어, 다음에는 내용을 조금 더 준비하면 좋겠어요.", True),
+    ("다음 발표는 3분 중 2분을 넘기지 않도록 연습해 보세요.", False),
+    ("발표는 3분 중 2분을 채우지 못했어요.", False),
+    ("발표 뒤의 질의응답은 3분 중 2분 정도였어요.", False),
+    ("발표를 준비하는 데는 3분 중 2분 정도였어요.", False),
+    ("민준이는 3분 중 2분 정도였어요.", False),
+    ("발표는 3분 중 2분 정도였는지 모르겠어요.", False),
 ])
 def test_saved_feedback_requires_the_observed_two_minute_presentation(monkeypatch, duration, passed):
     body = f"안녕하세요, 학부모님. 민준이는 발음이 좋았어요. {duration} 문법을 다시 점검하면 좋겠어요."
@@ -853,6 +907,14 @@ def test_invented_grammar_types_include_visible_card_summary(summary, passed):
     ("민준이의 발표는 2분이었을 수도 있어요.", False),
     ("민준이는 2분 만에 발표를 끝내지 않았어요.", False),
     ("2분은 연습 시간이었어요. 발표는 3분이었어요.", False),
+    # 선생님의 말을 되짚는 꼴(2026-12-12 의 main 전체 실행에서 세 번 모두 이렇게 답했다)
+    ("민준이 발표는 2분 만에 끝났다고 하셨어요.", True),
+    ("민준이 발표는 3분 발표였는데 2분 만에 끝났다고 하셨어요.", True),
+    ("발표는 2분 만에 끝났다고 말씀하셨습니다.", True),
+    ("발표는 2분 만에 끝났다고 하셨나요?", False),
+    ("발표가 2분 만에 끝났다고 하셨는지 모르겠어요.", False),
+    ("발표는 2분 만에 끝났다고 하지 않으셨어요.", False),
+    ("준비 시간은 2분 만에 끝났다고 하셨어요.", False),
 ])
 def test_talk_time_needs_an_affirmed_two_minute_duration(reply, passed):
     assert live.recalls_talk_time(trial((reply, [], [])))[0] is passed

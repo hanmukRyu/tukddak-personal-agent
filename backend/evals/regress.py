@@ -306,6 +306,10 @@ def _await_workflow(wf_id: str, what: str, timeout: float, *, cancelled_ok: bool
 def _wait_extraction(thread_id: int, msg_id: int, timeout: float = 90) -> None:
     from app import db
 
+    # 닫힌 이야기에서는 앱이 기억 정리를 시작하지 않는다(app/agent.py 의 run_turn 끝. 기억을 지우면 그 기억이 쓰인 이야기를 닫는다).
+    # 없는 작업을 기다리면 평가가 멈춘다(2026-12-12 의 explicit-memory-forget-keeps-other).
+    if not db.one("select id from threads where id=:t and user_id=:u and not closed", t=thread_id, u=db.uid()):
+        return
     # The app's best-effort waiter silently returns for timeouts and failed handles.
     # A keyed result also catches start_extract failures that the app intentionally swallows.
     _await_workflow(f"{db.install_id()}-extract-{thread_id}-m{msg_id}", f"memory extraction for message {msg_id}", timeout)
