@@ -30,6 +30,15 @@ def src(path: str) -> str:
     return (REPO / path).read_text()
 
 
+def tree(path: str, folder: str) -> str:
+    """파일 하나와, 그 파일에서 떼어 낸 조각들이 든 폴더를 이어 붙인 글. 뚝딱 웹이 큰 파일을 여러 개로 나눠도(2026-12-06) 같은 코드를 찾을 수 있다.
+    테스트 파일은 뺀다(가짜 함수 이름이 걸린다)."""
+    parts = [(REPO / path).read_text()] if (REPO / path).is_file() else []
+    parts += [f.read_text() for f in sorted((REPO / folder).rglob("*.ts*")) if ".test." not in f.name]
+    assert parts, f"{path} 도 {folder} 도 없다"
+    return "\n".join(parts)
+
+
 def fields(source: str, interface: str) -> set[str]:
     """TypeScript interface 의 필드 이름들."""
     body = re.search(rf"interface {interface}\s*\{{(.*?)\n\}}", source, re.S).group(1)
@@ -65,7 +74,7 @@ def test_our_variant_items_pass_the_starters_own_checks():
                  "source": dict.fromkeys(tukddak.VARIANT_SOURCE_KEYS)} for i, k in enumerate(("mock", "supplementary", "external"))]
     plan = {"_seed": 7, "level": "V1", "difficulty": "상", "grade": "고2", "slots": [[i % 3, t["type_id"]] for i, t in enumerate(generation.CATALOG["types"])]}
     items = generation._variant_items(plan, passages)
-    web = re.search(r"items\.push\(\{(.*?)\n      \}\);", src("src/utils/backgroundGeneration.ts").split("export function buildVariantItems")[1], re.S).group(1)
+    web = re.search(r"items\.push\(\{(.*?)\n      \}\);", tree("src/utils/backgroundGeneration.ts", "src/utils/backgroundGeneration").split("export function buildVariantItems")[1], re.S).group(1)
     web_keys = (set(re.findall(r"(?:^|[\s{(])([a-z_0-9]+):", web)) | set(re.findall(r"^\s+([a-z_]+),$", web, re.M))      # 'l1: …' 와 'grade,' 꼴
                 | {"variation_step"})                                                                                           # paraphraseRequestFields(level) 이 싣는다
     for it in items:
@@ -120,7 +129,7 @@ def test_other_calls_match_their_functions():
     for s in ("loading", "finalizing", "done", "error", "pending", "success"):
         assert f"'{s}'" in statuses, s
     # 문제지를 여는 주소
-    preview = src("src/components/BackgroundTaskPreview.tsx")
+    preview = tree("src/components/BackgroundTaskPreview.tsx", "src/components/background-task-preview")
     assert "navigate(`/worksheet?${params.toString()}`)" in preview and re.search(r"project: getTaskProjectId\(task\).*?\n\s+sheet: task\.target_id", preview)
     assert 'path="/worksheet"' in src("src/App.tsx")
 
@@ -130,7 +139,7 @@ def test_file_export_presses_the_web_as_it_is_now():
     from app import export
 
     menu, labels = src("src/pages/material/MaterialExportMenu.tsx"), src("src/pages/material/materialHandsOn.ts")
-    page, hook = src("src/pages/material/MaterialPage.tsx"), src("src/hooks/useHwpxExport.ts")
+    page, hook = tree("src/pages/material/MaterialPage.tsx", "src/pages/material/material-page"), src("src/hooks/useHwpxExport.ts")
     assert 'data-coachmark="export-button"' in menu and export.EXPORT_BUTTON == '[data-coachmark="export-button"]'
     assert "<DropdownMenuItem" in menu      # 항목은 role=menuitem 으로 뜬다(Radix)
     assert re.search(r"exportPdf: '([^']+)'", labels).group(1).startswith(export.MENU_ITEM["pdf"])
@@ -163,7 +172,7 @@ def test_file_export_presses_the_web_as_it_is_now():
     # 지나가게 두는 읽기 호출이 뚝딱에 있고, 막아야 하는 쓰기 호출이 그 화면에서 실제로 나간다(막는 까닭이 지금도 유효하다)
     for fn in export.READ_FN:
         assert (REPO / "supabase/functions" / fn / "index.ts").exists(), fn
-    api = src("src/utils/api.ts")
+    api = tree("src/utils/api.ts", "src/utils/api")
     for rpc in export.READ_RPC:
         assert f"'{rpc}'" in api, rpc
     auth_ctx, analytics = src("src/context/AuthContext.tsx"), src("src/utils/analytics.ts")
@@ -175,8 +184,12 @@ def test_file_export_presses_the_web_as_it_is_now():
     panel, view = src("src/pages/material/FirstMaterialDesignPanel.tsx"), src("src/pages/material/materialViewSettings.ts")
     assert f"designSettings: '{export.DESIGN_BUTTON}'" in labels and f'<aside aria-label="{export.DESIGN_BUTTON}"' in page
     assert "<Switch checked={checked} onCheckedChange={onChange} disabled={disabled} aria-label={label} />" in panel
+    # 표시 항목(난이도, 유형, 출처, 어휘 풀이)의 이름은 2026-12-08 부터 표(MATERIAL_DISPLAY_ROW_LABELS)에서 온다. 그 양식에서 안 되는 항목은 잠그지 않고 아예 그리지 않는다
+    rows = re.search(r"MATERIAL_DISPLAY_ROW_LABELS[^=]*= \{(.*?)\n\};", labels, re.S)
+    row_names = set(re.findall(r": '([^']+)'", rows.group(1))) if rows else set()
+    assert not rows or "label={MATERIAL_DISPLAY_ROW_LABELS[key]}" in panel
     for name in export.SWITCHES.values():
-        assert f'label="{name}"' in panel, name
+        assert f'label="{name}"' in panel or name in row_names, name
     assert 'data-slot="skeleton"' in src("src/components/ui/skeleton.tsx") and export.LOADING == '[data-slot="skeleton"]' and "<PaperLoadingSkeleton />" in page
     for key, field in (("cover", "coverEnabled"), ("toc", "tocEnabled")):      # 표지와 목차는 한글 파일에 들어가지 않는다
         assert key in export.PDF_ONLY and re.search(rf"hwpx 내보내기에는 미적용\) \*/\n\s+{field}: boolean", view), field
@@ -185,9 +198,19 @@ def test_file_export_presses_the_web_as_it_is_now():
     for name in export.TEXTS.values():
         assert f'aria-label="{name}"' in panel or f'ariaLabel="{name}"' in panel, name
     assert "aria-label={`${label} 줄이기`}" in panel and "aria-label={`${label} 키우기`}" in panel
-    assert '<Stepper label="글자 크기" value={fontValue} min={8} max={24} step={0.5}' in panel and export.NUMBERS["font_size"] == ("글자 크기", 8.0, 24.0, 0.5)
-    assert re.search(r'label="줄 간격"\s+value=\{lineValue\}\s+display=\{lineValue\.toFixed\(2\)\}\s+min=\{1\.0\}\s+max=\{2\.5\}\s+step=\{0\.05\}', panel)
-    assert export.NUMBERS["line_height"] == ("줄 간격", 1.0, 2.5, 0.05)
+    # 글자 크기와 줄 간격의 범위는 2026-12-08 부터 상수(FONT_SIZE_RANGE, LINE_HEIGHT_RANGE)에 있다. 그 전에는 칸에 숫자로 적혀 있었다
+    def stepper(name: str, const: str) -> tuple[str, float, float, float]:
+        at = panel.index(f'label="{name}"')
+        props = panel[at:panel.index("onChange", at)]
+        inline = re.search(r"min=\{([\d.]+)\}\s+max=\{([\d.]+)\}\s+step=\{([\d.]+)\}", props)
+        if not inline:
+            assert f"min={{{const}.min}}" in props and f"max={{{const}.max}}" in props and f"step={{{const}.step}}" in props, props
+            inline = re.search(rf"{const} = \{{ min: ([\d.]+), max: ([\d.]+), step: ([\d.]+) \}}", view)
+        return (name, *(float(x) for x in inline.groups()))
+
+    assert stepper("글자 크기", "FONT_SIZE_RANGE") == export.NUMBERS["font_size"] == ("글자 크기", 8.0, 24.0, 0.5)
+    assert stepper("줄 간격", "LINE_HEIGHT_RANGE") == export.NUMBERS["line_height"] == ("줄 간격", 1.0, 2.5, 0.05)
+    assert "display={lineValue.toFixed(2)}" in panel
     layouts = re.findall(r"label: '([^']+)' \}", labels[labels.index("export function materialLayoutChoices"):labels.index("export function materialLayoutChoices") + 1200])
     assert set(layouts) == set(export.CHOICES["layout"][1]) and "label: '단' | '양식'" in labels and export.CHOICES["layout"][0] == ("단", "양식")
     assert "if (kind === 'workbook') return null;" in labels      # 워크북은 판형을 고르지 않는다
@@ -212,15 +235,15 @@ def test_hwpx_options_follow_the_upstream_serializer():
     assert maximum and export.HWPX_FONT_MAX == float(maximum.group(1))
     assert "width=\"${A4_WIDTH_HWP}\" height=\"${A4_HEIGHT_HWP}\"" in page_properties
     assert "view.layoutType === 'one_column' ? '1col' : '2col'" in material
-    assert "includeAnswers: viewSettings.showAnswerSheet" in src("src/pages/material/MaterialPage.tsx")
+    assert "includeAnswers: viewSettings.showAnswerSheet" in tree("src/pages/material/MaterialPage.tsx", "src/pages/material/material-page")
     assert "if (!includeAnswers || answerPages.length === 0)" in src("src/utils/hwpx/buildDocumentXml.ts")
 
 
 def test_export_waits_for_the_upstream_editor_design_contract():
     from app import export
 
-    page = src("src/pages/material/MaterialPage.tsx")
-    api = src("src/utils/api.ts")
+    page = tree("src/pages/material/MaterialPage.tsx", "src/pages/material/material-page")
+    api = tree("src/utils/api.ts", "src/utils/api")
     prefs = src("src/utils/userPrefs.ts")
     assert export.SETTINGS_FAILED in page
     saved = api.split("fetchSheetMaterialSettings: async", 1)[1].split("\n  },", 1)[0]
@@ -268,7 +291,7 @@ def test_registering_a_passage_goes_the_way_the_web_does():
     """보낸 지문을 자료함에 넣는 길: 뚝딱 웹이 글로 지문을 등록할 때와 같은 서비스, 같은 RPC, 같은 칸 이름이어야 한다."""
     from app import config
 
-    agent, save, wizard = src("src/utils/passageAgent.ts"), src("src/utils/userPassages.ts"), src("src/hooks/useExternalPassageWizard.ts")
+    agent, save, wizard = src("src/utils/passageAgent.ts"), tree("src/utils/userPassages.ts", "src/utils/userPassages"), src("src/hooks/useExternalPassageWizard.ts")
     types, targets = src("src/types/passageAgent.ts"), src("src/config/passageAgentTargets.ts")
     sql = src("supabase/migrations/20261127120000_create_passage_extraction.sql")
     # 지문 분석 서비스: 주소, 경로, 글 입력의 요청 모양

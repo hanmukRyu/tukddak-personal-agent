@@ -547,7 +547,7 @@ def run_trial(scene: Scene, run: int, world: Any) -> dict:
 
 
 TURN_LOG_KEYS = ("kind", "message_id", "total_ms", "first_text_ms", "prep_ms", "model_calls", "retries", "input_tokens", "cached_tokens", "output_tokens",
-                 "side", "tools", "tool_errors", "approvals", "hit_round_cap", "error", "hands_back", "user_corrects")
+                 "side", "tools", "tool_errors", "approvals", "hit_round_cap", "error", "hands_back", "user_corrects", "long_english", "asks_keep")
 
 
 def _turn_log() -> list[dict]:

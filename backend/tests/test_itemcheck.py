@@ -8,6 +8,7 @@ import time
 import pytest
 
 from app import itemcheck
+from tests.conftest import done_message
 from tests.test_generation import ask, finished, tk  # noqa: F401
 from tests.test_mockexam import ask as ask_mock
 from tests.test_mockexam import made as mock_made
@@ -153,7 +154,7 @@ def test_a_wrong_key_shows_on_the_result_card_the_viewer_and_the_inbox(tk, on): 
     asked = [i for i in tk.fake.seen_json_inputs if i.startswith('{"questions"')]
     assert len(asked) == 2 and not any('"answer"' in i or "full_details" in i or "생각이 천천히" in i for i in asked)      # 정답표와 해설을 보여 주지 않고 풀게 한다
     # 대화에 남는 결과: 화면의 카드에는 까닭이, 비서가 읽는 글에는 번호와 정해 둔 말만
-    done = [m for m in tk.c.get(f"/api/threads/{tk.thread}/messages").json() if m["meta"].get("kind") == "generation_done"][0]
+    done = done_message(tk.c, tk.thread)
     assert done["meta"]["review"]["held"][0]["no"] == 3 and "문항 확인: 선생님이 한 번 봐야 할 문항 — 3번(풀어 보니 정답표와 다른 답이 나왔다)" in done["content"]
     assert "가짜 풀이" not in done["content"]
     # 문항 넘겨 보기: 3번에 보류와 까닭, 나머지는 풀어 본 표시
@@ -176,7 +177,7 @@ def test_a_clean_set_says_nothing_extra_and_a_broken_check_still_gives_the_card(
     tk.c.post(f"/api/approvals/{card['id']}/approve")
     o = finished(tk)["outcome"]
     assert o["headline"] == "변형문제 4문항 다 만들었어요." and o["review"]["held"] == [] and o["review"]["solved"] == 4
-    done = [m for m in tk.c.get(f"/api/threads/{tk.thread}/messages").json() if m["meta"].get("kind") == "generation_done"][0]
+    done = done_message(tk.c, tk.thread)
     assert "풀어 본 것일 뿐 검수를 마친 것은 아니다" in done["content"]
 
 

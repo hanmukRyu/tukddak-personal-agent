@@ -129,6 +129,15 @@ def new_thread(tainted: bool = False) -> int:
     return db.one("insert into threads (user_id, title, tainted) values ('demo','t',:t) returning id", t=tainted)["id"]
 
 
+def done_message(client, thread_id: int, task_id: int | None = None, timeout: float = 10.0) -> dict:
+    """대화에 남은 "자료가 다 됐다"는 결과 메시지. 서버는 맡긴 일을 끝났다고 적은 바로 뒤에 이 메시지를 남긴다.
+    그래서 일이 끝난 것만 기다리고 곧바로 메시지를 읽으면 가끔 아직 없다(2026-12-11 GitHub 검사에서 IndexError 로 한 번 실패했다). 메시지가 올 때까지 기다린다."""
+    def read():
+        return [m for m in client.get(f"/api/threads/{thread_id}/messages").json()
+                if m["meta"].get("kind") == "generation_done" and (task_id is None or m["meta"].get("task_id") == task_id)]
+    return wait_for(read, timeout)[0]
+
+
 def wait_for(fn, timeout: float = 10.0):
     end = time.time() + timeout
     while time.time() < end:

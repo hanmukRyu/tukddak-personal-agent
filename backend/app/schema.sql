@@ -139,7 +139,7 @@ create table if not exists turn_log (
   cached_tokens integer,                     -- 입력 가운데 캐시에서 읽은 것
   output_tokens integer,
   side jsonb not null default '{}',          -- 도구별 calls/input/cached/output/ms + usage_known/usage_unknown/pending_calls/pending_jobs
-  tools jsonb not null default '[]',         -- [{name, status(ok|error|asked|approval), ms}]
+  tools jsonb not null default '[]',         -- [{name, status(ok|error|asked|approval), ms, miss?(말한 교재가 뚝딱에 없었다)}]
   tool_errors integer not null default 0,
   approvals integer not null default 0,      -- 이 턴에 뜬 확인 카드 수
   hit_round_cap boolean not null default false,
@@ -148,6 +148,8 @@ create table if not exists turn_log (
   user_corrects boolean not null default false,  -- 선생님의 이 말이 바로잡는 말이었다("아니", "그게 아니라")
   created_at timestamptz not null default now()
 );
+alter table turn_log add column if not exists long_english boolean not null default false;   -- 답에 지문만 한 영어 글이 들었다(글은 적지 않는다)
+alter table turn_log add column if not exists asks_keep boolean not null default false;      -- 선생님의 이 말이 넣어 달라(등록, 저장)는 말이었다
 create index if not exists turn_log_created on turn_log (created_at);
 create index if not exists turn_log_user on turn_log (user_id, id);
 

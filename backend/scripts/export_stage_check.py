@@ -46,6 +46,9 @@ results: list[tuple[str, bool, str]] = []
 
 def ok(name: str, cond, detail: str = "") -> None:
     results.append((name, bool(cond), detail))
+    if os.getenv("PA_CHECK_RESULTS"):      # 공개 실행 기록(.github/workflows/stage-eval.yml)에 찍을 것만 따로 적는다: 항목의 이름과 통과 여부. 자세한 값에는 자료의 글이 들어 있다
+        with open(os.environ["PA_CHECK_RESULTS"], "a", encoding="utf-8") as f:
+            f.write(json.dumps({"name": name, "ok": bool(cond)}, ensure_ascii=False) + "\n")
     print(("PASS " if cond else "FAIL ") + name + (f" — {detail}" if detail else ""), flush=True)
 
 

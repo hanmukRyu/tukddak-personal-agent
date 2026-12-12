@@ -1111,7 +1111,7 @@ def _respond(thread_id: int, inp: list[dict[str, Any]], user_text: str, cut: boo
                 else:
                     model_out, ui = yield from _call_with_progress(ctx, tc.name, tc.arguments, stat.side)
                 display_batch_ok = display_batch_ok and model_out.get("status") == "ok"
-                stat.tool_done(ui, int((time.monotonic() - began) * 1000))
+                stat.tool_done(ui, int((time.monotonic() - began) * 1000), model_out)
                 ui_events.append(ui)
                 if ui.get("status") == "ok" and (ui.get("card") or {}).get("kind") == "note":
                     context_note_ids.add(ui["card"]["note_id"])

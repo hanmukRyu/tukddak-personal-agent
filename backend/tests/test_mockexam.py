@@ -8,7 +8,7 @@ from app import db, examsetup, mockexam, workflows
 from app.llm import LLMResult
 from evals import tukddak_stub as stub
 from evals.tukddak_stub import TEACHER
-from tests.conftest import wait_for
+from tests.conftest import done_message, wait_for
 from tests.test_examsetup import events_of, run_setup
 from tests.test_export import needs_chromium
 from tests.test_generation import call, finished, say, tk  # noqa: F401  (가짜 뚝딱과 로그인한 선생님)
@@ -254,7 +254,7 @@ def test_making_three_goes_all_the_way_and_the_money_matches(tk):  # noqa: F811
     assert len(items["items"]) == 3 and items["items"][0]["answer"] == "2"
     # 대화에는 시작 알림과 결과 카드가 남는다
     assert events_of(tk, "approval_done")[-1]["meta"]["done_text"] == "만들기 시작했어요. 보통 20~45분 걸려요. 앱을 닫으셔도 계속 만들고, 다 되면 여기에 알려 드릴게요."
-    [done] = events_of(tk, "generation_done")
+    done = done_message(tk.c, tk.thread)
     assert done["meta"]["material"] == "mock" and done["meta"]["status"] == "done" and done["meta"]["task_id"] == task["id"]
     steps = [s["text"] for s in task["steps"]]
     assert steps[0] == "뚝딱에 맡겼어요" and steps[-1] == "다 만들었어요" and any(s.startswith("3문항 중") for s in steps)
@@ -272,7 +272,7 @@ def test_a_shortfall_refunds_only_what_was_not_made_and_does_not_ask_for_more(tk
     assert len(o["reasons"]) == 1 and o["reasons"][0].startswith("못 만든 유형: ") and "1문항(이 범위의 지문으로는 낼 수 없었어요)" in o["reasons"][0]
     bt = mock_task(tk)
     assert bt["status"] == "done" and bt["completed_count"] == 2 and money(tk, bt["metadata"]["charge_id"]) == (60, 20)
-    assert "빠진 문항을 더 만들지는 묻지 않는다" in events_of(tk, "generation_done")[0]["content"]
+    assert "빠진 문항을 더 만들지는 묻지 않는다" in done_message(tk.c, tk.thread)["content"]
 
 
 def test_when_nothing_is_made_everything_is_refunded(tk):  # noqa: F811

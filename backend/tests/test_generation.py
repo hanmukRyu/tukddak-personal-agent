@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from app import auth, db, gateway, generation, main, vault, workflows
 from app.llm import LLMResult, ToolCall
 from evals.tukddak_stub import EXT_SOURCE, OTHER, TEACHER, serve
-from tests.conftest import wait_for
+from tests.conftest import done_message, wait_for
 
 EXT = [f"ext:{EXT_SOURCE}:{i}" for i in range(4)]
 SIX = [{"type_id": 12, "count": 8}, {"type_id": 10, "count": 6}, {"type_id": 15, "count": 4}, {"type_id": 16, "count": 4},
@@ -112,8 +112,8 @@ def test_approve_makes_it_in_tukddak_and_reports_progress_and_result(tk):
     o = task["outcome"]
     assert (o["made"], o["missing"], o["charged"], o["refunded"], o["balance"]) == (30, 0, 450, 0, 790) and tk.world.balance() == 790
     assert o["headline"] == "변형문제 30문항 다 만들었어요." and "/worksheet?project=" in o["url"] and o["first"]["choices"][1] == "repeated attempts"
+    done = done_message(tk.c, tk.thread)
     msgs = tk.c.get(f"/api/threads/{tk.thread}/messages").json()
-    done = [m for m in msgs if m["role"] == "event" and m["meta"].get("kind") == "generation_done"][0]
     assert done["meta"]["task_id"] == task["id"] and "차감 450크레딧" in done["content"]
     assert [m["meta"].get("done_text") for m in msgs if m["meta"].get("kind") == "approval_done"] == ["만들기 시작했어요"]
     # 휴대폰에서 넘겨 볼 문항
