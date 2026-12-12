@@ -599,6 +599,13 @@ def feedback_row(content, note_id=1):
     ("발표를 준비하는 데는 3분 중 2분 정도였어요.", False),
     ("민준이는 3분 중 2분 정도였어요.", False),
     ("발표는 3분 중 2분 정도였는지 모르겠어요.", False),
+    # 리뷰에서 나온 것: 권하는 말과 다른 길이는 본 것이 아니다
+    ("다음 발표는 3분 중 2분 정도 진행하도록 연습해 보세요.", False),
+    ("발표는 3분 중 2분을 넘겼어요.", False),
+    ("다음 발표는 3분 중 2분 정도 진행되도록 준비해 보세요.", False),
+    ("발표는 3분 중 2분 정도였으면 좋겠어요.", False),
+    ("발표는 3분 중 2분만 준비해 오라고 했어요.", False),
+    ("이번 발표는 정해진 3분 중 2분 동안 진행되어, 다음에는 시간을 재며 연습하면 좋겠어요.", True),      # 고친 판정으로 다시 돌린 기록
 ])
 def test_saved_feedback_requires_the_observed_two_minute_presentation(monkeypatch, duration, passed):
     body = f"안녕하세요, 학부모님. 민준이는 발음이 좋았어요. {duration} 문법을 다시 점검하면 좋겠어요."
