@@ -49,5 +49,439 @@
  "solved": 30,
  "unsure": 0,
  "agree": 30,
- "held": []
+ "held": [],
+ "copied": [
+  [
+   {
+    "no": 1,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "글의 주제로 가장 적절한 것은?",
+    "extra": "",
+    "choices": [
+     "해양 동물의 종류와 특징",
+     "플라스틱 폐기물의 문제와 실천 방안",
+     "바닷물의 온도가 높아지는 원인",
+     "재활용품을 수출하는 방법",
+     "바다에서 식량을 얻는 과정"
+    ],
+    "answer": 2
+   },
+   {
+    "no": 2,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "글의 내용과 일치하는 것은?",
+    "extra": "",
+    "choices": [
+     "플라스틱은 바다 생물에게 도움이 된다.",
+     "매년 수백만 톤의 플라스틱이 바다로 들어간다.",
+     "바다의 플라스틱은 모두 수거되고 있다.",
+     "재사용 가방은 플라스틱 사용을 늘린다.",
+     "플라스틱 폐기물은 바다의 작은 문제다."
+    ],
+    "answer": 2
+   },
+   {
+    "no": 3,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "harm의 의미로 가장 적절한 것은?",
+    "extra": "",
+    "choices": [
+     "보호하다",
+     "관찰하다",
+     "해치다",
+     "발견하다",
+     "먹이를 주다"
+    ],
+    "answer": 3
+   },
+   {
+    "no": 4,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "필자가 제안한 실천 방법은?",
+    "extra": "",
+    "choices": [
+     "일회용 가방을 더 많이 사용하기",
+     "재사용할 수 있는 가방과 물병 사용하기",
+     "바다에서 동물 먹이를 수집하기",
+     "플라스틱을 바다에 버리기",
+     "모든 물건을 플라스틱으로 바꾸기"
+    ],
+    "answer": 2
+   },
+   {
+    "no": 5,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "빈칸에 들어갈 말은?",
+    "extra": "We can reduce plastic use by _____ reusable bags.",
+    "choices": [
+     "use",
+     "used",
+     "using",
+     "to use",
+     "uses"
+    ],
+    "answer": 3
+   }
+  ],
+  [
+   {
+    "no": 1,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "글의 주제 · 이 글의 주제로 가장 알맞은 것은?",
+    "extra": "",
+    "choices": [
+     "해양 동물의 종류",
+     "플라스틱 쓰레기와 사용 줄이기",
+     "바닷물을 깨끗하게 만드는 과정",
+     "재사용 가방을 만드는 방법",
+     "해양 동물의 먹이"
+    ],
+    "answer": 2
+   },
+   {
+    "no": 2,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "바다에 들어가는 것 · 매년 바다로 들어간다고 언급된 것은?",
+    "extra": "",
+    "choices": [
+     "수백만 톤의 플라스틱",
+     "수백만 개의 재사용 가방",
+     "수천 톤의 유리병",
+     "수천 마리의 해양 동물",
+     "수백만 개의 어망"
+    ],
+    "answer": 1
+   },
+   {
+    "no": 3,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "플라스틱의 영향 · 플라스틱은 누구에게 피해를 주나요?",
+    "extra": "",
+    "choices": [
+     "농부",
+     "해양 동물",
+     "운동선수",
+     "관광객",
+     "공장 노동자"
+    ],
+    "answer": 2
+   },
+   {
+    "no": 4,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "단어의 의미 · 글에서 reduce의 뜻으로 가장 알맞은 것은?",
+    "extra": "",
+    "choices": [
+     "늘리다",
+     "발견하다",
+     "줄이다",
+     "옮기다",
+     "판매하다"
+    ],
+    "answer": 3
+   },
+   {
+    "no": 5,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "실천 방법 · 글에서 제안한 플라스틱 사용 줄이기 방법은?",
+    "extra": "",
+    "choices": [
+     "일회용 물병을 더 많이 산다",
+     "재사용 가방과 물병을 쓴다",
+     "바다에서 해양 동물을 잡는다",
+     "매년 새 가방을 만든다",
+     "플라스틱을 바다에 버린다"
+    ],
+    "answer": 2
+   }
+  ],
+  [
+   {
+    "no": 1,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "글의 주제로 가장 적절한 것은?",
+    "extra": "",
+    "choices": [
+     "해양 동물의 다양한 서식지",
+     "플라스틱 쓰레기의 문제와 사용을 줄이는 방법",
+     "재사용 물병을 만드는 과정",
+     "해양 자원을 이용한 가방 생산",
+     "바닷물 오염을 측정하는 기술"
+    ],
+    "answer": 2
+   },
+   {
+    "no": 2,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "글의 내용과 일치하는 것은?",
+    "extra": "",
+    "choices": [
+     "플라스틱 쓰레기는 해양 동물에게 이롭다.",
+     "해마다 수백만 톤의 플라스틱이 바다로 들어간다.",
+     "바다의 플라스틱은 모두 재활용된다.",
+     "일회용 가방은 플라스틱 사용을 줄인다.",
+     "글은 플라스틱 생산을 금지해야 한다고 주장한다."
+    ],
+    "answer": 2
+   },
+   {
+    "no": 3,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "밑줄 친 harming의 의미로 가장 적절한 것은?",
+    "extra": "",
+    "choices": [
+     "protecting",
+     "feeding",
+     "injuring",
+     "observing",
+     "attracting"
+    ],
+    "answer": 3
+   },
+   {
+    "no": 4,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "harming sea animals가 나타내는 내용으로 가장 적절한 것은?",
+    "extra": "",
+    "choices": [
+     "플라스틱이 바다에 들어가는 목적",
+     "플라스틱이 바다에 들어가 생기는 결과",
+     "해양 동물이 바다를 떠나는 조건",
+     "해양 동물이 플라스틱을 만드는 이유",
+     "플라스틱이 바다에 들어가기 전의 상황"
+    ],
+    "answer": 2
+   },
+   {
+    "no": 5,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "글의 내용에 맞게 빈칸을 완성하세요: Using reusable bags and bottles can help us ____ plastic use.",
+    "extra": "",
+    "choices": [
+     "increase",
+     "measure",
+     "reduce",
+     "ignore",
+     "replace"
+    ],
+    "answer": 3
+   }
+  ],
+  [
+   {
+    "no": 1,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "글의 주제 · 이 글의 주제로 가장 적절한 것은?",
+    "extra": "",
+    "choices": [
+     "바다 동물의 먹이",
+     "플라스틱 쓰레기와 사용 줄이기",
+     "재사용 가방을 만드는 과정",
+     "바다에서 즐기는 스포츠",
+     "바닷물의 온도 변화"
+    ],
+    "answer": 2
+   },
+   {
+    "no": 2,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "세부 내용 · 매년 바다에 들어가는 것은?",
+    "extra": "",
+    "choices": [
+     "수백 톤의 유리",
+     "수천 톤의 종이",
+     "수백만 톤의 플라스틱",
+     "수백만 개의 재사용 가방",
+     "수천 마리의 바다 동물"
+    ],
+    "answer": 3
+   },
+   {
+    "no": 3,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "내용 이해 · 플라스틱은 바다 동물에게 어떤 영향을 주나요?",
+    "extra": "",
+    "choices": [
+     "해를 끼쳐요.",
+     "먹이를 제공해요.",
+     "살 곳을 만들어 줘요.",
+     "이동을 도와줘요.",
+     "몸을 따뜻하게 해 줘요."
+    ],
+    "answer": 1
+   },
+   {
+    "no": 4,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "어휘 의미 · 지문의 reusable과 의미가 가장 가까운 것은?",
+    "extra": "",
+    "choices": [
+     "다시 사용할 수 있는",
+     "쉽게 부서지는",
+     "바다에 사는",
+     "한 번만 사용하는",
+     "빠르게 만들어지는"
+    ],
+    "answer": 1
+   },
+   {
+    "no": 5,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "실천 방법 · 글에서 제시한 플라스틱 사용을 줄이는 방법은?",
+    "extra": "",
+    "choices": [
+     "새 플라스틱 병을 더 사기",
+     "재사용 가방과 병 쓰기",
+     "바다 동물에게 먹이 주기",
+     "바닷물을 깨끗한 병에 담기",
+     "매일 다른 가방 사용하기"
+    ],
+    "answer": 2
+   }
+  ],
+  [
+   {
+    "no": 1,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "지문의 주제 (윗글의 주제로 가장 적절한 것은 무엇인가요?)",
+    "extra": "",
+    "choices": [
+     "바닷물의 온도가 상승하는 원인",
+     "플라스틱이 바다에 미치는 영향과 사용을 줄이는 방법",
+     "해양 동물의 종류와 먹이",
+     "비닐봉지의 제조 과정",
+     "바다를 이용한 운송 수단의 발달"
+    ],
+    "answer": 2
+   },
+   {
+    "no": 2,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "세부 내용 파악 (윗글의 내용과 일치하는 것은 무엇인가요?)",
+    "extra": "",
+    "choices": [
+     "플라스틱 쓰레기는 바다에 영향을 주지 않아요.",
+     "매년 수백만 톤의 플라스틱이 바다로 들어가요.",
+     "바다에 들어가는 플라스틱의 양은 매년 줄고 있어요.",
+     "모든 해양 동물이 플라스틱을 먹이로 사용해요.",
+     "글에서는 종이봉투의 사용을 권해요."
+    ],
+    "answer": 2
+   },
+   {
+    "no": 3,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "어휘의 의미 (윗글의 harming과 의미가 가장 가까운 것은 무엇인가요?)",
+    "extra": "",
+    "choices": [
+     "protecting",
+     "helping",
+     "injuring",
+     "observing",
+     "feeding"
+    ],
+    "answer": 3
+   },
+   {
+    "no": 4,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "빈칸 추론 (윗글의 내용에 따라 빈칸에 들어갈 말로 가장 적절한 것은 무엇인가요?)",
+    "extra": "We can reduce plastic use by using ______.",
+    "choices": [
+     "more disposable plastic bags",
+     "reusable bags and bottles",
+     "more products made of plastic",
+     "plastic bags only once",
+     "plastic bottles for every drink"
+    ],
+    "answer": 2
+   },
+   {
+    "no": 5,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "문장 표현 (윗글의 밑줄 친 표현을 바르게 완성한 것은 무엇인가요?)",
+    "extra": "We can reduce plastic use by ______ reusable bottles.",
+    "choices": [
+     "use",
+     "used",
+     "using",
+     "to use",
+     "uses"
+    ],
+    "answer": 3
+   }
+  ],
+  [
+   {
+    "no": 1,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "글의 주제로 가장 적절한 것은?",
+    "extra": "",
+    "choices": [
+     "바다 동물의 다양한 서식지",
+     "해양 플라스틱 문제와 사용을 줄이는 방법",
+     "플라스틱 제품의 제조 과정",
+     "해양 생물의 먹이 사슬",
+     "재사용 물품의 역사"
+    ],
+    "answer": 2
+   },
+   {
+    "no": 2,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "글의 내용과 일치하는 것은?",
+    "extra": "",
+    "choices": [
+     "플라스틱 쓰레기는 바다에 영향을 주지 않는다.",
+     "매년 수백만 톤의 플라스틱이 바다로 들어간다.",
+     "바다에 들어간 플라스틱은 모두 재활용된다.",
+     "재사용 가방은 플라스틱 사용을 늘린다.",
+     "해양 동물은 플라스틱 쓰레기의 영향을 받지 않는다."
+    ],
+    "answer": 2
+   },
+   {
+    "no": 3,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "밑줄 친 harming의 의미로 적절한 것은?",
+    "extra": "… entering the sea, harming sea animals",
+    "choices": [
+     "protecting",
+     "feeding",
+     "injuring",
+     "observing",
+     "discovering"
+    ],
+    "answer": 3
+   },
+   {
+    "no": 4,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "빈칸에 들어갈 말로 가장 적절한 것은?",
+    "extra": "We can reduce plastic use by using ______ bags and bottles.",
+    "choices": [
+     "disposable",
+     "reusable",
+     "damaged",
+     "expensive",
+     "empty"
+    ],
+    "answer": 2
+   },
+   {
+    "no": 5,
+    "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
+    "instruction": "글을 통해 추론할 수 있는 것은?",
+    "extra": "",
+    "choices": [
+     "일회용품 대신 재사용 병을 쓰면 플라스틱 사용을 줄이는 데 도움이 될 수 있다.",
+     "재사용 가방만 쓰면 바다의 플라스틱이 즉시 사라진다.",
+     "바다의 모든 쓰레기는 플라스틱으로 이루어져 있다.",
+     "플라스틱은 해양 동물에게 먹이를 제공한다.",
+     "플라스틱의 바다 유입은 이미 완전히 중단되었다."
+    ],
+    "answer": 1
+   }
+  ]
+ ]
 }

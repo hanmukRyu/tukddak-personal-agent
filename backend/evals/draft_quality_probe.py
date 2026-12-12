@@ -130,11 +130,14 @@ def keys_on_card(text: str) -> dict[int, int]:
 
 
 def faithful(q: dict, text: str) -> bool:
-    """옮겨 적은 지문, 발문, 발문 옆의 문장, 선지가 모두 카드의 글에 그대로 있는가(띄어쓰기와 문장 부호는 보지 않는다).
+    """옮겨 적은 지문, 발문, 발문 옆의 문장, 선지가 모두 카드의 글에 그대로, 선지는 같은 번호로 있는가(띄어쓰기와 문장 부호는 보지 않는다).
     풀이에 넘기는 글은 모두 본다. 지문을 고쳐 적으면 카드의 틀린 정답이 맞는 답이 될 수 있다."""
     flat = _flat(text)
-    parts = [q.get("passage") or "", q["instruction"], *q["choices"]] + ([q["extra"]] if str(q.get("extra") or "").strip() else [])
-    return bool(q["choices"]) and all(_flat(p) and _flat(p) in flat for p in parts)
+    parts = [q.get("passage") or "", q["instruction"]] + ([q["extra"]] if str(q.get("extra") or "").strip() else [])
+    if not q["choices"] or len(q["choices"]) > len(MARKS) or not all(_flat(p) and _flat(p) in flat for p in parts):
+        return False
+    # 선지는 카드에서 붙어 있던 번호(①~⑤)와 함께 본다. 순서를 바꿔 옮겨 적으면 정답표의 번호가 다른 선지를 가리킨다
+    return all(_flat(c) and MARKS[i] + _flat(c) in flat for i, c in enumerate(q["choices"]))
 
 
 def measure(per_card: list[list[dict]]) -> dict:
@@ -186,11 +189,13 @@ def main() -> None:
     from app.llm import get_llm
 
     calls, per_card, unfaithful, no_key, other_key = 0, [], 0, 0, 0
+    copied: list[list[dict]] = []      # 모델이 옮겨 적은 그대로. 결과에 남겨서, 받아들이는 규칙을 고쳤을 때 모델을 다시 부르지 않고 다시 견줄 수 있게 한다
     for i, c in enumerate(picked):
         items: list[dict] = []
         per_card.append(items)
         got = get_llm().complete_json(instructions=EXTRACTOR, input=c["text"], schema=SCHEMA, small=True)
         calls += 1
+        copied.append(got.get("questions") or [])
         keys = keys_on_card(c["text"])
         for q in got.get("questions") or []:
             if not faithful(q, c["text"]):
@@ -208,7 +213,7 @@ def main() -> None:
     out = {"models": {"extract": settings.llm_small_model, "solve": settings.llm_reader_model}, "calls": calls,
            "cards": [{"card": i + 1, "label": c["label"], "scene": c["scene"], "run": c["run"]} for i, c in enumerate(picked)],
            "questions": sum(len(items) for items in per_card), "not_copied_exactly": unfaithful, "no_answer_on_card": no_key, "answer_copied_differently": other_key,
-           "solved": solved, "unsure": unsure, "agree": solved - sum(1 for h in held if h["kind"] in ("answer", "ambiguous", "no_basis")), "held": held}
+           "solved": solved, "unsure": unsure, "agree": solved - sum(1 for h in held if h["kind"] in ("answer", "ambiguous", "no_basis")), "held": held, "copied": copied}
     text = json.dumps(out, ensure_ascii=False, indent=1)
     print(text)
     if args.out:

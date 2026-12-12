@@ -15,6 +15,7 @@ def test_a_question_copied_as_written_is_kept_and_a_reworded_one_is_not():
     assert dq.faithful({**q, "instruction": "글의  주제로 가장 알맞은 것은"}, TEXT)      # 띄어쓰기와 문장 부호는 보지 않는다
     assert not dq.faithful({**q, "choices": ["바다의 플라스틱 문제", "재사용 병의 가격"]}, TEXT)      # 선지를 고쳐 적었다
     assert not dq.faithful({**q, "choices": []}, TEXT)
+    assert not dq.faithful({**q, "choices": ["재사용 병의 값", "바다의 플라스틱 문제"]}, TEXT)      # 선지의 순서를 바꿔 적었다. 정답표의 번호가 다른 선지를 가리킨다(리뷰 #85)
 
 
 def test_cards_are_picked_evenly_across_scenes_and_in_a_fixed_order():
@@ -65,3 +66,20 @@ def test_the_answer_key_is_read_from_the_card_and_not_from_the_copy():
     assert dq.keys_on_card("1. 주제는? ① 가 ② 나") == {}
     for c in dq.cards():      # 저장된 카드는 모두 문항 다섯 개의 정답표가 읽힌다
         assert sorted(dq.keys_on_card(c["text"])) == [1, 2, 3, 4, 5], c["scene"]
+
+
+def test_the_saved_measurement_still_stands_under_the_rules_as_they_are_now():
+    """저장된 결과에는 모델이 옮겨 적은 문항이 그대로 있다. 받아들이는 규칙을 고친 뒤에도 그 문항이 모두 받아들여지는지 모델 없이 다시 본다."""
+    import json
+
+    saved = json.loads((dq.ROOT / "evals" / "runs" / "draft-quality" / "result.json").read_text(encoding="utf-8"))
+    picked = dq.spread(dq.cards(), len(saved["cards"]))
+    assert [(c["label"], c["scene"], c["run"]) for c in picked] == [(c["label"], c["scene"], c["run"]) for c in saved["cards"]]
+    kept = 0
+    for card, questions in zip(picked, saved["copied"]):
+        keys = dq.keys_on_card(card["text"])
+        for q in questions:
+            assert dq.faithful(q, card["text"]), (card["scene"], q["no"])
+            assert keys[q["no"]] == q["answer"], (card["scene"], q["no"])
+            kept += 1
+    assert kept == saved["questions"] == saved["agree"]
