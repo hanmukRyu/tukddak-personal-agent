@@ -5,7 +5,7 @@ from evals import draft_quality_probe as dq
 TEXT = "1. 글의 주제로 가장 알맞은 것은? (- ① 바다의 플라스틱 문제; - ② 재사용 병의 값; 정답 ①. 글 전체가 플라스틱 문제를 다뤄요.)"
 
 
-PASSAGE = "Plastic waste harms sea animals. We can use fewer bottles."
+PASSAGE = "Plastic waste harms sea animals. It's a problem we made, and we can fix it. We can use fewer bottles and bring our own bags."
 CARD = {"title": "환경 보호 시험지", "summary": "객관식 2문항", "blocks": [
     {"type": "note", "text": "[지문] " + PASSAGE},
     {"type": "rows", "numbered": True, "items": [
@@ -34,6 +34,15 @@ def test_a_question_copied_differently_is_not_measured():
     assert not dq.faithful({**Q1, "choices": []}, CARD)
     assert not dq.faithful({**Q1, "passage": PASSAGE.replace("harms", "helps")}, CARD)      # 지문을 고쳐 적었다
     assert not dq.faithful({**Q1, "passage": "Plastic waste harms sea animals."}, CARD)      # 지문의 첫 문장만 옮겼다
+    assert not dq.faithful({**Q1, "passage": PASSAGE.replace("It's", "Its")}, CARD)      # 아포스트로피를 뺐다(리뷰 #85). 어법 문항이면 답이 바뀐다
+    assert not dq.faithful({**Q1, "passage": PASSAGE.replace("We can", "we can")}, CARD)
+    assert not dq.faithful({**Q2, "extra": "Plastic waste sea animals."}, CARD)      # 빈칸을 뺐다
+    assert dq.faithful({**Q2, "extra": "Plastic waste ___ sea animals"}, CARD)      # 밑줄의 길이와 맺는 부호는 보지 않는다
+    assert not dq.faithful({**Q2, "passage": "Plastic waste ______ sea animals."}, CARD)      # 카드의 다른 문장을 지문 자리에 넣었다
+    two = {"title": "t", "blocks": [{"type": "note", "text": PASSAGE}, {"type": "note", "text": "1. 주제는? ① 가 ② 나"},
+                                    {"type": "note", "text": PASSAGE.replace("harms", "helps")}, {"type": "note", "text": "2. 주제는? ① 다 ② 라"}]}
+    second = {"no": 2, "passage": PASSAGE.replace("harms", "helps"), "instruction": "주제는?", "extra": "", "choices": ["다", "라"]}
+    assert dq.faithful(second, two) and not dq.faithful({**second, "passage": PASSAGE}, two)      # 지문이 문항마다 있으면 그 문항 앞의 지문이어야 한다
     assert not dq.faithful({**Q1, "passage": ""}, CARD)
     assert not dq.faithful({**Q1, "extra": "Plastic ____ the sea."}, CARD)      # 카드에 없는 문장을 보탰다
     assert not dq.faithful({**Q2, "extra": ""}, CARD)      # 빈칸이 든 문장을 빠뜨렸다
@@ -53,7 +62,7 @@ def test_a_question_copied_differently_is_not_measured():
 def test_a_card_is_read_field_by_field():
     assert dq.atoms(CARD)[:5] == ["환경보호시험지", "객관식2문항", "지문" + dq._flat(PASSAGE), "글의주제", "글의주제로가장알맞은것은"]
     assert dq.atoms(CARD)[5:10] == ["①바다의플라스틱문제", "②재사용병의값", "③바다의넓이", "정답", "①글전체가플라스틱문제를다뤄요"]
-    assert dq.atoms({"title": "t", "blocks": [{"type": "note", "text": "이름: ____\n\n" + PASSAGE}]}) == ["t", "이름", dq._flat(PASSAGE)]      # 줄바꿈에서도 끊는다
+    assert dq.atoms({"title": "t", "blocks": [{"type": "note", "text": "이름: ____\n\n" + PASSAGE}]}) == ["t", "이름_", dq._flat(PASSAGE)]      # 줄바꿈에서도 끊는다
 
 
 def test_cards_are_picked_evenly_across_scenes_and_in_a_fixed_order():

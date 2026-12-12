@@ -14,6 +14,12 @@
 카드 6장(문항 30개쯤)이면 모델을 18번쯤 부른다(옮겨 적기 6, 카드마다 풀이 2).
 
 재지 못하는 것: 문항의 난이도와 변별도(학생의 응답이 있어야 한다), 수업 계획안·피드백의 질(풀어서 가릴 답이 없다).
+
+이 도구의 한계: 카드의 모양은 실행마다 다르고, 옮겨 적기는 모델이 한다. 코드로 보는 것은 위에 적은 것까지다.
+- 규칙이 모르는 모양의 카드는 문항이 빠지는 쪽으로 틀린다(재지 않은 문항으로 세어진다). 그 수가 크면 수를 믿지 말고 카드를 읽는다.
+  아는 것 하나: 선지를 번호 목록(numbered)으로 그린 카드는 "1. ①"이 정답표처럼 읽혀서, 문항마다 붙은 정답을 읽지 못한다.
+- 지문이 영어 글자 80자보다 짧으면 지문으로 보지 않는다(그 문항은 재지 않는다).
+- 결과의 copied 에 옮겨 적은 문항이 그대로 남는다. 수를 어디에 쓰기 전에, 받아들인 문항 몇 개를 카드와 직접 견줘 본다.
 """
 
 from __future__ import annotations
@@ -30,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LABELS = ("regress-issue66-merged-remeasure", "regress-spec-asks-after", "regress-draft-pdf-after")      # 고친 뒤의 코드로 잰 기록만
 MARKS = "①②③④⑤"
 NAMES = ("지문", "본문", "문맥", "문장", "예문", "보기")      # 카드가 지문이나 발문 옆 문장 앞에 붙이는 이름표. 이것만 떼고 견준다
+PROSE_LETTERS = 80      # 영어 글자가 이만큼 든 칸을 지문으로 본다(빈칸이 든 한 문장은 이보다 짧다)
 EXTRACTOR = """선생님에게 보여 준 시험지(또는 워크시트) 카드의 글이 주어진다. 그 안의 객관식 문항을 있는 그대로 옮겨 적는다.
 - passage: 문항이 딸린 영어 지문. 카드에 적힌 그대로. 문항마다 같은 지문이면 같은 글을 넣는다.
 - instruction: 발문. 카드에 적힌 그대로(번호는 뺀다). 발문 옆에 따로 적힌 문장(빈칸이 든 문장, 밑줄 친 문장)이 있으면 extra 에 그대로 넣는다.
@@ -42,8 +49,18 @@ SCHEMA = {"type": "object", "additionalProperties": False, "required": ["questio
                    "choices": {"type": "array", "items": {"type": "string"}}, "answer": {"type": "integer"}}}}}}
 
 
+_LOOSE = re.compile(r"[\s.,;:?!·()\[\]\"“”/–—-]+")      # 견줄 때 보지 않는 것: 띄어쓰기와, 칸을 잇거나 문장을 맺는 부호
+
+
 def _flat(s: str) -> str:
-    return re.sub(r"[\W_]+", "", s or "").lower()
+    """견주기 쉽게 고른 글. 띄어쓰기와 맺는 부호만 뺀다. 답을 바꿀 수 있는 것은 남긴다: 빈칸(밑줄은 길이와 상관없이 하나로), 아포스트로피, 대소문자."""
+    s = re.sub(r"_+", "_", (s or "").replace("’", "'").replace("‘", "'"))
+    return _LOOSE.sub("", s)
+
+
+def _prose(atom: str) -> bool:
+    """지문만 한 영어 글이 든 칸인가(선지는 아니다)."""
+    return atom[:1] not in MARKS and len(re.findall(r"[A-Za-z]", atom)) >= PROSE_LETTERS
 
 
 def cards() -> list[dict]:
@@ -178,8 +195,9 @@ def _tail(atom: str, want: str, no: int) -> str | None:
 
 
 def match(q: dict, card: dict) -> int | None:
-    """옮겨 적은 문항이 카드의 몇 번째 문항 그대로인가(1부터). 그대로가 아니면 None. 띄어쓰기와 문장 부호는 보지 않는다. 풀이에 넘기는 글은 모두 본다.
-    - 지문이 카드의 한 칸 그대로다(앞의 이름표 "지문" 은 빼도 된다). 지문을 고치거나 잘라 적으면 카드의 틀린 정답이 맞는 답이 될 수 있다.
+    """옮겨 적은 문항이 카드의 몇 번째 문항 그대로인가(1부터). 그대로가 아니면 None. 띄어쓰기와 맺는 부호는 보지 않는다(_flat). 풀이에 넘기는 글은 모두 본다.
+    - 지문이 그 문항의 지문 그대로다: 선지 앞에서 가장 가까운 긴 영어 글의 칸과 같다(앞의 이름표 "지문" 은 빼도 된다).
+      지문을 고치거나 잘라 적거나 카드의 다른 문장을 넣으면 카드의 틀린 정답이 맞는 답이 될 수 있다.
     - 선지 하나하나가 카드의 한 칸 그대로이고, 카드에서 붙어 있던 번호(①~⑤)와 그 순서로 이어져 있다.
     - 빠뜨린 선지가 없다: 마지막 선지 바로 다음 칸이 다음 번호의 선지가 아니다.
     - 선지 바로 앞의 칸들을 이으면 발문과 발문 옆의 문장(빈칸이 든 문장, 밑줄 친 문장)이 된다. 빠뜨리거나 보탠 글이 없다.
@@ -189,7 +207,7 @@ def match(q: dict, card: dict) -> int | None:
     choices = [MARKS[i] + _flat(c) for i, c in enumerate(q["choices"][:len(MARKS)])]
     if len(choices) < 2 or len(q["choices"]) > len(MARKS) or not _flat(q["instruction"]) or any(len(c) == 1 for c in choices):
         return None
-    if not passage or not any(a == passage or any(a == name + passage for name in NAMES) for a in have):
+    if not passage:
         return None
     no = 0
     for at in range(len(have) - 1):
@@ -201,6 +219,9 @@ def match(q: dict, card: dict) -> int | None:
         after = have[at + len(choices)] if at + len(choices) < len(have) else ""
         if len(choices) < len(MARKS) and after.startswith(MARKS[len(choices)]):
             continue      # 선지를 빠뜨렸다
+        near = next((a for a in reversed(have[:at]) if _prose(a)), "")      # 이 문항의 지문: 선지 앞에서 가장 가까운 긴 영어 글
+        if near != passage and not any(near == name + passage for name in NAMES):
+            continue      # 지문을 고쳤거나 잘랐거나, 카드의 다른 글을 지문 자리에 넣었다
         rest, back = want, at - 1
         while rest and back >= 0 and at - back <= 4:
             cut = _tail(have[back], rest, no)
