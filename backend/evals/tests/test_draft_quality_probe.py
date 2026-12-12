@@ -47,3 +47,17 @@ def test_the_same_question_on_two_cards_is_not_a_duplicate(monkeypatch):
     assert (got["solved"], got["held"]) == (2, [])
     twice = dq.measure([[dict(q), dict(q, no=2)]])      # 한 장 안에서 겹치면 흠이다
     assert [(h["card"], h["no"], h["kind"]) for h in twice["held"]] == [(1, 2, "duplicate")]
+
+
+def test_the_answer_key_is_read_from_the_card_and_not_from_the_copy():
+    """모델이 옮겨 적으며 정답을 고치면 틀린 문항이 맞는 문항으로 세어진다. 정답표는 카드의 글에서 읽는다(리뷰 #85)."""
+    assert dq.keys_on_card(TEXT) == {1: 1}
+    listed = "1. 주제는? ① 가 ② 나 / 2. 일치하는 것은? ① 다 ② 라 / 정답과 해설: 1번 ② · 주제예요. / - 2번 정답 ①: 일치해요."
+    assert dq.keys_on_card(listed) == {1: 2, 2: 1}
+    dotted = "1. 주제는? (- ① 가; - ② 나) / 2. 뜻은? (- ① 다; - ② 라) / 정답과 해설 (- 1. ②: 주제예요.; - 2. ①: 뜻이에요.)"
+    assert dq.keys_on_card(dotted) == {1: 2, 2: 1}
+    inline = "1. 주제는? (- ① 가; - ② 나; 정답 ②. 주제예요.) / 2. 뜻은? (- ① 다; - ② 라; 정답: ① · 뜻이에요.)"
+    assert dq.keys_on_card(inline) == {1: 2, 2: 1}
+    assert dq.keys_on_card("1. 주제는? ① 가 ② 나") == {}
+    for c in dq.cards():      # 저장된 카드는 모두 문항 다섯 개의 정답표가 읽힌다
+        assert sorted(dq.keys_on_card(c["text"])) == [1, 2, 3, 4, 5], c["scene"]

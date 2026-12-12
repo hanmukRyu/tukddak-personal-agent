@@ -1,6 +1,8 @@
 """stage 평가 워크플로(.github/workflows/stage-eval.yml)가 스스로 돌거나, 켜지 않은 채 stage 계정의 자료를 바꾸지 않는지 글로 본다."""
 
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -42,6 +44,24 @@ class StageEvalWorkflowTests(unittest.TestCase):
             line = next(line for line in LIVE.splitlines() if f"scripts/{script}" in line)
             self.assertRegex(line, r'> "\$RUNNER_TEMP/\w+\.log" 2>&1$')
         self.assertNotIn("upload-artifact", LIVE)
+        self.assertEqual(LIVE.count("../ops/stage-eval-log.sh"), 2)
+        self.assertNotIn("grep", LIVE.split("    steps:\n", 1)[1].split("화면 짓기", 1)[1])      # 워크플로가 따로 고르지 않는다
+
+    def test_only_result_lines_reach_the_public_log(self):
+        """브라우저의 오류 글에 자료의 제목이 섞여 나온다. '통과'라는 글자가 든 줄을 모두 찍으면 그 제목이 공개 기록에 남는다(리뷰 #85)."""
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "out.log"
+            log.write_text("PASS 파일이 내려온다 — 고2 기말 통과반.pdf · 3초\n"
+                           'playwright._impl._errors.TimeoutError: waiting for locator("text=3월 통과반 변형문제")\n'
+                           "FAIL 받기 카드가 붙는다 — 카드 글\n"
+                           "  PASS 처럼 보이는 들여 쓴 줄\n"
+                           "7/8 통과 · 실패: ['받기 카드가 붙는다']\n받은 파일: /tmp/x\n")
+            done = subprocess.run(["bash", str(ROOT / "ops" / "stage-eval-log.sh"), str(log)], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(done.stdout.splitlines(), ["PASS 파일이 내려온다", "FAIL 받기 카드가 붙는다", "7/8 통과"])
+            log.write_text("Traceback (most recent call last):\n  boom\n")      # 결과 줄이 하나도 없어도 이 단계가 실패를 만들지 않는다
+            done = subprocess.run(["bash", str(ROOT / "ops" / "stage-eval-log.sh"), str(log)], capture_output=True, text=True)
+            self.assertEqual((done.returncode, done.stdout), (0, ""))
 
 
 if __name__ == "__main__":

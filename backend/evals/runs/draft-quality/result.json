@@ -3,7 +3,7 @@
   "extract": "gpt-5.4-mini",
   "solve": "gpt-6.1-terra"
  },
- "calls": 16,
+ "calls": 18,
  "cards": [
   {
    "card": 1,
@@ -45,6 +45,7 @@
  "questions": 30,
  "not_copied_exactly": 0,
  "no_answer_on_card": 0,
+ "answer_copied_differently": 0,
  "solved": 30,
  "unsure": 0,
  "agree": 30,

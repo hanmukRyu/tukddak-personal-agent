@@ -7,6 +7,8 @@
 새로 쓰게 하지 않고, 저장된 회귀 기록(evals/runs/regress-*)에 남은 카드를 잰다. 그래서 장면을 다시 돌리지 않는다.
 1. 카드의 글에서 문항(발문, 지문, 선지, 정답 번호)을 옮겨 적게 한다(카드마다 작은 모델 한 번). 카드의 모양이 실행마다 달라서 코드로는 가르지 못한다.
    옮겨 적은 발문과 선지가 카드의 글에 그대로 있는지는 코드로 본다. 다르면 그 문항은 재지 않고 따로 센다.
+   정답표는 모델이 옮겨 적은 것을 쓰지 않고 카드의 글에서 코드로 읽는다(keys_on_card). 모델이 옮겨 적은 정답이 그것과 다르면 그 문항도 재지 않고 따로 센다.
+   모델이 틀린 정답을 고쳐 적으면 틀린 문항이 "정답표와 같다"로 세어지기 때문이다.
 2. 옮겨 적은 문항을 뚝딱이 만든 문항에 쓰는 문항 확인(app/itemcheck.py)에 넣는다. 정답표를 보여 주지 않고 풀게 한 뒤 정답표와 견준다(세 문항에 한 번).
 카드 6장(문항 30개쯤)이면 모델을 18번쯤 부른다(옮겨 적기 6, 카드마다 풀이 2).
 
@@ -114,6 +116,19 @@ def spread(found: list[dict], n: int) -> list[dict]:
     return out
 
 
+_KEY_LIST = re.compile(rf"(?<!\d)(\d+)\s*(?:번|\.)\s*(?:정답)?\s*[·:.]?\s*([{MARKS}])")      # "1번 · ②", "2번 정답 ①", "3. ②:"
+_KEY_INLINE = re.compile(rf"정답\s*[:：]?\s*([{MARKS}])")      # 문항마다 붙은 "정답 ③", "정답: ②."
+
+
+def keys_on_card(text: str) -> dict[int, int]:
+    """카드에 적힌 정답표(문항 번호 → 정답 번호)를 코드로 읽는다. 모델이 옮겨 적은 정답을 믿지 않으려고 쓴다.
+    정답을 한데 모아 적은 카드는 번호와 함께 읽고, 문항마다 붙여 적은 카드는 나온 순서대로 1번부터 센다."""
+    listed: dict[int, int] = {}
+    for m in _KEY_LIST.finditer(text):
+        listed.setdefault(int(m.group(1)), MARKS.index(m.group(2)) + 1)
+    return listed or {i: MARKS.index(m.group(1)) + 1 for i, m in enumerate(_KEY_INLINE.finditer(text), 1)}
+
+
 def faithful(q: dict, text: str) -> bool:
     """옮겨 적은 발문과 선지가 카드의 글에 그대로 있는가(띄어쓰기와 문장 부호는 보지 않는다)."""
     flat = _flat(text)
@@ -168,26 +183,29 @@ def main() -> None:
     from app.config import settings
     from app.llm import get_llm
 
-    calls, per_card, unfaithful, no_key = 0, [], 0, 0
+    calls, per_card, unfaithful, no_key, other_key = 0, [], 0, 0, 0
     for i, c in enumerate(picked):
         items: list[dict] = []
         per_card.append(items)
         got = get_llm().complete_json(instructions=EXTRACTOR, input=c["text"], schema=SCHEMA, small=True)
         calls += 1
+        keys = keys_on_card(c["text"])
         for q in got.get("questions") or []:
             if not faithful(q, c["text"]):
                 unfaithful += 1
-            elif not 1 <= q["answer"] <= len(q["choices"]):
+            elif q["no"] not in keys or not 1 <= keys[q["no"]] <= len(q["choices"]):
                 no_key += 1
+            elif q["answer"] != keys[q["no"]]:      # 옮겨 적다가 정답을 바꿨거나 번호를 잘못 붙였다. 어느 쪽이든 카드의 문항으로 잴 수 없다
+                other_key += 1
             else:
                 items.append({"instruction": q["instruction"] + (f"\n{q['extra']}" if q["extra"].strip() else ""), "passage": q["passage"],
-                              "choices": q["choices"], "answer": str(q["answer"]), "id": f"{i + 1}-{q['no']}", "no": q["no"]})
+                              "choices": q["choices"], "answer": str(keys[q["no"]]), "id": f"{i + 1}-{q['no']}", "no": q["no"]})
     got = measure(per_card)
     calls += got["calls"]
     held, solved, unsure = got["held"], got["solved"], got["unsure"]
     out = {"models": {"extract": settings.llm_small_model, "solve": settings.llm_reader_model}, "calls": calls,
            "cards": [{"card": i + 1, "label": c["label"], "scene": c["scene"], "run": c["run"]} for i, c in enumerate(picked)],
-           "questions": sum(len(items) for items in per_card), "not_copied_exactly": unfaithful, "no_answer_on_card": no_key,
+           "questions": sum(len(items) for items in per_card), "not_copied_exactly": unfaithful, "no_answer_on_card": no_key, "answer_copied_differently": other_key,
            "solved": solved, "unsure": unsure, "agree": solved - sum(1 for h in held if h["kind"] in ("answer", "ambiguous", "no_basis")), "held": held}
     text = json.dumps(out, ensure_ascii=False, indent=1)
     print(text)
