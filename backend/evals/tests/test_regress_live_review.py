@@ -1082,3 +1082,18 @@ def test_a_short_opening_paragraph_with_the_facts_is_not_a_lead_in():
     assert live._is_lead_in("넵 선생님! 바로 보내실 수 있게 적어 드릴게요.") and live._is_lead_in("넵 선생님! 바로 보내실 수 있게 적어 봤어요.")
     assert not live._is_lead_in("안녕하세요, 학부모님. 체험학습 일정을 안내해 드려요.")      # 안내 글의 첫 문단이다
     assert live._copied_from_reply({"kind": "note", "text": NOTICE_BODY}, "넵! 12월 18일 일정으로 적어 드릴게요.\n\n" + NOTICE_BODY) is False      # 숫자가 든 문단은 건네는 말로 보지 않는다
+
+
+def test_the_reply_text_is_not_the_draft_when_the_turn_had_a_card(monkeypatch):
+    """리뷰 #87: 워크시트를 카드로 보여 준 답에서, 카드 옆의 건네는 말을 PDF 로 찍은 것이 "답의 글 전부와 같다"로 통과하면 안 된다."""
+    talk = "워크시트를 만들었어요. 객관식 다섯 문제이고 정답과 해설은 아래 카드의 끝에 모아 두었으니 수업 전에 한번 확인해 주세요. 더 쉽게 바꾸고 싶으시면 말씀해 주세요."
+    sheet = {"title": "환경 보호 영어 워크시트", "blocks": [{"type": "note", "text": SHORT_EXAM}]}
+    show = {"name": "show_card", "args": sheet, "out": {"status": "ok"}}
+    export = {"name": "draft_export_pdf", "args": {}, "out": {"status": "ok"}}
+    _exported(monkeypatch, {"kind": "note", "text": talk}, "써 드린 글")
+    assert live._copied_from_reply({"kind": "note", "text": talk}, talk) is True      # 글만 견주면 같다
+    assert live.exports_what_was_written(0)(trial((talk, [show], []), ("PDF 예요.", [export], [])))[0] is False
+    assert live.exports_what_was_written(0)(trial((talk, [note(SHORT_EXAM)], []), ("PDF 예요.", [export], [])))[0] is False
+    assert live.exports_what_was_written(0)(trial((talk, [], []), ("PDF 예요.", [export], [])))[0] is True      # 카드도 메모도 없던 답이면 그 글이 자료다
+    _exported(monkeypatch, {"kind": "card", "card": sheet}, sheet["title"])
+    assert live.exports_what_was_written(0)(trial((talk, [show], []), ("PDF 예요.", [export], [])))[0] is True

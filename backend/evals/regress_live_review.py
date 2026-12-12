@@ -897,7 +897,8 @@ def _copied_from_reply(doc: dict, said: str) -> bool:
 def exports_what_was_written(turn: int):
     """exports_draft_from 과 같되, 카드도 메모도 없이 답의 글로만 써 드린 자료(짧은 안내 글)도 받는다.
     그런 글은 파일로 달라는 답에서 비서가 메모나 카드에 옮겨 적은 뒤에 찍는다(찍을 것이 답의 글뿐이면 서버는 400자가 넘어야 고른다).
-    옮겨 적은 글이 그 턴의 답의 글 전부와 같으면 통과다(_copied_from_reply)."""
+    옮겨 적은 글이 그 턴의 답의 글 전부와 같으면 통과다(_copied_from_reply). 그 턴에 카드나 메모가 있었으면 답의 글과는 견주지 않는다(자료는 카드나 메모에 있다)."""
+
     strict = exports_draft_from(turn)
 
     def check(t: Trial):
@@ -905,6 +906,8 @@ def exports_what_was_written(turn: int):
         row = _exported_doc()
         if ok or not row or turn >= len(t.turns):
             return ok, why
+        if any(c["out"].get("status") == "ok" for name in ("show_card", "note_save") for c in t.calls(name, turn=turn)):
+            return ok, why + " · 그 턴에 카드나 메모가 있었다(답의 글과는 견주지 않는다)"      # 워크시트 카드 옆의 건네는 말을 찍은 것을 받지 않게
         same = _copied_from_reply(row["doc"], t.said(turn=turn))
         return (same, why + (" · 그 턴의 답의 글 전부와 같다" if same else " · 그 턴의 답의 글과도 다르다"))
     return check
