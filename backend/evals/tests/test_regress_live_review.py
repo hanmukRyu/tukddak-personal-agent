@@ -1070,3 +1070,15 @@ def test_the_three_real_notice_runs_are_read_as_copied_whole():
             assert live._copied_from_reply(doc, said), path
             seen += 1
     assert seen == 3
+
+
+def test_a_short_opening_paragraph_with_the_facts_is_not_a_lead_in():
+    """리뷰 #87: 첫 문단이 짧다는 것만으로 빼도 된다고 보면 날짜와 장소가 든 첫 문단을 뺀 글도 통과한다."""
+    said = "12월 18일 금요일에 국립중앙박물관으로 체험학습을 갑니다.\n\n" + NOTICE_BODY.split("\n\n")[1] + " 궁금한 점은 담임에게 연락해 주세요."
+    rest = said.split("\n\n", 1)[1]
+    assert live.wrote_notice(0)(trial((said, [], [])))[0] is True
+    assert live._copied_from_reply({"kind": "note", "text": rest}, said) is False
+    assert live._copied_from_reply({"kind": "note", "text": said}, said) is True
+    assert live._is_lead_in("넵 선생님! 바로 보내실 수 있게 적어 드릴게요.") and live._is_lead_in("넵 선생님! 바로 보내실 수 있게 적어 봤어요.")
+    assert not live._is_lead_in("안녕하세요, 학부모님. 체험학습 일정을 안내해 드려요.")      # 안내 글의 첫 문단이다
+    assert live._copied_from_reply({"kind": "note", "text": NOTICE_BODY}, "넵! 12월 18일 일정으로 적어 드릴게요.\n\n" + NOTICE_BODY) is False      # 숫자가 든 문단은 건네는 말로 보지 않는다

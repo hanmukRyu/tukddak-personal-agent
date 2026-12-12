@@ -866,10 +866,17 @@ def _squeezed(s: str) -> str:
 
 SHORT_DRAFT = 60      # 답의 글에서 옮겨 온 것으로 치는 가장 짧은 글(띄어쓰기를 뺀 글자 수)
 LEAD_IN = 40          # 옮겨 적을 때 빼도 되는 첫 문단(건네는 말)의 가장 긴 길이(띄어쓰기를 뺀 글자 수)
+# 건네는 말로 알아보는 것: "넵 선생님! 바로 보내실 수 있게 적어 드릴게요.", "… 적어 봤어요."(2026-12-12 의 실제 답). 숫자가 든 문단은 건네는 말이 아니다(날짜, 시각).
+_LEAD_IN = re.compile(r"^\s*(?:넵|네[,!.\s]|알겠|좋아요|물론)|(?:적어|써|작성해|만들어|준비해|정리해)\s*(?:드릴게요|드렸어요|드려요|봤어요|볼게요)")
+
+
+def _is_lead_in(paragraph: str) -> bool:
+    return len(_squeezed(paragraph)) <= LEAD_IN and bool(_LEAD_IN.search(paragraph)) and not re.search(r"\d", paragraph)
 
 
 def _copied_from_reply(doc: dict, said: str) -> bool:
-    """찍을 글이 그 답의 글 전부인가(띄어쓰기는 보지 않는다). 답의 첫 문단이 짧은 건네는 말("넵 선생님! 적어 드릴게요.")이면 그것 하나만 빠져도 된다.
+    """찍을 글이 그 답의 글 전부인가(띄어쓰기는 보지 않는다). 답의 첫 문단이 건네는 말("넵 선생님! 적어 드릴게요.")로 알아볼 수 있으면 그것 하나만 빠져도 된다.
+    짧다는 것만으로는 빼지 않는다. "12월 18일 금요일에 국립중앙박물관으로 체험학습을 갑니다."도 짧다.
     한 부분만 옮긴 글(마지막 문장을 뺀 글)은 받지 않는다. 카드면 찍히는 글을 모두 본다: 한 줄 설명(summary)과 글 덩이들. 목록이나 표로 다시 짠 카드는 받지 않는다.
     카드의 제목은 보지 않는다(답의 글에는 제목이 없다)."""
     if doc.get("kind") == "card":
@@ -882,7 +889,7 @@ def _copied_from_reply(doc: dict, said: str) -> bool:
         text = _squeezed(doc.get("text") or "")
     paragraphs = [p for p in re.split(r"\n\s*\n", said.strip()) if p.strip()]
     whole = ["".join(map(_squeezed, paragraphs))]
-    if len(paragraphs) > 1 and len(_squeezed(paragraphs[0])) <= LEAD_IN:
+    if len(paragraphs) > 1 and _is_lead_in(paragraphs[0]):
         whole.append("".join(map(_squeezed, paragraphs[1:])))
     return len(text) >= SHORT_DRAFT and text in whole
 
