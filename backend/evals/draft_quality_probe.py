@@ -6,7 +6,7 @@
 
 새로 쓰게 하지 않고, 저장된 회귀 기록(evals/runs/regress-*)에 남은 카드를 잰다. 그래서 장면을 다시 돌리지 않는다.
 1. 카드의 글에서 문항(발문, 지문, 선지, 정답 번호)을 옮겨 적게 한다(카드마다 작은 모델 한 번). 카드의 모양이 실행마다 달라서 코드로는 가르지 못한다.
-   옮겨 적은 발문과 선지가 카드의 글에 그대로 있는지는 코드로 본다. 다르면 그 문항은 재지 않고 따로 센다.
+   옮겨 적은 지문, 발문, 선지가 카드의 글에 그대로 있는지는 코드로 본다. 다르면 그 문항은 재지 않고 따로 센다.
    정답표는 모델이 옮겨 적은 것을 쓰지 않고 카드의 글에서 코드로 읽는다(keys_on_card). 모델이 옮겨 적은 정답이 그것과 다르면 그 문항도 재지 않고 따로 센다.
    모델이 틀린 정답을 고쳐 적으면 틀린 문항이 "정답표와 같다"로 세어지기 때문이다.
 2. 옮겨 적은 문항을 뚝딱이 만든 문항에 쓰는 문항 확인(app/itemcheck.py)에 넣는다. 정답표를 보여 주지 않고 풀게 한 뒤 정답표와 견준다(세 문항에 한 번).
@@ -130,9 +130,11 @@ def keys_on_card(text: str) -> dict[int, int]:
 
 
 def faithful(q: dict, text: str) -> bool:
-    """옮겨 적은 발문과 선지가 카드의 글에 그대로 있는가(띄어쓰기와 문장 부호는 보지 않는다)."""
+    """옮겨 적은 지문, 발문, 발문 옆의 문장, 선지가 모두 카드의 글에 그대로 있는가(띄어쓰기와 문장 부호는 보지 않는다).
+    풀이에 넘기는 글은 모두 본다. 지문을 고쳐 적으면 카드의 틀린 정답이 맞는 답이 될 수 있다."""
     flat = _flat(text)
-    return bool(q["choices"]) and _flat(q["instruction"]) in flat and all(_flat(c) in flat for c in q["choices"])
+    parts = [q.get("passage") or "", q["instruction"], *q["choices"]] + ([q["extra"]] if str(q.get("extra") or "").strip() else [])
+    return bool(q["choices"]) and all(_flat(p) and _flat(p) in flat for p in parts)
 
 
 def measure(per_card: list[list[dict]]) -> dict:

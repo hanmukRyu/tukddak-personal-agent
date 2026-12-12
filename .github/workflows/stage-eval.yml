@@ -5,7 +5,7 @@
 # - material 을 켜면 자료 보내기도 돈다. 이것은 stage 계정의 자료함을 바꾼다: 시험용 묶음 하나를 넣었다가 지우고, 지난 실행이 남긴 시험용 묶음도 지운다.
 # - generate 를 켜면 자료 보내기에 더해 변형문제 1문항을 만들어 크레딧을 쓴다.
 #   material 과 generate 는 stage 계정의 자료를 바꾸는 일이므로 돌릴 때마다 먼저 물어본다(CLAUDE.md 의 "먼저 물어볼 것").
-# - 이 저장소는 공개 저장소라 실행 기록도 공개된다. 그래서 스크립트의 출력은 기록에 찍지 않고, 확인 항목의 이름과 통과 여부만 찍는다(ops/stage-eval-log.sh). 받은 파일과 화면도 올리지 않는다.
+# - 이 저장소는 공개 저장소라 실행 기록도 공개된다. 그래서 스크립트의 출력은 기록에 찍지 않는다. 스크립트가 따로 적어 준 확인 항목의 이름과 통과 여부만 찍는다(ops/stage-eval-log.sh). 받은 파일과 화면도 올리지 않는다.
 # 켜는 법과 필요한 비밀값은 README 의 "머지 차단과 stage 정기 평가"에 있다.
 name: stage-eval
 
@@ -92,16 +92,16 @@ jobs:
         working-directory: backend
         run: |
           set +e
-          .venv/bin/python scripts/export_stage_check.py --out "$RUNNER_TEMP/export" > "$RUNNER_TEMP/export.log" 2>&1
+          PA_CHECK_RESULTS="$RUNNER_TEMP/export.results" .venv/bin/python scripts/export_stage_check.py --out "$RUNNER_TEMP/export" > "$RUNNER_TEMP/export.log" 2>&1
           code=$?
-          ../ops/stage-eval-log.sh "$RUNNER_TEMP/export.log"
+          ../ops/stage-eval-log.sh "$RUNNER_TEMP/export.results"
           exit $code
       - name: 자료를 보내 고르기부터 확인 카드까지 (stage 자료함에 시험용 묶음을 넣었다가 지운다. generate 를 켜면 변형문제 1문항도 만든다)
         if: ${{ inputs.material || inputs.generate }}
         working-directory: backend
         run: |
           set +e
-          .venv/bin/python scripts/material_stage_check.py ${{ inputs.generate && '--generate' || '' }} --out "$RUNNER_TEMP/material" > "$RUNNER_TEMP/material.log" 2>&1
+          PA_CHECK_RESULTS="$RUNNER_TEMP/material.results" .venv/bin/python scripts/material_stage_check.py ${{ inputs.generate && '--generate' || '' }} --out "$RUNNER_TEMP/material" > "$RUNNER_TEMP/material.log" 2>&1
           code=$?
-          ../ops/stage-eval-log.sh "$RUNNER_TEMP/material.log"
+          ../ops/stage-eval-log.sh "$RUNNER_TEMP/material.results"
           exit $code

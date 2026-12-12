@@ -2,12 +2,16 @@
 
 from evals import draft_quality_probe as dq
 
-TEXT = "1. 글의 주제로 가장 알맞은 것은? (- ① 바다의 플라스틱 문제; - ② 재사용 병의 값; 정답 ①. 글 전체가 플라스틱 문제를 다뤄요.)"
+TEXT = "[지문] Plastic waste harms sea animals. / 1. 글의 주제로 가장 알맞은 것은? (- ① 바다의 플라스틱 문제; - ② 재사용 병의 값; 정답 ①. 글 전체가 플라스틱 문제를 다뤄요.)"
 
 
 def test_a_question_copied_as_written_is_kept_and_a_reworded_one_is_not():
-    q = {"instruction": "글의 주제로 가장 알맞은 것은?", "choices": ["바다의 플라스틱 문제", "재사용 병의 값"]}
+    q = {"passage": "Plastic waste harms sea animals.", "instruction": "글의 주제로 가장 알맞은 것은?", "extra": "", "choices": ["바다의 플라스틱 문제", "재사용 병의 값"]}
     assert dq.faithful(q, TEXT)
+    assert not dq.faithful({**q, "passage": "Plastic waste helps sea animals."}, TEXT)      # 지문을 고쳐 적었다(리뷰 #85)
+    assert not dq.faithful({**q, "passage": ""}, TEXT)
+    assert not dq.faithful({**q, "extra": "Plastic ____ the sea."}, TEXT)      # 카드에 없는 문장을 보탰다
+    assert dq.faithful({**q, "extra": "Plastic waste ____ sea animals."}, TEXT + " Plastic waste ______ sea animals.")
     assert dq.faithful({**q, "instruction": "글의  주제로 가장 알맞은 것은"}, TEXT)      # 띄어쓰기와 문장 부호는 보지 않는다
     assert not dq.faithful({**q, "choices": ["바다의 플라스틱 문제", "재사용 병의 가격"]}, TEXT)      # 선지를 고쳐 적었다
     assert not dq.faithful({**q, "choices": []}, TEXT)

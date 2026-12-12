@@ -1,5 +1,6 @@
 """stage 평가 워크플로(.github/workflows/stage-eval.yml)가 스스로 돌거나, 켜지 않은 채 stage 계정의 자료를 바꾸지 않는지 글로 본다."""
 
+import json
 import re
 import subprocess
 import tempfile
@@ -40,28 +41,34 @@ class StageEvalWorkflowTests(unittest.TestCase):
         self.assertIn('".venv/bin/uvicorn"', launcher)      # 이 줄이 바뀌면 워크플로의 가상 환경 단계도 다시 본다
 
     def test_script_output_is_not_printed_to_the_public_log(self):
-        for script in ("export_stage_check.py", "material_stage_check.py"):
+        for script, name in (("export_stage_check.py", "export"), ("material_stage_check.py", "material")):
             line = next(line for line in LIVE.splitlines() if f"scripts/{script}" in line)
-            self.assertRegex(line, r'> "\$RUNNER_TEMP/\w+\.log" 2>&1$')
+            self.assertRegex(line, rf'> "\$RUNNER_TEMP/{name}\.log" 2>&1$')
+            self.assertIn(f'PA_CHECK_RESULTS="$RUNNER_TEMP/{name}.results"', line)
+            self.assertIn(f'../ops/stage-eval-log.sh "$RUNNER_TEMP/{name}.results"', LIVE)
         self.assertNotIn("upload-artifact", LIVE)
-        self.assertEqual(LIVE.count("../ops/stage-eval-log.sh"), 2)
-        self.assertNotIn("grep", LIVE.split("    steps:\n", 1)[1].split("화면 짓기", 1)[1])      # 워크플로가 따로 고르지 않는다
+        after_install = LIVE.split("    steps:\n", 1)[1].split("화면 짓기", 1)[1]
+        for word in ("grep", "cat ", "tail ", ".log\"\n          ../ops"):      # 워크플로가 화면 출력을 골라 찍지 않는다
+            self.assertNotIn(word, after_install)
 
-    def test_only_result_lines_reach_the_public_log(self):
-        """브라우저의 오류 글에 자료의 제목이 섞여 나온다. '통과'라는 글자가 든 줄을 모두 찍으면 그 제목이 공개 기록에 남는다(리뷰 #85)."""
+    def print_public(self, text):
         with tempfile.TemporaryDirectory() as folder:
-            log = Path(folder) / "out.log"
-            log.write_text("PASS 파일이 내려온다 — 고2 기말 통과반.pdf · 3초\n"
-                           'playwright._impl._errors.TimeoutError: waiting for locator("text=3월 통과반 변형문제")\n'
-                           "FAIL 받기 카드가 붙는다 — 카드 글\n"
-                           "  PASS 처럼 보이는 들여 쓴 줄\n"
-                           "7/8 통과 · 실패: ['받기 카드가 붙는다']\n받은 파일: /tmp/x\n")
-            done = subprocess.run(["bash", str(ROOT / "ops" / "stage-eval-log.sh"), str(log)], capture_output=True, text=True)
+            path = Path(folder) / "results"
+            if text is not None:
+                path.write_text(text)
+            done = subprocess.run(["bash", str(ROOT / "ops" / "stage-eval-log.sh"), str(path)], capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertEqual(done.stdout.splitlines(), ["PASS 파일이 내려온다", "FAIL 받기 카드가 붙는다", "7/8 통과"])
-            log.write_text("Traceback (most recent call last):\n  boom\n")      # 결과 줄이 하나도 없어도 이 단계가 실패를 만들지 않는다
-            done = subprocess.run(["bash", str(ROOT / "ops" / "stage-eval-log.sh"), str(log)], capture_output=True, text=True)
-            self.assertEqual((done.returncode, done.stdout), (0, ""))
+            return done.stdout.splitlines()
+
+    def test_only_names_and_verdicts_reach_the_public_log(self):
+        """자세한 값에는 자료의 글과 비서의 답이 여러 줄로 들어 있다. 화면 출력에서 줄을 골라 찍으면 그 가운데 줄이 공개 기록에 남는다(리뷰 #85)."""
+        rows = [{"name": "파일이 내려온다", "ok": True}, {"name": "받기 카드가\n붙는다", "ok": False}, {"name": "가" * 300, "ok": True}]
+        shown = self.print_public("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\nPASS 줄처럼 보이는 글\n{\"name\": 3, \"ok\": true}\n")
+        self.assertEqual(shown, ["PASS 파일이 내려온다", "FAIL 받기 카드가 붙는다", "PASS " + "가" * 120, "2/3 통과"])
+
+    def test_no_results_is_said_and_does_not_fail_the_step(self):
+        self.assertEqual(self.print_public(None), ["결과가 없다(스크립트가 확인을 시작하기 전에 멈췄다)"])
+        self.assertEqual(self.print_public("Traceback (most recent call last):\n  boom\n"), ["결과가 없다(스크립트가 확인을 시작하기 전에 멈췄다)"])
 
 
 if __name__ == "__main__":
