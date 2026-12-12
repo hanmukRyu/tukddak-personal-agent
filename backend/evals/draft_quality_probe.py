@@ -219,7 +219,11 @@ def match(q: dict, card: dict) -> int | None:
         after = have[at + len(choices)] if at + len(choices) < len(have) else ""
         if len(choices) < len(MARKS) and after.startswith(MARKS[len(choices)]):
             continue      # 선지를 빠뜨렸다
-        near = next((a for a in reversed(have[:at]) if _prose(a)), "")      # 이 문항의 지문: 선지 앞에서 가장 가까운 긴 영어 글
+        last = next((k for k in range(at - 1, -1, -1) if _prose(have[k])), -1)      # 이 문항의 지문: 선지 앞에서 가장 가까운 긴 영어 글
+        first = last
+        while first > 0 and _prose(have[first - 1]):      # 문단이 여럿이면 이어진 칸을 모두 한 지문으로 본다(뒤 문단만 옮긴 것을 받지 않게)
+            first -= 1
+        near = "".join(have[first:last + 1]) if last >= 0 else ""
         if near != passage and not any(near == name + passage for name in NAMES):
             continue      # 지문을 고쳤거나 잘랐거나, 카드의 다른 글을 지문 자리에 넣었다
         rest, back = want, at - 1

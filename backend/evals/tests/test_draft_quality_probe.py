@@ -43,6 +43,12 @@ def test_a_question_copied_differently_is_not_measured():
                                     {"type": "note", "text": PASSAGE.replace("harms", "helps")}, {"type": "note", "text": "2. 주제는? ① 다 ② 라"}]}
     second = {"no": 2, "passage": PASSAGE.replace("harms", "helps"), "instruction": "주제는?", "extra": "", "choices": ["다", "라"]}
     assert dq.faithful(second, two) and not dq.faithful({**second, "passage": PASSAGE}, two)      # 지문이 문항마다 있으면 그 문항 앞의 지문이어야 한다
+    para = PASSAGE + "\n\n" + PASSAGE.replace("harms", "feeds")      # 문단이 둘인 지문
+    long = {"title": "t", "blocks": [{"type": "note", "text": "[지문]\n" + para}, {"type": "note", "text": "1. 주제는? ① 가 ② 나"}]}
+    whole = {"no": 1, "passage": para, "instruction": "주제는?", "extra": "", "choices": ["가", "나"]}
+    assert dq.faithful(whole, long)
+    assert not dq.faithful({**whole, "passage": PASSAGE.replace("harms", "feeds")}, long)      # 뒤 문단만 옮겼다(리뷰 #85)
+    assert not dq.faithful({**whole, "passage": PASSAGE}, long)
     assert not dq.faithful({**Q1, "passage": ""}, CARD)
     assert not dq.faithful({**Q1, "extra": "Plastic ____ the sea."}, CARD)      # 카드에 없는 문장을 보탰다
     assert not dq.faithful({**Q2, "extra": ""}, CARD)      # 빈칸이 든 문장을 빠뜨렸다
