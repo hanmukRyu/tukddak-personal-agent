@@ -42,13 +42,13 @@
    "run": 0
   }
  ],
- "questions": 30,
- "not_copied_exactly": 0,
+ "questions": 28,
+ "not_copied_exactly": 2,
  "no_answer_on_card": 0,
  "answer_copied_differently": 0,
- "solved": 30,
+ "solved": 28,
  "unsure": 0,
- "agree": 30,
+ "agree": 28,
  "held": [],
  "copied": [
   [
@@ -271,7 +271,7 @@
    {
     "no": 1,
     "passage": "Plastic waste is one of the biggest problems for our oceans. Every year, millions of tons of plastic enter the sea, harming sea animals. We can reduce plastic use by using reusable bags and bottles.",
-    "instruction": "글의 주제 · 이 글의 주제로 가장 적절한 것은?",
+    "instruction": "글의 주제로 가장 적절한 것은?",
     "extra": "",
     "choices": [
      "바다 동물의 먹이",

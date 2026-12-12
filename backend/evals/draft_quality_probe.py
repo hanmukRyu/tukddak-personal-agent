@@ -6,7 +6,8 @@
 
 새로 쓰게 하지 않고, 저장된 회귀 기록(evals/runs/regress-*)에 남은 카드를 잰다. 그래서 장면을 다시 돌리지 않는다.
 1. 카드의 글에서 문항(발문, 지문, 선지, 정답 번호)을 옮겨 적게 한다(카드마다 작은 모델 한 번). 카드의 모양이 실행마다 달라서 코드로는 가르지 못한다.
-   옮겨 적은 문항이 카드의 그 문항 그대로인지는 코드로 본다(faithful: 지문, 발문, 발문 옆의 문장, 선지의 번호와 순서, 빠뜨린 선지). 다르면 그 문항은 재지 않고 따로 센다.
+   옮겨 적은 문항이 카드의 그 문항 그대로인지는 코드로 본다(faithful). 카드의 글을 칸 단위로 끊어서, 지문과 선지 하나하나가 칸 그대로인지,
+   선지의 번호와 순서가 같은지, 빠뜨린 선지나 문장이 없는지 본다. 다르면 그 문항은 재지 않고 따로 센다.
    정답표는 모델이 옮겨 적은 것을 쓰지 않고 카드의 글에서 코드로 읽는다(keys_on_card). 모델이 옮겨 적은 정답이 그것과 다르면 그 문항도 재지 않고 따로 센다.
    모델이 틀린 정답을 고쳐 적으면 틀린 문항이 "정답표와 같다"로 세어지기 때문이다.
 2. 옮겨 적은 문항을 뚝딱이 만든 문항에 쓰는 문항 확인(app/itemcheck.py)에 넣는다. 정답표를 보여 주지 않고 풀게 한 뒤 정답표와 견준다(세 문항에 한 번).
@@ -64,7 +65,7 @@ def cards() -> list[dict]:
                             continue
                         if "정답" in text and len(re.findall(f"[{MARKS}]", text)) >= 10 and text not in seen:
                             seen.add(text)
-                            out.append({"label": label, "scene": t["scene"], "run": t.get("run"), "text": text})
+                            out.append({"label": label, "scene": t["scene"], "run": t.get("run"), "text": text, "card": call.get("args") or {}})
     return out
 
 
@@ -130,27 +131,76 @@ def keys_on_card(text: str) -> dict[int, int]:
     return listed or {i: MARKS.index(m.group(1)) + 1 for i, m in enumerate(_KEY_INLINE.finditer(text), 1)}
 
 
-def faithful(q: dict, text: str) -> bool:
+_CUT = re.compile(rf"(?=[{MARKS}])|(?=정답)")
+
+
+def atoms(card: dict) -> list[str]:
+    """카드의 글을 칸 단위로, 화면에 보이는 순서대로. 한 칸 안에서도 줄바꿈, 선지 번호(①~⑤), "정답"에서 끊는다.
+    옮겨 적은 조각이 "카드 어딘가에 있는가"가 아니라 "카드의 한 칸 그대로인가"를 보려고 쓴다. 조각의 처음과 끝이 칸의 처음과 끝이어야 잘라 적은 것을 가려낼 수 있다."""
+    def fields(blocks: list[dict]):
+        for b in blocks or []:
+            if b.get("type") == "note":
+                yield b.get("text")
+            elif b.get("type") == "table":
+                yield from b.get("columns") or []
+                for row in b.get("rows") or []:
+                    yield from row
+            elif b.get("type") == "list":
+                for it in b.get("items") or []:
+                    yield it.get("title")
+                    yield it.get("text")
+            elif b.get("type") == "rows":
+                for it in b.get("items") or []:
+                    yield from (it.get("title"), it.get("sub"), it.get("value"))
+                    yield from fields(it.get("detail"))
+
+    out = []
+    for field in (card.get("title"), card.get("summary"), *fields(card.get("blocks"))):
+        for line in str(field or "").split("\n"):
+            out += [a for a in (_flat(part) for part in _CUT.split(line)) if a]
+    return out
+
+
+def _tail(atom: str, want: str) -> str | None:
+    """이 칸으로 want 의 끝을 채운다. 칸 그대로이거나 앞의 문항 번호를 뺀 것이어야 한다. 없으면 None.
+    칸 앞의 짧은 이름표("문맥")를 뺀 것은 그 앞에 발문이 더 남아 있을 때만 받는다(발문 옆의 문장에 붙은 이름표다). 발문의 앞을 잘라 적은 것은 받지 않는다."""
+    rest = atom.lstrip("0123456789")
+    for cut in (atom, rest):
+        if cut and want.endswith(cut):
+            return cut
+    for k in range(1, LABEL + 1):
+        if rest[k:] and len(rest[k:]) < len(want) and want.endswith(rest[k:]):
+            return rest[k:]
+    return None
+
+
+def faithful(q: dict, card: dict) -> bool:
     """옮겨 적은 문항이 카드의 그 문항 그대로인가(띄어쓰기와 문장 부호는 보지 않는다). 풀이에 넘기는 글은 모두 본다.
-    - 지문과 발문이 카드의 글에 있다. 지문을 고쳐 적으면 카드의 틀린 정답이 맞는 답이 될 수 있다.
-    - 선지가 카드에서 붙어 있던 번호(①~⑤)와 함께, 그 순서로 이어져 있다. 순서를 바꾸면 정답표의 번호가 다른 선지를 가리킨다.
-    - 빠뜨린 선지가 없다: 마지막 선지 바로 뒤에 다음 번호의 선지가 오지 않는다.
-    - 발문과 첫 선지 사이의 글(빈칸이 든 문장, 밑줄 친 문장)을 빠뜨리거나 보태지 않았다. 그 사이의 글이 extra 와 같아야 한다."""
-    flat = _flat(text)
-    passage, ask, extra = _flat(q.get("passage") or ""), _flat(q["instruction"]), _flat(q.get("extra") or "")
-    if not q["choices"] or len(q["choices"]) > len(MARKS) or not passage or passage not in flat or not ask or not all(_flat(c) for c in q["choices"]):
+    - 지문이 카드의 한 칸 그대로다(앞의 짧은 이름표는 빼도 된다). 지문을 고치거나 잘라 적으면 카드의 틀린 정답이 맞는 답이 될 수 있다.
+    - 선지 하나하나가 카드의 한 칸 그대로이고, 카드에서 붙어 있던 번호(①~⑤)와 그 순서로 이어져 있다.
+    - 빠뜨린 선지가 없다: 마지막 선지 바로 다음 칸이 다음 번호의 선지가 아니다.
+    - 선지 바로 앞의 칸들을 이으면 발문과 발문 옆의 문장(빈칸이 든 문장, 밑줄 친 문장)이 된다. 빠뜨리거나 보탠 글이 없다."""
+    have = atoms(card)
+    passage, want = _flat(q.get("passage") or ""), _flat(q["instruction"]) + _flat(q.get("extra") or "")
+    choices = [MARKS[i] + _flat(c) for i, c in enumerate(q["choices"][:len(MARKS)])]
+    if not choices or len(q["choices"]) > len(MARKS) or not _flat(q["instruction"]) or any(len(c) == 1 for c in choices):
         return False
-    block = "".join(MARKS[i] + _flat(c) for i, c in enumerate(q["choices"]))
-    at = flat.find(block)
-    while at >= 0:      # 같은 선지 묶음이 카드에 두 번 나올 수 있다. 발문이 바로 앞에 있는 것을 찾는다
-        end = at + len(block)
-        whole = len(q["choices"]) == len(MARKS) or not flat.startswith(MARKS[len(q["choices"])], end)
-        asked = flat.rfind(ask, 0, at)
-        between = flat[asked + len(ask):at] if asked >= 0 else None
-        # 카드가 문장 앞에 짧은 이름표("문맥:", "문장:")를 붙여 둔 것은 빼고 옮겨도 같은 문항으로 본다
-        if whole and between is not None and (between == extra or (extra and between.endswith(extra) and len(between) - len(extra) <= LABEL)):
+    if not passage or not any(a.endswith(passage) and len(a) - len(passage) <= LABEL for a in have):
+        return False
+    for at in range(len(have) - len(choices) + 1):
+        if have[at:at + len(choices)] != choices:
+            continue
+        after = have[at + len(choices)] if at + len(choices) < len(have) else ""
+        if len(choices) < len(MARKS) and after.startswith(MARKS[len(choices)]):
+            continue      # 선지를 빠뜨렸다
+        rest, back = want, at - 1
+        while rest and back >= 0 and at - back <= 4:
+            cut = _tail(have[back], rest)
+            if cut is None:
+                break
+            rest, back = rest[:-len(cut)], back - 1
+        if not rest:
             return True
-        at = flat.find(block, at + 1)
     return False
 
 
@@ -212,7 +262,7 @@ def main() -> None:
         copied.append(got.get("questions") or [])
         keys = keys_on_card(c["text"])
         for q in got.get("questions") or []:
-            if not faithful(q, c["text"]):
+            if not faithful(q, c["card"]):
                 unfaithful += 1
             elif q["no"] not in keys or not 1 <= keys[q["no"]] <= len(q["choices"]):
                 no_key += 1
