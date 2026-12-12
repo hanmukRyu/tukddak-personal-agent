@@ -360,6 +360,21 @@ def test_terminal_approval_business_failure_is_still_recorded(monkeypatch):
     trial = regress.Trial(_scene("alpha"), None, None, "teacher")
     assert regress._press(trial, 7, "tukddak_generate")["status"] == "failed"
 
+def test_extraction_is_not_awaited_in_a_closed_story(monkeypatch):
+    """기억을 지우면 앱이 그 이야기를 닫고 기억 정리를 시작하지 않는다. 없는 작업을 기다리지 않는다
+    (2026-12-12 의 main 전체 실행이 explicit-memory-forget-keeps-other 에서 멈췄다)."""
+    from app import db
+    from dbos import DBOS
+
+    asked = []
+    monkeypatch.setattr(db, "install_id", lambda: "eval")
+    monkeypatch.setattr(db, "uid", lambda: "u")
+    monkeypatch.setattr(db, "one", lambda sql, **k: asked.append((sql, k)) or None)      # 닫힌 이야기는 이 물음에 걸리지 않는다
+    monkeypatch.setattr(DBOS, "retrieve_workflow", lambda wf_id: (_ for _ in ()).throw(AssertionError("기다리지 않아야 한다")))
+    regress._wait_extraction(12, 34, timeout=1)
+    assert "not closed" in asked[0][0] and asked[0][1] == {"t": 12, "u": "u"}
+
+
 
 @pytest.mark.parametrize("statuses", [
     ["PENDING", "SUCCESS"],
@@ -374,6 +389,8 @@ def test_extraction_awaits_real_workflow_outcome(monkeypatch, fake_clock, status
     from dbos import DBOS
 
     monkeypatch.setattr(db, "install_id", lambda: "eval")
+    monkeypatch.setattr(db, "uid", lambda: "u")
+    monkeypatch.setattr(db, "one", lambda *_a, **_k: {"id": 12})      # 열려 있는 이야기
     observed = []
 
     def status():

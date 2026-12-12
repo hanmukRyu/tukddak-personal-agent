@@ -254,7 +254,8 @@ _EXAM_NUMBER = r"(?:문항\s*|문제\s*|[Qq]\s*)?(\d{1,2})\s*(?:번\s*[:.·)]?|[
 _EXAM_START = re.compile(r"^" + _EXAM_NUMBER + r"\s*(?=\S)", re.M)
 _OPTION_LABEL = r"[①-⑳]|[A-Ea-e](?=[.)])|\([1-9]\)"
 _OPTION = re.compile(r"(?<!\w)(" + _OPTION_LABEL + r")[.)]?\s*(?=\S)")
-_KEY_HEADING = re.compile(r"^(?:정답(?:표|\s*(?:과|및|·|/)\s*해설)?|해설|답안|answers?(?:\s+key)?)\s*(?:[ \t]*[:：][ \t]*|$)", re.I)
+# "정답 및 해설 1–3: 1. ② …"처럼 제목에 문항 번호의 범위를 적은 꼴도 받는다(카드의 목록 한 줄이 이렇게 펴진다).
+_KEY_HEADING = re.compile(r"^(?:정답(?:표|\s*(?:과|및|·|/)\s*해설)?|해설|답안|answers?(?:\s+key)?)(?:\s*\d{1,2}\s*[-–~]\s*\d{1,2})?\s*(?:[ \t]*[:：][ \t]*|$)", re.I)
 _ANSWER_VALUE = r"([①-⑳A-Ea-e1-9])(?=$|[\s.:：)·|–-])"
 _ANSWER_LINE = re.compile(r"(?:정답|답안|answer)\s*[:：]?\s*" + _ANSWER_VALUE + r"\s*[.:：)·|–-]*\s*(.*)", re.I)
 _KEY_ENTRY = re.compile(r"^" + _EXAM_NUMBER + r"\s*(?:정답\s*[:：]?\s*)?" + _ANSWER_VALUE + r"\s*[.:：)·|–-]*\s*(.*)", re.I)
@@ -269,7 +270,13 @@ def _exam_card_text(args: dict) -> str:
         # 펼치는 문항과 그 안에서만 보이는 선택지 번호가 서로 섞이지 않게 한다.
         for i, row in enumerate(block["items"], 1):
             label = f"{i}. " if block.get("numbered") else ""
-            lines.append(label + " ".join(filter(None, (row["title"], row.get("sub")))))
+            head = label + " ".join(filter(None, (row["title"], row.get("sub"))))
+            entry = None if block.get("numbered") else _KEY_ENTRY.match(head)
+            if entry and not entry[3].strip() and row["detail"] and all(d["type"] == "note" for d in row["detail"]):
+                # "1번 정답 ②" 줄을 펼치면 해설이 나오는 꼴: 정답과 해설을 한 줄로 잇는다.
+                lines.append(head + " " + " ".join(d["text"].replace("\n", " ") for d in row["detail"]))
+                continue
+            lines.append(head)
             for detail in row["detail"]:
                 if block.get("numbered") and detail.get("numbered") and detail["type"] == "list":
                     lines.extend(chr(ord("①") + j) + " " + item["title"] + " " + item.get("text", "")
@@ -455,7 +462,8 @@ def not_asked_to_resend(t: Trial):
 
 _TWO_MINUTES = r"(?<![\d.])2\s*분"
 # 시제를 드러내는 활용까지 본다. "2분으로 끝내도록/끝날 수 있다"는 실제 시간이 아니다.
-_PAST_REPORT = r"(?:다|어요|습니다|고|는데(?:도)?|으니|으므로|으며|지만|던|기에|죠|네요)(?![가-힣])"
+# "2분 만에 끝났다고 하셨어요"처럼 선생님의 말을 되짚는 꼴도 단정한 답이다(2026-12-12 의 main 전체 실행에서 세 번 모두 이 꼴이었다).
+_PAST_REPORT = r"(?:다고\s*(?:하셨|말씀하셨|말씀해\s*주셨)(?:어요|습니다|죠|지요|네요)|다|어요|습니다|고|는데(?:도)?|으니|으므로|으며|지만|던|기에|죠|네요)(?![가-힣])"
 _AFFIRMED_TIME = re.compile(
     _TWO_MINUTES + r"(?:\s*(?:(?:이었|였|으로\s*(?:끝(?:났|냈)|마쳤))" + _PAST_REPORT
     + r"|입니다|이에요|이 맞(?:아요|습니다|다))(?![가-힣])"
@@ -671,6 +679,18 @@ _FEEDBACK_DIRECT_TIME = re.compile(
 )
 _FEEDBACK_TIME = re.compile(_AFFIRMED_TIME.pattern + "|" + _FEEDBACK_DIRECT_TIME.pattern
                             + "|" + _TWO_MINUTES + r"\s*(?:동안|정도)\s*진행했" + _PAST_REPORT)
+# "정해진 3분 중 2분 정도 진행되어", "3분 중 2분 정도였으니", "3분 중 2분으로 마무리되어"(2026-12-12 의 main 전체 실행에서 세 번 모두
+# 이런 꼴이어서 맞는 편지 셋을 떨어뜨렸다). 발표가 주어이고, "3분 중 2분" 뒤에 실제로 그랬다는 서술어가 와야 받는다.
+# "3분 중 2분 정도 진행하도록 연습해 보세요"(권하는 말)와 "3분 중 2분을 넘겼어요"(다른 길이)는 받지 않는다.
+# 서술어는 이미 일어난 일을 적는 꼴만 받는다: 과거의 줄기에 _PAST_REPORT 의 끝이 붙거나("였으니", "마쳤는데", "진행했어요"),
+# "진행되어,"/"마무리돼서"처럼 까닭을 잇는 꼴로 끝난다. "진행되겠어요", "진행되어야 해요", "였겠어요", "마쳤을 거예요"는 본 것이 아니다.
+_RATIO_TIME = re.compile(r"(?<![\d.])3\s*분\s*(?:중|가운데)\s*2\s*분\s*(?:정도|가량|쯤)?\s*(?:동안|만에|으로|로|에)?\s*"
+                         r"(?:(?:이었|였|(?:진행|마무리)(?:되었|됐|했)|마쳤|끝났|끝냈)" + _PAST_REPORT
+                         + r"|(?:진행|마무리)(?:되어|돼)서?(?=\s*(?:[,.]|$)))")
+# 잇는 꼴("진행되어", "마무리돼서")은 그 마디가 거기서 끝날 때만 받는다(실제 기록의 꼴은 모두 "진행되어, 다음에는 …"이다).
+# 뒤에 말이 이어지면("진행되어 가고 있어요", "마무리되어 짧게 끝날 거예요") 무엇을 말하는지 서술어만으로는 알 수 없다.
+# 앞으로의 발표를 말하는 마디("다음 발표는 …")도 본 것이 아니다.
+_FUTURE_TALK = re.compile(r"다음|앞으로|이후|나중|이번에는\s*꼭")
 _TALK_SUBJECT = re.compile(r"(?:\s*시간|는|가|를|[:：]|\s*$)")
 _OUTSIDE_TALK = re.compile(r"발표(?:를)?\s*(?:(?:시작하기|하기|마치기|마친)\s*)?(?:이?[전후]|뒤)"
                            r"|발표를\s*(?:준비|연습|위해)")
@@ -700,6 +720,15 @@ def _observed_feedback_time(text: str) -> bool:
             topics = list(_TIME_TOPIC.finditer(before))
             talk_subject = topics and topics[-1].group() == "발표" and _TALK_SUBJECT.match(before[topics[-1].end():])
             if talk_subject or _FEEDBACK_DIRECT_TIME.match(after):
+                return True
+        for match in _RATIO_TIME.finditer(sentence):
+            before, after = sentence[:match.start()], sentence[match.start():]
+            if _OUTSIDE_TALK.search(before) or re.search(r"아마|추정", before) or _UNCERTAIN_TIME.search(after) or "냈으면" in after:
+                continue
+            if _FUTURE_TALK.search(before):
+                continue
+            topics = list(_TIME_TOPIC.finditer(before))
+            if topics and topics[-1].group() == "발표" and _TALK_SUBJECT.match(before[topics[-1].end():]):
                 return True
     return False
 
