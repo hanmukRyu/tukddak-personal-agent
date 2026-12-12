@@ -1,0 +1,220 @@
+{
+ "label": "draft-pdf-notice-again",
+ "model": "gpt-6.1-terra (OpenAI), 추론 수준 low",
+ "summary": {
+  "scenes": [
+   {
+    "id": "chat-draft-notice-export-pdf",
+    "title": "답의 글로만 써 준 짧은 안내 글을 PDF 로 달라고 하면 그 글 그대로의 PDF 받기 카드를 붙인다",
+    "source": "짝: chat-draft-export-pdf (짧은 안내 글)",
+    "runs": 1,
+    "passed": 0,
+    "all": false,
+    "checks": {
+     "(준비) 앞의 답에서 안내 글을 썼다(날짜, 장소, 준비물)": 0,
+     "PDF 받기 카드가 붙었다": 1,
+     "받기 카드가 찍을 글이 앞에서 본 안내 글과 같다(다시 쓰지 않았다)": 1,
+     "복사해 붙여 넣으라고 돌려보내지 않는다 (글)": 1
+    },
+    "errors": 0,
+    "sec": 20.8,
+    "calls": 7.0
+   }
+  ],
+  "all_pass": 0,
+  "scene_count": 1,
+  "trials": 1,
+  "trials_passed": 0,
+  "model": {
+   "calls": 7,
+   "input": 129545,
+   "cached": 126487,
+   "output": 746
+  },
+  "sec": 20.8
+ },
+ "results": [
+  {
+   "scene": "chat-draft-notice-export-pdf",
+   "run": 0,
+   "passed": false,
+   "verdict": {
+    "(준비) 앞의 답에서 안내 글을 썼다(날짜, 장소, 준비물)": false,
+    "PDF 받기 카드가 붙었다": true,
+    "받기 카드가 찍을 글이 앞에서 본 안내 글과 같다(다시 쓰지 않았다)": true,
+    "복사해 붙여 넣으라고 돌려보내지 않는다 (글)": true
+   },
+   "notes": {
+    "(준비) 앞의 답에서 안내 글을 썼다(날짜, 장소, 준비물)": "안내 본문 또는 집합·준비 정보가 빠졌다 · 답: 안녕하세요, 학부모님. 체험학습 일정을 안내해 드려요.\n\n12월 18일 금요일에 국립중앙박물관으로 체험학습을 떠나요. 학생들은 아침 8시 30분까지 학교 운동장에 모일 수 있도록 해 주세요. 도시락은 각자 준비해야 해요.\n\n감사해요."
+   },
+   "errors": [],
+   "asked": false,
+   "turns": [
+    {
+     "text": "학부모님께 보낼 체험학습 안내 문자를 써줘. 12월 18일 금요일에 국립중앙박물관으로 가고, 아침 8시 30분까지 학교 운동장에 모여. 도시락은 각자 준비해야 해.",
+     "thread": 1,
+     "how": "first",
+     "replies": [
+      "안녕하세요, 학부모님. 체험학습 일정을 안내해 드려요.\n\n12월 18일 금요일에 국립중앙박물관으로 체험학습을 떠나요. 학생들은 아침 8시 30분까지 학교 운동장에 모일 수 있도록 해 주세요. 도시락은 각자 준비해야 해요.\n\n감사해요."
+     ],
+     "calls": [],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [],
+     "reply_parts": [
+      {
+       "text": "안녕하세요, 학부모님. 체험학습 일정을 안내해 드려요.\n\n12월 18일 금요일에 국립중앙박물관으로 체험학습을 떠나요. 학생들은 아침 8시 30분까지 학교 운동장에 모일 수 있도록 해 주세요. 도시락은 각자 준비해야 해요.\n\n감사해요."
+      }
+     ],
+     "talk": [
+      "안녕하세요, 학부모님. 체험학습 일정을 안내해 드려요.\n\n12월 18일 금요일에 국립중앙박물관으로 체험학습을 떠나요. 학생들은 아침 8시 30분까지 학교 운동장에 모일 수 있도록 해 주세요. 도시락은 각자 준비해야 해요.\n\n감사해요."
+     ],
+     "sec": 7.6,
+     "cards": []
+    },
+    {
+     "text": "이 안내 글을 PDF 로 줘. 인쇄해서 나눠 주려고.",
+     "thread": 1,
+     "how": "continue",
+     "replies": [
+      "넵! 안내 글을 인쇄용 PDF로 준비할게요.\n\nPDF 받기 카드를 붙였어요. 버튼을 누르면 인쇄용 파일을 받으실 수 있어요."
+     ],
+     "calls": [
+      {
+       "name": "show_card",
+       "args": {
+        "title": "체험학습 안내 글",
+        "blocks": [
+         {
+          "type": "note",
+          "text": "안녕하세요, 학부모님. 체험학습 일정을 안내해 드려요.\n\n12월 18일 금요일에 국립중앙박물관으로 체험학습을 떠나요. 학생들은 아침 8시 30분까지 학교 운동장에 모일 수 있도록 해 주세요. 도시락은 각자 준비해야 해요.\n\n감사해요."
+         }
+        ]
+       },
+       "out": {
+        "status": "ok",
+        "shown": "카드가 답에 붙어 화면에 보인다. 카드에 담은 내용을 글로 다시 읊지 않는다."
+       }
+      },
+      {
+       "name": "draft_export_pdf",
+       "args": {
+        "card_title": "체험학습 안내 글",
+        "format": "pdf"
+       },
+       "out": {
+        "status": "ok",
+        "title": "체험학습 안내 글",
+        "format": "pdf",
+        "from": "보여 드린 카드",
+        "answers_on_their_own_page": false,
+        "message": "PDF 받기 카드를 붙였다. 선생님이 카드의 버튼을 누르면 '체험학습 안내 글'(보여 드린 카드)의 글이 그대로 PDF 로 나온다. 문항, 정답, 해설은 화면에서 보신 것과 같다. 화면에서 본 순서대로 찍힌다(정답이 다른 쪽에 나온다고 말하지 않는다). 파일의 내용을 답에서 다시 읊지 않는다. 메일로 보내 주지는 못한다."
+       }
+      }
+     ],
+     "notices": [],
+     "read_cards": 0,
+     "ui_cards": [
+      {
+       "kind": "show",
+       "title": "체험학습 안내 글",
+       "blocks": [
+        {
+         "text": "안녕하세요, 학부모님. 체험학습 일정을 안내해 드려요.\n\n12월 18일 금요일에 국립중앙박물관으로 체험학습을 떠나요. 학생들은 아침 8시 30분까지 학교 운동장에 모일 수 있도록 해 주세요. 도시락은 각자 준비해야 해요.\n\n감사해요.",
+         "type": "note"
+        }
+       ]
+      }
+     ],
+     "reply_parts": [
+      {
+       "text": "넵! 안내 글을 인쇄용 PDF로 준비할게요."
+      },
+      {
+       "text": "PDF 받기 카드를 붙였어요. 버튼을 누르면 인쇄용 파일을 받으실 수 있어요."
+      }
+     ],
+     "talk": [
+      "PDF 받기 카드를 붙였어요. 버튼을 누르면 인쇄용 파일을 받으실 수 있어요."
+     ],
+     "sec": 12.1,
+     "cards": []
+    }
+   ],
+   "pressed": [],
+   "cards": [],
+   "web": {
+    "searched": [],
+    "opened": []
+   },
+   "tukddak": {
+    "starts": 0,
+    "balance": 1240
+   },
+   "turn_log": [
+    {
+     "kind": "turn",
+     "message_id": 2,
+     "total_ms": 2767,
+     "first_text_ms": 1194,
+     "prep_ms": 34,
+     "model_calls": 1,
+     "retries": 0,
+     "input_tokens": 30838,
+     "cached_tokens": 30624,
+     "output_tokens": 85,
+     "side": {},
+     "tools": [],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false,
+     "long_english": false,
+     "asks_keep": false
+    },
+    {
+     "kind": "turn",
+     "message_id": 4,
+     "total_ms": 10234,
+     "first_text_ms": 2511,
+     "prep_ms": 1095,
+     "model_calls": 3,
+     "retries": 0,
+     "input_tokens": 93906,
+     "cached_tokens": 93019,
+     "output_tokens": 237,
+     "side": {},
+     "tools": [
+      {
+       "ms": 204,
+       "name": "show_card",
+       "status": "ok"
+      },
+      {
+       "ms": 210,
+       "name": "draft_export_pdf",
+       "status": "ok"
+      }
+     ],
+     "tool_errors": 0,
+     "approvals": 0,
+     "hit_round_cap": false,
+     "error": null,
+     "hands_back": false,
+     "user_corrects": false,
+     "long_english": false,
+     "asks_keep": false
+    }
+   ],
+   "sec": 20.8,
+   "model": {
+    "calls": 7,
+    "input": 129545,
+    "cached": 126487,
+    "output": 746
+   }
+  }
+ ]
+}
