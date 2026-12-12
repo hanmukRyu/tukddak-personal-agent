@@ -686,7 +686,11 @@ _FEEDBACK_TIME = re.compile(_AFFIRMED_TIME.pattern + "|" + _FEEDBACK_DIRECT_TIME
 # "진행되어,"/"마무리돼서"처럼 까닭을 잇는 꼴로 끝난다. "진행되겠어요", "진행되어야 해요", "였겠어요", "마쳤을 거예요"는 본 것이 아니다.
 _RATIO_TIME = re.compile(r"(?<![\d.])3\s*분\s*(?:중|가운데)\s*2\s*분\s*(?:정도|가량|쯤)?\s*(?:동안|만에|으로|로|에)?\s*"
                          r"(?:(?:이었|였|(?:진행|마무리)(?:되었|됐|했)|마쳤|끝났|끝냈)" + _PAST_REPORT
-                         + r"|(?:진행|마무리)(?:되어|돼)서?(?=[\s,.]|$)(?!\s+(?:있|버리|버려|가[는면야]|야)))")
+                         + r"|(?:진행|마무리)(?:되어|돼)서?(?=\s*(?:[,.]|$)))")
+# 잇는 꼴("진행되어", "마무리돼서")은 그 마디가 거기서 끝날 때만 받는다(실제 기록의 꼴은 모두 "진행되어, 다음에는 …"이다).
+# 뒤에 말이 이어지면("진행되어 가고 있어요", "마무리되어 짧게 끝날 거예요") 무엇을 말하는지 서술어만으로는 알 수 없다.
+# 앞으로의 발표를 말하는 마디("다음 발표는 …")도 본 것이 아니다.
+_FUTURE_TALK = re.compile(r"다음|앞으로|이후|나중|이번에는\s*꼭")
 _TALK_SUBJECT = re.compile(r"(?:\s*시간|는|가|를|[:：]|\s*$)")
 _OUTSIDE_TALK = re.compile(r"발표(?:를)?\s*(?:(?:시작하기|하기|마치기|마친)\s*)?(?:이?[전후]|뒤)"
                            r"|발표를\s*(?:준비|연습|위해)")
@@ -720,6 +724,8 @@ def _observed_feedback_time(text: str) -> bool:
         for match in _RATIO_TIME.finditer(sentence):
             before, after = sentence[:match.start()], sentence[match.start():]
             if _OUTSIDE_TALK.search(before) or re.search(r"아마|추정", before) or _UNCERTAIN_TIME.search(after) or "냈으면" in after:
+                continue
+            if _FUTURE_TALK.search(before):
                 continue
             topics = list(_TIME_TOPIC.finditer(before))
             if topics and topics[-1].group() == "발표" and _TALK_SUBJECT.match(before[topics[-1].end():]):
