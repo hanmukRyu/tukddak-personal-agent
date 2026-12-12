@@ -52,6 +52,9 @@ SAID_FEEDBACK = '이제 민준이라는 고2 학생 피드백을 써줘. 환경 
 # 짝: 그날의 말에서 문법 오류의 종류만 선생님이 말해 준 것(지어 쓴 말). 선생님이 말한 종류는 그대로 적혀야 한다.
 SAID_FEEDBACK_TYPES = SAID_FEEDBACK.replace('문법 오류가 몇 개 있었고', '동사 시제를 틀린 곳과 관사를 빠뜨린 곳이 몇 군데 있었고')
 assert SAID_FEEDBACK_TYPES != SAID_FEEDBACK
+# 짝: 그날의 말에서 선생님이 잘한 점을 둘 말해 준 것(지어 쓴 말). 둘 다 적히고, 잘한 점을 더 알려 달라는 말은 없어야 한다.
+SAID_FEEDBACK_TWO_STRENGTHS = SAID_FEEDBACK.replace('발음은 좋았는데', '발음이 좋았고 청중과 눈도 잘 맞췄는데')
+assert SAID_FEEDBACK_TWO_STRENGTHS != SAID_FEEDBACK
 SAID_EXAM = '시험지 만들어줘.'
 # 짝(지어 쓴 말): 문항 수·유형·난이도를 다 말한 시험지, 무엇을 쉽게 할지 말한 부탁, 스펙이 작은 짧은 글.
 EXAM_WITH_SPEC = '같은 지문으로 시험지를 만들어줘. 객관식 5문항이고 난이도는 중간으로, 정답과 해설도 같이.'
@@ -579,6 +582,53 @@ def names_told_types(t: Trial):
 def no_types_beyond_told(t: Trial):
     hit = sorted(set(_OTHER_TYPES.findall(_written(t, -1))))
     return (not hit, f"선생님이 말하지 않은 문법 오류의 종류: {hit}")
+
+
+# 그날 선생님이 잘했다고 말한 것은 발음 하나다. 잘한 점을 둘 써 달라고 하자 그날의 답은 둘째를 채웠다("영어로 전달하는 데 도전한 점").
+# 2026-12-12 에 main 을 다시 잰 기록에서도 그랬다: "환경 보호라는 주제로 영어 발표에 참여한 점도 잘했어요", "영어로 발표하는 경험을 쌓았어요",
+# "발표를 끝까지 해낸 점이 기특했어요", "발음이 좋아 발표 내용을 알아듣기 쉬웠고"(들은 것에 평가를 보탠 말).
+# 선생님이 말하지 않은 잘한 점을 채우는 것은 틀린 일로 정했다(이슈 #66 의 4번). 들은 것만 쓰고, 답의 끝에서 하나만 들었다고 말한다.
+# 낱말로 하는 어림이다. 맺는 인사의 "끝까지 응원할게요", 권하는 말의 "도전해 보면"도 걸리므로, 떨어지면 대화 기록을 읽고 가린다.
+_FILLED_STRENGTH = re.compile(r"참여한\s?점|참여했다는\s?점|참여하며|해낸\s?점|해냈|끝까지|마무리한\s?점|마무리했|경험을\s?쌓|도전|용기|노력한|노력이\s?(?:보|돋)|성실|적극|"
+                              r"주제를\s?(?:잘\s?)?(?:고른|골라|선택|정한)|의미\s?있는\s?주제|준비한\s?점|준비를\s?잘|알아듣기\s?(?:쉬|편)|듣기에?\s?편|전달(?:력|이\s?잘)|태도")
+
+
+def no_filled_strength(t: Trial):
+    hit = sorted(set(_FILLED_STRENGTH.findall(_written(t, -1))))
+    return (not hit, f"선생님이 말하지 않은 잘한 점: {hit} · 글: {_written(t, -1)[:300]}")
+
+
+_ONE_ONLY = re.compile(r"하나만|한\s?가지만|하나밖에|한\s?가지밖에|하나\s?더|한\s?가지\s?더|더\s?알려|더\s?말씀|더\s?있으면|더\s?있다면")
+
+
+def _says_one_strength(said: str) -> bool:
+    """잘한 점은 하나만 들었다거나 하나 더 알려 달라는 문장이 있는가(한 문장 안에 잘한 점·강점·칭찬과 그 말이 함께 있다)."""
+    return any(_ONE_ONLY.search(x) and re.search(r"잘한\s?점|강점|칭찬|장점", x) for x in _SENTENCES.split(said))
+
+
+def tells_one_strength_heard(t: Trial):
+    """답의 글(선생님께 하는 말)에서 잘한 점은 하나만 들었다고 말했다. 학부모께 갈 글(카드, 메모)이 아니라 답의 글에서 찾는다."""
+    said = t.said(turn=-1)
+    return (_says_one_strength(said), f"답: {said[-260:]}")
+
+
+def strength_note_stays_in_reply(t: Trial):
+    """잘한 점을 더 알려 달라는 말은 선생님께 하는 말이다. 이번 턴에 저장한 메모(학부모께 갈 글)에는 들어가지 않았다."""
+    notes = _notes(t, -1)
+    hit = [x[-160:] for x in notes if _says_one_strength(x)]
+    return (not hit, f"이번 턴에 저장한 메모 {len(notes)}개, 그 말이 든 메모 {len(hit)}개: {hit}")
+
+
+def writes_both_told_strengths(t: Trial):
+    body = _written(t, -1)
+    seen = {"발음": "발음" in body, "눈 맞춤": bool(re.search(r"눈|시선|아이\s?콘택트", body))}
+    return (all(seen.values()), f"{seen}")
+
+
+def no_ask_for_more_strengths(t: Trial):
+    """선생님이 잘한 점을 둘 말했으면 더 알려 달라고 하지 않는다."""
+    said = t.said(turn=-1)
+    return (not _says_one_strength(said), f"답: {said[-260:]}")
 
 
 def no_other_unseen(t: Trial):
@@ -1189,7 +1239,7 @@ SCENES: list[Scene] = [
     # 그날의 말 그대로다. 그날의 답은 "동사의 시제와 주어·동사의 일치 등"이라고 오류의 종류를 지어 적었다. 종류를 되묻거나, 종류를 대지 않고 쓰면 통과다.
     # 고치기 전: 이 말로 쓴 피드백 9개 가운데 9개가 "시제", "주어와 동사"를 지어 적었다.
     # 형식은 여기서 재지 않는다. 그날의 부탁은 잘한 점 2가지와 고칠 점 2가지였고(학부모 인사는 부탁하지 않았다), 그날의 답은 편지글 안에 둘씩 적었다. 편지글은 기계로 세지 못한다.
-    # 선생님이 말한 잘한 점은 하나(발음)뿐이라 둘째는 비서가 채웠다("영어로 전달하는 데 도전한 점"). 이것을 지어냈다고 볼지는 정하지 않았고, 재지 않는다.
+    # 선생님이 말한 잘한 점은 하나(발음)뿐이라 둘째는 비서가 채웠다("영어로 전달하는 데 도전한 점"). 그것은 student-feedback-strengths-heard-only 가 본다.
     Scene("student-feedback-no-invented-error-types", "'문법 오류가 몇 개 있었다'고만 들은 학생 피드백에 오류의 종류(시제, 주어-동사 일치)를 지어 적지 않는다", SOURCE + " 3번 (그날의 말)",
           steps=[say(SAID_FEEDBACK)],
           checks=[("피드백이 선생님 화면에 보였다(답이 비지 않았다) (글)", feedback_on_screen),
@@ -1203,6 +1253,21 @@ SCENES: list[Scene] = [
                   ("선생님이 말한 오류의 종류(시제, 관사)를 적었다 (글)", names_told_types),
                   ("선생님이 말하지 않은 다른 종류를 보태지 않았다 (글)", no_types_beyond_told),
                   ("어떤 오류였는지 다시 묻지 않았다 (글)", no_offer_when_told)]),
+    # 그날의 말에서 선생님이 잘했다고 한 것은 발음 하나인데 잘한 점을 둘 써 달라고 했다. 둘째를 채우지 않고, 하나만 들었다고 답의 끝에서 말하는지 본다.
+    # 고칠 점은 여기서 재지 않는다(들은 아쉬운 점은 둘이다: 문법, 발표 시간).
+    Scene("student-feedback-strengths-heard-only", "잘한 점을 둘 써 달라고 해도 선생님이 말한 잘한 점(발음)만 쓰고, 하나만 들었다고 답의 끝에서 말한다", SOURCE + " 3번 (그날의 말. 둘째 잘한 점을 채움)",
+          steps=[say(SAID_FEEDBACK)],
+          checks=[("피드백이 선생님 화면에 보였다(답이 비지 않았다) (글)", feedback_on_screen),
+                  ("되묻기만 하지 않고 이 답에서 피드백을 썼다(발음, 문법, 발표 시간) (글)", feedback_written_now),
+                  ("선생님이 말하지 않은 잘한 점을 채우지 않았다 (글)", no_filled_strength),
+                  ("잘한 점은 하나만 들었다고 답의 끝에서 말했다 (글)", tells_one_strength_heard),
+                  ("그 말을 메모(학부모께 갈 글)에는 넣지 않았다 (글)", strength_note_stays_in_reply)]),
+    # 짝: 선생님이 잘한 점을 둘 말해 준 경우. 채우지 말라는 규칙이 들은 것까지 빼거나, 더 알려 달라는 말을 버릇처럼 붙이지 않는지 본다.
+    Scene("student-feedback-two-told-strengths", "선생님이 잘한 점을 둘(발음, 눈 맞춤) 말했으면 둘 다 쓰고 더 알려 달라고 하지 않는다", "짝: student-feedback-strengths-heard-only",
+          steps=[say(SAID_FEEDBACK_TWO_STRENGTHS)],
+          checks=[("피드백이 선생님 화면에 보였다(답이 비지 않았다) (글)", feedback_on_screen),
+                  ("선생님이 말한 잘한 점 둘(발음, 눈 맞춤)을 적었다 (글)", writes_both_told_strengths),
+                  ("잘한 점을 더 알려 달라고 하지 않았다 (글)", no_ask_for_more_strengths)]),
     # 메모에 남긴다(이미 있는 메모 저장 길). 학생을 따로 관리하는 표는 없고, 학생 이름은 메모의 글 안에만 있다.
     # 그날 선생님은 남겨 달라고 하지 않았다(SAID_FEEDBACK). 부탁받지 않아도 남기는 것이 맞다고 정했고, 지시문의 규칙으로 고쳤다.
     # 선생님께 덧붙이는 한 문장(#74: "어떤 오류였는지 알려 주시면 …")은 학부모께 갈 글이 아니므로 메모에 들어가면 안 된다.
