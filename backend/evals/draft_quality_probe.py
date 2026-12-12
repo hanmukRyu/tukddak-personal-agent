@@ -8,7 +8,7 @@
 1. 카드의 글에서 문항(발문, 지문, 선지, 정답 번호)을 옮겨 적게 한다(카드마다 작은 모델 한 번). 카드의 모양이 실행마다 달라서 코드로는 가르지 못한다.
    옮겨 적은 문항이 카드의 그 문항 그대로인지는 코드로 본다(faithful). 카드의 글을 칸 단위로 끊어서, 지문과 선지 하나하나가 칸 그대로인지,
    선지의 번호와 순서가 같은지, 빠뜨린 선지나 문장이 없는지 본다. 다르면 그 문항은 재지 않고 따로 센다.
-   정답표는 모델이 옮겨 적은 것을 쓰지 않고 카드의 글에서 코드로 읽는다(keys_on_card). 모델이 옮겨 적은 정답이 그것과 다르면 그 문항도 재지 않고 따로 센다.
+   정답표는 모델이 옮겨 적은 것을 쓰지 않고 카드의 글에서 코드로 읽는다(card_keys). 모델이 옮겨 적은 정답이 그것과 다르면 그 문항도 재지 않고 따로 센다.
    모델이 틀린 정답을 고쳐 적으면 틀린 문항이 "정답표와 같다"로 세어지기 때문이다.
 2. 옮겨 적은 문항을 뚝딱이 만든 문항에 쓰는 문항 확인(app/itemcheck.py)에 넣는다. 정답표를 보여 주지 않고 풀게 한 뒤 정답표와 견준다(세 문항에 한 번).
 카드 6장(문항 30개쯤)이면 모델을 18번쯤 부른다(옮겨 적기 6, 카드마다 풀이 2).
@@ -17,7 +17,7 @@
 
 이 도구의 한계: 카드의 모양은 실행마다 다르고, 옮겨 적기는 모델이 한다. 코드로 보는 것은 위에 적은 것까지다.
 - 규칙이 모르는 모양의 카드는 문항이 빠지는 쪽으로 틀린다(재지 않은 문항으로 세어진다). 그 수가 크면 수를 믿지 말고 카드를 읽는다.
-  아는 것 하나: 선지를 번호 목록(numbered)으로 그린 카드는 "1. ①"이 정답표처럼 읽혀서, 문항마다 붙은 정답을 읽지 못한다.
+  아는 것 하나: 제목 칸에 유형 이름("세부 내용 파악")을 적고 아랫줄에 발문을 적은 카드는, 발문만 옮기면 제목 칸을 빠뜨린 것으로 보여서 재지 않는다.
 - 지문이 영어 글자 80자보다 짧으면 지문으로 보지 않는다(그 문항은 재지 않는다).
 - 발문까지 영어로 쓴 시험지는 발문이 지문에 이어진 글로 보여서 재지 않는다.
 - 결과의 copied 에 옮겨 적은 문항이 그대로 남는다. 수를 어디에 쓰기 전에, 받아들인 문항 몇 개를 카드와 직접 견줘 본다.
@@ -140,6 +140,16 @@ _KEY_LIST = re.compile(rf"(?<!\d)(\d+)\s*(?:번|\.)\s*(?:정답)?\s*[·:.]?\s*([
 _KEY_INLINE = re.compile(rf"정답\s*[:：]?\s*([{MARKS}])")      # 문항마다 붙은 "정답 ③", "정답: ②."
 
 
+def card_keys(card: dict) -> dict[int, int]:
+    """카드의 정답표. 번호 목록(numbered)이 화면에서 붙이는 "1. " 은 빼고 읽는다. 번호 목록으로 그린 선지 "1. ① …" 가 정답표처럼 읽히지 않게."""
+    from app import showcard
+
+    def plain(v):
+        return {k: plain(x) for k, x in v.items() if k != "numbered"} if isinstance(v, dict) else [plain(x) for x in v] if isinstance(v, list) else v
+
+    return keys_on_card(showcard.as_text(plain(card)))
+
+
 def keys_on_card(text: str) -> dict[int, int]:
     """카드에 적힌 정답표(문항 번호 → 정답 번호)를 코드로 읽는다. 모델이 옮겨 적은 정답을 믿지 않으려고 쓴다.
     정답을 한데 모아 적은 카드는 번호와 함께 읽고, 문항마다 붙여 적은 카드는 나온 순서대로 1번부터 센다."""
@@ -244,7 +254,12 @@ def match(q: dict, card: dict) -> int | None:
             if not rest.endswith(have[back]) or have[back].startswith("#"):
                 break
             rest, back = rest[:-len(have[back])], back - 1
-        if not rest:
+        while back >= 0 and have[back].startswith("@"):
+            back -= 1
+        edge = have[back] if back >= 0 else "#"      # 옮겨 적은 발문 바로 앞의 칸
+        # 그 앞이 문항의 경계여야 한다: 문항 번호, 앞 문항의 선지나 정답, 지문. 다른 글이면 이 문항의 글을 앞에서 빠뜨린 것일 수 있다
+        # (제목 칸 "일치하지 않는 것은?"과 아랫줄 "한 개를 고르시오." 가운데 아랫줄만 옮긴 경우). 유형 이름만 적힌 제목 칸과는 코드로 가릴 수 없어 받지 않는다.
+        if not rest and (edge[:1] in MARKS + "#" or edge.startswith("정답") or _english(edge)):
             return no
     return None
 
@@ -310,7 +325,7 @@ def main() -> None:
         got = get_llm().complete_json(instructions=EXTRACTOR, input=c["text"], schema=SCHEMA, small=True)
         calls += 1
         copied.append(got.get("questions") or [])
-        keys = keys_on_card(c["text"])
+        keys = card_keys(c["card"])
         for q in got.get("questions") or []:
             if not faithful(q, c["card"]):
                 unfaithful += 1

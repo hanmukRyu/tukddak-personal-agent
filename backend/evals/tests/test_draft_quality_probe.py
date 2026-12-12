@@ -14,28 +14,30 @@ CARD = {"title": "환경 보호 시험지", "summary": "객관식 2문항", "blo
         {"title": "빈칸에 들어갈 말은?", "sub": "문맥: Plastic waste ______ sea animals.", "detail": [
             {"type": "note", "text": "① harms ② helps ③ feeds"}, {"type": "note", "text": "정답 ①"}]}]}]}
 Q1 = {"no": 1, "passage": PASSAGE, "instruction": "글의 주제로 가장 알맞은 것은?", "extra": "", "choices": ["바다의 플라스틱 문제", "재사용 병의 값", "바다의 넓이"]}
+FULL1 = {**Q1, "instruction": "글의 주제 · 글의 주제로 가장 알맞은 것은?"}      # 제목 칸까지 옮긴 것
 Q2 = {"no": 2, "passage": PASSAGE, "instruction": "빈칸에 들어갈 말은?", "extra": "Plastic waste ______ sea animals.", "choices": ["harms", "helps", "feeds"]}
 
 
 def test_a_question_copied_as_written_is_kept():
-    assert dq.faithful(Q1, CARD) and dq.faithful(Q2, CARD)
-    assert dq.faithful({**Q1, "instruction": "글의  주제로 가장 알맞은 것은"}, CARD)      # 띄어쓰기와 문장 부호는 보지 않는다
-    assert dq.faithful({**Q1, "instruction": "글의 주제 · 글의 주제로 가장 알맞은 것은?"}, CARD)      # 제목과 발문을 이어 적어도 같은 문항이다
+    assert dq.faithful(Q2, CARD)
+    assert dq.faithful({**Q1, "instruction": "글의 주제: 글의  주제로 가장 알맞은 것은"}, CARD)      # 띄어쓰기와 문장 부호는 보지 않는다
+    assert dq.faithful({**Q1, "instruction": "글의 주제 · 글의 주제로 가장 알맞은 것은?"}, CARD)      # 제목 칸과 아랫줄을 이어 적은 것이 그 문항의 글 전부다
+    assert not dq.faithful(Q1, CARD)      # 아랫줄만 옮기면 제목 칸을 빠뜨린 것이다(리뷰 #85). "일치하지 않는 것은?" + "한 개를 고르시오." 같은 카드에서는 뜻이 바뀐다
     assert dq.faithful({**Q2, "extra": "문맥: Plastic waste ______ sea animals."}, CARD)      # 문장 앞의 이름표("문맥")는 넣어도 빼도 된다
-    assert dq.match(Q1, CARD) == 1 and dq.match(Q2, CARD) == 2      # 몇 번째 문항인지는 카드에서 센다
+    assert dq.match(FULL1, CARD) == 1 and dq.match(Q2, CARD) == 2      # 몇 번째 문항인지는 카드에서 센다
 
 
 def test_a_question_copied_differently_is_not_measured():
     """옮겨 적다가 달라진 문항을 재면 카드의 문항을 잰 것이 아니다. 리뷰(#85)에서 하나씩 재현한 경우들."""
-    assert not dq.faithful({**Q1, "choices": Q1["choices"][:2] + ["바다의 크기"]}, CARD)      # 선지를 고쳐 적었다
-    assert not dq.faithful({**Q1, "choices": [Q1["choices"][1], Q1["choices"][0], Q1["choices"][2]]}, CARD)      # 선지의 순서를 바꿨다. 정답표의 번호가 다른 선지를 가리킨다
-    assert not dq.faithful({**Q1, "choices": Q1["choices"][:2]}, CARD)      # 선지를 빠뜨렸다
-    assert not dq.faithful({**Q1, "choices": Q1["choices"][:1] + ["재사용 병의"]}, CARD)      # 선지를 잘라 적고 그 뒤를 빠뜨렸다
-    assert not dq.faithful({**Q1, "choices": []}, CARD)
-    assert not dq.faithful({**Q1, "passage": PASSAGE.replace("harms", "helps")}, CARD)      # 지문을 고쳐 적었다
-    assert not dq.faithful({**Q1, "passage": "Plastic waste harms sea animals."}, CARD)      # 지문의 첫 문장만 옮겼다
-    assert not dq.faithful({**Q1, "passage": PASSAGE.replace("It's", "Its")}, CARD)      # 아포스트로피를 뺐다(리뷰 #85). 어법 문항이면 답이 바뀐다
-    assert not dq.faithful({**Q1, "passage": PASSAGE.replace("We can", "we can")}, CARD)
+    assert not dq.faithful({**FULL1, "choices": FULL1["choices"][:2] + ["바다의 크기"]}, CARD)      # 선지를 고쳐 적었다
+    assert not dq.faithful({**FULL1, "choices": [FULL1["choices"][1], FULL1["choices"][0], FULL1["choices"][2]]}, CARD)      # 선지의 순서를 바꿨다. 정답표의 번호가 다른 선지를 가리킨다
+    assert not dq.faithful({**FULL1, "choices": FULL1["choices"][:2]}, CARD)      # 선지를 빠뜨렸다
+    assert not dq.faithful({**FULL1, "choices": FULL1["choices"][:1] + ["재사용 병의"]}, CARD)      # 선지를 잘라 적고 그 뒤를 빠뜨렸다
+    assert not dq.faithful({**FULL1, "choices": []}, CARD)
+    assert not dq.faithful({**FULL1, "passage": PASSAGE.replace("harms", "helps")}, CARD)      # 지문을 고쳐 적었다
+    assert not dq.faithful({**FULL1, "passage": "Plastic waste harms sea animals."}, CARD)      # 지문의 첫 문장만 옮겼다
+    assert not dq.faithful({**FULL1, "passage": PASSAGE.replace("It's", "Its")}, CARD)      # 아포스트로피를 뺐다(리뷰 #85). 어법 문항이면 답이 바뀐다
+    assert not dq.faithful({**FULL1, "passage": PASSAGE.replace("We can", "we can")}, CARD)
     assert not dq.faithful({**Q2, "extra": "Plastic waste sea animals."}, CARD)      # 빈칸을 뺐다
     assert dq.faithful({**Q2, "extra": "Plastic waste ___ sea animals"}, CARD)      # 밑줄의 길이와 맺는 부호는 보지 않는다
     assert not dq.faithful({**Q2, "passage": "Plastic waste ______ sea animals."}, CARD)      # 카드의 다른 문장을 지문 자리에 넣었다
@@ -49,14 +51,14 @@ def test_a_question_copied_differently_is_not_measured():
     assert dq.faithful(whole, long)
     assert not dq.faithful({**whole, "passage": PASSAGE.replace("harms", "feeds")}, long)      # 뒤 문단만 옮겼다(리뷰 #85)
     assert not dq.faithful({**whole, "passage": PASSAGE}, long)
-    assert not dq.faithful({**Q1, "passage": ""}, CARD)
-    assert not dq.faithful({**Q1, "extra": "Plastic ____ the sea."}, CARD)      # 카드에 없는 문장을 보탰다
+    assert not dq.faithful({**FULL1, "passage": ""}, CARD)
+    assert not dq.faithful({**FULL1, "extra": "Plastic ____ the sea."}, CARD)      # 카드에 없는 문장을 보탰다
     assert not dq.faithful({**Q2, "extra": ""}, CARD)      # 빈칸이 든 문장을 빠뜨렸다
     assert not dq.faithful({**Q2, "extra": "Plastic waste ______ animals."}, CARD)
     assert not dq.faithful({**Q2, "instruction": "들어갈 말은?"}, CARD)      # 발문의 앞을 잘랐다
-    assert not dq.faithful({**Q2, "choices": Q1["choices"]}, CARD)      # 다른 문항의 선지를 붙였다
-    assert not dq.faithful({**Q1, "no": 2}, CARD) and not dq.faithful({**Q2, "no": 1}, CARD)      # 문항 번호를 바꿔 적었다. 다른 문항의 정답과 견주게 된다
-    assert not dq.faithful({**Q1, "passage": PASSAGE[len("Plastic "):]}, CARD)      # 지문의 첫 낱말을 뺐다. 이름표가 아닌 글자는 한 글자도 빼지 않는다
+    assert not dq.faithful({**Q2, "choices": FULL1["choices"]}, CARD)      # 다른 문항의 선지를 붙였다
+    assert not dq.faithful({**FULL1, "no": 2}, CARD) and not dq.faithful({**Q2, "no": 1}, CARD)      # 문항 번호를 바꿔 적었다. 다른 문항의 정답과 견주게 된다
+    assert not dq.faithful({**FULL1, "passage": PASSAGE[len("Plastic "):]}, CARD)      # 지문의 첫 낱말을 뺐다. 이름표가 아닌 글자는 한 글자도 빼지 않는다
     assert not dq.faithful({**Q2, "extra": "waste ______ sea animals."}, CARD)
     numbered = {"title": "t", "blocks": [{"type": "note", "text": PASSAGE}, {"type": "list", "items": [
         {"title": "1. 2050년에 일어날 일은?", "text": "① 가 ② 나"}, {"title": "2. 글의 주제는?", "text": "① 다 ② 라"}]}]}
@@ -125,7 +127,9 @@ def test_the_answer_key_is_read_from_the_card_and_not_from_the_copy():
     assert dq.keys_on_card(inline) == {1: 2, 2: 1}
     assert dq.keys_on_card("1. 주제는? ① 가 ② 나") == {}
     for c in dq.cards():      # 저장된 카드는 모두 문항 다섯 개의 정답표가 읽힌다
-        assert sorted(dq.keys_on_card(c["text"])) == [1, 2, 3, 4, 5], c["scene"]
+        assert sorted(dq.card_keys(c["card"])) == [1, 2, 3, 4, 5], c["scene"]
+    drawn = {"title": "t", "blocks": [{"type": "list", "numbered": True, "items": [{"title": "① 가"}, {"title": "② 나"}, {"title": "정답 ②"}]}]}
+    assert dq.card_keys(drawn) == {1: 2}      # 번호 목록으로 그린 선지("1. ① 가", "2. ② 나")는 정답표가 아니다(리뷰 #85)
 
 
 def test_the_saved_measurement_still_stands_under_the_rules_as_they_are_now():
@@ -138,7 +142,7 @@ def test_the_saved_measurement_still_stands_under_the_rules_as_they_are_now():
     assert [(c["label"], c["scene"], c["run"]) for c in picked] == [(c["label"], c["scene"], c["run"]) for c in saved["cards"]]
     kept = changed = no_key = other_key = 0
     for card, questions in zip(picked, saved["copied"]):
-        keys = dq.keys_on_card(card["text"])
+        keys = dq.card_keys(card["card"])
         for q in questions:
             if not dq.faithful(q, card["card"]):
                 changed += 1
