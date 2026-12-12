@@ -19,6 +19,7 @@
 - 규칙이 모르는 모양의 카드는 문항이 빠지는 쪽으로 틀린다(재지 않은 문항으로 세어진다). 그 수가 크면 수를 믿지 말고 카드를 읽는다.
   아는 것 하나: 선지를 번호 목록(numbered)으로 그린 카드는 "1. ①"이 정답표처럼 읽혀서, 문항마다 붙은 정답을 읽지 못한다.
 - 지문이 영어 글자 80자보다 짧으면 지문으로 보지 않는다(그 문항은 재지 않는다).
+- 발문까지 영어로 쓴 시험지는 발문이 지문에 이어진 글로 보여서 재지 않는다.
 - 결과의 copied 에 옮겨 적은 문항이 그대로 남는다. 수를 어디에 쓰기 전에, 받아들인 문항 몇 개를 카드와 직접 견줘 본다.
 """
 
@@ -149,11 +150,14 @@ def keys_on_card(text: str) -> dict[int, int]:
 
 
 _CUT = re.compile(rf"(?=[{MARKS}])|(?=정답)")
+_NUMBER = re.compile(r"\s*(\d{1,2})\s*(?:[.)]|번)\s+(?=\S)")      # 줄 머리의 문항 번호: "1. ", "2) ", "3번 "
+_NAME = re.compile(rf"\s*(?:\[\s*({'|'.join(NAMES)})\s*\]|({'|'.join(NAMES)})\s*[:：])\s*")      # 줄 머리의 이름표: "[지문] ", "문맥: "
 
 
 def atoms(card: dict) -> list[str]:
     """카드의 글을 칸 단위로, 화면에 보이는 순서대로. 한 칸 안에서도 줄바꿈, 선지 번호(①~⑤), "정답"에서 끊는다.
-    옮겨 적은 조각이 "카드 어딘가에 있는가"가 아니라 "카드의 한 칸 그대로인가"를 보려고 쓴다. 조각의 처음과 끝이 칸의 처음과 끝이어야 잘라 적은 것을 가려낼 수 있다."""
+    옮겨 적은 조각이 "카드 어딘가에 있는가"가 아니라 "카드의 한 칸 그대로인가"를 보려고 쓴다. 조각의 처음과 끝이 칸의 처음과 끝이어야 잘라 적은 것을 가려낼 수 있다.
+    줄 머리의 문항 번호와 이름표는 글을 고르기(_flat) 전에 따로 뗀다: "#1", "@지문". 고른 뒤에 떼면 발문의 첫 숫자나 지문의 첫 낱말과 가릴 수 없다."""
     def fields(blocks: list[dict]):
         for b in blocks or []:
             if b.get("type") == "note":
@@ -171,43 +175,54 @@ def atoms(card: dict) -> list[str]:
                     yield from (it.get("title"), it.get("sub"), it.get("value"))
                     yield from fields(it.get("detail"))
 
-    out = []
-    for field in (card.get("title"), card.get("summary"), *fields(card.get("blocks"))):
+    out = ["@" + _flat(str(head)) for head in (card.get("title"), card.get("summary")) if head]      # 카드의 제목과 한 줄 설명은 문항의 글이 아니다
+    for field in fields(card.get("blocks")):
         for line in str(field or "").split("\n"):
+            numbered = _NUMBER.match(line)
+            if numbered:
+                out.append("#" + numbered.group(1))
+                line = line[numbered.end():]
+            named = _NAME.match(line)
+            if named:
+                out.append("@" + (named.group(1) or named.group(2)))
+                line = line[named.end():]
             out += [a for a in (_flat(part) for part in _CUT.split(line)) if a]
     return out
 
 
-def _tail(atom: str, want: str, no: int) -> str | None:
-    """이 칸으로 want 의 끝을 채운다. 칸 그대로이거나, 앞에 붙은 이 문항의 번호를 뺀 것이어야 한다. 없으면 None.
-    칸 앞의 이름표(NAMES: "문맥", "문장")를 뺀 것은 그 앞에 발문이 더 남아 있을 때만 받는다(발문 옆의 문장에 붙은 이름표다).
-    그 밖의 글자는 한 글자도 빼지 않는다. 발문의 앞을 잘라 적은 것은 받지 않는다."""
-    cuts = [atom] + ([atom[len(str(no)):]] if atom.startswith(str(no)) else [])
-    for cut in cuts:
-        if cut and want.endswith(cut):
-            return cut
-    for cut in cuts:
-        for name in NAMES:
-            rest = cut[len(name):] if cut.startswith(name) else ""
-            if rest and len(rest) < len(want) and want.endswith(rest):
-                return rest
-    return None
+def _english(atom: str) -> bool:
+    """영어 글만 든 칸인가(한글이 없고, 선지나 번호·이름표가 아니다)."""
+    return atom[:1] not in MARKS + "#@" and not re.search(r"[가-힣]", atom) and bool(re.search(r"[A-Za-z]", atom))
+
+
+def passage_before(have: list[str], at: int) -> str:
+    """이 문항의 지문: at 앞에서 가장 가까운 긴 영어 글과, 그것에 이어진 영어 칸을 모두 이은 것. 없으면 빈 글자.
+    문단이 여럿이거나 짧은 문단이 붙어 있어도 한 지문으로 본다. 일부만 옮긴 것을 받지 않으려는 것이다."""
+    last = next((k for k in range(at - 1, -1, -1) if _prose(have[k])), -1)
+    if last < 0:
+        return ""
+    first = last
+    while first > 0 and _english(have[first - 1]):
+        first -= 1
+    while last + 1 < at and _english(have[last + 1]):
+        last += 1
+    return "".join(have[first:last + 1])
 
 
 def match(q: dict, card: dict) -> int | None:
     """옮겨 적은 문항이 카드의 몇 번째 문항 그대로인가(1부터). 그대로가 아니면 None. 띄어쓰기와 맺는 부호는 보지 않는다(_flat). 풀이에 넘기는 글은 모두 본다.
-    - 지문이 그 문항의 지문 그대로다: 선지 앞에서 가장 가까운 긴 영어 글의 칸과 같다(앞의 이름표 "지문" 은 빼도 된다).
-      지문을 고치거나 잘라 적거나 카드의 다른 문장을 넣으면 카드의 틀린 정답이 맞는 답이 될 수 있다.
+    - 지문이 그 문항의 지문 그대로다(passage_before). 지문을 고치거나 잘라 적거나 카드의 다른 문장을 넣으면 카드의 틀린 정답이 맞는 답이 될 수 있다.
     - 선지 하나하나가 카드의 한 칸 그대로이고, 카드에서 붙어 있던 번호(①~⑤)와 그 순서로 이어져 있다.
     - 빠뜨린 선지가 없다: 마지막 선지 바로 다음 칸이 다음 번호의 선지가 아니다.
-    - 선지 바로 앞의 칸들을 이으면 발문과 발문 옆의 문장(빈칸이 든 문장, 밑줄 친 문장)이 된다. 빠뜨리거나 보탠 글이 없다.
-    몇 번째 문항인지는 모델이 적은 번호가 아니라 카드에서 센다(①로 시작하고 ②가 이어지는 선지 묶음의 순서). 정답표의 번호와 맞추는 데 쓴다."""
+    - 선지 바로 앞의 칸들을 이으면 발문과 발문 옆의 문장(빈칸이 든 문장, 밑줄 친 문장)이 된다. 빠뜨리거나 보탠 글이 없다. 이름표 칸은 건너뛴다.
+    몇 번째 문항인지는 모델이 적은 번호가 아니라 카드에서 센다(①로 시작하고 ②가 이어지는 선지 묶음의 순서). 정답표의 번호와 맞추는 데 쓴다.
+    가리지 못하는 모양은 받지 않는 쪽으로 틀린다(예: 발문까지 영어인 시험지는 발문이 지문에 이어진 글로 보여서 받지 않는다)."""
     have = atoms(card)
-    passage, want = _flat(q.get("passage") or ""), _flat(q["instruction"]) + _flat(q.get("extra") or "")
+    names = [_flat(n) for n in NAMES]
+    strip = lambda text: next((_flat(text)[len(n):] for n in names if _NAME.match(text or "") and _flat(text).startswith(n)), _flat(text))  # noqa: E731  (모델이 이름표까지 옮겨 적은 것)
+    passage, want = strip(q.get("passage") or ""), _flat(q["instruction"]) + strip(q.get("extra") or "")
     choices = [MARKS[i] + _flat(c) for i, c in enumerate(q["choices"][:len(MARKS)])]
-    if len(choices) < 2 or len(q["choices"]) > len(MARKS) or not _flat(q["instruction"]) or any(len(c) == 1 for c in choices):
-        return None
-    if not passage:
+    if len(choices) < 2 or len(q["choices"]) > len(MARKS) or not _flat(q["instruction"]) or not passage or any(len(c) == 1 for c in choices):
         return None
     no = 0
     for at in range(len(have) - 1):
@@ -219,19 +234,16 @@ def match(q: dict, card: dict) -> int | None:
         after = have[at + len(choices)] if at + len(choices) < len(have) else ""
         if len(choices) < len(MARKS) and after.startswith(MARKS[len(choices)]):
             continue      # 선지를 빠뜨렸다
-        last = next((k for k in range(at - 1, -1, -1) if _prose(have[k])), -1)      # 이 문항의 지문: 선지 앞에서 가장 가까운 긴 영어 글
-        first = last
-        while first > 0 and _prose(have[first - 1]):      # 문단이 여럿이면 이어진 칸을 모두 한 지문으로 본다(뒤 문단만 옮긴 것을 받지 않게)
-            first -= 1
-        near = "".join(have[first:last + 1]) if last >= 0 else ""
-        if near != passage and not any(near == name + passage for name in NAMES):
+        if passage_before(have, at) != passage:
             continue      # 지문을 고쳤거나 잘랐거나, 카드의 다른 글을 지문 자리에 넣었다
         rest, back = want, at - 1
-        while rest and back >= 0 and at - back <= 4:
-            cut = _tail(have[back], rest, no)
-            if cut is None:
+        while rest and back >= 0 and at - back <= 5:
+            if have[back].startswith("@"):      # 이름표 칸
+                back -= 1
+                continue
+            if not rest.endswith(have[back]) or have[back].startswith("#"):
                 break
-            rest, back = rest[:-len(cut)], back - 1
+            rest, back = rest[:-len(have[back])], back - 1
         if not rest:
             return no
     return None

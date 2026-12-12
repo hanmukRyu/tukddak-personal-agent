@@ -63,12 +63,19 @@ def test_a_question_copied_differently_is_not_measured():
     assert dq.match({"passage": PASSAGE, "instruction": "2050년에 일어날 일은?", "extra": "", "choices": ["가", "나"]}, numbered) == 1
     assert dq.match({"passage": PASSAGE, "instruction": "050년에 일어날 일은?", "extra": "", "choices": ["가", "나"]}, numbered) is None      # 문항 번호가 아닌 숫자는 빼지 않는다
     assert dq.match({"passage": PASSAGE, "instruction": "글의 주제는?", "extra": "", "choices": ["다", "라"]}, numbered) == 2
+    century = {"title": "t", "blocks": [{"type": "note", "text": PASSAGE}, {"type": "list", "items": [{"title": "100년 뒤에 일어날 일은?", "text": "① 가 ② 나"}]}]}
+    assert dq.match({"passage": PASSAGE, "instruction": "100년 뒤에 일어날 일은?", "extra": "", "choices": ["가", "나"]}, century) == 1
+    assert dq.match({"passage": PASSAGE, "instruction": "00년 뒤에 일어날 일은?", "extra": "", "choices": ["가", "나"]}, century) is None      # 문항 번호와 같은 숫자로 시작하는 발문(리뷰 #85)
+    ending = PASSAGE + "\n\nHowever, the author rejects this claim."      # 긴 문단 뒤에 짧은 문단이 붙은 지문(리뷰 #85)
+    short = {"title": "t", "blocks": [{"type": "note", "text": ending}, {"type": "note", "text": "1. 주제는? ① 가 ② 나"}]}
+    assert dq.match({"passage": ending, "instruction": "주제는?", "extra": "", "choices": ["가", "나"]}, short) == 1
+    assert dq.match({"passage": PASSAGE, "instruction": "주제는?", "extra": "", "choices": ["가", "나"]}, short) is None
 
 
 def test_a_card_is_read_field_by_field():
-    assert dq.atoms(CARD)[:5] == ["환경보호시험지", "객관식2문항", "지문" + dq._flat(PASSAGE), "글의주제", "글의주제로가장알맞은것은"]
-    assert dq.atoms(CARD)[5:10] == ["①바다의플라스틱문제", "②재사용병의값", "③바다의넓이", "정답", "①글전체가플라스틱문제를다뤄요"]
-    assert dq.atoms({"title": "t", "blocks": [{"type": "note", "text": "이름: ____\n\n" + PASSAGE}]}) == ["t", "이름_", dq._flat(PASSAGE)]      # 줄바꿈에서도 끊는다
+    assert dq.atoms(CARD)[:6] == ["@환경보호시험지", "@객관식2문항", "@지문", dq._flat(PASSAGE), "글의주제", "글의주제로가장알맞은것은"]
+    assert dq.atoms(CARD)[6:11] == ["①바다의플라스틱문제", "②재사용병의값", "③바다의넓이", "정답", "①글전체가플라스틱문제를다뤄요"]
+    assert dq.atoms({"title": "t", "blocks": [{"type": "note", "text": "이름: ____\n\n" + PASSAGE}]}) == ["@t", "이름_", dq._flat(PASSAGE)]      # 줄바꿈에서도 끊는다
 
 
 def test_cards_are_picked_evenly_across_scenes_and_in_a_fixed_order():
