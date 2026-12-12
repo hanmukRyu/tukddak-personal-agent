@@ -119,7 +119,9 @@ def test_approved_action_and_background_work_stay_with_their_owner(two):
     assert a.post(f"/api/approvals/{aid}/approve").json() == {"ok": True}
     wait_for(lambda: a.get("/api/approvals").json()[0]["status"] == "done")
     assert len(a.get("/api/calendar?days=3650").json()["events"]) == 1 and b.get("/api/calendar?days=3650").json()["events"] == []
-    kinds = [n["kind"] for n in a.get("/api/notifications").json()]
+    # 승인한 일을 끝냈다는 알림은 승인이 done 으로 바뀐 다음 걸음(workflows._report_approval)에서 남는다. 그래서 알림이 올 때까지 기다린다
+    # (GitHub 검사에서 done 을 본 바로 뒤에 읽어 ['memory', 'approval'] 만 보고 떨어진 적이 있다. 2026-12-12, PR #87).
+    kinds = wait_for(lambda: (seen := [n["kind"] for n in a.get("/api/notifications").json()]) and "approval_done" in seen and seen)
     assert "approval_done" in kinds and "memory" in kinds and b.get("/api/notifications").json() == []
 
 
