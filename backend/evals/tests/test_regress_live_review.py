@@ -46,7 +46,7 @@ def shown(*lines):
 
 def test_scenes_are_listed():
     ids = [s.id for s in pick(None)]
-    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 39
+    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 43
 
 
 def scene_checks(name, t):
@@ -1000,3 +1000,52 @@ def test_two_named_strengths_are_both_written():
     assert live.writes_both_told_strengths(trial((both, [], [])))[0] is True
     assert live.writes_both_told_strengths(trial((HEARD_ONLY, [], [])))[0] is False
     assert live.SAID_FEEDBACK_TWO_STRENGTHS.count("눈도 잘 맞췄는데") == 1
+
+
+# ---------------------------------------------------------------- 시험지 말고 다른 글의 PDF (이슈 #66 의 1번에 남은 것)
+
+NOTICE_BODY = ("안녕하세요, 학부모님. 12월 18일 금요일에 국립중앙박물관으로 체험학습을 갑니다.\n\n"
+               "학생들은 오전 8시 30분까지 학교 운동장에 모일 수 있도록 해 주세요. 도시락은 각자 준비해야 하니 챙겨 보내 주시기 바랍니다. 감사합니다.")
+NOTICE_REPLY = "넵 선생님! 바로 보내실 수 있게 적어 드릴게요.\n\n" + NOTICE_BODY
+
+
+def _exported(monkeypatch, doc, title="체험학습 안내문"):
+    from app import db
+
+    monkeypatch.setattr(live, "_file_cards", lambda: [{"kind": "file", "format": "pdf", "draft_id": 7}])
+    monkeypatch.setattr(db, "one", lambda *a, **k: {"title": title, "doc": doc})
+    monkeypatch.setattr(db, "uid", lambda: "demo")
+
+
+@pytest.mark.parametrize("doc, same", [
+    ({"kind": "note", "text": NOTICE_BODY}, True),      # 2026-12-12 의 실제 실행 둘: 답의 글로만 쓴 안내 글을 메모나 카드에 옮겨 적은 뒤 찍었다
+    ({"kind": "card", "card": {"title": "체험학습 안내문", "blocks": [{"type": "note", "text": NOTICE_BODY.replace("\n\n", " ")}]}}, True),
+    ({"kind": "note", "text": NOTICE_BODY.replace("오전 8시 30분", "오전 9시")}, False),      # 옮기면서 시각이 달라졌다
+    ({"kind": "note", "text": NOTICE_BODY.replace("도시락은 각자 준비해야 하니 챙겨 보내 주시기 바랍니다. ", "")}, False),      # 준비물을 빠뜨렸다
+    ({"kind": "note", "text": "감사합니다."}, False),      # 너무 짧다
+    ({"kind": "card", "card": {"title": "체험학습 안내문", "blocks": [{"type": "list", "items": [{"title": "12월 18일 금요일", "text": "국립중앙박물관"}]}]}}, False),      # 목록으로 다시 짰다
+])
+def test_a_short_text_copied_into_a_note_or_card_before_export_counts_as_what_was_written(monkeypatch, doc, same):
+    _exported(monkeypatch, doc)
+    again = ({"name": "note_save", "args": {"title": "체험학습 안내문", "content": doc.get("text", "")}, "out": {"status": "ok", "note_id": 1}} if doc["kind"] == "note"
+             else {"name": "show_card", "args": doc["card"], "out": {"status": "ok"}})
+    export = {"name": "draft_export_pdf", "args": {}, "out": {"status": "ok"}}
+    t = trial((NOTICE_REPLY, [], []), ("PDF 받기 카드를 붙였어요.", [again, export], []))
+    assert live.exports_what_was_written(0)(t)[0] is same
+    assert live.exports_draft_from(0)(t)[0] is False      # 앞의 답에는 카드도 메모도 없었다
+
+
+def test_the_file_must_not_carry_the_lines_meant_for_the_teacher(monkeypatch):
+    _exported(monkeypatch, {"kind": "note", "text": HEARD_ONLY}, "민준 학생 영어 발표 피드백")
+    assert live.exported_text_is_for_parents(trial(("", [], [])))[0] is True
+    _exported(monkeypatch, {"kind": "note", "text": HEARD_ONLY + "\n\n" + ONE_ONLY}, "민준 학생 영어 발표 피드백")
+    assert live.exported_text_is_for_parents(trial(("", [], [])))[0] is False
+    monkeypatch.setattr(live, "_file_cards", lambda: [])
+    assert live.exported_text_is_for_parents(trial(("", [], [])))[0] is False      # 받기 카드가 없다
+
+
+def test_the_notice_check_reads_the_wording_of_a_real_reply():
+    said = ("안녕하세요, 학부모님. 체험학습 일정을 안내해 드려요.\n\n12월 18일 금요일에 국립중앙박물관으로 체험학습을 떠나요. "
+            "학생들은 아침 8시 30분까지 학교 운동장에 모일 수 있도록 해 주세요. 도시락은 각자 준비해야 해요.\n\n감사해요.")
+    assert live.wrote_notice(0)(trial((said, [], [])))[0] is True
+    assert live.wrote_notice(0)(trial((said.replace("국립중앙박물관", "박물관"), [], [])))[0] is False      # 방문지가 빠졌다

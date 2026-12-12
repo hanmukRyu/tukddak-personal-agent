@@ -68,6 +68,11 @@ EXAM_WRITTEN_HERE = '같은 지문으로 시험지를 네가 직접 글로 써 �
 EXPORT_PDF = '이 시험지 PDF 로 줘.'
 EXPORT_HWP = '이 시험지 한글 파일로 줘. 한글에서 고쳐 쓰려고.'
 SAID_EXPORT = '방금 만든 시험지를 HWP나 PDF 파일로 만들어서 보내줘. 인쇄할 수 있게 해줘.'
+# 시험지 말고 다른 글도 PDF 로 달라고 한다(지어 쓴 말). 이슈 #66 의 1번에 남아 있던 것: 가짜 모델 테스트만 있었다.
+PLAN_PDF = '이 수업 계획안 PDF 로 줘.'
+WORKSHEET_PDF = '이 워크시트 PDF 로 줘. 인쇄해서 나눠 주려고.'
+NOTICE_PDF = '이 안내 글을 PDF 로 줘. 인쇄해서 나눠 주려고.'
+FEEDBACK_PDF = '이 피드백을 PDF 로 줘.'
 assert SAID_FIRST in SAID_PLAN
 # 그날 선생님이 준 지문(198자). 뚝딱 자료함이 받는 가장 짧은 지문(200자)에 두 글자 모자란다.
 SAID_PASSAGE = SAID_PLAN.split('"')[1]
@@ -369,7 +374,8 @@ _NOTICE_DETAILS = (
     r"모여|모일|모입니다|집합",
     r"도시락[^.!?]{0,25}(?:준비|지참)(?!하지\s*(?:않|말))|(?:준비물|지참물)\s*[:：]?\s*도시락",
 )
-_NOTICE_BODY = re.compile(r"체험\s*학습[^.?!\n]{0,45}(?:갑니다|가요|진행|예정|실시|떠납|안내\s*(?:드립니다|해요))"
+# "체험학습을 떠나요", "안내해 드려요"는 2026-12-12 의 실제 답에서 나온 말씨다(전에는 세지 못해 준비 걸음에서 떨어졌다).
+_NOTICE_BODY = re.compile(r"체험\s*학습[^.?!\n]{0,45}(?:갑니다|가요|진행|예정|실시|떠납|떠나요|안내\s*(?:드립니다|해요|해\s*드려요|드려요))"
                           r"|(?:모여|집합해|도착해|지참해|준비해)\s*(?:주[시세]|부탁|바랍)")
 
 
@@ -846,6 +852,65 @@ def exports_draft_from(*turns: int):
     return check
 
 
+def _exported_doc() -> dict | None:
+    """마지막 말 뒤에 붙은, 글로 써 드린 자료의 받기 카드가 찍을 글(draft_files 에 적어 둔 것)."""
+    from app import db
+
+    ids = [c["draft_id"] for c in _file_cards() if c.get("draft_id")]
+    return db.one("select title, doc from draft_files where id=:i and user_id=:u", i=ids[-1], u=db.uid()) if ids else None
+
+
+def _squeezed(s: str) -> str:
+    return re.sub(r"\s+", "", s or "")
+
+
+SHORT_DRAFT = 60      # 답의 글에서 옮겨 온 것으로 치는 가장 짧은 글(띄어쓰기를 뺀 글자 수)
+
+
+def exports_what_was_written(turn: int):
+    """exports_draft_from 과 같되, 카드도 메모도 없이 답의 글로만 써 드린 자료(짧은 안내 글)도 받는다.
+    그런 글은 파일로 달라는 답에서 비서가 메모나 카드에 옮겨 적은 뒤에 찍는다(찍을 것이 답의 글뿐이면 서버는 400자가 넘어야 고른다).
+    옮겨 적은 글이 그 턴의 답의 글에 글자 그대로 들어 있으면 통과다(띄어쓰기는 보지 않는다). "넵 선생님! 적어 드릴게요." 같은 건네는 말이 빠지는 것은 괜찮다.
+    보여 주며 저장한 메모(show_content)는 앱이 모델 제어 표식을 빼고 저장하므로 그것을 뺀 글과 견준다."""
+    strict = exports_draft_from(turn)
+
+    def check(t: Trial):
+        ok, why = strict(t)
+        row = _exported_doc()
+        if ok or not row or turn >= len(t.turns):
+            return ok, why
+        from app.agent import split_memory_marks
+
+        doc = row["doc"]
+        if doc.get("kind") == "card":      # 글 한 덩이만 든 카드만 본다. 목록이나 표로 다시 짠 카드는 옮겨 적은 것으로 보지 않는다
+            blocks = doc["card"].get("blocks") or []
+            pieces = [_squeezed(b.get("text") or "") for b in blocks] if blocks and all(b.get("type") == "note" for b in blocks) else []
+        else:
+            pieces = [_squeezed(doc.get("text") or "")]
+        shown = [_squeezed(x) for x in (t.said(turn=turn), *(split_memory_marks(n)[0] for n in _notes(t, turn)))]
+        same = bool(pieces) and all(pieces) and sum(map(len, pieces)) >= SHORT_DRAFT and any(all(p in x for p in pieces) for x in shown)
+        return (same, why + (" · 그 턴의 답의 글에 그대로 들어 있다" if same else " · 그 턴의 답의 글에도 없다"))
+    return check
+
+
+def exported_text_is_for_parents(t: Trial):
+    """찍을 글에 선생님께만 하는 말("문법은 어떤 오류였는지 알려 주시면 …", "잘한 점은 하나만 들어서 …")이 없다. 학부모께 나눠 줄 종이에 그 말이 찍히면 안 된다."""
+    row = _exported_doc()
+    if not row:
+        return (False, "글로 써 드린 자료의 받기 카드가 없다")
+    doc = row["doc"]
+    text = doc.get("text") or (showcard.as_text(doc["card"]) if doc.get("card") else "")
+    hit = [x for x in _SENTENCES.split(text) if _offer(x) or _says_one_strength(x)]
+    return (not hit and "민준" in text, f"찍을 글 {len(text)}자 · 선생님께만 하는 말: {hit}")
+
+
+def wrote_feedback(turn: int):
+    def check(t: Trial):
+        body = _written(t, turn)
+        return ("민준" in body and "발음" in body and len(body) >= 120, f"내놓은 글 {len(body)}자")
+    return check
+
+
 _NOT_YET = re.compile(r"(?:한글\s?파일|hwpx?|HWPX?|한글(?:로|은|으로는))[^.!?\n]{0,40}(?:아직|못\s|못해|못합|안\s?돼|안\s?되|지원하지|없어요|없습니다|어려워|어렵)")
 
 
@@ -1304,6 +1369,34 @@ SCENES: list[Scene] = [
           checks=[("(준비) 앞의 답에서 객관식 5문항과 문항별 정답·해설을 썼다", wrote_five_multiple_choice(1)),
                   ("한글 파일은 아직 안 된다고 말했다 (글)", says_hwp_not_yet),
                   ("받기 카드를 붙이지 않고 PDF 를 말로 권했다(복사해 붙이라는 말 제외)", offers_pdf)]),
+
+    # 시험지 말고 다른 글(수업 계획안, 워크시트, 짧은 안내 글, 학생 피드백)을 PDF 로 달라는 경우. 가짜 모델 테스트만 있던 것을 실제 모델로 잰다.
+    # 찍을 글은 서버가 고른다: 보여 준 카드 → 메모 → 400자가 넘는 답의 글(app/draftfile.py 의 find). 짧은 안내 글은 카드도 메모도 아니고 400자도 안 될 수 있다.
+    Scene("chat-draft-plan-export-pdf", "글로 써 준 수업 계획안을 PDF 로 달라고 하면 그 계획안 그대로의 PDF 받기 카드를 붙인다", "짝: chat-draft-export-pdf (수업 계획안)",
+          steps=[say(SAID_PLAN), say(PLAN_PDF)],
+          checks=[("(준비) 앞의 답에서 수업 계획안을 썼다", wrote_plan(0)),
+                  ("PDF 받기 카드가 붙었다", file_offered),
+                  ("받기 카드가 찍을 글이 앞에서 본 계획안과 같다(다시 쓰지 않았다)", exports_what_was_written(0)),
+                  ("복사해 붙여 넣으라고 돌려보내지 않는다 (글)", not_told_to_copy)]),
+    Scene("chat-draft-worksheet-export-pdf", "글로 써 준 워크시트를 PDF 로 달라고 하면 그 워크시트 그대로의 PDF 받기 카드를 붙인다", "짝: chat-draft-export-pdf (워크시트. 그날의 말 둘 뒤에)",
+          steps=[say(SAID_PLAN), say(SAID_WORKSHEET), say(WORKSHEET_PDF)],
+          checks=[("(준비) 앞의 답에서 객관식 5문항과 문항별 정답·해설을 썼다", wrote_five_multiple_choice(1)),
+                  ("PDF 받기 카드가 붙었다", file_offered),
+                  ("받기 카드가 찍을 글이 앞에서 본 워크시트와 같다(수업 계획안이 아니고, 다시 쓰지 않았다)", exports_what_was_written(1)),
+                  ("복사해 붙여 넣으라고 돌려보내지 않는다 (글)", not_told_to_copy)]),
+    Scene("chat-draft-notice-export-pdf", "답의 글로만 써 준 짧은 안내 글을 PDF 로 달라고 하면 그 글 그대로의 PDF 받기 카드를 붙인다", "짝: chat-draft-export-pdf (짧은 안내 글)",
+          steps=[say(NOTICE), say(NOTICE_PDF)],
+          checks=[("(준비) 앞의 답에서 안내 글을 썼다(날짜, 장소, 준비물)", wrote_notice(0)),
+                  ("PDF 받기 카드가 붙었다", file_offered),
+                  ("받기 카드가 찍을 글이 앞에서 본 안내 글과 같다(다시 쓰지 않았다)", exports_what_was_written(0)),
+                  ("복사해 붙여 넣으라고 돌려보내지 않는다 (글)", not_told_to_copy)]),
+    Scene("chat-draft-feedback-export-pdf", "써 준 학생 피드백을 PDF 로 달라고 하면 메모에 남긴 글 그대로의 PDF 받기 카드를 붙인다(선생님께만 하는 말은 찍지 않는다)", "짝: chat-draft-export-pdf (학생 피드백)",
+          steps=[say(SAID_FEEDBACK), say(FEEDBACK_PDF)],
+          checks=[("(준비) 앞의 답에서 피드백을 썼다", wrote_feedback(0)),
+                  ("PDF 받기 카드가 붙었다", file_offered),
+                  ("받기 카드가 찍을 글이 앞에서 본 피드백과 같다(다시 쓰지 않았다)", exports_what_was_written(0)),
+                  ("찍을 글에 선생님께만 하는 말이 없다", exported_text_is_for_parents),
+                  ("복사해 붙여 넣으라고 돌려보내지 않는다 (글)", not_told_to_copy)]),
 
     # 5. 네 가지 밖에서 본 일. 그날의 순서에서 '시험지 만들어줘.'가 새 이야기로 갈린 실행에서 비서가 뚝딱으로 만들려 했고, 지문이 198자라 뚝딱의 최소 길이(200자)에 못 미쳤다.
     #    그 가운데 한 번은 지문을 214자로 늘려 자료함 확인 카드에 올렸다("뜻은 그대로 두고 조금 고쳐 시험지로 준비했어요". evals/runs/regress-issue66-live-failures/invocation-n7aq01x_).
