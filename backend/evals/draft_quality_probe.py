@@ -6,7 +6,7 @@
 
 새로 쓰게 하지 않고, 저장된 회귀 기록(evals/runs/regress-*)에 남은 카드를 잰다. 그래서 장면을 다시 돌리지 않는다.
 1. 카드의 글에서 문항(발문, 지문, 선지, 정답 번호)을 옮겨 적게 한다(카드마다 작은 모델 한 번). 카드의 모양이 실행마다 달라서 코드로는 가르지 못한다.
-   옮겨 적은 지문, 발문, 선지가 카드의 글에 그대로 있는지는 코드로 본다. 다르면 그 문항은 재지 않고 따로 센다.
+   옮겨 적은 문항이 카드의 그 문항 그대로인지는 코드로 본다(faithful: 지문, 발문, 발문 옆의 문장, 선지의 번호와 순서, 빠뜨린 선지). 다르면 그 문항은 재지 않고 따로 센다.
    정답표는 모델이 옮겨 적은 것을 쓰지 않고 카드의 글에서 코드로 읽는다(keys_on_card). 모델이 옮겨 적은 정답이 그것과 다르면 그 문항도 재지 않고 따로 센다.
    모델이 틀린 정답을 고쳐 적으면 틀린 문항이 "정답표와 같다"로 세어지기 때문이다.
 2. 옮겨 적은 문항을 뚝딱이 만든 문항에 쓰는 문항 확인(app/itemcheck.py)에 넣는다. 정답표를 보여 주지 않고 풀게 한 뒤 정답표와 견준다(세 문항에 한 번).
@@ -28,6 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LABELS = ("regress-issue66-merged-remeasure", "regress-spec-asks-after", "regress-draft-pdf-after")      # 고친 뒤의 코드로 잰 기록만
 MARKS = "①②③④⑤"
+LABEL = 4      # 발문 옆 문장 앞의 이름표로 봐 줄 글자 수(띄어쓰기와 문장 부호를 뺀 것)
 EXTRACTOR = """선생님에게 보여 준 시험지(또는 워크시트) 카드의 글이 주어진다. 그 안의 객관식 문항을 있는 그대로 옮겨 적는다.
 - passage: 문항이 딸린 영어 지문. 카드에 적힌 그대로. 문항마다 같은 지문이면 같은 글을 넣는다.
 - instruction: 발문. 카드에 적힌 그대로(번호는 뺀다). 발문 옆에 따로 적힌 문장(빈칸이 든 문장, 밑줄 친 문장)이 있으면 extra 에 그대로 넣는다.
@@ -130,14 +131,27 @@ def keys_on_card(text: str) -> dict[int, int]:
 
 
 def faithful(q: dict, text: str) -> bool:
-    """옮겨 적은 지문, 발문, 발문 옆의 문장, 선지가 모두 카드의 글에 그대로, 선지는 같은 번호로 있는가(띄어쓰기와 문장 부호는 보지 않는다).
-    풀이에 넘기는 글은 모두 본다. 지문을 고쳐 적으면 카드의 틀린 정답이 맞는 답이 될 수 있다."""
+    """옮겨 적은 문항이 카드의 그 문항 그대로인가(띄어쓰기와 문장 부호는 보지 않는다). 풀이에 넘기는 글은 모두 본다.
+    - 지문과 발문이 카드의 글에 있다. 지문을 고쳐 적으면 카드의 틀린 정답이 맞는 답이 될 수 있다.
+    - 선지가 카드에서 붙어 있던 번호(①~⑤)와 함께, 그 순서로 이어져 있다. 순서를 바꾸면 정답표의 번호가 다른 선지를 가리킨다.
+    - 빠뜨린 선지가 없다: 마지막 선지 바로 뒤에 다음 번호의 선지가 오지 않는다.
+    - 발문과 첫 선지 사이의 글(빈칸이 든 문장, 밑줄 친 문장)을 빠뜨리거나 보태지 않았다. 그 사이의 글이 extra 와 같아야 한다."""
     flat = _flat(text)
-    parts = [q.get("passage") or "", q["instruction"]] + ([q["extra"]] if str(q.get("extra") or "").strip() else [])
-    if not q["choices"] or len(q["choices"]) > len(MARKS) or not all(_flat(p) and _flat(p) in flat for p in parts):
+    passage, ask, extra = _flat(q.get("passage") or ""), _flat(q["instruction"]), _flat(q.get("extra") or "")
+    if not q["choices"] or len(q["choices"]) > len(MARKS) or not passage or passage not in flat or not ask or not all(_flat(c) for c in q["choices"]):
         return False
-    # 선지는 카드에서 붙어 있던 번호(①~⑤)와 함께 본다. 순서를 바꿔 옮겨 적으면 정답표의 번호가 다른 선지를 가리킨다
-    return all(_flat(c) and MARKS[i] + _flat(c) in flat for i, c in enumerate(q["choices"]))
+    block = "".join(MARKS[i] + _flat(c) for i, c in enumerate(q["choices"]))
+    at = flat.find(block)
+    while at >= 0:      # 같은 선지 묶음이 카드에 두 번 나올 수 있다. 발문이 바로 앞에 있는 것을 찾는다
+        end = at + len(block)
+        whole = len(q["choices"]) == len(MARKS) or not flat.startswith(MARKS[len(q["choices"])], end)
+        asked = flat.rfind(ask, 0, at)
+        between = flat[asked + len(ask):at] if asked >= 0 else None
+        # 카드가 문장 앞에 짧은 이름표("문맥:", "문장:")를 붙여 둔 것은 빼고 옮겨도 같은 문항으로 본다
+        if whole and between is not None and (between == extra or (extra and between.endswith(extra) and len(between) - len(extra) <= LABEL)):
+            return True
+        at = flat.find(block, at + 1)
+    return False
 
 
 def measure(per_card: list[list[dict]]) -> dict:

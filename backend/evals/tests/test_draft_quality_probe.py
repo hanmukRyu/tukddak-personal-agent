@@ -11,7 +11,15 @@ def test_a_question_copied_as_written_is_kept_and_a_reworded_one_is_not():
     assert not dq.faithful({**q, "passage": "Plastic waste helps sea animals."}, TEXT)      # 지문을 고쳐 적었다(리뷰 #85)
     assert not dq.faithful({**q, "passage": ""}, TEXT)
     assert not dq.faithful({**q, "extra": "Plastic ____ the sea."}, TEXT)      # 카드에 없는 문장을 보탰다
-    assert dq.faithful({**q, "extra": "Plastic waste ____ sea animals."}, TEXT + " Plastic waste ______ sea animals.")
+    assert not dq.faithful({**q, "choices": ["바다의 플라스틱 문제"]}, TEXT)      # 선지를 빠뜨렸다(리뷰 #85)
+    blank = "[지문] Plastic waste harms sea animals. / 3. 빈칸에 들어갈 말은?: Plastic waste ______ sea animals., ① harms ② helps / 정답: 3번 ①"
+    b = {"passage": "Plastic waste harms sea animals.", "instruction": "빈칸에 들어갈 말은?", "extra": "Plastic waste ______ sea animals.", "choices": ["harms", "helps"]}
+    assert dq.faithful(b, blank)
+    assert not dq.faithful({**b, "extra": ""}, blank)      # 빈칸이 든 문장을 빠뜨렸다(리뷰 #85)
+    assert not dq.faithful({**b, "extra": "Plastic waste ______ animals."}, blank)
+    labeled = blank.replace("빈칸에 들어갈 말은?: Plastic", "빈칸에 들어갈 말은? · 문맥: Plastic")
+    assert dq.faithful(b, labeled)      # 문장 앞의 짧은 이름표는 빼고 옮겨도 된다
+    assert not dq.faithful(b, blank.replace("빈칸에 들어갈 말은?: Plastic", "빈칸에 들어갈 말은? · 단, 가장 강한 뜻으로 고를 것: Plastic"))      # 조건을 빠뜨린 것은 안 된다
     assert dq.faithful({**q, "instruction": "글의  주제로 가장 알맞은 것은"}, TEXT)      # 띄어쓰기와 문장 부호는 보지 않는다
     assert not dq.faithful({**q, "choices": ["바다의 플라스틱 문제", "재사용 병의 가격"]}, TEXT)      # 선지를 고쳐 적었다
     assert not dq.faithful({**q, "choices": []}, TEXT)
