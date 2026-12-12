@@ -8,7 +8,7 @@
 1. 카드의 글에서 문항(발문, 지문, 선지, 정답 번호)을 옮겨 적게 한다(카드마다 작은 모델 한 번). 카드의 모양이 실행마다 달라서 코드로는 가르지 못한다.
    옮겨 적은 발문과 선지가 카드의 글에 그대로 있는지는 코드로 본다. 다르면 그 문항은 재지 않고 따로 센다.
 2. 옮겨 적은 문항을 뚝딱이 만든 문항에 쓰는 문항 확인(app/itemcheck.py)에 넣는다. 정답표를 보여 주지 않고 풀게 한 뒤 정답표와 견준다(세 문항에 한 번).
-카드 6장(문항 30개쯤)이면 모델을 16번쯤 부른다.
+카드 6장(문항 30개쯤)이면 모델을 18번쯤 부른다(옮겨 적기 6, 카드마다 풀이 2).
 
 재지 못하는 것: 문항의 난이도와 변별도(학생의 응답이 있어야 한다), 수업 계획안·피드백의 질(풀어서 가릴 답이 없다).
 """
@@ -120,6 +120,25 @@ def faithful(q: dict, text: str) -> bool:
     return bool(q["choices"]) and _flat(q["instruction"]) in flat and all(_flat(c) in flat for c in q["choices"])
 
 
+def measure(per_card: list[list[dict]]) -> dict:
+    """카드마다 따로 문항 확인에 넣는다. {"calls", "solved", "unsure", "held"}.
+    카드 한 장이 시험지 한 부다. 한데 모아 넣으면 서로 다른 시험지에 든 같은 문항이 "겹친 문항"으로 보류되고 풀리지도 않는다."""
+    from app import itemcheck
+
+    itemcheck.ENABLED = True
+    out: dict = {"calls": 0, "solved": 0, "unsure": 0, "held": []}
+    for card, items in enumerate(per_card, 1):
+        r = itemcheck.review(items, "variant") if items else None
+        if not r:
+            continue
+        out["calls"] += r["calls"]
+        out["solved"] += r["solved"]
+        out["unsure"] += r["unsure"]
+        out["held"] += [{"card": card, "no": items[h["no"] - 1]["no"], "kind": h["kind"], "why": h["why"], "note": h.get("note", ""),
+                         "instruction": items[h["no"] - 1]["instruction"], "choices": items[h["no"] - 1]["choices"], "answer": items[h["no"] - 1]["answer"]} for h in r["held"]]
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="비서가 대화에 쓴 시험지의 문항을 문항 확인에 넣어 잰다(저장된 기록의 카드)")
     ap.add_argument("--cards", type=int, default=6)
@@ -149,8 +168,10 @@ def main() -> None:
     from app.config import settings
     from app.llm import get_llm
 
-    calls, items, where, unfaithful, no_key = 0, [], [], 0, 0
+    calls, per_card, unfaithful, no_key = 0, [], 0, 0
     for i, c in enumerate(picked):
+        items: list[dict] = []
+        per_card.append(items)
         got = get_llm().complete_json(instructions=EXTRACTOR, input=c["text"], schema=SCHEMA, small=True)
         calls += 1
         for q in got.get("questions") or []:
@@ -160,21 +181,13 @@ def main() -> None:
                 no_key += 1
             else:
                 items.append({"instruction": q["instruction"] + (f"\n{q['extra']}" if q["extra"].strip() else ""), "passage": q["passage"],
-                              "choices": q["choices"], "answer": str(q["answer"]), "id": f"{i + 1}-{q['no']}"})
-                where.append({"card": i + 1, "no": q["no"]})
-    itemcheck.ENABLED = True
-    held, solved, unsure = [], 0, 0
-    for at in range(0, len(items), itemcheck.MAX_SOLVED):      # 문항 확인은 한 번에 정해진 수까지만 푼다
-        part = items[at:at + itemcheck.MAX_SOLVED]
-        r = itemcheck.review(part, "variant")
-        calls += r["calls"]
-        solved += r["solved"]
-        unsure += r["unsure"]
-        held += [{**where[at + h["no"] - 1], "kind": h["kind"], "why": h["why"], "note": h.get("note", ""),
-                  "instruction": part[h["no"] - 1]["instruction"], "choices": part[h["no"] - 1]["choices"], "answer": part[h["no"] - 1]["answer"]} for h in r["held"]]
+                              "choices": q["choices"], "answer": str(q["answer"]), "id": f"{i + 1}-{q['no']}", "no": q["no"]})
+    got = measure(per_card)
+    calls += got["calls"]
+    held, solved, unsure = got["held"], got["solved"], got["unsure"]
     out = {"models": {"extract": settings.llm_small_model, "solve": settings.llm_reader_model}, "calls": calls,
            "cards": [{"card": i + 1, "label": c["label"], "scene": c["scene"], "run": c["run"]} for i, c in enumerate(picked)],
-           "questions": len(items), "not_copied_exactly": unfaithful, "no_answer_on_card": no_key,
+           "questions": sum(len(items) for items in per_card), "not_copied_exactly": unfaithful, "no_answer_on_card": no_key,
            "solved": solved, "unsure": unsure, "agree": solved - sum(1 for h in held if h["kind"] in ("answer", "ambiguous", "no_basis")), "held": held}
     text = json.dumps(out, ensure_ascii=False, indent=1)
     print(text)

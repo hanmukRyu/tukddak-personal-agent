@@ -376,9 +376,15 @@ ops/branch-protection.sh remove   # 푼다
 - "main 의 최신 위에서 다시 검사할 것"은 켜지 않는다. 여러 세션이 하루에 여러 번 머지하고 빠른 테스트가 9분쯤 걸린다. 대신 main 에 들어간 커밋에서도 검사가 돌고, 배포 스크립트가 그 결과를 본다.
 - 걸기 전에 알아 둘 것: 검사가 가끔 관계없는 까닭으로 떨어지면 다시 돌려야 머지된다. 2026-12-11 의 실패 넷 가운데 둘은 DB 교착(#82 에서 고침), 하나는 결과 메시지를 너무 일찍 읽은 테스트였다(이 PR 에서 고침. `tests/conftest.py` 의 `done_message`).
 
-**stage 정기 평가.** `.github/workflows/stage-eval.yml` 이 실제 뚝딱 stage 를 상대로 파일 받기(`scripts/export_stage_check.py`)와 자료 보내기(`scripts/material_stage_check.py`)를 돌린다. 손으로만 돈다(Actions 의 Run workflow). `generate` 를 켜면 변형문제 1문항을 만들어 크레딧을 쓴다.
+**stage 정기 평가.** `.github/workflows/stage-eval.yml` 이 실제 뚝딱 stage 를 상대로 돈다. 손으로만 돈다(Actions 의 Run workflow).
 
-돌리려면 저장소에 아래 값이 있어야 한다. 값은 Doppler(`tukddak/stg_test`)와 stage 서버의 설정 파일에 있다. 넣는 일과 돌리는 일은 먼저 물어본다(stage 계정의 자료를 읽고, 실제 모델을 부른다).
+| 켠 것 | 도는 것 | stage 계정에 쓰는 것 |
+|---|---|---|
+| 없음 | 파일 받기(`scripts/export_stage_check.py`) | 없다. 이미 있는 문제지를 파일로 받아 본다 |
+| `material` | 더해서 자료 보내기(`scripts/material_stage_check.py`) | 자료함에 시험용 묶음 하나를 넣었다가 지운다. 지난 실행이 남긴 시험용 묶음도 지운다 |
+| `generate` | 더해서 만들기 | 위에 더해 변형문제 1문항을 만들어 크레딧을 쓴다 |
+
+돌리려면 저장소에 아래 값이 있어야 한다. 값은 Doppler(`tukddak/stg_test`)와 stage 서버의 설정 파일에 있다. 넣는 일과 돌리는 일은 먼저 물어본다(stage 계정의 자료를 읽고, 실제 모델을 부른다). `material` 과 `generate` 는 돌릴 때마다 묻는다(stage 계정의 자료를 바꾼다).
 
 | 종류 | 이름 | 무엇 |
 |---|---|---|
@@ -388,8 +394,8 @@ ops/branch-protection.sh remove   # 푼다
 | variable | `LLM_MODEL`, `LLM_SMALL_MODEL` | 서버가 쓰는 모델 이름 |
 
 - 이 저장소는 공개 저장소라 실행 기록도 공개된다. 워크플로는 스크립트의 출력 가운데 확인 항목의 이름과 통과 여부만 찍고, 받은 파일과 화면은 올리지 않는다.
-- 정기로 돌리려면 워크플로의 `schedule` 주석을 푼다. 얼마나 자주 돌릴지는 정하지 않았다. 정기 실행은 `generate` 없이 돈다.
-- 아직 확인하지 못한 것: 이 워크플로가 GitHub 의 러너에서 끝까지 도는지(한글 글꼴, Chromium, 스크립트가 띄우는 서버). 처음 돌릴 때 `generate` 없이 본다.
+- 정기로 돌리려면 워크플로의 `schedule` 주석을 푼다. 얼마나 자주 돌릴지는 정하지 않았다. 정기 실행은 파일 받기만 돈다.
+- 아직 확인하지 못한 것: 이 워크플로가 GitHub 의 러너에서 끝까지 도는지(한글 글꼴, Chromium, 스크립트가 띄우는 서버). 처음 돌릴 때는 아무것도 켜지 않고 본다.
 
 ## 턴 기록과 신호 (틀렸을 때 먼저 알아채기)
 

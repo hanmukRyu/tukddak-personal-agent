@@ -35,3 +35,15 @@ def test_a_lesson_plan_adds_up_its_stages_and_not_the_activities_inside():
     assert dq.plan_minutes({"title": "수업 계획안", "blocks": [{"type": "note", "text": "도입 5분"}]}) == (None, None)
     counted = dq.plans()
     assert counted["cards"] >= 20 and counted["read"] == counted["cards"]      # 저장된 계획안은 모두 읽힌다
+
+
+def test_the_same_question_on_two_cards_is_not_a_duplicate(monkeypatch):
+    """카드 두 장은 서로 다른 시험지다. 같은 문항이 두 장에 있어도 겹친 문항으로 보류하지 않고 둘 다 푼다(리뷰 #85)."""
+    from app import itemcheck
+
+    q = {"instruction": "글의 주제로 가장 알맞은 것은?", "passage": "Plastic waste harms sea animals.", "choices": ["플라스틱 문제", "병의 값", "바다의 넓이"], "answer": "1", "no": 1}
+    monkeypatch.setattr(itemcheck, "_ask", lambda chunk: {no: {"id": str(no), "answer": 1, "also_fits": [], "confidence": "high", "reason": ""} for no, _ in chunk})
+    got = dq.measure([[dict(q)], [dict(q)]])
+    assert (got["solved"], got["held"]) == (2, [])
+    twice = dq.measure([[dict(q), dict(q, no=2)]])      # 한 장 안에서 겹치면 흠이다
+    assert [(h["card"], h["no"], h["kind"]) for h in twice["held"]] == [(1, 2, "duplicate")]
