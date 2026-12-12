@@ -6,14 +6,18 @@
 - 그래서 비서가 답 하나를 남길 때마다 turn_log 에 한 줄을 적는다(app/agent.py 의 _respond). 같은 줄을 서버 로그에도 "turn_log {…}" 로 남긴다.
 
 무엇을 적지 않는가
-- 대화의 글은 적지 않는다. 선생님의 말도, 비서의 답도, 도구의 인자와 결과도 없다. 숫자와 도구 이름, 그리고 글에서 미리 뽑아 둔 표시 두 개
-  (hands_back, user_corrects)만 있다. 걸린 대화를 읽으려면 message_id 로 messages 를 따로 찾아야 하고, 누가 읽어도 되는지는 따로 정한다.
+- 대화의 글은 적지 않는다. 선생님의 말도, 비서의 답도, 도구의 인자와 결과도 없다. 숫자와 도구 이름, 그리고 글과 도구 결과에서 미리 뽑아 둔 표시
+  다섯 개만 있다: hands_back, user_corrects, long_english(답에 긴 영어 글이 들었다), asks_keep(선생님이 넣어 달라고 했다),
+  도구 줄의 miss(말한 교재가 뚝딱에 없었다). 걸린 대화를 읽으려면 message_id 로 messages 를 따로 찾아야 하고, 누가 읽어도 되는지는 따로 정한다.
 - error 에도 원문은 적지 않는다. 정해 둔 오류 분류와 임의 진단 번호만 남긴다. 예외의 글에는 도구 인자나 SQL 파라미터가 들어 있을 수 있다.
 
 신호(signals)는 사람이 읽어 볼 대화를 고르는 어림이다. 틀렸다는 판정이 아니다.
 - stalled: 답이 선생님께 넘기는 말로 끝났고(확인 카드는 없었다) 그 뒤 QUIET_MIN 분 동안 선생님의 말이 없었다.
 - after_tool_error: 도구가 못 했다고 한 뒤에 나온 답.
 - corrected: 바로 다음 말이 바로잡는 말이었다("아니", "그게 아니라").
+- off_range_card: 말한 교재나 시험이 뚝딱에 없다고 나왔는데, 같은 답에서 다른 범위로 만들기 확인 카드를 띄웠다.
+- wrote_not_kept: 넣어 달라는 말에 긴 영어 글을 답에 쓰기만 하고 자료로 만들지 않았다.
+  이 둘은 답이 멀쩡하게 끝나서 위의 신호로는 걸리지 않던 사고다(2026-12-05 밤의 두 유형. evals/runs/turnlog-signals/summary.md).
 - slow: 한 턴이 SLOW_MS 를 넘겼다.
 - failed: 답을 만들다 오류가 났다. round_cap: 도구 차례 상한에 닿았다.
 
@@ -103,6 +107,45 @@ _CORRECTS = re.compile(
 _DECLINES = re.compile(r"^\s*(?:아니요?|아뇨)[,.!\s]*(?:괜찮|됐|필요\s?없|안\s?해도|그만)")      # "아니요, 괜찮아요"는 사양이지 바로잡는 말이 아니다
 
 
+# 답에 든 긴 영어 글: 영어 낱말이 이만큼 이어지면 지문 하나로 본다(문장 부호와 줄바꿈은 사이에 있어도 된다. 한글이나 숫자가 끼면 끊긴다)
+ENGLISH_WORDS = 40
+_NOT_ENGLISH = re.compile(r"[^A-Za-z'’\s,.;:!?\"“”‘()\[\]*_—–-]+")      # 영어 글에 나오지 않는 글자의 덩어리. 여기서 글을 끊는다
+_ENGLISH_WORD = re.compile(r"[A-Za-z]{2,}")
+# 선생님이 넣어 달라고 한 말("자료함에 넣어 줘", "등록해 줘", "저장해 줘"). 일정이나 메모에 넣어 달라는 말도 걸리지만, 긴 영어 글이 함께 있어야 신호가 된다
+_KEEP = re.compile(r"자료함|넣어\s?(?:줘|주세요|줄래|주실|둬|두세요|놔)|등록해|저장해|올려\s?(?:줘|주세요)")
+# 글을 자료로 남기는 도구. 이 가운데 하나가 됐거나 확인 카드를 띄웠으면 써 주기만 한 것이 아니다
+KEEPERS = ("material_from_text", "tukddak_register_passage", "note_save")
+
+
+def long_english(answer: str) -> bool:
+    """답에 지문만 한 영어 글이 들어 있는가."""
+    return any(len(_ENGLISH_WORD.findall(run)) >= ENGLISH_WORDS for run in _NOT_ENGLISH.split(answer or ""))
+
+
+def asks_keep(user_text: str) -> bool:
+    """선생님의 말이 무언가를 넣어 달라(등록, 저장)는 말인가."""
+    return bool(_KEEP.search((user_text or "")[:600]))
+
+
+def off_range(tools: list[dict]) -> bool:
+    """말한 교재가 뚝딱에 없다고 나온 뒤(miss), 그 답에서 다른 범위로 만들기 확인 카드를 띄웠는가.
+    그 사이에 다시 찾아서 맞는 것이 나왔으면(miss 가 아닌 찾기) 아니다. 웹에서 찾아 넣는 길(tukddak_register_passage)은 만들기 카드를 띄우지 않는다."""
+    missed = False
+    for t in tools or []:
+        if t.get("name") == "tukddak_find_material" and t.get("status") == "ok":
+            missed = bool(t.get("miss"))
+        elif t.get("name") == "tukddak_generate" and t.get("status") == "approval" and missed:
+            return True
+    return False
+
+
+def not_kept(row: dict) -> bool:
+    """넣어 달라는 말에 긴 영어 글을 답에 쓰기만 했는가: 글을 자료로 남기는 도구가 되지도, 확인 카드를 띄우지도 않았다."""
+    if not (row.get("long_english") and row.get("asks_keep")):
+        return False
+    return not any(t.get("name") in KEEPERS and t.get("status") in ("ok", "approval") for t in row.get("tools") or [])
+
+
 def hands_back(answer: str) -> bool:
     """답이 선생님께 넘기는 말로 끝났는가: 끝부분에 무언가를 해 달라는 말이 있거나, 되묻는 말로 끝났다."""
     tail = re.sub(r"\s+", " ", answer or "").strip()[-TAIL:]
@@ -155,11 +198,13 @@ class Turn:
         if usage:
             self.usage = {k: (self.usage or {}).get(k, 0) + int(usage.get(k) or 0) for k in ("input", "cached", "output")}
 
-    def tool_done(self, ui: dict, ms: int | None) -> None:
-        """화면 이벤트 하나를 도구 한 번의 결과로 적는다: ok, error, asked(선생님께 여쭤볼 것이 남았다), approval(확인 카드)."""
+    def tool_done(self, ui: dict, ms: int | None, out: Any = None) -> None:
+        """화면 이벤트 하나를 도구 한 번의 결과로 적는다: ok, error, asked(선생님께 여쭤볼 것이 남았다), approval(확인 카드).
+        out 은 모델에게 준 도구 결과다. 글은 적지 않고 표시 하나만 뽑는다: 말한 교재나 시험이 뚝딱에 없었다(miss)."""
         approval = ui.get("type") == "approval" or (ui.get("card") or {}).get("kind") == "approval"
         status = "approval" if approval else str(ui.get("status") or "ok")
-        self.tools.append({"name": ui.get("name") or "", "status": status, "ms": ms})
+        miss = ui.get("name") == "tukddak_find_material" and isinstance(out, dict) and out.get("in_tukddak") is False
+        self.tools.append({"name": ui.get("name") or "", "status": status, "ms": ms, **({"miss": True} if miss else {})})
 
 
 def write(turn: Turn, message_id: int | None, answer: str) -> None:
@@ -176,14 +221,15 @@ def write(turn: Turn, message_id: int | None, answer: str) -> None:
             "approvals": sum(t["status"] == "approval" for t in turn.tools),
             "hit_round_cap": turn.hit_round_cap, "error": safe_error(turn.error),
             "hands_back": hands_back(answer), "user_corrects": turn.kind == "turn" and corrects(turn.user_text),
+            "long_english": long_english(answer), "asks_keep": turn.kind == "turn" and asks_keep(turn.user_text),
         }
         saved = db.one(
             """insert into turn_log (user_id, thread_id, message_id, kind, model, total_ms, first_text_ms, prep_ms, model_calls, retries,
                                      input_tokens, cached_tokens, output_tokens, side, tools, tool_errors, approvals, hit_round_cap, error,
-                                     hands_back, user_corrects)
+                                     hands_back, user_corrects, long_english, asks_keep)
                values (:user_id, :thread_id, :message_id, :kind, :model, :total_ms, :first_text_ms, :prep_ms, :model_calls, :retries,
                        :input_tokens, :cached_tokens, :output_tokens, cast(:side as jsonb), cast(:tools as jsonb), :tool_errors, :approvals,
-                       :hit_round_cap, :error, :hands_back, :user_corrects)
+                       :hit_round_cap, :error, :hands_back, :user_corrects, :long_english, :asks_keep)
                returning id, created_at""",
             **{**row, "side": db.jsonb(row["side"]), "tools": db.jsonb(row["tools"])})
         log.info(LOG_MARK + json.dumps({**row, **saved}, ensure_ascii=False, default=str))
@@ -227,14 +273,14 @@ def _point(r: dict) -> dict:
     """신호에 걸린 턴 하나를 가리키는 값. 대화의 글은 없다."""
     return {"id": r["id"], "user_id": r["user_id"], "thread_id": r["thread_id"], "message_id": r["message_id"],
             "at": _kst(r["created_at"]), "total_ms": r.get("total_ms"),
-            "tools": [f"{t['name']}:{t['status']}" for t in r.get("tools") or []]}
+            "tools": [f"{t['name']}:{t['status']}" + ("(없음)" if t.get("miss") else "") for t in r.get("tools") or []]}
 
 
 def signals(log_rows: list[dict], now: datetime, since: datetime | None = None, until: datetime | None = None,
             quiet_min: int = QUIET_MIN) -> dict[str, list[dict]]:
     """기록에서 읽어 볼 턴을 고른다. since~until 안의 턴만 고르지만, 그 뒤에 말이 있었는지는 받은 기록 전체로 본다."""
     quiet = timedelta(minutes=quiet_min)
-    out: dict[str, list[dict]] = {k: [] for k in ("stalled", "after_tool_error", "corrected", "slow", "failed", "round_cap")}
+    out: dict[str, list[dict]] = {k: [] for k in ("stalled", "after_tool_error", "corrected", "off_range_card", "wrote_not_kept", "slow", "failed", "round_cap")}
     by_user: dict[str, list[dict]] = {}
     for r in sorted(log_rows, key=lambda r: (r["created_at"], r["id"])):
         by_user.setdefault(r["user_id"], []).append(r)
@@ -264,6 +310,10 @@ def signals(log_rows: list[dict], now: datetime, since: datetime | None = None, 
                 out["after_tool_error"].append(_point(r))
             if r["id"] in corrected:
                 out["corrected"].append(_point(r))
+            if off_range(r.get("tools") or []):
+                out["off_range_card"].append(_point(r))
+            if not r.get("error") and not_kept(r):
+                out["wrote_not_kept"].append(_point(r))
             if (r.get("total_ms") or 0) >= SLOW_MS:
                 out["slow"].append(_point(r))
             if r.get("error"):
@@ -330,6 +380,7 @@ def summary(log_rows: list[dict], now: datetime, since: datetime | None = None, 
 
 
 SIGNAL_NAMES = {"stalled": "넘기는 말로 끝난 뒤 말이 없었다", "after_tool_error": "도구가 못 한 뒤에 나온 답", "corrected": "바로 다음 말이 바로잡는 말이었다",
+                "off_range_card": "말한 교재가 뚝딱에 없는데 다른 범위로 확인 카드를 띄웠다", "wrote_not_kept": "넣어 달라는 영어 글을 답에 쓰기만 했다",
                 "slow": f"{SLOW_MS // 1000}초를 넘겼다", "failed": "답을 만들다 오류가 났다", "round_cap": "도구 차례 상한에 닿았다"}
 
 

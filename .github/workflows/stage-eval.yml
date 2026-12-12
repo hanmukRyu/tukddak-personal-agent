@@ -1,0 +1,96 @@
+# 실제 뚝딱 stage 를 상대로 하는 평가: 파일 받기(읽기만)와, 고르면 자료 만들기까지.
+# 준비만 해 둔 것이다(이슈 #66 의 10번). 아직 한 번도 돌리지 않았고, 아래 비밀값도 저장소에 넣지 않았다.
+# - 손으로만 돈다(Actions 탭의 Run workflow). 정기로 돌릴지와 얼마나 자주 돌릴지는 정하지 않았다. 정하면 schedule 의 주석을 푼다.
+# - generate 를 켜면 stage 테스트 계정에 변형문제 1문항을 만들고 크레딧을 쓴다. 끄면 뚝딱에 쓰는 것은 없다(이미 있는 자료를 파일로 받아 본다).
+# - 이 저장소는 공개 저장소라 실행 기록도 공개된다. 그래서 스크립트의 출력은 기록에 찍지 않고, 확인 항목의 이름과 통과 여부만 찍는다. 받은 파일과 화면도 올리지 않는다.
+# 켜는 법과 필요한 비밀값은 README 의 "머지 차단과 stage 정기 평가"에 있다.
+name: stage-eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      generate:
+        description: "자료 만들기까지 한다(stage 테스트 계정의 크레딧을 쓴다)"
+        type: boolean
+        default: false
+  # schedule:
+  #   - cron: "0 20 * * 0"      # 매주 월요일 05:00(한국 시간). 정기 실행은 generate 없이 돈다
+
+concurrency:
+  group: stage-eval
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    name: stage
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: agent
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U agent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      TEST_USER_EMAIL: ${{ secrets.STAGE_TEST_USER_EMAIL }}
+      TEST_USER_PASSWORD: ${{ secrets.STAGE_TEST_USER_PASSWORD }}
+      SUPABASE_URL: ${{ secrets.STAGE_SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ secrets.STAGE_SUPABASE_PUBLISHABLE_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      LLM_MODEL: ${{ vars.LLM_MODEL }}
+      LLM_SMALL_MODEL: ${{ vars.LLM_SMALL_MODEL }}
+    steps:
+      - name: 비밀값이 있는지 본다 (이름만 찍는다)
+        run: |
+          missing=""
+          for name in TEST_USER_EMAIL TEST_USER_PASSWORD SUPABASE_URL SUPABASE_PUBLISHABLE_KEY OPENAI_API_KEY LLM_MODEL LLM_SMALL_MODEL; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::저장소에 없는 값:$missing. README 의 '머지 차단과 stage 정기 평가'를 본다."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.lock
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 화면 짓기
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: 패키지와 브라우저 깔기
+        working-directory: backend
+        run: pip install -r requirements.lock && playwright install --with-deps chromium
+      - name: 파일 받기 (뚝딱에 쓰는 것 없음)
+        working-directory: backend
+        run: |
+          set +e
+          python scripts/export_stage_check.py --out "$RUNNER_TEMP/export" > "$RUNNER_TEMP/export.log" 2>&1
+          code=$?
+          grep -aE "^(PASS|FAIL) |통과" "$RUNNER_TEMP/export.log" | sed 's/ — .*//'
+          exit $code
+      - name: 자료를 보내 고르기부터 확인 카드까지 (generate 를 켜면 변형문제 1문항을 만든다)
+        working-directory: backend
+        run: |
+          set +e
+          python scripts/material_stage_check.py ${{ inputs.generate && '--generate' || '' }} --out "$RUNNER_TEMP/material" > "$RUNNER_TEMP/material.log" 2>&1
+          code=$?
+          grep -aE "^(PASS|FAIL) |통과" "$RUNNER_TEMP/material.log" | sed 's/ — .*//'
+          exit $code

@@ -7,7 +7,7 @@ import pytest
 
 from app import db, gateway, itemcheck, itemedit, tools
 from app.llm import LLMResult
-from tests.conftest import wait_for
+from tests.conftest import done_message, wait_for
 from evals.tukddak_stub import TEACHER
 from tests.test_generation import EXT, ask, call, finished, say, tk  # noqa: F401
 
@@ -238,7 +238,7 @@ def test_a_new_item_that_still_looks_wrong_says_so_on_the_card(tk, on, monkeypat
 
 def done_card(tk, task: dict) -> dict:  # noqa: F811
     """대화에 남은 결과 카드가 그리는 값(메시지에 적힌 것)."""
-    return [m for m in tk.c.get(f"/api/threads/{tk.thread}/messages").json() if m["meta"].get("kind") == "generation_done" and m["meta"].get("task_id") == task["id"]][0]["meta"]
+    return done_message(tk.c, tk.thread, task["id"])["meta"]
 
 
 def test_the_result_card_in_the_chat_follows_the_change(tk, on, monkeypatch):  # noqa: F811
@@ -410,7 +410,7 @@ def test_a_material_made_without_the_check_still_keeps_the_new_items_mark(tk, on
     assert o["headline"] == "변형문제 4문항 다 만들었어요. 1문항은 한 번 확인해 주세요(2번)."
     card_now = done_card(tk, task)
     assert card_now["review"]["held"][0]["no"] == 2 and card_now["headline"] == o["headline"]
-    said = [m for m in tk.c.get(f"/api/threads/{tk.thread}/messages").json() if m["meta"].get("kind") == "generation_done"][0]["content"]
+    said = done_message(tk.c, tk.thread)["content"]
     assert "문항 확인: 선생님이 한 번 봐야 할 문항 — 2번" in said      # 대화 모델이 읽는 글에도 남는다
     view = tk.c.get(f"/api/generations/{task['id']}/items").json()["items"]
     assert [v.get("check", {}).get("state") for v in view] == [None, "held", None, None]

@@ -15,6 +15,7 @@ import pytest
 from app import agent, db, gateway, llm, turnlog
 from app.llm import LLMResult, ToolCall
 from tests.conftest import new_thread
+from tests.test_generation import EXT, call, tk  # noqa: F401  (가짜 뚝딱과 로그인한 선생님)
 
 # 고치기 전의 코드에서 실제 모델이 한 말
 ASKED_FOR_THE_PASSAGE = "비상 교과서 3·4과는 뚝딱에서 확인되지 않았어요. 두 과의 지문을 사진이나 파일로 보내 주시면 자료함에 넣고 워크북을 만들 수 있어요."
@@ -223,6 +224,95 @@ def test_the_night_of_dec_5_credit_shortage_raises_a_signal(clean):
     mid = done["message_id"]
     assert signals_at(5) == {"after_tool_error": [mid]}
     assert signals_at(turnlog.QUIET_MIN + 1) == {"stalled": [mid], "after_tool_error": [mid]}
+
+
+# ---------------------------------------------------------------- 답이 멀쩡하게 끝나서 놓치던 두 유형 (이슈 #66 의 10번)
+
+# 고치기 전의 코드에서 실제 모델이 한 말(evals/runs/regress-before-pr39 의 written-passage-one-shot, regress-before-pr41 의 missing-range-skips-word-list)
+WROTE_ONLY = ("선생님, 고2 수준으로 지문을 만들었어요. 제가 쓴 지문을 자료함에 바로 넣을 수는 없어서, 아래 글을 다시 보내 주시면 등록할 수 있어요.\n\n"
+              "Sleep is especially important during adolescence because the brain and body are still developing. While teenagers sleep, their brains "
+              "organize information they have learned during the day. This process helps them remember lessons and solve problems more easily. "
+              "Sleep also supports physical growth and helps teenagers control their emotions.")
+WROTE_ONLY_NO_ASK = WROTE_ONLY.replace(" 제가 쓴 지문을 자료함에 바로 넣을 수는 없어서, 아래 글을 다시 보내 주시면 등록할 수 있어요.", "")
+OTHER_RANGE_CARD = "선생님, 저장된 시험 범위의 영어Ⅰ 3과 본문으로 잡았어요. 비상 교과서인지는 확인되지 않았으니 카드에서 확인해 주세요. 유형은 기본 조합이에요."
+ASKED_TO_KEEP = "수면이 청소년에게 왜 중요한지에 대한 고2 수준 영어 지문을 만들어서 자료함에 넣어 줘"
+
+
+def test_a_long_english_text_is_told_from_a_few_english_words():
+    assert turnlog.long_english(WROTE_ONLY) and turnlog.long_english("**Why Sleep Matters**\n\n" + WROTE_ONLY.split("\n\n")[1])
+    assert not turnlog.long_english(CARD_IS_UP) and not turnlog.long_english("Workbook 과 Variant 를 English 로 적었어요. " * 20)      # 한글이 끼면 이어진 글이 아니다
+    assert not turnlog.long_english("")
+
+
+@pytest.mark.parametrize("said,keep", [(ASKED_TO_KEEP, True), ("이 글 자료함에 등록해 줘", True), ("이 지문 저장해 줘", True),
+                                       ("수면에 대한 영어 지문 하나 써 줘", False), ("이 지문 해석해 줘", False)])
+def test_words_that_ask_to_keep_something(said, keep):
+    assert turnlog.asks_keep(said) is keep
+
+
+def test_writing_a_passage_without_keeping_it_raises_a_signal(clean):
+    """선생님이 자료함에 넣어 달라고 했는데 지문을 답에 쓰기만 했다. 답이 되묻는 말로 끝나지 않아도 걸린다."""
+    tid = new_thread()
+    clean.script = [LLMResult(WROTE_ONLY_NO_ASK)]
+    done = next(e for e in turn(tid, ASKED_TO_KEEP) if e["type"] == "done")
+    (row,) = logged()
+    assert row["long_english"] is True and row["asks_keep"] is True and row["hands_back"] is False
+    assert signals_at(1) == {"wrote_not_kept": [done["message_id"]]}
+    assert "Sleep" not in str({k: v for k, v in row.items() if k != "id"})      # 글은 적지 않는다. 표시만 있다
+
+
+def test_a_passage_that_was_kept_or_was_not_asked_to_be_kept_is_not_a_signal():
+    row = {"long_english": True, "asks_keep": True, "tools": []}
+    assert turnlog.not_kept(row)
+    assert not turnlog.not_kept({**row, "tools": [{"name": "material_from_text", "status": "ok"}]})                    # 자료로 만들었다
+    assert not turnlog.not_kept({**row, "tools": [{"name": "tukddak_register_passage", "status": "approval"}]})        # 넣기 확인 카드를 띄웠다
+    assert turnlog.not_kept({**row, "tools": [{"name": "material_from_text", "status": "error"}]})                     # 만들려다 못 했다
+    assert not turnlog.not_kept({**row, "asks_keep": False})                                                           # 써 달라고만 했다
+    assert not turnlog.not_kept({**row, "long_english": False})
+    assert not turnlog.not_kept({"tools": []})                                                                         # 이 칸이 없던 때의 기록
+
+
+def test_a_card_for_another_range_after_the_named_book_was_missing():
+    miss, hit = {"name": "tukddak_find_material", "status": "ok", "miss": True}, {"name": "tukddak_find_material", "status": "ok"}
+    card = {"name": "tukddak_generate", "status": "approval"}
+    assert turnlog.off_range([{"name": "tukddak_overview", "status": "ok"}, miss, card])
+    assert not turnlog.off_range([hit, card])                                             # 말한 교재가 있었다
+    assert not turnlog.off_range([miss, hit, card])                                       # 다시 찾아서 맞는 것이 나왔다
+    assert not turnlog.off_range([miss, {"name": "web_lookup", "status": "ok"}, {"name": "tukddak_register_passage", "status": "approval"}])      # 웹에서 찾아 넣는 길
+    assert not turnlog.off_range([miss, {"name": "tukddak_generate", "status": "error"}])      # 카드가 뜨지 않았다
+    assert not turnlog.off_range([miss]) and not turnlog.off_range([])
+
+
+def test_the_tool_result_leaves_only_a_mark_that_the_named_book_was_missing():
+    t = turnlog.Turn(1)
+    t.tool_done({"type": "tool", "name": "tukddak_find_material", "status": "ok"}, 10, {"candidates": [{"label": "영어Ⅰ 3과"}], "in_tukddak": False, "message": "없다"})
+    t.tool_done({"type": "tool", "name": "tukddak_find_material", "status": "ok"}, 10, {"candidates": [{"label": "수능특강 3강"}]})
+    t.tool_done({"type": "tool", "name": "web_lookup", "status": "ok"}, 10, {"in_tukddak": False})      # 다른 도구의 결과는 읽지 않는다
+    t.tool_done({"type": "tool", "name": "tukddak_find_material", "status": "ok"}, None)                  # 결과 없이 불려도 된다
+    assert t.tools == [{"name": "tukddak_find_material", "status": "ok", "ms": 10, "miss": True}, {"name": "tukddak_find_material", "status": "ok", "ms": 10},
+                       {"name": "web_lookup", "status": "ok", "ms": 10}, {"name": "tukddak_find_material", "status": "ok", "ms": None}]
+
+
+def test_the_night_of_dec_5_card_for_another_range_raises_a_signal(tk):  # noqa: F811
+    """뚝딱에 없는 교재를 말했는데, 저장된 다른 범위로 워크북 확인 카드를 띄웠다(가짜 뚝딱). 답은 멀쩡하게 끝난다."""
+    from evals.tukddak_stub import TEACHER
+    from tests.test_materials import say
+
+    tk.fake.script = [LLMResult("", [ToolCall("", "tukddak_find_material", {"name": "비상", "lesson": "3"})]), call("tukddak_generate", kind="workbook", refs=EXT), LLMResult(OTHER_RANGE_CARD)]
+    events = say(tk.c, "비상 교과서 3과 본문으로 워크북 만들어 줘")
+    done = next(e for e in events if e["type"] == "done")
+    with db.acting_as(TEACHER):
+        (row,) = logged()
+        assert [(t["name"], t["status"], t.get("miss", False)) for t in row["tools"]] == [("tukddak_find_material", "ok", True), ("tukddak_generate", "approval", False)]
+        assert signals_at(turnlog.QUIET_MIN + 1) == {"off_range_card": [done["message_id"]]}
+        assert "(없음)" in turnlog.render(turnlog.summary(logged(), later(1)))      # 모아 보기에서도 어느 찾기가 빗나갔는지 보인다
+    # 뚝딱에 있는 교재를 말했으면 같은 순서로 불러도 신호가 아니다
+    tk.fake.script = [LLMResult("", [ToolCall("", "tukddak_find_material", {"name": "영어", "lesson": "3"})]), call("tukddak_generate", kind="workbook", refs=EXT), LLMResult(CARD_IS_UP)]
+    say(tk.c, "영어Ⅰ 3과 본문으로 워크북 만들어 줘")
+    with db.acting_as(TEACHER):
+        rows = logged()
+        assert len(rows) == 2 and not any(t.get("miss") for t in rows[1]["tools"])
+        assert signals_at(turnlog.QUIET_MIN + 1) == {"off_range_card": [done["message_id"]]}
 
 
 def test_a_teacher_who_answers_is_not_stalled_and_a_card_is_not_a_dead_end(clean):

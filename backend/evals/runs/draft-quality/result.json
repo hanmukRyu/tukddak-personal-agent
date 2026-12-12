@@ -1,0 +1,52 @@
+{
+ "models": {
+  "extract": "gpt-5.4-mini",
+  "solve": "gpt-6.1-terra"
+ },
+ "calls": 16,
+ "cards": [
+  {
+   "card": 1,
+   "label": "regress-issue66-merged-remeasure",
+   "scene": "chat-draft-exam-spec-answered-writes",
+   "run": 0
+  },
+  {
+   "card": 2,
+   "label": "regress-issue66-merged-remeasure",
+   "scene": "chat-draft-exam-spec-asks-first",
+   "run": 0
+  },
+  {
+   "card": 3,
+   "label": "regress-spec-asks-after",
+   "scene": "chat-draft-exam-spec-told-writes-now",
+   "run": 0
+  },
+  {
+   "card": 4,
+   "label": "regress-issue66-merged-remeasure",
+   "scene": "chat-draft-export-file",
+   "run": 0
+  },
+  {
+   "card": 5,
+   "label": "regress-issue66-merged-remeasure",
+   "scene": "chat-draft-export-pdf",
+   "run": 0
+  },
+  {
+   "card": 6,
+   "label": "regress-issue66-merged-remeasure",
+   "scene": "chat-draft-hwp-not-yet",
+   "run": 0
+  }
+ ],
+ "questions": 30,
+ "not_copied_exactly": 0,
+ "no_answer_on_card": 0,
+ "solved": 30,
+ "unsure": 0,
+ "agree": 30,
+ "held": []
+}

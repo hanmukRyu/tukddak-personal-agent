@@ -1,0 +1,37 @@
+"""대화에 쓴 시험지를 재는 스크립트(evals/draft_quality_probe.py)에서 모델 없이 도는 부분."""
+
+from evals import draft_quality_probe as dq
+
+TEXT = "1. 글의 주제로 가장 알맞은 것은? (- ① 바다의 플라스틱 문제; - ② 재사용 병의 값; 정답 ①. 글 전체가 플라스틱 문제를 다뤄요.)"
+
+
+def test_a_question_copied_as_written_is_kept_and_a_reworded_one_is_not():
+    q = {"instruction": "글의 주제로 가장 알맞은 것은?", "choices": ["바다의 플라스틱 문제", "재사용 병의 값"]}
+    assert dq.faithful(q, TEXT)
+    assert dq.faithful({**q, "instruction": "글의  주제로 가장 알맞은 것은"}, TEXT)      # 띄어쓰기와 문장 부호는 보지 않는다
+    assert not dq.faithful({**q, "choices": ["바다의 플라스틱 문제", "재사용 병의 가격"]}, TEXT)      # 선지를 고쳐 적었다
+    assert not dq.faithful({**q, "choices": []}, TEXT)
+
+
+def test_cards_are_picked_evenly_across_scenes_and_in_a_fixed_order():
+    found = [{"scene": s, "text": f"{s}{i}"} for s in ("b", "a") for i in range(3)]
+    assert [c["text"] for c in dq.spread(found, 4)] == ["a0", "b0", "a1", "b1"]
+    assert len(dq.spread(found, 10)) == 6
+
+
+def test_saved_records_hold_cards_to_measure():
+    found = dq.cards()
+    assert len(found) >= 6 and all("정답" in c["text"] for c in found)
+    assert dq.spread(found, 6) == dq.spread(dq.cards(), 6)      # 다시 돌려도 같은 카드를 잰다
+
+
+def test_a_lesson_plan_adds_up_its_stages_and_not_the_activities_inside():
+    card = {"title": "고2 영어 수업 계획안", "summary": "환경 보호 · 50분", "blocks": [
+        {"type": "note", "text": "목표: 5분 안에 요지를 말한다."},
+        {"type": "rows", "items": [{"title": "도입 · 5분", "detail": [{"type": "note", "text": "사진 보기"}]},
+                                   {"title": "전개", "value": "35분", "detail": [{"type": "list", "items": [{"title": "읽기 · 10분"}, {"title": "짝 활동 · 25분"}]}]},
+                                   {"title": "정리", "sub": "10분 · 퇴장 카드", "detail": [{"type": "note", "text": "정리"}]}]}]}
+    assert dq.plan_minutes(card) == (50, 50)
+    assert dq.plan_minutes({"title": "수업 계획안", "blocks": [{"type": "note", "text": "도입 5분"}]}) == (None, None)
+    counted = dq.plans()
+    assert counted["cards"] >= 20 and counted["read"] == counted["cards"]      # 저장된 계획안은 모두 읽힌다
