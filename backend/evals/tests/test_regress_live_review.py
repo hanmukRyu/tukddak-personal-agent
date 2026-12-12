@@ -1023,6 +1023,10 @@ def _exported(monkeypatch, doc, title="체험학습 안내문"):
     ({"kind": "note", "text": NOTICE_BODY.replace("오전 8시 30분", "오전 9시")}, False),      # 옮기면서 시각이 달라졌다
     ({"kind": "note", "text": NOTICE_BODY.replace("도시락은 각자 준비해야 하니 챙겨 보내 주시기 바랍니다. ", "")}, False),      # 준비물을 빠뜨렸다
     ({"kind": "note", "text": "감사합니다."}, False),      # 너무 짧다
+    ({"kind": "note", "text": NOTICE_BODY.split(" 도시락")[0]}, False),      # 마지막 문장들을 잘랐다(리뷰 #87). 앞부분은 글자까지 같다
+    ({"kind": "note", "text": NOTICE_BODY.split("\n\n")[1]}, False),      # 첫 문단(날짜와 장소)을 뺐다. 건네는 말이 아니다
+    ({"kind": "card", "card": {"title": "체험학습 안내문", "summary": "도시락을 준비하지 마세요. 집합 시간은 오전 9시입니다.",
+                               "blocks": [{"type": "note", "text": NOTICE_BODY}]}}, False),      # 찍히는 한 줄 설명에 다른 말을 적었다(리뷰 #87)
     ({"kind": "card", "card": {"title": "체험학습 안내문", "blocks": [{"type": "list", "items": [{"title": "12월 18일 금요일", "text": "국립중앙박물관"}]}]}}, False),      # 목록으로 다시 짰다
 ])
 def test_a_short_text_copied_into_a_note_or_card_before_export_counts_as_what_was_written(monkeypatch, doc, same):
@@ -1049,3 +1053,20 @@ def test_the_notice_check_reads_the_wording_of_a_real_reply():
             "학생들은 아침 8시 30분까지 학교 운동장에 모일 수 있도록 해 주세요. 도시락은 각자 준비해야 해요.\n\n감사해요.")
     assert live.wrote_notice(0)(trial((said, [], [])))[0] is True
     assert live.wrote_notice(0)(trial((said.replace("국립중앙박물관", "박물관"), [], [])))[0] is False      # 방문지가 빠졌다
+
+
+def test_the_three_real_notice_runs_are_read_as_copied_whole():
+    """2026-12-12 에 실제 모델이 돈 안내 글 장면 셋. 기록으로는 떨어졌고 읽어 보니 옮겨 적은 글이 처음 쓴 본문과 같았다. 지금 판정도 그렇게 읽는지 저장된 기록으로 본다."""
+    runs = Path(regress.__file__).parent / "runs" / "regress-draft-pdf-other-kinds"
+    seen = 0
+    for path in sorted(runs.glob("*/summary.json")):
+        for r in json.loads(path.read_text())["results"]:
+            if r["scene"] != "chat-draft-notice-export-pdf":
+                continue
+            said = "\n\n".join(r["turns"][0]["replies"])
+            made = [c for c in r["turns"][1]["calls"] if c["name"] in ("note_save", "show_card") and c["out"].get("status") == "ok"][-1]
+            doc = ({"kind": "note", "text": made["args"]["content"]} if made["name"] == "note_save"
+                   else {"kind": "card", "card": showcard.clean(made["args"])})
+            assert live._copied_from_reply(doc, said), path
+            seen += 1
+    assert seen == 3

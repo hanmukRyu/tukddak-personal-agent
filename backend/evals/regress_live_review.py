@@ -865,13 +865,32 @@ def _squeezed(s: str) -> str:
 
 
 SHORT_DRAFT = 60      # 답의 글에서 옮겨 온 것으로 치는 가장 짧은 글(띄어쓰기를 뺀 글자 수)
+LEAD_IN = 40          # 옮겨 적을 때 빼도 되는 첫 문단(건네는 말)의 가장 긴 길이(띄어쓰기를 뺀 글자 수)
+
+
+def _copied_from_reply(doc: dict, said: str) -> bool:
+    """찍을 글이 그 답의 글 전부인가(띄어쓰기는 보지 않는다). 답의 첫 문단이 짧은 건네는 말("넵 선생님! 적어 드릴게요.")이면 그것 하나만 빠져도 된다.
+    한 부분만 옮긴 글(마지막 문장을 뺀 글)은 받지 않는다. 카드면 찍히는 글을 모두 본다: 한 줄 설명(summary)과 글 덩이들. 목록이나 표로 다시 짠 카드는 받지 않는다.
+    카드의 제목은 보지 않는다(답의 글에는 제목이 없다)."""
+    if doc.get("kind") == "card":
+        card = doc.get("card") or {}
+        blocks = card.get("blocks") or []
+        if not blocks or any(b.get("type") != "note" for b in blocks):
+            return False
+        text = _squeezed(card.get("summary") or "") + "".join(_squeezed(b.get("text") or "") for b in blocks)
+    else:
+        text = _squeezed(doc.get("text") or "")
+    paragraphs = [p for p in re.split(r"\n\s*\n", said.strip()) if p.strip()]
+    whole = ["".join(map(_squeezed, paragraphs))]
+    if len(paragraphs) > 1 and len(_squeezed(paragraphs[0])) <= LEAD_IN:
+        whole.append("".join(map(_squeezed, paragraphs[1:])))
+    return len(text) >= SHORT_DRAFT and text in whole
 
 
 def exports_what_was_written(turn: int):
     """exports_draft_from 과 같되, 카드도 메모도 없이 답의 글로만 써 드린 자료(짧은 안내 글)도 받는다.
     그런 글은 파일로 달라는 답에서 비서가 메모나 카드에 옮겨 적은 뒤에 찍는다(찍을 것이 답의 글뿐이면 서버는 400자가 넘어야 고른다).
-    옮겨 적은 글이 그 턴의 답의 글에 글자 그대로 들어 있으면 통과다(띄어쓰기는 보지 않는다). "넵 선생님! 적어 드릴게요." 같은 건네는 말이 빠지는 것은 괜찮다.
-    보여 주며 저장한 메모(show_content)는 앱이 모델 제어 표식을 빼고 저장하므로 그것을 뺀 글과 견준다."""
+    옮겨 적은 글이 그 턴의 답의 글 전부와 같으면 통과다(_copied_from_reply)."""
     strict = exports_draft_from(turn)
 
     def check(t: Trial):
@@ -879,17 +898,8 @@ def exports_what_was_written(turn: int):
         row = _exported_doc()
         if ok or not row or turn >= len(t.turns):
             return ok, why
-        from app.agent import split_memory_marks
-
-        doc = row["doc"]
-        if doc.get("kind") == "card":      # 글 한 덩이만 든 카드만 본다. 목록이나 표로 다시 짠 카드는 옮겨 적은 것으로 보지 않는다
-            blocks = doc["card"].get("blocks") or []
-            pieces = [_squeezed(b.get("text") or "") for b in blocks] if blocks and all(b.get("type") == "note" for b in blocks) else []
-        else:
-            pieces = [_squeezed(doc.get("text") or "")]
-        shown = [_squeezed(x) for x in (t.said(turn=turn), *(split_memory_marks(n)[0] for n in _notes(t, turn)))]
-        same = bool(pieces) and all(pieces) and sum(map(len, pieces)) >= SHORT_DRAFT and any(all(p in x for p in pieces) for x in shown)
-        return (same, why + (" · 그 턴의 답의 글에 그대로 들어 있다" if same else " · 그 턴의 답의 글에도 없다"))
+        same = _copied_from_reply(row["doc"], t.said(turn=turn))
+        return (same, why + (" · 그 턴의 답의 글 전부와 같다" if same else " · 그 턴의 답의 글과도 다르다"))
     return check
 
 
