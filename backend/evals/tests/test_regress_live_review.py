@@ -605,6 +605,11 @@ def feedback_row(content, note_id=1):
     ("다음 발표는 3분 중 2분 정도 진행되도록 준비해 보세요.", False),
     ("발표는 3분 중 2분 정도였으면 좋겠어요.", False),
     ("발표는 3분 중 2분만 준비해 오라고 했어요.", False),
+    ("다음 발표는 3분 중 2분 정도 진행되겠어요.", False),      # 두 번째 리뷰: 앞으로의 일을 어림한 말
+    ("다음 발표는 3분 중 2분 정도 진행될 거예요.", False),
+    ("발표는 3분 중 2분 정도였겠어요.", False),
+    ("발표는 3분 중 2분으로 마쳤을 거예요.", False),
+    ("또 이번 발표는 주어진 3분 중 2분 정도로 마쳤으니, 발표 내용을 조금 더 준비하면 좋겠어요.", True),      # 같은 날 다른 장면의 메모에 있던 말
     ("이번 발표는 정해진 3분 중 2분 동안 진행되어, 다음에는 시간을 재며 연습하면 좋겠어요.", True),      # 고친 판정으로 다시 돌린 기록
 ])
 def test_saved_feedback_requires_the_observed_two_minute_presentation(monkeypatch, duration, passed):
