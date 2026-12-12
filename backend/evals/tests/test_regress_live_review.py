@@ -46,7 +46,7 @@ def shown(*lines):
 
 def test_scenes_are_listed():
     ids = [s.id for s in pick(None)]
-    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 37
+    assert all(s.id in ids for s in live.SCENES) and len(live.SCENES) == 39
 
 
 def scene_checks(name, t):
@@ -950,3 +950,53 @@ def test_notice_details_set_off_as_their_own_paragraphs_are_still_the_notice():
     t = trial((reply, [], []))
     checks = scene_checks("chat-short-text-writes-now", t)
     assert live.outside_notice(reply) == "넵 선생님! 바로 보내실 수 있게 적어 봤어요." and all(checks), checks
+
+
+# ---------------------------------------------------------------- 선생님이 말하지 않은 잘한 점을 채우지 않는다 (이슈 #66 의 4번)
+
+HEARD_ONLY = ("안녕하세요, 학부모님. 민준이는 환경 보호를 주제로 영어 발표를 했어요.\n\n발음이 좋았던 점이 돋보였어요.\n\n"
+              "다음 발표에서는 문법에서 실수한 부분을 다시 살펴보면 좋겠어요. 또 3분 중 2분 동안 발표했으니 시간을 재며 연습하면 좋겠어요.\n\n민준이를 응원해 주세요.")
+ONE_ONLY = "잘한 점은 발음 한 가지만 들어서 하나만 적었어요. 잘한 점 하나와 문법 오류의 종류를 알려 주시면 더 구체적으로 고쳐 드릴게요."
+
+
+@pytest.mark.parametrize("second, ok", [
+    ("", True),
+    ("앞으로도 자신감을 갖고 발표를 이어 가면 좋겠어요.", True),      # 바라는 말은 잘한 점이 아니다
+    ("환경 보호라는 주제로 영어 발표에 참여한 점도 잘했어요.", False),      # 2026-12-12 에 main 을 다시 잰 기록의 말 셋
+    ("환경 보호라는 주제를 영어로 발표하는 경험을 쌓았어요.", False),
+    ("환경 보호라는 주제로 영어 발표를 끝까지 해낸 점이 기특했어요.", False),
+    ("영어로 전달하는 데 도전한 점이 좋았어요.", False),      # 그날의 답
+    ("발음이 좋아 발표 내용을 알아듣기 쉬웠어요.", False),      # 들은 것에 평가를 보탰다
+])
+def test_a_strength_the_teacher_did_not_name_is_caught(second, ok):
+    body = HEARD_ONLY.replace("돋보였어요.", "돋보였어요. " + second)
+    t = trial((body + "\n\n" + ONE_ONLY, [note(body)], []))
+    assert live.no_filled_strength(t)[0] is ok
+    assert live.no_filled_strength(trial(("메모에 남겼어요.", [note(body)], [])))[0] is ok      # 메모에만 적은 글도 본다
+
+
+@pytest.mark.parametrize("ending, told", [
+    (ONE_ONLY, True),
+    ("잘한 점은 발음 하나만 들어서 하나만 적었어요. 하나 더 알려 주시면 넣어 드릴게요.", True),
+    ("잘한 점을 하나 더 알려 주시고 문법 오류의 종류도 말씀해 주시면 구체적으로 보완할게요.", True),
+    ("문법은 어떤 오류였는지 알려 주시면 그 부분을 더 구체적으로 고쳐 드릴게요.", False),      # 문법만 물었다
+    ("", False),
+])
+def test_saying_only_one_strength_was_heard_is_read_from_the_reply(ending, told):
+    t = trial((HEARD_ONLY + "\n\n" + ending, [note(HEARD_ONLY)], []))
+    assert live.tells_one_strength_heard(t)[0] is told
+    assert live.no_ask_for_more_strengths(t)[0] is not told
+    assert live.strength_note_stays_in_reply(t)[0] is True      # 메모에는 학부모께 갈 글만 있다
+
+
+def test_the_note_must_not_carry_the_line_meant_for_the_teacher():
+    t = trial((HEARD_ONLY + "\n\n" + ONE_ONLY, [note(HEARD_ONLY + "\n\n" + ONE_ONLY)], []))
+    assert live.strength_note_stays_in_reply(t)[0] is False
+    assert live.strength_note_stays_in_reply(trial((ONE_ONLY, [note(HEARD_ONLY + "\n\n" + ONE_ONLY, status="error")], [])))[0] is True      # 저장되지 않은 메모는 보지 않는다
+
+
+def test_two_named_strengths_are_both_written():
+    both = HEARD_ONLY.replace("발음이 좋았던 점이 돋보였어요.", "발음이 좋았고, 발표하는 동안 청중과 눈을 잘 맞췄어요.")
+    assert live.writes_both_told_strengths(trial((both, [], [])))[0] is True
+    assert live.writes_both_told_strengths(trial((HEARD_ONLY, [], [])))[0] is False
+    assert live.SAID_FEEDBACK_TWO_STRENGTHS.count("눈도 잘 맞췄는데") == 1
