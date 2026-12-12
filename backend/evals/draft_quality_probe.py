@@ -29,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LABELS = ("regress-issue66-merged-remeasure", "regress-spec-asks-after", "regress-draft-pdf-after")      # 고친 뒤의 코드로 잰 기록만
 MARKS = "①②③④⑤"
-LABEL = 4      # 발문 옆 문장 앞의 이름표로 봐 줄 글자 수(띄어쓰기와 문장 부호를 뺀 것)
+NAMES = ("지문", "본문", "문맥", "문장", "예문", "보기")      # 카드가 지문이나 발문 옆 문장 앞에 붙이는 이름표. 이것만 떼고 견준다
 EXTRACTOR = """선생님에게 보여 준 시험지(또는 워크시트) 카드의 글이 주어진다. 그 안의 객관식 문항을 있는 그대로 옮겨 적는다.
 - passage: 문항이 딸린 영어 지문. 카드에 적힌 그대로. 문항마다 같은 지문이면 같은 글을 넣는다.
 - instruction: 발문. 카드에 적힌 그대로(번호는 뺀다). 발문 옆에 따로 적힌 문장(빈칸이 든 문장, 밑줄 친 문장)이 있으면 extra 에 그대로 넣는다.
@@ -161,33 +161,41 @@ def atoms(card: dict) -> list[str]:
     return out
 
 
-def _tail(atom: str, want: str) -> str | None:
-    """이 칸으로 want 의 끝을 채운다. 칸 그대로이거나 앞의 문항 번호를 뺀 것이어야 한다. 없으면 None.
-    칸 앞의 짧은 이름표("문맥")를 뺀 것은 그 앞에 발문이 더 남아 있을 때만 받는다(발문 옆의 문장에 붙은 이름표다). 발문의 앞을 잘라 적은 것은 받지 않는다."""
-    rest = atom.lstrip("0123456789")
-    for cut in (atom, rest):
+def _tail(atom: str, want: str, no: int) -> str | None:
+    """이 칸으로 want 의 끝을 채운다. 칸 그대로이거나, 앞에 붙은 이 문항의 번호를 뺀 것이어야 한다. 없으면 None.
+    칸 앞의 이름표(NAMES: "문맥", "문장")를 뺀 것은 그 앞에 발문이 더 남아 있을 때만 받는다(발문 옆의 문장에 붙은 이름표다).
+    그 밖의 글자는 한 글자도 빼지 않는다. 발문의 앞을 잘라 적은 것은 받지 않는다."""
+    cuts = [atom] + ([atom[len(str(no)):]] if atom.startswith(str(no)) else [])
+    for cut in cuts:
         if cut and want.endswith(cut):
             return cut
-    for k in range(1, LABEL + 1):
-        if rest[k:] and len(rest[k:]) < len(want) and want.endswith(rest[k:]):
-            return rest[k:]
+    for cut in cuts:
+        for name in NAMES:
+            rest = cut[len(name):] if cut.startswith(name) else ""
+            if rest and len(rest) < len(want) and want.endswith(rest):
+                return rest
     return None
 
 
-def faithful(q: dict, card: dict) -> bool:
-    """옮겨 적은 문항이 카드의 그 문항 그대로인가(띄어쓰기와 문장 부호는 보지 않는다). 풀이에 넘기는 글은 모두 본다.
-    - 지문이 카드의 한 칸 그대로다(앞의 짧은 이름표는 빼도 된다). 지문을 고치거나 잘라 적으면 카드의 틀린 정답이 맞는 답이 될 수 있다.
+def match(q: dict, card: dict) -> int | None:
+    """옮겨 적은 문항이 카드의 몇 번째 문항 그대로인가(1부터). 그대로가 아니면 None. 띄어쓰기와 문장 부호는 보지 않는다. 풀이에 넘기는 글은 모두 본다.
+    - 지문이 카드의 한 칸 그대로다(앞의 이름표 "지문" 은 빼도 된다). 지문을 고치거나 잘라 적으면 카드의 틀린 정답이 맞는 답이 될 수 있다.
     - 선지 하나하나가 카드의 한 칸 그대로이고, 카드에서 붙어 있던 번호(①~⑤)와 그 순서로 이어져 있다.
     - 빠뜨린 선지가 없다: 마지막 선지 바로 다음 칸이 다음 번호의 선지가 아니다.
-    - 선지 바로 앞의 칸들을 이으면 발문과 발문 옆의 문장(빈칸이 든 문장, 밑줄 친 문장)이 된다. 빠뜨리거나 보탠 글이 없다."""
+    - 선지 바로 앞의 칸들을 이으면 발문과 발문 옆의 문장(빈칸이 든 문장, 밑줄 친 문장)이 된다. 빠뜨리거나 보탠 글이 없다.
+    몇 번째 문항인지는 모델이 적은 번호가 아니라 카드에서 센다(①로 시작하고 ②가 이어지는 선지 묶음의 순서). 정답표의 번호와 맞추는 데 쓴다."""
     have = atoms(card)
     passage, want = _flat(q.get("passage") or ""), _flat(q["instruction"]) + _flat(q.get("extra") or "")
     choices = [MARKS[i] + _flat(c) for i, c in enumerate(q["choices"][:len(MARKS)])]
-    if not choices or len(q["choices"]) > len(MARKS) or not _flat(q["instruction"]) or any(len(c) == 1 for c in choices):
-        return False
-    if not passage or not any(a.endswith(passage) and len(a) - len(passage) <= LABEL for a in have):
-        return False
-    for at in range(len(have) - len(choices) + 1):
+    if len(choices) < 2 or len(q["choices"]) > len(MARKS) or not _flat(q["instruction"]) or any(len(c) == 1 for c in choices):
+        return None
+    if not passage or not any(a == passage or any(a == name + passage for name in NAMES) for a in have):
+        return None
+    no = 0
+    for at in range(len(have) - 1):
+        if not (have[at].startswith(MARKS[0]) and have[at + 1].startswith(MARKS[1])):
+            continue
+        no += 1      # 카드의 no 번째 선지 묶음
         if have[at:at + len(choices)] != choices:
             continue
         after = have[at + len(choices)] if at + len(choices) < len(have) else ""
@@ -195,13 +203,18 @@ def faithful(q: dict, card: dict) -> bool:
             continue      # 선지를 빠뜨렸다
         rest, back = want, at - 1
         while rest and back >= 0 and at - back <= 4:
-            cut = _tail(have[back], rest)
+            cut = _tail(have[back], rest, no)
             if cut is None:
                 break
             rest, back = rest[:-len(cut)], back - 1
         if not rest:
-            return True
-    return False
+            return no
+    return None
+
+
+def faithful(q: dict, card: dict) -> bool:
+    """옮겨 적은 문항이 카드의 그 문항 그대로이고, 모델이 적은 문항 번호도 카드에서 센 번호와 같은가."""
+    return match(q, card) is not None and match(q, card) == q.get("no")
 
 
 def measure(per_card: list[list[dict]]) -> dict:
